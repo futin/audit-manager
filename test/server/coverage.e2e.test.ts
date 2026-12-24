@@ -212,6 +212,18 @@ describe('GET rows/:id/coverage/:runId', () => {
     }
   });
 
+  it('lists a verification agent that names no dimension and no shard', async () => {
+    const facts = batch(uuid(1), runId(1));
+    facts.agents.push({ agent_id: 'agent-2', role: 'skeptic', dim: null, k: null, attempt: 1, accepted: null, status: 'captured', session_id: 's-2' });
+    stageRun(1, facts);
+    await boot();
+    for (const query of ['', '?dim=bugs&shard=1', '?agent=agent-1', '?verification=1']) {
+      const body = await summary(1, query);
+      expect(body.verificationAgents).toMatchObject([{ agentId: 'agent-2', role: 'skeptic', sessionId: 's-2' }]);
+      expect(body.dimensions[0].shards[0]).toMatchObject({ agent: { agentId: 'agent-1' }, otherAttempts: [] });
+    }
+  });
+
   it('answers a stale preview ok, with its status, no forecast and the command', async () => {
     stageRun(1, batch(uuid(1), runId(1), { preview_status: 'stale' }));
     await boot();

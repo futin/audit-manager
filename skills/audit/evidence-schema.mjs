@@ -10,7 +10,8 @@
 // positions are 1-based and bounded; intervals are inclusive, lo ≤ hi.
 //
 // The tables live in the PostgreSQL schema EVIDENCE_SCHEMA. A change to the stored shape bumps SCHEMA_VERSION and appends a migration to MIGRATIONS. Entry
-// 1 of MIGRATIONS is generated from the live TABLES and INDEXES, so the first change to them must first freeze entry 1's statements as they are now.
+// 1 of MIGRATIONS never changes: its indexes are V1_INDEXES, but its tables are still generated from the live TABLES, so the first change to a table must
+// first freeze their statements as they are now (evidence-schema.test.mjs pins the hash of entry 1).
 // BATCH_SHAPE moves only when a batch table's columns change, because it is hashed into every stored digest. Changing the package format (manifest
 // fields, digest input) bumps PACKAGE_SCHEMA. A kind added later does not: a server that predates it rejects those packages as `unknown-kind`,
 // kept in rejected/ and re-queued by moving them back once the server is current (the `round` kind arrived this way).
@@ -18,7 +19,7 @@
 /** The PostgreSQL schema that holds the tables. */
 export const EVIDENCE_SCHEMA = "evidence";
 /** The database schema version, stored in the schema's `schema_version` table. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 /** The shape of a Batch's tables, hashed into a package's digest under `schema`. Independent of SCHEMA_VERSION: moving tables must not move digests. */
 export const BATCH_SHAPE = 1;
 /** The evidence package format version, stored as `package` in every manifest. */
@@ -239,8 +240,8 @@ export const TABLES = Object.freeze([
 /** The tables a run's Batch carries, in insertion order. */
 export const BATCH_TABLES = Object.freeze(TABLES.filter((t) => t.batch).map((t) => t.name));
 
-/** Indexes named in spec §3.4: [name, table, columns]. */
-export const INDEXES = Object.freeze([
+/** The indexes migration 1 creates: [name, table, columns]. Frozen; a new index goes into INDEXES and a migration of its own. */
+const V1_INDEXES = Object.freeze([
   ["files_by_path", "files", ["path", "byte_sha256", "e"]],
   ["decisions_by_bucket", "decisions", ["e", "phase", "dim", "bucket"]],
   ["assignments_by_file", "assignments", ["e", "file_id", "phase"]],
@@ -249,6 +250,11 @@ export const INDEXES = Object.freeze([
   ["runs_by_project", "runs", ["project_key", "scope"]],
   ["rounds_by_run", "rounds", ["e"]],
 ]);
+/** One file's events, which the primary key cannot find without reading every event of the run. */
+const EVENT_FILES_BY_FILE = Object.freeze(["event_files_by_file", "event_files", ["e", "file_id"]]);
+
+/** Every index of the current version. */
+export const INDEXES = Object.freeze([...V1_INDEXES, EVENT_FILES_BY_FILE]);
 
 /** The table's name with its schema, as every statement writes it. */
 export const qualified = (table) => `${EVIDENCE_SCHEMA}.${table}`;
@@ -278,6 +284,8 @@ function tableSql(t) {
   return `CREATE TABLE ${qualified(t.name)} (\n  ${parts.join(",\n  ")}\n)`;
 }
 
+const indexSql = ([name, table, cols]) => `CREATE INDEX ${name} ON ${qualified(table)} (${list(cols)})`;
+
 /** The version table, one per schema, holding exactly one row. */
 export const VERSION_TABLE = "schema_version";
 
@@ -295,19 +303,20 @@ export const GUARD_STATEMENTS = Object.freeze([
 /**
  * Entry n takes the schema from version n − 1 to n, in one transaction; the server creates the schema before the first and writes the version row after
  * the last. 1: the version table, the tables parents first, the indexes and the guard. 2 is empty: version 2 marks the move of the same tables out of
- * `public`, which the server does itself for a database that holds them there.
+ * `public`, which the server does itself for a database that holds them there. 3: the index one file's events are read by.
  *
- * Entry 1 is generated from the live TABLES and INDEXES: before the first change to them, freeze its statements as they are now. Otherwise a new database
+ * Entry 1's tables are generated from the live TABLES: before the first change to them, freeze their statements as they are now. Otherwise a new database
  * gets the new shape from entry 1, and the migration appended for it fails.
  */
 export const MIGRATIONS = Object.freeze([
   Object.freeze([
     versionTable(qualified(VERSION_TABLE)),
     ...TABLES.map(tableSql),
-    ...INDEXES.map(([name, table, cols]) => `CREATE INDEX ${name} ON ${qualified(table)} (${list(cols)})`),
+    ...V1_INDEXES.map(indexSql),
     ...GUARD_STATEMENTS,
   ]),
   Object.freeze([]),
+  Object.freeze([indexSql(EVENT_FILES_BY_FILE)]),
 ]);
 
 /**

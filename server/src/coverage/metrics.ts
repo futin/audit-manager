@@ -1,7 +1,7 @@
 import {
-  type AgentRow as AgentDto, type Band, type Bucket, type CoverageFilters, type CoverageStatus, type CoverageSummary, type DimensionRow as DimensionDto,
-  type Effort, type MissingRun, PLAN_BUCKETS, type PlanBucket, type PreviewSummary, type ShardRow as ShardDto, type Signal, SIGNAL_CODES,
-  type SignalCode, type Totals, type Usage,
+  type AgentRow as AgentDto, type Band, type Bucket, bucketOf, type CoverageFilters, type CoverageStatus, type CoverageSummary,
+  type DimensionRow as DimensionDto, type Effort, type MissingRun, PLAN_BUCKETS, type PlanBucket, type PreviewSummary, type ShardRow as ShardDto,
+  type Signal, SIGNAL_CODES, type SignalCode, type Totals, type Usage,
 } from '../../../shared/coverage';
 import { eligible, type Ingested, inSelection, measure, type Reads, select } from './selection';
 import {
@@ -81,7 +81,6 @@ export function unknownBands(list: Band[]): Band[] {
 
 /** In the order ties are won: unknown first, then the lower count. */
 const TIE_ORDER: Bucket[] = ['unknown', '0', '1', '2-3', '4-9', '10+'];
-const bucketOf = (n: number | null): Bucket => (n === null ? 'unknown' : n === 0 ? '0' : n === 1 ? '1' : n <= 3 ? '2-3' : n <= 9 ? '4-9' : '10+');
 
 /** `slices` equal parts of the file (one per line when it is shorter), each the bucket most of its lines fall in. */
 export function strip(lines: number, list: Band[], slices: number): Bucket[] {
@@ -257,7 +256,7 @@ function dimensionRows(run: Ingested, filters: CoverageFilters): DimensionDto[] 
             missedTargets: state?.trace === 'complete'
               ? state.targets.filter((f) => !state.agents.some((a) => reads.get(a.agent_id)!.files.has(f.file_id))).length
               : null,
-            agent: agent && agentDto(agent), otherAttempts: attempts.filter((a) => a !== agent).map(agentDto),
+            agent: agent && agentDto(agent), otherAttempts: attempts.filter((a) => a !== agent && a.role !== 'skeptic').map(agentDto),
           };
         });
       const own = new Set(decided.map((d) => d.file_id));
@@ -383,6 +382,7 @@ export function summarize(facts: SelectedFacts, filters: CoverageFilters): Cover
     allAttemptUsage: usage((a) => inSelection(a, filters)),
     signals: Object.fromEntries(SIGNAL_CODES.map((c) => [c, found.filter((s) => s.code === c).length])) as Record<SignalCode, number>,
     dimensions: anchor ? dimensionRows(anchor, filters) : [],
+    verificationAgents: (anchor?.evidence.agents ?? []).filter((a) => a.role === 'skeptic').map(agentDto),
     parentSession: anchor?.evidence.run.parent_session ?? null,
     loops: facts.loops,
     preview: anchor ? previewOf(anchor.evidence) : null,

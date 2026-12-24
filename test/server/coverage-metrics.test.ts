@@ -1,6 +1,6 @@
 import { bands, readerLabel, strip, summarize, unknownBands, type Span } from '../../server/src/coverage/metrics';
 import { type AgentRow, type DecisionRow, type EvidenceRows, type FileRow, type SelectedFacts, signals } from '../../server/src/coverage/signals';
-import type { Band, CoverageFilters, Signal, SignalCode } from '../../shared/coverage';
+import { type Band, bucketOf, type CoverageFilters, type Signal, type SignalCode } from '../../shared/coverage';
 
 // ---- fixtures -------------------------------------------------------------------------------------------------------------------------------------
 
@@ -37,7 +37,7 @@ function run(spec: RunSpec): SelectedFacts['runs'][number] {
   const shardEntries = Object.entries(spec.shards ?? {}).map(([key, paths]) => ({ dim: key.split(':')[0], k: Number(key.split(':')[1]), paths }));
   const dimNames = [...new Set([...shardEntries.map((s) => s.dim), ...(spec.decisions ?? []).map((d) => d.dim), ...(spec.dims ?? []).map((d) => d.dim)])];
   const rows: EvidenceRows = {
-    run: { e, run_id: spec.id, parent_session: `parent-${spec.id}`, preview_status: null, ledger_status: 'written' },
+    run: { e, run_id: spec.id, parent_session: `parent-${spec.id}`, commit_sha: 'abc123', preview_status: null, ledger_status: 'written' },
     files,
     dimensions: dimNames.map((dim) => ({
       phase: 'actual', dim, mode: 'delta', reason: null, dispatch_state: null, target_lines: 4000, census_only: false, ...spec.dims?.find((d) => d.dim === dim),
@@ -376,6 +376,32 @@ describe('dimension and shard rows', () => {
     })]);
   });
 
+  it('lists every verification agent of the run beside the plan, in no shard and whatever the filters', () => {
+    const v = facts(run({
+      id: 'r1', files: [{ path: A, lines: 20 }], shards: { 'security:1': [A], 'bugs:1': [A] },
+      agents: [
+        { id: 'one', calls: read(A, [1, 10]) }, { id: 'retry', attempt: 2, accepted: false },
+        // The shape the skill writes: a verification agent belongs to no dimension and no shard.
+        { id: 'sk-2', role: 'skeptic', dim: null, k: null, accepted: false, calls: read(A, [1, 10]) },
+        { id: 'sk-1', role: 'skeptic', dim: 'security', k: 1, accepted: false },
+      ],
+    }));
+    const every: CoverageFilters[] = [{}, { dim: 'bugs' }, { dim: 'security', shard: 1 }, { agent: 'one' }, { verification: true, attempts: true }];
+    for (const filters of every) expect(summarize(v, filters).verificationAgents.map((a) => a.agentId)).toEqual(['sk-2', 'sk-1']);
+    expect(summarize(v, {}).verificationAgents[0]).toEqual({
+      agentId: 'sk-2', role: 'skeptic', attempt: 1, accepted: false, status: 'captured', sessionId: 's-sk-2',
+      tokens: { input: 10, cacheRead: 10, cacheCreation: 10, output: 10 },
+    });
+    const [shard] = summarize(v, { verification: true }).dimensions.find((d) => d.dim === 'security')!.shards;
+    expect(shard.otherAttempts.map((a) => a.agentId)).toEqual(['retry']);
+  });
+
+  it('lists no verification agent when the anchor has no evidence', () => {
+    const older = run({ id: 'r1', files: [{ path: A, lines: 20 }], agents: [{ id: 'sk', role: 'skeptic', dim: null, k: null }] });
+    const missing: SelectedFacts['runs'][number] = { runId: 'r2', state: 'missing' };
+    expect(summarize(facts(older, missing), {}).verificationAgents).toEqual([]);
+  });
+
   it('summarizes the preview, with no zeros when there is none', () => {
     expect(summarize(f, {}).preview).toMatchObject({ totals: null, files: null, shards: null });
     const g = structuredClone(f);
@@ -393,6 +419,10 @@ describe('dimension and shard rows', () => {
 // ---- readers and strip ----------------------------------------------------------------------------------------------------------------------------
 
 describe('bands and readers', () => {
+  it('puts a count in the bucket the strip, the rail and the legend share', () => {
+    expect([null, 0, 1, 2, 3, 4, 9, 10].map(bucketOf)).toEqual(['unknown', '0', '1', '2-3', '2-3', '4-9', '4-9', '10+']);
+  });
+
   it('splits adjacent ranges of two readers, not of one', () => {
     expect(bands(100, [span('security · 1', 1, 50), span('fe-be · 1', 51, 100)]).map(brief)).toEqual([
       [1, 50, 1, 1, 'security · 1 x1'], [51, 100, 1, 1, 'fe-be · 1 x1'],

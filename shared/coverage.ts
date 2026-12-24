@@ -26,9 +26,24 @@ export type SignalCode = (typeof SIGNAL_CODES)[number];
 export type PlanBucket = (typeof PLAN_BUCKETS)[number];
 export type Bucket = (typeof BUCKETS)[number];
 
+/** The bucket of a line read `occurrences` times; null is unknown. */
+export function bucketOf(occurrences: number | null): Bucket {
+  if (occurrences === null) return 'unknown';
+  if (occurrences <= 1) return occurrences === 0 ? '0' : '1';
+  if (occurrences <= 3) return '2-3';
+  return occurrences <= 9 ? '4-9' : '10+';
+}
+
 // ---- requests -------------------------------------------------------------------------------------------------------------------------------------
 
-/** `last` and `loop` are exclusive; neither means the anchor run alone. */
+/** The distinct deep audits current coverage adds up, at most: the newest ones, evidence that several reports list counted once. */
+export const CURRENT_WINDOW = 10;
+
+/**
+ * `last` and `loop` are exclusive; neither means the anchor run alone. `last` counts distinct deep audits through the anchor, as `CURRENT_WINDOW` does:
+ * reports that list one evidence id are one audit, which stands for the report the evidence was stored for. The anchor is the last of them, and always its
+ * own report. A loop counts its rounds.
+ */
 export type CoverageRange = { last?: number; loop?: string };
 
 export type CoverageFilters = {
@@ -64,8 +79,8 @@ export type NextQuery = PageQuery & { dim?: string; shard?: number; bucket?: Pla
 export type CoverageStatus = 'ok' | 'partial' | 'missing' | 'pending' | 'rejected' | 'unsupported-schema' | 'range-too-large';
 /**
  * Why a range was not read: its evidence rows passed the server's limit. `rows` is how many were counted before the count stopped, a lower bound of what
- * the range holds; `runs` is how many the request selected, runs without evidence included (they cost no row); `fit` is how many of the newest of those
- * are within the limit. Only for a `last` range does `last=<fit>` select exactly those: a loop's newest rounds need not be the newest deep reports, so
+ * the range holds; `runs` is how many audits the request selected, runs without evidence included (they cost no row); `fit` is how many of the newest of
+ * those are within the limit. Only for a `last` range does `last=<fit>` select exactly those: a loop's newest rounds need not be the newest deep reports, so
  * for a loop `fit` is a count and no range. 0 when what is counted for the anchor alone is over the limit; on `/next` that takes in the later run's plan,
  * so 0 there does not mean that the anchor's own evidence is over it.
  */
@@ -172,6 +187,7 @@ export type ShardRow = {
   missedTargets: number | null;
   /** The accepted auditor. */
   agent: AgentRow | null;
+  /** The shard's other auditors. A verification agent is in `CoverageSummary.verificationAgents` instead. */
   otherAttempts: AgentRow[];
 };
 
@@ -215,9 +231,9 @@ export type PreviewSummary = {
 
 /**
  * The summary keeps one shape under every status, so its zeros are not all measurements: read `status` first. Under `range-too-large` nothing was read, and
- * `comparison`, `versions`, `totals`, `outsideScope`, `otherVersions`, `uncertain`, `excluded`, `usage`, `allAttemptUsage`, `signals`, `dimensions` and
- * `preview` mean nothing. Under `missing`, `pending` and `rejected` the anchor run has no evidence, and the same fields say nothing about it: they are zero
- * or null, or cover only the other selected runs.
+ * `comparison`, `versions`, `totals`, `outsideScope`, `otherVersions`, `uncertain`, `excluded`, `usage`, `allAttemptUsage`, `signals`, `dimensions`,
+ * `verificationAgents` and `preview` mean nothing. Under `missing`, `pending` and `rejected` the anchor run has no evidence, and the same fields say nothing
+ * about it: they are zero or null, or cover only the other selected runs.
  */
 export type CoverageSummary = {
   status: CoverageStatus;
@@ -241,6 +257,8 @@ export type CoverageSummary = {
   signals: Record<SignalCode, number>;
   /** The anchor run's plan against what was observed. */
   dimensions: DimensionRow[];
+  /** Every verification agent of the anchor run, whatever the filters: they belong to no dimension and no shard. Empty when it has no evidence. */
+  verificationAgents: AgentRow[];
   parentSession: string | null;
   loops: LoopOption[];
   preview: PreviewSummary | null;
@@ -308,34 +326,19 @@ export type FileEvent = {
   timestamp: string | null;
 };
 
-export type LedgerHistoryEntry = {
-  runId: string;
-  dim: string;
-  reason: string | null;
-  cause: string | null;
-  bucket: string | null;
-  priorKind: string | null;
-  priorRun: string | null;
-  priorVersion: string | null;
-  resultingKind: string | null;
-  resultingRun: string | null;
-  ledgerLines: number | null;
-  expectedDisposition: string | null;
-  exception: string | null;
-};
-
 export type CoverageFile = {
   status: CoverageStatus;
   code: string | null;
   fileKey: string;
   path: string;
+  /** The commit of the audit `fileKey` names; null when it saved none, or when nothing was read. */
+  commit: string | null;
   version: string | null;
   lines: number | null;
   evidence: { state: FileRow['evidence']; missingShards: { runId: string; dim: string; shard: number }[]; missingRuns: MissingRun[] };
   /** Every band of the version, never paged: the tints, the rail and the jumps need the whole file. */
   bands: Band[];
   events: Page<FileEvent>;
-  history: Page<LedgerHistoryEntry>;
   /** Only with status `range-too-large`, and then there are no numbers. */
   tooLarge?: RangeTooLarge;
 };

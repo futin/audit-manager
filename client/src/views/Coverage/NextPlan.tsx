@@ -215,7 +215,7 @@ export function NextPlan(props: Props) {
 
   if (isUnavailable(error)) return <Notice alert title={error.message} onRetry={answer.retry} />;
   if (error instanceof ApiDownError) return <ApiDown error={error} onRetry={answer.retry} />;
-  if (data && !isReadable(data.status)) return <RunNotice answer={data} report={report} onRetry={answer.retry} />;
+  if (data && !isReadable(data.status)) return <RunNotice page="plan" answer={data} report={report} onRetry={answer.retry} />;
   const plan = data ?? held.current;
   if (!plan)
     return (

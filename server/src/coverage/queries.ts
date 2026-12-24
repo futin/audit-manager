@@ -5,7 +5,7 @@ import type { EvidenceRows, RunRow } from './signals';
 /** The reads of the coverage API. Each statement names `evidence.*` through the contract and binds every value. */
 
 export type LoopLink = { loop_id: string; n: number; e: string };
-export type StoredRun = RunRow & { scope: string; commit_sha: string | null; project_key: string; observed_at: string };
+export type StoredRun = RunRow & { scope: string; project_key: string; observed_at: string };
 
 /** bigint columns, which `pg` answers as strings and the aggregation adds up. */
 const NUMBERS = new Set(['input_tokens', 'cache_read', 'cache_creation', 'output_tokens']);
@@ -63,7 +63,10 @@ export async function evidenceRows(t: Sql, c: EvidenceSchemaModule, runs: Stored
     runs.map((r) => [
       r.e,
       {
-        run: { e: r.e, run_id: r.run_id, parent_session: r.parent_session, preview_status: r.preview_status, ledger_status: r.ledger_status },
+        run: {
+          e: r.e, run_id: r.run_id, commit_sha: r.commit_sha, parent_session: r.parent_session, preview_status: r.preview_status,
+          ledger_status: r.ledger_status
+        },
         files: [], dimensions: [], decisions: [], shards: [], assignments: [], agents: [], events: [], event_files: [], spans: [], issues: []
       }
     ])

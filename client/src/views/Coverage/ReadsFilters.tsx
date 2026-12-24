@@ -1,4 +1,4 @@
-import type { DimensionRow } from '../../../../shared/coverage';
+import type { AgentRow, DimensionRow } from '../../../../shared/coverage';
 import { routeHref, type ReadsQuery } from '../../lib/route';
 import { isCounted, toggleFor } from './toggles';
 
@@ -8,19 +8,21 @@ type Props = {
   query: ReadsQuery;
   /** Every dimension of the run, whatever the filters keep. */
   dimensions: DimensionRow[];
+  /** The run's verification agents, which belong to no dimension or shard. */
+  verificationAgents: AgentRow[];
   go(patch: ReadsQuery): void;
 };
 
 /** The header filters of one audit's page: they narrow the totals, the cards and the files alike. */
-export function ReadsFilters({ rowId, runId, query, dimensions, go }: Props) {
+export function ReadsFilters({ rowId, runId, query, dimensions, verificationAgents, go }: Props) {
   const { dim, shard, agent, confidence = 'observed', attempts, verification } = query;
   const picked = agent !== undefined ? `agent:${agent}` : shard !== undefined ? `shard:${dim}:${shard}` : '';
   const shards = dimensions.flatMap((d) => d.shards);
-  const agents = shards.flatMap((s) => [s.agent, ...s.otherAttempts].flatMap((a) => (a ? [{ ...a, dim: s.dim, k: s.k }] : [])));
-  const label = (a: (typeof agents)[number]) => {
-    const who = a.role === 'skeptic' ? 'verification agent' : `attempt ${a.attempt}`;
-    return `${a.dim} · shard ${a.k} · ${who}${isCounted(a, query) ? '' : ', not counted'}`;
-  };
+  const agents = [
+    ...shards.flatMap((s) => [s.agent, ...s.otherAttempts].flatMap((a) => (a ? [{ ...a, name: `${s.dim} · shard ${s.k} · attempt ${a.attempt}` }] : []))),
+    ...verificationAgents.map((a, i) => ({ ...a, name: `verification agent ${i + 1}` }))
+  ];
+  const label = (a: (typeof agents)[number]) => `${a.name}${isCounted(a, query) ? '' : ', not counted'}`;
   // The box cuts a long label, so the picked one is its title too.
   const named = agents.find((a) => a.agentId === agent);
   const title = agent !== undefined ? (named ? label(named) : agent) : shard !== undefined ? `${dim} · shard ${shard}` : undefined;

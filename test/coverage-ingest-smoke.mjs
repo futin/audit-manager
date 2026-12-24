@@ -322,7 +322,7 @@ async function main() {
   compose(["up", "-d", "server"], { stdio: ["ignore", "inherit", "inherit"] });
   await waitFor("the ingester to apply the skill's run on start", () => !pendingNames().includes(`run-${M.evidenceId}`) && counts(M.evidenceId).runs === 1);
   expectEq("the version 1 run and every child row moved into evidence unchanged", fingerprint("audit_manager", { where: `WHERE e = '${V1_E}'` }), v1Rows);
-  expectEq("evidence is at version 2", psql("SELECT version FROM evidence.schema_version"), "2");
+  expectEq("evidence is at version 3", psql("SELECT version FROM evidence.schema_version"), "3");
   expectEq("public holds only the guard", guard("audit_manager"), GUARD);
 
   const api = `http://127.0.0.1:${env.AM_API_PORT}/api/settings`;

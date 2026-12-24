@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { ERROR_CODES } from '../../../../shared/errors';
-import type { CoverageSummary, DimensionRow, FileSort } from '../../../../shared/coverage';
+import type { AgentRow, CoverageSummary, DimensionRow, FileSort } from '../../../../shared/coverage';
 import type { Meta, RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
 import { ApiDown } from '../../components/ApiDown';
 import { LoadError } from '../../components/LoadError';
@@ -74,12 +74,12 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   if (!next && !file && enabled) listed.current = audit;
   const wanted = enabled && ((!next && !file) || listed.current === audit);
   const files = useCoverage('files', rowId, runId, { ...filters, signal, sort, q }, { enabled: wanted, refresh: runSet });
-  const held = useRef<{ audit: string; counted: string; dimensions: DimensionRow[]; parentSession: string | null }>();
+  const held = useRef<{ audit: string; counted: string; dimensions: DimensionRow[]; verificationAgents: AgentRow[]; parentSession: string | null }>();
   // The cards count under the confidence and the toggles alone, never under a picked dimension, shard or agent.
   const counted = JSON.stringify(base);
   const cards = scoped ? wide.data : summary.data;
   if (cards && isReadable(cards.status) && cards.totals)
-    held.current = { audit, counted, dimensions: cards.dimensions, parentSession: cards.parentSession };
+    held.current = { audit, counted, dimensions: cards.dimensions, verificationAgents: cards.verificationAgents, parentSession: cards.parentSession };
   const shown = held.current?.audit === audit ? held.current : undefined;
   // The summary's place while a new filter's answer is on its way, so the page does not jump and the open metric stays open.
   const last = useRef<{ audit: string; summary: CoverageSummary }>();
@@ -91,7 +91,8 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   const address = (patch: ReadsQuery) =>
     file ? fileAddress({ v: file.v, line: file.line, lo: file.lo, hi: file.hi }, patch) : listAddress(patch);
   // A link can name an agent without the toggle that counts it. It reads as all zeros until the toggle is on.
-  const picked = shown?.dimensions.flatMap((d) => d.shards.flatMap((s) => [s.agent, ...s.otherAttempts])).find((a) => a && a.agentId === agent);
+  const agents = shown && [...shown.dimensions.flatMap((d) => d.shards.flatMap((s) => [s.agent, ...s.otherAttempts])), ...shown.verificationAgents];
+  const picked = agents?.find((a) => a && a.agentId === agent);
   const toggle = picked ? toggleFor(picked) : undefined;
   const needed = toggle !== undefined && !query[toggle] ? toggle : undefined;
   // The saved plan takes none of these filters, and the corrected address is the Reads page's: following it would leave the plan.
@@ -183,11 +184,21 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
       />,
       picker
     );
+  const filterRow = (
+    <ReadsFilters
+      rowId={rowId}
+      runId={runId}
+      query={query}
+      dimensions={shown?.dimensions ?? []}
+      verificationAgents={shown?.verificationAgents ?? []}
+      go={go}
+    />
+  );
   // The filter row stays, so the filter that met the error can be cleared.
   if (summary.error)
     return page(
       <>
-        <ReadsFilters rowId={rowId} runId={runId} query={query} dimensions={shown?.dimensions ?? []} go={go} />
+        {filterRow}
         <p className="cv-state" role="alert">
           {summary.error.message}
         </p>
@@ -196,7 +207,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
     );
   const data = summary.data;
   const readable = data !== null && isReadable(data.status) && data.totals !== null;
-  if (data && !readable) return page(<RunNotice answer={data} report={report} onRetry={retry} />, picker);
+  if (data && !readable) return page(<RunNotice page="reads" answer={data} report={report} onRetry={retry} />, picker);
   // Nothing of the run is known yet: it may turn out to have no numbers at all. A picked agent also waits until it is known to be counted.
   if ((!data && !shown) || needed || (agent !== undefined && !shown && !wide.error)) return page(null, picker);
 
@@ -220,7 +231,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   if (file)
     return page(
       <>
-        <ReadsFilters rowId={rowId} runId={runId} query={query} dimensions={shown?.dimensions ?? []} go={go} />
+        {filterRow}
         {note}
         <LineExplorer
           key={`${audit}|${file.v}`}
@@ -231,7 +242,6 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
           href={fileAddress}
           back={listAddress()}
           runs={runs}
-          commit={detail.run.commit ?? null}
           refresh={runSet}
           today={today}
         />
@@ -240,7 +250,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
     );
   return page(
     <>
-      <ReadsFilters rowId={rowId} runId={runId} query={query} dimensions={shown?.dimensions ?? []} go={go} />
+      {filterRow}
       {note}
       {totalled && (
         // Hidden rather than gone: the old numbers hold the place without being read as the new filter’s.

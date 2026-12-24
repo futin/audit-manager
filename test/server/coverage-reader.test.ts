@@ -9,6 +9,7 @@ import { type CoverageContext, packageStates, readFacts, type ReportRef, resolve
 import { pgliteSql, type Sql } from '../../server/src/db/sql';
 import { bringUp } from '../../server/src/db/subsystem';
 import { loadSkill, type Skill } from '../../server/src/skill/skill';
+import { CURRENT_WINDOW } from '../../shared/coverage';
 import { resetDb } from '../db';
 import { batch, type Batch, COMMIT, loadStage, type StageModule, uuid } from '../coverage-seed';
 
@@ -43,7 +44,7 @@ afterAll(async () => {
 });
 
 const report = (n: number, over: Partial<ReportRef> = {}): ReportRef => ({
-  runId: `run-${n}`, file: `2026-12-0${n}-audit.json`, evidenceId: uuid(n), commit: COMMIT, deep: true, ...over
+  runId: `run-${n}`, file: `2026-12-${String(n).padStart(2, '0')}-audit.json`, evidenceId: uuid(n), commit: COMMIT, deep: true, ...over
 });
 const context = (runId: string, reports: ReportRef[]): CoverageContext => ({ home, repo: REPO, scope: '.', runId, reports });
 
@@ -109,6 +110,42 @@ describe('ranges', () => {
     expect(await states(context('run-4', reports), { last: 2 })).toEqual(['run-3:missing', 'run-4:missing']);
     expect(await states(context('run-4', reports), { last: 50 })).toEqual(['run-1:missing', 'run-3:missing', 'run-4:missing']);
     expect(await states(context('run-2', reports), { last: 5 })).toEqual(['run-1:missing', 'run-2:missing']);
+  });
+
+  it('last N counts distinct audits: reports sharing one evidence id take one slot, that of the report it was stored for', async () => {
+    const reports = Array.from({ length: 11 }, (_, i) => report(i + 1));
+    // Run 10 lists the evidence of run 9 again, so the eleven reports are ten audits.
+    reports[9] = report(10, { evidenceId: uuid(9) });
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 11]) await ingest(stageRun(n));
+    const facts = (await read(context('run-11', reports), { last: CURRENT_WINDOW }))!;
+    expect(facts.runs.map((r) => `${r.runId}:${r.state}`)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 11].map((n) => `run-${n}:ingested`));
+    const oldest = facts.runs[0];
+    expect(oldest.state === 'ingested' && oldest.evidence.files.map((f) => f.path)).toEqual(['src/a.js', 'src/b.js']);
+  });
+
+  it('the slot of a shared evidence id stands for the report it was stored for, whichever is listed first', async () => {
+    const reports = [report(1), report(2, { evidenceId: uuid(3) }), report(3), report(4)];
+    await ingest(stageRun(3));
+    expect(await states(context('run-4', reports), { last: 2 })).toEqual(['run-3:ingested', 'run-4:missing']);
+  });
+
+  it('the anchor is last and its own report, also when its evidence was stored for an older one', async () => {
+    const reports = [report(1), report(2), report(3, { evidenceId: uuid(1) })];
+    await ingest(stageRun(1));
+    await ingest(stageRun(2));
+    expect(await states(context('run-3', reports), { last: 10 })).toEqual(['run-2:ingested', 'run-3:missing']);
+    expect(await states(context('run-3', reports))).toEqual(['run-3:missing']);
+  });
+
+  it('counts audits in what it refuses, so that last=<fit> selects exactly those', async () => {
+    const reports = [report(1), report(2), report(3, { evidenceId: uuid(2) }), report(4)];
+    for (const n of [1, 2, 4]) await ingest(stageRun(n));
+    const bounded = (last: number, rows: number) =>
+      readFacts(sql, context('run-4', reports), { last }, packageStates(home, skill.evidence), [], undefined, { rows, size: async () => 10 });
+    expect((await bounded(10, 20))!.refused!.tooLarge).toEqual({ rows: 30, limit: 20, runs: 3, fit: 2 });
+    const fits = (await bounded(2, 20))!;
+    expect(fits.refused).toBeNull();
+    expect(fits.runs.map((r) => r.runId)).toEqual(['run-2', 'run-4']);
   });
 
   it('a loop is its measured rounds through the anchor, from loop.json and the stored links, a reused report once', async () => {

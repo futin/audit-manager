@@ -56,9 +56,8 @@ function serve(frame: CoverageFrame, opts: Opts) {
     if (path === `/api/rows/${ID}/runs`) return respond(ok(runs));
     const detail = runs.find((r) => path === `/api/rows/${ID}/runs/${r.runId}`);
     if (detail) {
-      // Only the run that holds the version carries its evidence id.
       const commit = `${detail.runId.slice(-7)}0123`;
-      return respond(ok({ runDay: detail.runDay, run: { runId: detail.runId, tier: detail.tier, commit, ...(detail.runId === RUN ? { evidenceId: EVIDENCE } : {}) } }));
+      return respond(ok({ runDay: detail.runDay, run: { runId: detail.runId, tier: detail.tier, commit } }));
     }
     const route = path.replace(new RegExp(`^/api/rows/${ID}/coverage/(current|[0-9]{8}T[0-9]{6}-[0-9a-f]+)`), '');
     if (route === '' && path.endsWith('current') && current) return respond(ok(current));
@@ -529,9 +528,21 @@ describe('source', () => {
     expect(page()).toContain('code at commit 6fbdf34');
   });
 
-  it('finds the commit of the audit that holds the version, from Coverage', async () => {
-    fromCoverage(loadFrame('file-selection'));
+  it.each([['Coverage', fromCoverage], ['Reads', fromReads]] as const)('names the commit the file’s answer carries, from %s', async (_, from) => {
+    from(fileFrame([band(1, 2, 1)], 2, { commit: 'abcdef0123456789' }));
+    await waitFor(() => expect(page()).toContain('code at commit abcdef0'));
+  });
+
+  it('says “the audited commit” when the answer names none', async () => {
+    fromCoverage(fileFrame([band(1, 2, 1)], 2, { commit: null }));
+    await waitFor(() => expect(page()).toContain('code at the audited commit'));
+  });
+
+  it('asks for no run’s detail to open a file from Coverage', async () => {
+    const api = fromCoverage(loadFrame('file-selection'));
     await waitFor(() => expect(page()).toContain('code at commit 6fbdf34'));
+    await withSource();
+    expect(api.urls().filter((url) => /\/runs\//.test(url))).toEqual([]);
   });
 
   it.each([
@@ -793,6 +804,18 @@ describe('the reader’s own copy', () => {
     fromReads(copyFrame(), '', { answer: partly([{ path: PATH, version: sha('older\n'), fileKey: OTHER }], [LOST]) });
     await pickOther();
     expect(await screen.findByRole('link', { name: /Open version/ })).toBeInTheDocument();
+  });
+
+  it('gives each coverage request of the page and of the version lookup 30 s, and every other request 15 s', async () => {
+    const timers = jest.spyOn(globalThis, 'setTimeout');
+    const api = fromReads(copyFrame(), '', { answer: partly([], []) });
+    await pickOther();
+    await says(DIFFERS);
+    const budgets = (ms: number) => timers.mock.calls.filter(([, delay]) => delay === ms).length;
+    const coverage = api.urls().filter((url) => url.includes('/coverage/'));
+    expect(coverage.map((url) => url.split('?')[0].split('/').pop())).toEqual(expect.arrayContaining(['file', 'source', 'files', RUN]));
+    expect([budgets(30_000), budgets(15_000)]).toEqual([coverage.length, api.urls().length - coverage.length]);
+    timers.mockRestore();
   });
 
   it('asks once more for the audits that fit the row limit, and does not claim to have seen all', async () => {

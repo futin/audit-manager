@@ -53,9 +53,9 @@ const tooLargeAnswer = (tooLarge: RangeTooLarge) => ({ status: 'range-too-large'
 
 /** A file answer with nothing read: the path is the database's to give, so there is none without it. */
 const unread = ({ e, fileId, offset, limit }: FilePageQuery): CoverageFile => ({
-  status: 'missing', code: null, fileKey: `${e}:${fileId}`, path: '', version: null, lines: null,
+  status: 'missing', code: null, fileKey: `${e}:${fileId}`, path: '', commit: null, version: null, lines: null,
   evidence: { state: 'partial', missingShards: [], missingRuns: [] }, bands: [],
-  events: { items: [], total: 0, offset, limit }, history: { items: [], total: 0, offset, limit }
+  events: { items: [], total: 0, offset, limit }
 });
 
 /** Plan tables only: what comparing a later run's plan needs, none of its reads. */

@@ -163,7 +163,8 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   settings) and the other keeps working. The server cannot log in after you set `AM_PG_PASSWORD`: the volume keeps the password it was created with, so set it
   back or remove the `audit-manager-pg` volume (losing the history and the board settings).
 - **Coverage API.** Read-only, per board row and audit run, under `/api/rows/<rowId>/coverage/<runId>`: the summary (no suffix), `/files`, `/file` (one file,
-  its line counts and history), `/file/source` (the audited commit's bytes) and `/next` (what the next audit would schedule). `?last=<n>` (up to 50) or
+  its line counts and audited commit), `/file/source` (that commit's bytes) and `/next` (what the next audit would schedule). `?last=<n>` (up to 50 deep
+  audits, those that share stored evidence counted once) or
   `?loop=<id>` widens the summary, the files and a file to several runs. One request reads at most 200,000 evidence rows, because it holds them all in memory
   and its time grows with them. Past that it answers `range-too-large` with no numbers, and `tooLarge` gives the limit, the rows counted before counting
   stopped, the runs selected and `fit`: how many of the newest selected runs are within the limit. For a `?last=` range `?last=<fit>` answers; for a loop it

@@ -336,7 +336,7 @@ describe('lists and one file', () => {
     const found = (await get(`/file?file=${key(2)}&lo=1&hi=10`).expect(200)).body as CoverageFile;
     expect(found).toMatchObject({ status: 'ok', path: 'src/a.js', bands: [{ lo: 1, hi: 10, occurrences: 2, runs: 2 }] });
     expect(found.events.items.map((ev) => ev.runId)).toEqual([runId(1), runId(2)]);
-    expect(found.history.total).toBe(2);
+    expect(found.commit).toBe(COMMIT);
     expect(JSON.stringify(found)).not.toContain(home);
   });
 

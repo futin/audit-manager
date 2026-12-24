@@ -1,15 +1,7 @@
-import type { Band, Bucket } from '../../../../shared/coverage';
+import { bucketOf, type Band, type Bucket } from '../../../../shared/coverage';
 import { count } from './words';
 
 /** What the one-file page reads off a version's bands: they come ordered, without gaps, over every line. Nothing here depends on what is on screen. */
-
-export function bucketOf(occurrences: number | null): Bucket {
-  if (occurrences === null) return 'unknown';
-  if (occurrences === 0) return '0';
-  if (occurrences === 1) return '1';
-  if (occurrences <= 3) return '2-3';
-  return occurrences <= 9 ? '4-9' : '10+';
-}
 
 /** The index of the band holding `line`, or of the first one after it. */
 function indexOf(bands: Band[], line: number): number {

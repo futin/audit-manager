@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CoverageFiles, CoverageSummary, FileRow } from '../../../../shared/coverage';
+import { CURRENT_WINDOW, type CoverageFiles, type CoverageSummary, type FileRow } from '../../../../shared/coverage';
 import { isReadable } from '../../hooks/useCoverage';
-import { getJson } from '../../lib/api';
+import { getCoverage } from '../../lib/api';
 import { matchSource, readFromFolder } from './local-source';
 
 /** Which picker the file came from, so that another try opens the same one. */
@@ -17,9 +17,6 @@ export type Picked =
 type DirectoryPicker = (options: { mode: 'read' }) => Promise<FileSystemDirectoryHandle>;
 const directoryPicker = () => (window as unknown as { showDirectoryPicker?: DirectoryPicker }).showDirectoryPicker;
 
-/** As many audits as current coverage adds up: its file page can open a version of any of them, and of no older one. */
-const WINDOW = 10;
-
 /**
  * Where the newest `last` audits are asked about: the stored versions of a path (or only those a signal names), and which audits have no evidence. `audits`
  * is how many deep ones the repo has.
@@ -28,19 +25,20 @@ export type Versions = { files(last: number, offset: number, signal?: 'outside_a
 
 /** The listed version of `path` holding these bytes; else `differs` when every stored version was seen, `unchecked` when not. */
 async function otherVersion(path: string, digest: string, { files, summary, audits }: Versions, signal: AbortSignal): Promise<FileRow | 'differs' | 'unchecked'> {
-  let last = WINDOW;
+  // As many audits as current coverage adds up: its file page can open a version of any of them, and of no older one.
+  let last = CURRENT_WINDOW;
   let offset = 0;
-  let whole = audits <= WINDOW;
+  let whole = audits <= CURRENT_WINDOW;
   let partial = false;
   // The plain list holds only what some dimension decided on; a file read outside every assignment is listed under its signal alone.
   let outside = false;
-  // Ends on an aborted lookup too: getJson refuses the next request.
+  // Ends on an aborted lookup too: getCoverage refuses the next request.
   for (;;) {
-    const list = await getJson<CoverageFiles>(files(last, offset, outside ? 'outside_assignment' : undefined), { signal });
+    const list = await getCoverage<CoverageFiles>(files(last, offset, outside ? 'outside_assignment' : undefined), { signal });
     if (list.status === 'range-too-large') {
       const fit = list.tooLarge?.fit ?? 0;
       // Once: the newest audits that fit are the ones current coverage keeps. The older ones go unseen.
-      if (last !== WINDOW || fit < 1 || fit >= last) break;
+      if (last !== CURRENT_WINDOW || fit < 1 || fit >= last) break;
       [last, offset, whole] = [fit, 0, false];
       continue;
     }
@@ -60,7 +58,7 @@ async function otherVersion(path: string, digest: string, { files, summary, audi
       if (!whole) return 'unchecked';
       if (!partial) return 'differs';
       // `partial` is also an audit without evidence: it read files, in versions nobody knows. The files answer does not say which of the two it is.
-      const range = await getJson<CoverageSummary>(summary(last), { signal });
+      const range = await getCoverage<CoverageSummary>(summary(last), { signal });
       return isReadable(range.status) && !range.runs.missing.length ? 'differs' : 'unchecked';
     }
     if (!final) break;
