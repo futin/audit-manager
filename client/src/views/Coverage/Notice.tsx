@@ -57,7 +57,7 @@ export function RunNotice({ page, answer, report, onRetry }: RunNoticeProps) {
       <Notice title={`This ${page === 'plan' ? 'plan' : 'audit'} holds too much evidence to read at once.`} action={report}>
         {tooLarge &&
           (page === 'plan'
-            ? `The audit and the later plan it is compared with hold over ${count(tooLarge.limit)} evidence rows together.`
+            ? `The audit, together with any later plan it is compared with, holds over ${count(tooLarge.limit)} evidence rows.`
             : `It holds over ${count(tooLarge.limit)} evidence rows.`)}
       </Notice>
     );
