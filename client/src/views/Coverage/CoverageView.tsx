@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import type { CoverageCurrent, CurrentDimension, CurrentSignal, FileSort, PreviewSummary } from '../../../../shared/coverage';
 import type { RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
 import { ApiDown } from '../../components/ApiDown';
+import { LoadError } from '../../components/LoadError';
 import { RepoHeader } from '../../components/RepoHeader';
 import { isReadable, isUnavailable, useCoverage } from '../../hooks/useCoverage';
 import { useRowLoad } from '../../hooks/useRowLoad';
@@ -308,12 +309,7 @@ export function CoverageView({ rows, rowId, query, next = false, file, today = t
 
   if (row.state === 'folder-not-found') return page(<p className="cv-state muted">{bareRowText(row)}</p>);
   if (row.state === 'no-run-record') return page(noAudits);
-  if (runs && 'error' in runs)
-    return page(
-      <p className="cv-state" role="alert">
-        {runs.error instanceof ApiDownError ? 'The board API is not reachable.' : runs.error.message}
-      </p>
-    );
+  if (runs && 'error' in runs) return page(<LoadError error={runs.error} onRetry={runs.retry} />);
   if (!runs) return page(null);
   if (!enabled) return page(noAudits);
 
@@ -321,7 +317,8 @@ export function CoverageView({ rows, rowId, query, next = false, file, today = t
   const listError = file ? null : files.error;
   const busy = [summary.error, listError].find(isUnavailable);
   if (busy) return page(<Notice alert title={busy.message} onRetry={retry} />);
-  if ([summary.error, listError].some((e) => e instanceof ApiDownError)) return page(<ApiDown onRetry={retry} />);
+  const down = [summary.error, listError].find((e) => e instanceof ApiDownError);
+  if (down) return page(<ApiDown error={down} onRetry={retry} />);
   if (summary.error)
     return page(
       <p className="cv-state" role="alert">

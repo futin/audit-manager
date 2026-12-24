@@ -61,7 +61,7 @@ export function LineExplorer(props: LineExplorerProps) {
   );
   if (at.v === undefined) return <Notice title="No file is named in this address." action={backLink} />;
   if (isUnavailable(load.error)) return <Notice alert title={load.error.message} onRetry={load.retry} action={backLink} />;
-  if (load.error instanceof ApiDownError) return <ApiDown onRetry={load.retry} />;
+  if (load.error instanceof ApiDownError) return <ApiDown error={load.error} onRetry={load.retry} />;
   if (!file && load.error) return <Notice alert title={load.error.message} onRetry={load.retry} action={backLink} />;
   if (file && !isReadable(file.status))
     return <Notice title={<>This file could not be read (<code className="cv-code">{file.code ?? file.status}</code>).</>} onRetry={load.retry} action={backLink} />;
