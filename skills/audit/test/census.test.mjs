@@ -45,14 +45,14 @@ test("inventory.locByLang has ts and tsx keys, tsx has at least one line", () =>
 });
 
 test("inventory.biggestFiles is sorted descending by loc and capped at 20", () => {
-  const { dir } = makeTmpRepo();
-  const census = runCensus(dir);
-  const { biggestFiles } = census.inventory;
-  assert.ok(biggestFiles.length <= 20);
-  assert.ok(biggestFiles.length > 0);
-  for (let i = 1; i < biggestFiles.length; i++) {
-    assert.ok(biggestFiles[i - 1].loc >= biggestFiles[i].loc, `${biggestFiles[i - 1].path} (${biggestFiles[i - 1].loc}) before ${biggestFiles[i].path} (${biggestFiles[i].loc})`);
-  }
+  // 25 files longer than any the fixture has; the name order is the opposite of the size order.
+  const added = Array.from({ length: 25 }, (_, i) => ({ path: `server/long${String(i).padStart(2, "0")}.ts`, loc: 1000 + i }));
+  const { dir } = makeTmpRepo({
+    mutate: (d) => {
+      for (const f of added) fs.writeFileSync(path.join(d, f.path), "x\n".repeat(f.loc));
+    },
+  });
+  assert.deepEqual(runCensus(dir).inventory.biggestFiles, added.toReversed().slice(0, 20));
 });
 
 test("oversize files are excluded from content scans but still counted", () => {
@@ -212,6 +212,15 @@ test("boundary.crossImports finds both client->shared and server->shared hops", 
   assert.ok(crossImportCount >= 2);
 });
 
+test("boundary.crossImports lists at most 50 hops while crossImportCount counts them all", () => {
+  const { dir } = makeTmpRepo();
+  const before = runCensus(dir).boundary.crossImportCount;
+  for (let i = 0; i < 60; i++) fs.writeFileSync(path.join(dir, "client", `Gen${i}.ts`), 'import type { T } from "../shared/types";\n');
+  const { crossImports, crossImportCount } = runCensus(dir).boundary;
+  assert.equal(crossImports.length, 50);
+  assert.equal(crossImportCount, before + 60);
+});
+
 test("boundary.crossImports scans a .jsx file and follows a dotted specifier", () => {
   const { dir } = makeTmpRepo({
     mutate: (d) => {
@@ -261,6 +270,17 @@ test("db.dataFiles skips node_modules, .codegraph and .worktrees, reports walByt
     },
   });
   assert.deepEqual(runCensus(dir).db.dataFiles, [{ path: "local.sqlite3", bytes: 3, walBytes: 0 }]);
+});
+
+test("db.dataFiles lists the 20 largest files, largest first", () => {
+  // The name order is the opposite of the size order.
+  const added = Array.from({ length: 23 }, (_, i) => ({ path: `d${String(i).padStart(2, "0")}.db`, bytes: 10 + i, walBytes: 0 }));
+  const { dir } = makeTmpRepo({
+    mutate: (d) => {
+      for (const f of added) fs.writeFileSync(path.join(d, f.path), Buffer.alloc(f.bytes));
+    },
+  });
+  assert.deepEqual(runCensus(dir).db.dataFiles, added.toReversed().slice(0, 20));
 });
 
 test("db.dataFiles leaves out a data file that vanishes before its stat, keeps the others, and the db and runtime scopes survive", () => {

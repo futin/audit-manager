@@ -132,6 +132,17 @@ test("a failed, truncated, unpaired, malformed, unnumbered and empty-file call e
   assert.equal(issue(a, "read_unnumbered").count, 1);
 });
 
+test("a Read without a string file_path and a Bash call without a string command are unsupported, never ok, and each is an issue", (t) => {
+  const w = world(t);
+  const outcomes = (...calls) => {
+    const a = capture(w, jsonl(...calls));
+    assert.deepEqual([a.event_files, a.spans], [[], []]);
+    return [a.events.map((e) => e.outcome), issue(a, "tool_input_unsupported")?.count];
+  };
+  assert.deepEqual(outcomes(call("Read", {}), call("Read", { file_path: 7 })), [["unsupported", "unsupported"], 2]);
+  assert.deepEqual(outcomes(call("Bash", {}), call("Bash", { command: ["ls"] })), [["unsupported", "unsupported"], 2]);
+});
+
 test("grep and filtered output earn zero read coverage but stay attributable as search", (t) => {
   const w = world(t);
   const a = capture(w, jsonl(

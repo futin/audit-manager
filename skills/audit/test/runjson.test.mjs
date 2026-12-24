@@ -413,6 +413,18 @@ test("state: notes.json, a symlinked record, a schema 2 record and a record with
   assert.deepEqual(state.basis, [ok.runId, runId]);
 });
 
+test("state: a sibling record that is not valid JSON (truncated, or with conflict markers) is skipped, and the run is still written", () => {
+  const fx = docsRun();
+  const ok = sibling(fx, { day: "2026-11-20", dims: { tests: 70 }, commit: "1111111" });
+  const text = JSON.stringify(ok.run);
+  fs.writeFileSync(path.join(auditsOf(fx), "2026-11-21-audit.json"), text.slice(0, text.length / 2));
+  fs.writeFileSync(path.join(auditsOf(fx), "2026-11-22-audit.json"), `<<<<<<< HEAD\n${text}\n=======\n${text}\n>>>>>>> main\n`);
+  const r = runCli(fx);
+  assert.equal(r.status, 0, r.stderr);
+  const { state, runId } = readOut(fx);
+  assert.deepEqual(state.basis, [ok.runId, runId]);
+});
+
 test("state: skippedDims 'Not requested' is normalised, and every dimension in neither scope nor skippedDims is added as not requested", () => {
   const fx = docsRun({ skippedDims: { db: "Not requested" } });
   assert.equal(runCli(fx).status, 0);
@@ -624,6 +636,36 @@ test("Not covered preserves existing notes and names each deferred path after sc
   });
   assert.deepEqual(run.notCovered, ["existing", "tests deferred (read budget) — `a.ts`", "bugs deferred (read budget) — `a.ts`, `b.ts`"]);
   assert.ok(renderReport(run).includes("- bugs deferred (read budget) — `a.ts`, `b.ts`"));
+});
+
+test("Not covered keeps each deferred path in one code span: backticks widen the fence, line breaks are escaped, edge backticks and spaces are padded", () => {
+  const spans = {
+    "a`b.ts": "``a`b.ts``",
+    "a``b`c.ts": "```a``b`c.ts```",
+    "`edge.ts": "`` `edge.ts ``",
+    "edge.ts`": "`` edge.ts` ``",
+    " lead.ts": "`  lead.ts `",
+    "trail.ts ": "` trail.ts  `",
+    "n\nr\r.ts": "`n\\nr\\r.ts`",
+  };
+  const bugs = { mode: "full", reason: "requested", changed: [], dependents: [], sample: [], skipped: [], deferred: Object.keys(spans) };
+  const run = buildRun({
+    scope: { dims: { bugs }, versions: {}, date: "2026-12-17", runId: "20261217T090503-abc1234" }, stats: {}, routed: [], findings: [],
+    grades: {}, census: null, manifest: { repo: "/r", tier: "deep" }, extras: {}, cost: null,
+  });
+  assert.deepEqual(run.notCovered, [`bugs deferred (read budget) — ${Object.values(spans).join(", ")}`]);
+});
+
+test("a serial run is recorded as serial and its report says so; any other run's report does not", () => {
+  const tierLine = (run) => renderReport(run).split("\n").find((l) => l.startsWith("- **Tier:**"));
+  const plain = stateFixture();
+  assert.equal(runCli(plain).status, 0);
+  assert.equal(tierLine(readOut(plain)), "- **Tier:** deep");
+  const serial = stateFixture();
+  patch(serial, "manifest.json", (m) => ({ ...m, serial: true }));
+  assert.equal(runCli(serial).status, 0);
+  assert.equal(readOut(serial).serial, true);
+  assert.equal(tierLine(readOut(serial)), "- **Tier:** deep · serial");
 });
 
 test("evidenceId: a deep run carries $STATE/evidence-id.txt; a quick run and a state without the file carry none; runjson never creates it", () => {

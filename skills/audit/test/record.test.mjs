@@ -320,6 +320,24 @@ test("CLI: a bare-dim spans file beside a shard file lifts the shard limit, whic
   }
 });
 
+test("two auditors of one dimension reading halves of the same file are merged: spans joined, reads and errors summed, the file credited as read", () => {
+  // Each half alone is under the 50% a `read` entry needs.
+  const halves = [read(1, 30, 1, 1), read(31, 60, 2, 1)];
+  for (const [first, second] of [halves, halves.toReversed()]) {
+    const { dir, state, scope } = cliFixture();
+    scope.dims.bugs = dimOf({ sample: ["src/x.ts", "src/z.ts"], shards: [["src/x.ts"], ["src/z.ts"]] });
+    delete scope.dims.security;
+    fs.writeFileSync(path.join(state, "scope.json"), JSON.stringify(scope));
+    fs.rmSync(path.join(state, "spans"), { recursive: true });
+    fs.mkdirSync(path.join(state, "spans"));
+    fs.writeFileSync(path.join(state, "spans", "a1.json"), JSON.stringify({ agentId: "a1", dim: "bugs-1of2", files: { "src/x.ts": first } }));
+    fs.writeFileSync(path.join(state, "spans", "a2.json"), JSON.stringify({ agentId: "a2", dim: "bugs-2of2", files: { "src/x.ts": second } }));
+    const { spansByDim, entries } = computeRecord(dir, state);
+    assert.deepEqual(spansByDim.get("bugs").get("src/x.ts"), { spans: [...first.spans, ...second.spans], okReads: 3, errored: 2 });
+    assert.deepEqual(kinds(entries), { "src/x.ts#bugs": "read", "src/z.ts#bugs": "listed" });
+  }
+});
+
 test("CLI: an unknown flag → exit 2 with usage, writes nothing", () => {
   const { dir, state } = cliFixture();
   const r = runCli(dir, state, "--bogus=x");
