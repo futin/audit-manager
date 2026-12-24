@@ -266,6 +266,16 @@ test("Bash: a read whose stdout is redirected away covers nothing, and the targe
     "for f in src/a.ts; do cat $f; done > out",
     "{ echo x; cat src/a.ts; } > out",
     "while true; do\n cat src/a.ts\ndone > out",
+    "(echo hi; cat src/a.ts; echo bye) > /tmp/x",
+    "(\ncat src/a.ts\n) > /tmp/x",
+    "(echo $(date); cat src/a.ts; echo bye) &> out",
+    "(echo x; (echo hi; cat src/a.ts; echo bye)) > out",
+    "((echo x; cat src/a.ts; echo y) > out; echo z)",
+    "((echo x; cat src/a.ts; echo y) > out)",
+    "(echo x; cat src/a.ts > out)",
+    "(echo x; cat src/a.ts; echo y) | grep x > out",
+    "(echo x; cat src/a.ts; echo y) | grep x",
+    "{ echo x; cat src/a.ts; } | grep x",
   ]) {
     assert.deepEqual([...spansOf(jsonl(bash(command, { cwd: ROOT })), { "src/a.ts": 100 }).keys()], [], command);
   }
@@ -284,6 +294,15 @@ test("Bash: a read that still prints to the agent is credited whatever else is r
     "cd src > /dev/null && cat a.ts",
     "for f in src/a.ts; do cat $f; done 2>/dev/null",
     "{ echo x; } > out; cat src/a.ts",
+    "cat src/a.ts > /dev/stdout",
+    "cat src/a.ts >> /dev/stderr",
+    "cat src/a.ts &> /dev/fd/2",
+    "(echo x; cat src/a.ts; echo y > out)",
+    "(echo x; cat src/a.ts; echo y | grep y)",
+    "(echo x; cat src/a.ts; echo y) 2>/dev/null",
+    "(echo x; echo y) > out; cat src/a.ts",
+    "echo $(date) > out; cat src/a.ts",
+    "(# it's here\ncat src/a.ts\n)",
     "echo '>' && cat src/a.ts",
   ]) {
     const m = spansOf(jsonl(bash(command, { cwd: ROOT })), { "src/a.ts": 100 });

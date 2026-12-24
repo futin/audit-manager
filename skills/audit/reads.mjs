@@ -124,7 +124,7 @@ const REDIRECT = /&>>?|<<<|<<-?|<>|<&|<|>>|>\||>&|>/y;
 /**
  * Splits a shell command into segments of word tokens on unquoted `&&`, `;`, `||`, `&` and newlines; a segment with an unquoted `|` is marked piped, and
  * `first` counts the words of its first pipe stage. Comments, backslash-newlines and redirections with their targets are no words; `hidden` marks a segment
- * whose stdout a redirection, its own or that of the group around it, sent where the agent does not see it.
+ * whose stdout a redirection, its own or that of the group around it, sent where the agent does not see it, or whose group is piped.
  */
 function shellSegments(command) {
   const segments = [];
@@ -136,14 +136,17 @@ function shellSegments(command) {
   let hidden = false;
   let redirect = null; // the redirection whose target is the next word
   let shown = { 1: true, 2: true }; // file descriptor → whether the agent sees what is written to it (a tool result shows stdout and stderr)
+  const parens = []; // one entry per open `(`: the index of a subshell's first segment, or null for any other parenthesis
+  let subshell = null; // the subshell this segment has closed, whose redirection or pipe is still to come: { from, own, piped }
   const endWord = () => {
     if (word === null) return;
     if (!redirect) words.push(word);
-    else if (redirect.op.startsWith("&>")) shown = { 1: false, 2: false };
-    else if (redirect.op === ">&" && /^\d+$/.test(word)) shown[redirect.fd] = shown[word] ?? false;
-    else if (redirect.op.startsWith(">")) {
-      shown[redirect.fd] = false;
-      if (redirect.op === ">&" && redirect.fd === 1) shown[2] = false;
+    else if (/^&?>/.test(redirect.op)) {
+      // A target other than a descriptor counts as unseen, a `>(…)` included: what its command prints is unknown.
+      const [, fd] = word.match(redirect.op === ">&" ? /^(\d+)$/ : /^\/dev\/(?:fd\/)?(\d+|stdout|stderr)$/) ?? [];
+      const seen = shown[{ stdout: 1, stderr: 2 }[fd] ?? fd] ?? false;
+      if (redirect.op.startsWith("&>") || (redirect.op === ">&" && redirect.fd === 1 && !fd)) shown = { 1: seen, 2: seen };
+      else shown[redirect.fd] = seen;
     }
     redirect = null;
     word = null;
@@ -154,8 +157,15 @@ function shellSegments(command) {
     redirect = null;
     shown = { 1: true, 2: true };
   };
+  const endSubshell = () => {
+    if (!subshell) return;
+    hideInner(segments.slice(subshell.from), { hidden, piped: subshell.piped });
+    hidden ||= subshell.own;
+    subshell = null;
+  };
   const endSegment = () => {
     endStage();
+    endSubshell();
     if (words.length) segments.push({ words, piped, hidden, first: piped ? firstStage : words.length });
     words = [];
     piped = false;
@@ -182,7 +192,8 @@ function shellSegments(command) {
       word = (word ?? "") + command[++i];
       continue;
     }
-    if (ch === "#" && word === null) {
+    const atStart = word === null || /^\(+$/.test(word);
+    if (ch === "#" && atStart) {
       while (i + 1 < command.length && command[i + 1] !== "\n") i++;
       continue;
     }
@@ -194,6 +205,7 @@ function shellSegments(command) {
         endWord();
         redirect ??= { op: "<", fd: 0 };
         word = `${op}(`;
+        parens.push(null);
         i++;
         continue;
       }
@@ -205,6 +217,18 @@ function shellSegments(command) {
       redirect = { op, fd };
       i += op.length - 1;
       continue;
+    }
+    if (ch === "(") parens.push(atStart ? segments.length : null);
+    else if (ch === ")") {
+      const from = parens.pop() ?? null;
+      if (from !== null) {
+        word = (word ?? "") + ch;
+        endStage();
+        endSubshell();
+        subshell = { from, own: hidden, piped: false };
+        hidden = false;
+        continue;
+      }
     }
     if (ch === ";" || ch === "\n" || ch === "&") {
       endSegment();
@@ -220,6 +244,7 @@ function shellSegments(command) {
       if (command[i + 1] === "&") i++;
       if (!piped) firstStage = words.length;
       piped = true;
+      if (subshell) subshell.piped = true;
       continue;
     }
     if (ch === " " || ch === "\t") {
@@ -236,14 +261,19 @@ function shellSegments(command) {
 /** The word that closes each shell group, by the word that opens it. */
 const GROUP_CLOSER = { for: "done", while: "done", until: "done", select: "done", "{": "}", if: "fi", case: "esac" };
 
-/** Marks every segment of a group (`for … done`, `{ …; }`) hidden when the group's closing word carries the redirection: `done > out`. */
+/** Marks a group's segments hidden when the redirection or the pipe after the group takes their output. One with a pipe of its own is credited nothing anyway. */
+function hideInner(inner, { hidden, piped }) {
+  for (const seg of inner) if (hidden || (piped && !seg.piped)) seg.hidden = true;
+}
+
+/** Hides the segments of every group closed by a word (`for … done`, `{ …; }`) that is redirected or piped: `done > out`. Subshells are the tokenizer's. */
 function hideGroups(segments) {
   const open = [];
   segments.forEach((seg, i) => {
     const at = open.findLastIndex((g) => g.closer === seg.words[0]);
     if (at !== -1) {
       const [group] = open.splice(at);
-      if (seg.hidden) for (const inner of segments.slice(group.from, i)) inner.hidden = true;
+      hideInner(segments.slice(group.from, i), seg);
       return;
     }
     for (const w of seg.words) {
