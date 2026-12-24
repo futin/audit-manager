@@ -17,7 +17,8 @@ const fx = (name) => fs.readFileSync(path.join(HERE, "fixture-legacy", name), "u
 const freshHome = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "legacy-home-")));
 
 function run(args, home = freshHome(), env = {}) {
-  const r = spawnSync(process.execPath, [SCRIPT, ...args], { env: cliEnv({ AM_HOME: home, ...env }), encoding: "utf8" });
+  // The timeout turns a chain walk that never ends into a failed exit code; a normal run takes well under a second.
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { env: cliEnv({ AM_HOME: home, ...env }), encoding: "utf8", timeout: 60_000 });
   return { code: r.status, stdout: r.stdout, stderr: r.stderr, home };
 }
 
@@ -339,6 +340,35 @@ test("a scoped prior's own prior is followed: both scoped records are written an
   }
 });
 
+test("two scoped reports naming each other as prior end the walk: each is converted once, the older one with no prior", () => {
+  const early = "pkg/audits/2026-08-01-audit.md";
+  const repo = makeLegacyRepo({
+    [early]: report("2026-08-01", { prior: SCOPED, minor: ["pkg/x.ts:10"] }),
+    [SCOPED]: report("2026-09-03", { prior: early, stillOpen: ["pkg/x.ts:11"] }),
+    "audits/2026-10-01-audit.md": report("2026-10-01", { prior: SCOPED_LINK, stillOpen: ["pkg/x.ts:12"] }),
+  });
+  const r = run(["--repo", repo, "--write"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual([...r.stdout.matchAll(/→ (\w+) (\S+)/g)].map((m) => m.slice(1)), [
+    ["wrote", "pkg/audits/2026-08-01-audit.json"], ["wrote", "pkg/audits/2026-09-03-audit.json"], ["wrote", "audits/2026-10-01-audit.json"],
+  ]);
+  assert.equal(readJson(at(repo, "pkg/audits/2026-08-01-audit.json")).priorReport, null);
+});
+
+test("a scoped report whose prior is back in <repo>/audits/ starts the chain: a root report is never converted as a scoped one", () => {
+  const repo = makeLegacyRepo({
+    [SCOPED]: report("2026-09-03", { prior: "audits/2026-10-08-audit.md", minor: ["pkg/x.ts:10"] }),
+    "audits/2026-10-01-audit.md": report("2026-10-01", { prior: SCOPED_LINK, stillOpen: ["pkg/x.ts:10"] }),
+    "audits/2026-10-08-audit.md": report("2026-10-08", { prior: "audits/2026-10-01-audit.md", stillOpen: ["pkg/x.ts:10"] }),
+  });
+  const r = run(["--repo", repo, "--write"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual([...r.stdout.matchAll(/→ (\w+) (\S+)/g)].map((m) => m.slice(1)), [
+    ["wrote", "pkg/audits/2026-09-03-audit.json"], ["wrote", "audits/2026-10-01-audit.json"], ["wrote", "audits/2026-10-08-audit.json"],
+  ]);
+  assert.equal(readJson(at(repo, "pkg/audits/2026-09-03-audit.json")).priorReport, null);
+});
+
 test("a scoped prior whose .json exists is skipped, loaded as the predecessor, and left byte-identical", () => {
   const json = SCOPED.replace(/\.md$/, ".json");
   const repo = makeLegacyRepo({
@@ -424,6 +454,20 @@ test("an unreadable existing .json predecessor fails its successor and stops the
   assert.equal(fs.readFileSync(at(repo, "audits/2026-10-01-audit.json"), "utf8"), "{");
   assert.equal(fs.existsSync(at(repo, "audits/2026-10-08-audit.json")), false);
   assert.equal(fs.existsSync(at(repo, "audits/2026-10-15-audit.json")), false);
+});
+
+test("an existing .json that parses but is not a run record fails its successor by name and stops the chain, exit 1", () => {
+  for (const body of ["{}", "null", '{"findings":{}}']) {
+    const repo = makeLegacyRepo({
+      "audits/2026-10-01-audit.md": report("2026-10-01", { minor: ["x.ts:1"] }),
+      "audits/2026-10-01-audit.json": body,
+      "audits/2026-10-08-audit.md": report("2026-10-08"),
+    });
+    const r = run(["--repo", repo, "--write"]);
+    assert.equal(r.code, 1, body);
+    assert.ok(r.stderr.includes(`its predecessor ${at(repo, "audits/2026-10-01-audit.json")} could not be read — not a run record`), `${body}: ${r.stderr}`);
+    assert.equal(fs.existsSync(at(repo, "audits/2026-10-08-audit.json")), false, body);
+  }
 });
 
 test("usage errors exit 2: no --repo, an unknown flag", () => {

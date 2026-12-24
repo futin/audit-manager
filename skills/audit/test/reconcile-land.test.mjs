@@ -511,6 +511,22 @@ test("CLI: a missing flag → exit 2 with the usage line; an unknown ref → exi
   assert.equal(bad.stderr, "unknown git ref no-such-ref\n");
 });
 
+test("CLI: a --record that is not audits/<name>.json → exit 2 with the usage line, nothing written, even when the landing ref holds that path", () => {
+  const nested = "audits/sub/2026-12-09-audit-2.json";
+  const outside = "src/2026-12-09-audit-2.json";
+  const { dir } = scenario({
+    defaultFiles: (base) => ({ [NAME_A]: json(mkRun(ID_D, "docs", { commit: base })) }),
+    landingFiles: (base) => Object.fromEntries([nested, outside].map((rel) => [rel, json(mkRun(ID_L, "tests", { commit: base, rel }))])),
+  });
+  const before = status(dir);
+  for (const rec of [nested, outside, `./${NAME_B}`, path.join(dir, NAME_B), mdOf(NAME_B), "audits/.json/../../x.json"]) {
+    const r = cli(dir, flags(dir, rec));
+    assert.equal(r.status, 2, `${rec}: ${r.stderr}`);
+    assert.match(r.stderr, /^usage: reconcile-land\.mjs /, rec);
+    assert.equal(status(dir), before, rec);
+  }
+});
+
 test("reconcileLand: a record path that is not on the landing ref → Refusal \"<rel> is not on <ref>\"", () => {
   const { dir } = scenario({
     defaultFiles: (base) => ({ [NAME_A]: json(mkRun(ID_D, "docs", { commit: base })) }),
@@ -554,6 +570,21 @@ for (const link of ["audits/coverage.json", mdOf(NAME_B)]) {
     assert.equal(fs.readFileSync(target, "utf8"), "outside\n");
   });
 }
+
+test("reconcileLand: another record in audits/ that is a symlink is not folded in, though what it points at is a valid record", () => {
+  const { dir } = scenario({
+    defaultFiles: (base) => ({ [NAME_A]: json(mkRun(ID_D, "docs", { commit: base })) }),
+    landingFiles: (base) => ({ [NAME_B]: json(mkRun(ID_L, "tests", { commit: base, rel: NAME_B })) }),
+  });
+  const linked = "audits/2026-12-08-audit.json";
+  const target = path.join(fs.mkdtempSync(path.join(path.dirname(dir), "link-target-")), "outside.json");
+  fs.writeFileSync(target, json(mkRun("20261208T100000-ccccccc", "bugs", { rel: linked })));
+  fs.symlinkSync(target, path.join(dir, linked));
+  reconcileLand({ repo: dir, recordRel: NAME_B, defaultRef: "main", landingRef: "landing" });
+  const { state } = readJson(dir, NAME_B);
+  assert.deepEqual(state.basis, [ID_D, ID_L]);
+  assert.deepEqual(Object.keys(state.dims).sort(), ["docs", "tests"]);
+});
 
 test("CLI: a symlinked audits/ file in the write set → exit 1, one stderr line, nothing written", () => {
   const { dir, snapshot } = linkedScenario(mdOf(NAME_B));

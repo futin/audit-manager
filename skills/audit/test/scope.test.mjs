@@ -124,6 +124,25 @@ test("census unavailable and quick tier shapes", () => {
   assert.ok(!("inScope" in sec.dims.security));
 });
 
+test("each census error makes exactly its own dimensions unavailable: full, no ledger credit, no shards", () => {
+  const { dir, head } = makeRepo(BASE);
+  const census = runCensus(dir);
+  const run = makeRunId(NOW, head);
+  // Everything is covered, so a dimension that lost its row would come out as an ordinary delta.
+  const ledger = ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, cover(dir, Object.keys(BASE), AUDITED, { run }));
+  const rows = {
+    walk: DIMENSIONS, inventory: DIMENSIONS, boundary: ["fe-be"], db: ["db", "runtime"], meta: ["runtime"], tests: ["tests"], docs: ["docs"],
+    security: ["security"], deadCode: [],
+  };
+  for (const [key, expected] of Object.entries(rows)) {
+    const { dims } = scopeOf(dir, ledger, { census: { ...census, errors: { [key]: "boom" } } });
+    const off = DIMENSIONS.filter((dim) => dims[dim].reason === `census unavailable for ${dim}`);
+    assert.deepEqual(off, DIMENSIONS.filter((dim) => expected.includes(dim)), key);
+    for (const dim of off) assert.deepEqual([dims[dim].mode, dims[dim].ledger, dims[dim].shards], ["full", false, null], `${key}: ${dim}`);
+    for (const dim of AUDITED.filter((d) => !off.includes(d))) assert.equal(dims[dim].mode, "delta", `${key}: ${dim}`);
+  }
+});
+
 test("an unstaged deletion is in no dimension's buckets or shards and not in versions", () => {
   const { dir, head } = makeRepo(BASE);
   const run = makeRunId(NOW, head);
@@ -169,6 +188,21 @@ test("dependents: importer, paired test, doc naming the file — cross-dimension
   assert.deepEqual(s.dims.docs.dependents, ["docs/x.md"]);
   assert.ok(s.dims.tests.dependents.includes("src/a.test.ts"));
   assert.ok(!s.dims.bugs.dependents.includes("src/d.ts"));
+});
+
+test("dependents: an uncommitted edit to a tracked file, staged or not, and an untracked file each make a dependent", () => {
+  const files = { ...BASE, "src/c.ts": 'import { d } from "./d";\n', "src/w.ts": 'import { late } from "./late";\n' };
+  const { dir, head } = makeRepo(files);
+  const run = makeRunId(NOW, head);
+  const entries = cover(dir, Object.keys(files), ["bugs"], { run });
+  write(dir, { "src/a.ts": "export const a = 2;\n", "src/d.ts": "export const d = 5;\n", "src/late.ts": "export const late = 1;\n" });
+  git(dir, "add", "src/d.ts");
+  const s = scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries), { dims: ["bugs"] });
+  assert.equal(s.commit, head, "nothing was committed");
+  assert.deepEqual(s.dims.bugs.changed, ["src/a.ts", "src/d.ts"]);
+  // The census lists tracked files only, so late.ts itself is in no bucket; the file that imports it still is.
+  assert.deepEqual(s.dims.bugs.unread, []);
+  assert.deepEqual(s.dims.bugs.dependents, ["src/b.ts", "src/c.ts", "src/w.ts"]);
 });
 
 test("dependents: an importer that names a dotted file without its extension", () => {
@@ -296,9 +330,12 @@ test("sample: the crossing file is included (10 × 100 lines → 2)", () => {
 });
 
 test("sample: lines, not bytes or file count", () => {
-  const spec = [["x.ts", 300, "2026-10-01"], ["a.ts", 10], ["b.ts", 10], ["c.ts", 10]];
+  // Oldest first: a, b, x, c. 15% of the 330 lines is 49.5, so x is the crossing file. By file count (15% of 4) or by bytes (x's lines are short, so
+  // 15% of the bytes is under a's 2,010) the sample would stop at a.
+  const spec = [["a.ts", 10, "2026-10-01"], ["b.ts", 10, "2026-10-02"], ["x.ts", 300, "2026-10-03"], ["c.ts", 10]];
   const d = sampleRepo(spec);
-  assert.deepEqual(d.sample, ["x.ts"]);
+  assert.deepEqual(d.sample, ["a.ts", "b.ts", "x.ts"]);
+  assert.deepEqual(d.skipped, ["c.ts"]);
   assert.equal(d.sampleOldest, "2026-10-01");
 });
 

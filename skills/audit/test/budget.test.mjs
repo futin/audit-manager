@@ -41,6 +41,14 @@ for (const [waiting, deps, backfill] of [[5, 5, 3], [1, 7, 1]]) {
   });
 }
 
+test("backfill picks every unread file before any stale one", () => {
+  const input = fixture({ unread: repeat(5, 4000), stale: repeat(8, 4000) });
+  const result = pickReadSet(input);
+  assert.deepEqual(result.unread, input.unread);
+  assert.deepEqual(result.stale, input.stale.slice(0, 4));
+  assert.deepEqual(result.deferred, input.stale.slice(4));
+});
+
 for (const [name, sizes, count] of [
   ["no reserve without backfill", repeat(20, 2000), 18],
   ["exact ceiling", repeat(9, 4000), 9],
