@@ -1,4 +1,6 @@
-import { ApiDownError, ApiError, LAUNCH_TIMEOUT_MS, REQUEST_TIMEOUT_MS, dismissLive, getJson, isAbort, postLaunch, sendJson } from '../../client/src/lib/api';
+import {
+  ApiDownError, ApiError, COVERAGE_TIMEOUT_MS, LAUNCH_TIMEOUT_MS, REQUEST_TIMEOUT_MS, dismissLive, getCoverage, getJson, getSource, isAbort, postLaunch, sendJson
+} from '../../client/src/lib/api';
 import { SETTINGS_SOURCE_HEADER } from '../../shared/settings';
 
 type Reply = { status: number; body: string };
@@ -166,6 +168,22 @@ describe('api client timeout and cancellation', () => {
     const err = await p;
     expect(err).toBeInstanceOf(ApiDownError);
     expect((err as Error).message).toBe('The board API did not answer in 30 s.');
+  });
+
+  it.each([
+    ['a coverage read', () => getCoverage('/api/rows/cad/coverage/current')],
+    ['a file’s source', () => getSource('/api/rows/cad/coverage/current/file/source')]
+  ])('%s is still pending at 15 s and rejects with ApiDownError naming 30 s at COVERAGE_TIMEOUT_MS', async (_, request) => {
+    expect(COVERAGE_TIMEOUT_MS).toBe(30_000);
+    stall();
+    let settled: unknown = 'pending';
+    const p: Promise<unknown> = request().catch((e) => e);
+    void p.then((v) => (settled = v));
+    await jest.advanceTimersByTimeAsync(COVERAGE_TIMEOUT_MS - 1);
+    expect(settled).toBe('pending');
+    await jest.advanceTimersByTimeAsync(1);
+    expect(settled).toBeInstanceOf(ApiDownError);
+    expect((settled as Error).message).toBe('The board API did not answer in 30 s.');
   });
 
   it('a body that stalls after the headers also times out', async () => {

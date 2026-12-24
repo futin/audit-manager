@@ -140,15 +140,23 @@ describe('GET …/files', () => {
 });
 
 describe('GET …/file', () => {
-  it('returns the bands, the readers, the events and the ledger history', async () => {
+  it('returns the bands, the readers, the events and the commit', async () => {
     stageRun(1, previewed(uuid(1), runId(1)));
     await boot();
     expect(await file(1, key(1, 1))).toMatchObject({
-      status: 'ok', fileKey: key(1, 1), path: 'src/a.js', version: '1'.repeat(64), lines: 10,
+      status: 'ok', fileKey: key(1, 1), path: 'src/a.js', commit: COMMIT, version: '1'.repeat(64), lines: 10,
       bands: [{ lo: 1, hi: 10, occurrences: 1, runs: 1, readers: [{ reader: 'bugs · 1', occurrences: 1 }] }],
-      events: { total: 1, items: [{ toolKind: 'Read', timestamp: '2026-12-01T09:31:00.000Z', reason: 'first_review' }] },
-      history: { total: 1, items: [{ runId: runId(1), dim: 'bugs', bucket: 'unread', ledgerLines: 10, expectedDisposition: 'read' }] }
+      events: { total: 1, items: [{ toolKind: 'Read', timestamp: '2026-12-01T09:31:00.000Z', reason: 'first_review' }] }
     });
+  });
+
+  it('names the commit of the audit the version key names, not of the anchor', async () => {
+    makeRepo(home, 'repo', [{ file: '2026-12-01-audit.json', run: deep(1, { commit: 'def456' }) }]);
+    stageRun(1, batch(uuid(1), runId(1), { commit_sha: 'def456' }));
+    stageRun(2);
+    await boot();
+    expect((await file(2, key(1, 1), '&last=2')).commit).toBe('def456');
+    expect((await file(2, key(2, 1), '&last=2')).commit).toBe(COMMIT);
   });
 
   it('reads only the one file across the selection', async () => {

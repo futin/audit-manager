@@ -61,12 +61,12 @@ export function isRemoteWrite(method: string | undefined, headers: IncomingHttpH
 
 /**
  * Express middleware: over the tailnet the board is read-only. A write `isRemoteWrite` flags gets 403 and never reaches a route or the body parser; every
- * read, and every write made on this machine, passes.
+ * read, and every write made on this machine, passes. The body is JSON, like every refusal of the API: the board shows its `message`.
  */
 export function tailnetWriteGuard(req: Request, res: Response, next: NextFunction): void {
   if (!isRemoteWrite(req.method, req.headers)) {
     next();
     return;
   }
-  res.status(403).type('text/plain').send('Blocked request: board changes are local-only');
+  res.status(403).json({ message: 'The board is read-only over the tailnet. Make changes on the machine it runs on.' });
 }

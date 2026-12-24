@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { CoverageRange, LoopOption, PackageState, RangeTooLarge } from '../../../shared/coverage';
+import { type CoverageRange, CURRENT_WINDOW, type LoopOption, type PackageState, type RangeTooLarge } from '../../../shared/coverage';
 import type { LoopRec } from '../../../shared/run-box';
 import type { Sql } from '../db/sql';
 import { type EvidenceSchemaModule, loadSkill, type Skill } from '../skill/skill';
@@ -28,7 +28,8 @@ export type LocalLoop = { id: string; loop: LoopRec };
 /** `report` is null for a round no visible report matches; `file` is then the report name loop.json gave for it, if it gave one. */
 export type LoopRound = { n: number; report: ReportRef | null; file: string | null };
 
-const STATEMENT_TIMEOUT_MS = 5_000;
+/** How long one statement of a coverage read may run. */
+export const STATEMENT_TIMEOUT_MS = 5_000;
 const MAX_PACKAGE_FILE_BYTES = 64 * 1024;
 const CODE = /^[a-z][a-z0-9-]{0,63}$/;
 
@@ -87,15 +88,34 @@ export function resolveLoops(
   );
 }
 
-/** A slot of a selection: a report, or a loop round nothing visible matches. `round` is null outside a loop. */
-type Slot = { report: ReportRef | null; round: number | null; file: string | null };
+/** The distinct audits of `reports`, oldest first: each the reports that share its evidence, placed where the first of them is. */
+function auditsOf(reports: ReportRef[]): ReportRef[][] {
+  const audits = new Map<string, ReportRef[]>();
+  for (const report of reports) {
+    const key = report.evidenceId ?? `run ${report.runId}`;
+    const found = audits.get(key);
+    if (found) found.push(report);
+    else audits.set(key, [report]);
+  }
+  return [...audits.values()];
+}
 
-/** The last N deep reports through the anchor, or the loop's rounds through it; null when the loop does not hold the anchor. */
+/** Of the reports sharing one evidence id, the one it was stored for stands for the audit. */
+const standingFor = (stored: StoredRun[], same: ReportRef[]): ReportRef | null => same.find((r) => joined(stored, r)) ?? same[0] ?? null;
+
+/**
+ * A slot of a selection: the reports of one audit, of which `standingFor` picks one, or none for a loop round nothing visible matches. `round` is null
+ * outside a loop.
+ */
+type Slot = { reports: ReportRef[]; round: number | null; file: string | null };
+
+/** The last N distinct deep audits through the anchor, or the loop's rounds through it; null when the loop does not hold the anchor. */
 function selectSlots(context: CoverageContext, range: CoverageRange, loops: Map<string, LoopRound[]>): Slot[] | null {
   const anchor = context.reports.findIndex((r) => r.runId === context.runId);
   if (range.loop === undefined) {
-    const upTo = context.reports.slice(0, anchor + 1).filter((r, i) => r.deep || i === anchor);
-    return upTo.slice(-(range.last ?? 1)).map((report) => ({ report, round: null, file: null }));
+    const own = context.reports[anchor];
+    const older = context.reports.slice(0, anchor).filter((r) => r.deep && (own.evidenceId === null || r.evidenceId !== own.evidenceId));
+    return [...auditsOf(older), [own]].slice(-(range.last ?? 1)).map((reports) => ({ reports, round: null, file: null }));
   }
   const rounds = loops.get(range.loop) ?? [];
   const at = rounds.findIndex((r) => r.report?.runId === context.runId);
@@ -108,7 +128,7 @@ function selectSlots(context: CoverageContext, range: CoverageRange, loops: Map<
       const key = r.report?.runId ?? r.n;
       return !seen.has(key) && seen.add(key);
     })
-    .map((r) => ({ report: r.report, round: r.n, file: r.file }));
+    .map((r) => ({ reports: r.report ? [r.report] : [], round: r.n, file: r.file }));
 }
 
 /** What the database holds of a stored run, against which an older rejection is history. */
@@ -247,10 +267,11 @@ export async function readFacts(
     const ids = context.reports.flatMap((r) => (r.evidenceId ? [r.evidenceId] : []));
     const links = await loopLinks(t, contract, ids, local.map((l) => l.id));
     const loops = resolveLoops(context.reports, local, links, parseReportName);
-    const slots = selectSlots(context, range, loops);
-    if (!slots) return null;
-    const wanted = slots.flatMap((s) => (s.report?.evidenceId ? [s.report.evidenceId] : []));
+    const selected = selectSlots(context, range, loops);
+    if (!selected) return null;
+    const wanted = selected.flatMap(({ reports: [r] }) => (r?.evidenceId ? [r.evidenceId] : []));
     const stored = await storedRuns(t, contract, wanted, projectKeyOf(context.repo, context.scope), context.scope);
+    const slots = selected.map(({ reports, round, file }) => ({ report: standingFor(stored, reports), round, file }));
     const matched = slots.map(({ report }) => (report ? joined(stored, report) : undefined));
     // Before the load, in the same snapshot: what is counted is what would be read.
     const tooLarge = cap ? await overLimit(t, contract, matched, cap) : null;
@@ -286,24 +307,11 @@ export async function readFacts(
   return { runs, loops: options, verificationCommand: verification(anchor), held, refused };
 }
 
-/** The deep audits current coverage adds up: this many of the newest, reused evidence counted once. */
-const WINDOW = 10;
-
 /** A row's reports with no anchor among them. */
 export type WindowContext = Omit<CoverageContext, 'runId'>;
 
-/** The distinct audits of the window, oldest first, each with the reports that share its evidence, placed where the first of them is. */
-function windowOf(reports: ReportRef[]): ReportRef[][] {
-  const audits = new Map<string, ReportRef[]>();
-  for (const report of reports) {
-    if (!report.deep) continue;
-    const key = report.evidenceId ?? `run ${report.runId}`;
-    const found = audits.get(key);
-    if (found) found.push(report);
-    else audits.set(key, [report]);
-  }
-  return [...audits.values()].slice(-WINDOW);
-}
+/** The distinct deep audits current coverage adds up. */
+const windowOf = (reports: ReportRef[]): ReportRef[][] => auditsOf(reports.filter((r) => r.deep)).slice(-CURRENT_WINDOW);
 
 /**
  * The window's audits and their evidence, in one snapshot. Past the row limit the newest audits that fit are read and the older ones are left out of the
@@ -317,9 +325,8 @@ export async function readWindow(
   const read = await snapshot(sql, async (t) => {
     const ids = audits.flatMap(([r]) => (r.evidenceId ? [r.evidenceId] : []));
     const stored = await storedRuns(t, contract, ids, projectKeyOf(context.repo, context.scope), context.scope);
-    // Of the reports sharing one evidence id, the one it was stored for stands for the audit.
     const matched = audits.map((same): { report: ReportRef; run?: StoredRun } => {
-      const report = same.find((r) => joined(stored, r)) ?? same[0];
+      const report = standingFor(stored, same)!;
       return { report, run: joined(stored, report) };
     });
     const tooLarge = cap ? await overLimit(t, contract, matched.map((m) => m.run), cap) : null;

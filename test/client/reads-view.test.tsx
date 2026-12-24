@@ -500,6 +500,17 @@ describe('the other states of one audit’s page', () => {
     expect(text(await region('Files'))).toContain('200 of 530');
   });
 
+  it('a further page has the 30 s of a coverage read', async () => {
+    const api = open('reads-files-paged');
+    await loadedRows();
+    const timers = jest.spyOn(globalThis, 'setTimeout');
+    click(screen.getByRole('button', { name: 'Show 100 more' }));
+    await waitFor(async () => expect(await fileRows()).toHaveLength(200));
+    expect(api.asked('files')).toEqual({ offset: '100' });
+    expect(timers.mock.calls.map(([, delay]) => delay).filter((delay) => delay === 30_000 || delay === 15_000)).toEqual([30_000]);
+    timers.mockRestore();
+  });
+
   it('with 30 left reads “Show 30 more”, and it goes when the list is complete', async () => {
     const pages = loadFrame('reads-files-paged').responses.files!;
     const first: CoverageFiles = { ...pages[0], total: 130 };
@@ -732,11 +743,6 @@ const changed = (id: string, change: (s: CoverageSummary) => void): CoverageSumm
 };
 /** Answers every summary request of the run with `body`. */
 const summaries = (body: CoverageSummary) => (url: string) => (url.split('?')[0].endsWith(RUN) && url.includes('/coverage/') ? ok(body) : undefined);
-/** The bugs shard 1 gets a verification agent beside its retry. */
-const withSkeptic = (s: CoverageSummary) => {
-  const shard = s.dimensions.find((d) => d.dim === 'bugs')!.shards[0];
-  shard.otherAttempts.push({ ...shard.otherAttempts[0], agentId: 'a-check-7', role: 'skeptic', accepted: false });
-};
 const tips = (cell: HTMLElement) => [...cell.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent);
 const openShard = async (dim: string, name: RegExp) => {
   const el = await card(dim);
@@ -771,7 +777,6 @@ describe('what each number counts', () => {
 
   it('with retries and verification counted, nothing says they are not', async () => {
     const all = changed('reads-complete', (s) => {
-      withSkeptic(s);
       s.excluded = { retryAgents: 0, skepticAgents: 0, inferredFragments: 0 };
       s.usage = { ...s.allAttemptUsage };
     });
@@ -784,14 +789,13 @@ describe('what each number counts', () => {
       'From the messages of the accepted auditors, their retries and the verification agents, once per agent. Not a price, and not split by file.'
     );
     expect(await summaryText()).toContain('28 agents');
-    expect(await openShard('bugs', /^1 · retry$/)).toContain('1 retry · 1 verification agentother attempts, counted');
+    expect(await openShard('bugs', /^1 · retry$/)).toContain('1 retryother attempts, counted');
     expect((await optionLabels()).filter((l) => l!.includes('not counted'))).toEqual([]);
     expect(document.body.textContent).not.toMatch(/not counted|used .* more/);
   });
 
   it('with retries alone, only verification is still out', async () => {
     const some = changed('reads-complete', (s) => {
-      withSkeptic(s);
       s.excluded = { retryAgents: 0, skepticAgents: 11, inferredFragments: 18 };
     });
     open('reads-complete', { query: 'attempts=1', answer: summaries(some) });
@@ -799,14 +803,13 @@ describe('what each number counts', () => {
     expect(await summaryText()).toContain('Counts retries. Leaves out 11 verification agents. The list below is sorted to match.');
     click(await metric('Tokens'));
     expect(await summaryText()).toContain('From the messages of the accepted auditors and their retries, once per agent. Verification used 708K more.');
-    expect(await openShard('bugs', /^1 · retry$/)).toContain('1 retry · 1 verification agentother attempts, verification not counted');
-    expect(await optionLabels()).toContain('bugs · shard 1 · verification agent, not counted');
+    expect(await openShard('bugs', /^1 · retry$/)).toContain('1 retryother attempts, counted');
+    expect(await optionLabels()).toContain('verification agent 7, not counted');
     expect((await optionLabels()).filter((l) => l!.startsWith('bugs · shard 1 · attempt') && l!.includes('not counted'))).toEqual([]);
   });
 
   it('with verification alone, only retries are still out', async () => {
     const some = changed('reads-complete', (s) => {
-      withSkeptic(s);
       s.excluded = { retryAgents: 3, skepticAgents: 0, inferredFragments: 18 };
     });
     open('reads-complete', { query: 'verification=1', answer: summaries(some) });
@@ -814,8 +817,30 @@ describe('what each number counts', () => {
     expect(await summaryText()).toContain('Counts verification agents. Leaves out 3 retries. The list below is sorted to match.');
     click(await metric('Tokens'));
     expect(await summaryText()).toContain('From the messages of the accepted auditors and the verification agents, once per agent. Retries used 708K more.');
-    expect(await openShard('bugs', /^1 · retry$/)).toContain('1 retry · 1 verification agentother attempts, retries not counted');
-    expect(await optionLabels()).toContain('bugs · shard 1 · verification agent');
+    expect(await openShard('bugs', /^1 · retry$/)).toContain('1 retryother attempts, not counted');
+    expect((await optionLabels()).filter((l) => l!.startsWith('verification agent')))
+      .toEqual(Array.from({ length: 11 }, (_, i) => `verification agent ${i + 1}`));
+  });
+
+  it.each([
+    ['', 'Leaves out 3 retries. Verification agents belong to no dimension.',
+      'From the messages of the accepted auditors, once per agent. Retries used 708K more. Verification agents belong to no dimension. Not a price'],
+    ['&verification=1', 'Leaves out 3 retries. Verification agents belong to no dimension.',
+      'From the messages of the accepted auditors, once per agent. Retries used 708K more. Verification agents belong to no dimension. Not a price'],
+    ['&attempts=1', 'Counts retries. Verification agents belong to no dimension.',
+      'From the messages of the accepted auditors and their retries, once per agent. Verification agents belong to no dimension. Not a price'],
+    ['&attempts=1&verification=1', 'Counts retries. Verification agents belong to no dimension.',
+      'From the messages of the accepted auditors and their retries, once per agent. Verification agents belong to no dimension. Not a price']
+  ])('under a dimension, verification agents are neither counted nor left out (dim=security%s)', async (toggles, repeats, tokens) => {
+    const scoped = changed('reads-complete', (s) => {
+      s.excluded = { retryAgents: toggles.includes('attempts') ? 0 : 3, skepticAgents: 0, inferredFragments: 18 };
+    });
+    open('reads-complete', { query: `dim=security${toggles}`, answer: summaries(scoped) });
+    await loadedRows();
+    expect(await summaryText()).toContain(`had already seen. ${repeats} The list below`);
+    click(await metric('Tokens'));
+    expect(await summaryText()).toContain(tokens);
+    expect(await summaryText()).toMatch(/14 auditors/);
   });
 });
 
@@ -833,11 +858,26 @@ describe('picking an attempt the toggles leave out', () => {
   });
 
   it('turns “+ verification” on for a verification agent', async () => {
-    const api = open('reads-complete', { answer: summaries(changed('reads-complete', withSkeptic)) });
+    const api = open('reads-complete');
     await loadedRows();
     await change('Shard / agent', 'agent:a-check-7');
     await waitFor(() => expect(api.asked('files')).toEqual({ agent: 'a-check-7', verification: '1' }));
     expect(await screen.findByRole('checkbox', { name: '+ verification' })).toBeChecked();
+  });
+
+  it('lists the verification agents after the auditors, and turning “+ verification” off drops the pick', async () => {
+    open('reads-complete', { query: 'verification=1&agent=a-check-7' });
+    await loadedRows();
+    expect((await select('Shard / agent')).selectedOptions[0].textContent).toBe('verification agent 7');
+    expect((await optionLabels()).slice(-11)).toEqual(Array.from({ length: 11 }, (_, i) => `verification agent ${i + 1}`));
+    click(await screen.findByRole('checkbox', { name: '+ verification' }));
+    await waitFor(() => expect(window.location.hash).toBe(`#/r/${ID}/run/${RUN}/reads`));
+  });
+
+  it('a link to a verification agent without the toggle turns it on', async () => {
+    const api = open('reads-complete', { query: 'agent=a-check-3' });
+    await waitFor(() => expect(addressed()).toEqual({ verification: '1', agent: 'a-check-3' }));
+    await waitFor(() => expect(api.asked('files')).toEqual({ agent: 'a-check-3', verification: '1' }));
   });
 
   it('a link without the toggle shows no zeros: it waits for the run’s agents and turns it on', async () => {

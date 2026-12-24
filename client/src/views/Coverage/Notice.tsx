@@ -32,8 +32,17 @@ export function UnsupportedSchema({ code }: { code: string | null }) {
 
 type RunState = { status: CoverageStatus; code: string | null; tooLarge?: RangeTooLarge };
 
-/** The notice for one run whose evidence gives no numbers, on Run › Reads and on its plan. `report` links the run's report. */
-export function RunNotice({ answer, report, onRetry }: { answer: RunState; report: ReactNode; onRetry(): void }) {
+type RunNoticeProps = {
+  /** The page it stands on. The plan is read together with the later run's plan, so it can be too large where the run's own evidence is not. */
+  page: 'reads' | 'plan';
+  answer: RunState;
+  /** Links the run's report. */
+  report: ReactNode;
+  onRetry(): void;
+};
+
+/** The notice for one run whose evidence gives no numbers, on Run › Reads and on its plan. */
+export function RunNotice({ page, answer, report, onRetry }: RunNoticeProps) {
   const { status, code, tooLarge } = answer;
   if (status === 'unsupported-schema') return <UnsupportedSchema code={code} />;
   if (status === 'pending') return <Notice alert title="Evidence for this run is waiting to be ingested." onRetry={onRetry} />;
@@ -45,8 +54,11 @@ export function RunNotice({ answer, report, onRetry }: { answer: RunState; repor
     );
   if (status === 'range-too-large')
     return (
-      <Notice title="This audit holds too much evidence to read at once." action={report}>
-        {tooLarge && `It holds over ${count(tooLarge.limit)} evidence rows.`}
+      <Notice title={`This ${page === 'plan' ? 'plan' : 'audit'} holds too much evidence to read at once.`} action={report}>
+        {tooLarge &&
+          (page === 'plan'
+            ? `The audit and the later plan it is compared with hold over ${count(tooLarge.limit)} evidence rows together.`
+            : `It holds over ${count(tooLarge.limit)} evidence rows.`)}
       </Notice>
     );
   return (

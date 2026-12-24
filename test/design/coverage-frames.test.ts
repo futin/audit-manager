@@ -78,9 +78,11 @@ describe('coverage frames', () => {
   // The type cannot say these, and a page built on an answer the server never sends passes its tests and fails on real data.
   it('gives only answers the server can send', () => {
     for (const { frame, responses } of frames) {
-      const { files = [], file, current } = responses;
+      const { files = [], file, current, summary } = responses;
       const order = current?.runs.included ?? [];
       for (const page of files) expect([frame, page.items.length]).toEqual([frame, Math.min(page.limit, page.total - page.offset)]);
+      // Without the toggle every verification agent is left out, and the summary names each of them.
+      if (summary) expect([frame, summary.verificationAgents.length]).toEqual([frame, summary.excluded.skepticAgents]);
       if (!file) continue;
       const runs = file.events.items.map((e) => e.runId).filter((id, i, all) => id !== all[i - 1]);
       expect([frame, runs]).toEqual([frame, [...new Set(runs)]]);
@@ -99,7 +101,7 @@ describe('coverage frames', () => {
     for (const { frame, responses } of frames) {
       const { files = [], file, next, summary } = responses;
       for (const item of files.flatMap((page) => page.items)) for (const row of [...item.plan, ...item.next]) reason(frame, row.reason);
-      for (const row of [...(file?.events.items ?? []), ...(file?.history.items ?? []), ...(next?.transitions.items ?? [])]) reason(frame, row.reason);
+      for (const row of [...(file?.events.items ?? []), ...(next?.transitions.items ?? [])]) reason(frame, row.reason);
       for (const { mode } of [...(summary?.dimensions ?? []), ...(next?.assumptions.dimensions ?? [])]) {
         if (mode !== null && !['delta', 'full'].includes(mode)) wrong.add(`${frame}: mode ${mode}`);
       }

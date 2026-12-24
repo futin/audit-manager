@@ -7,7 +7,9 @@ import { SIGNAL_CODES } from '../../../shared/coverage';
  * `SELECT` fills them as they are; token columns (bigint) must arrive as numbers and times as strings. Everything here is structured-cloneable.
  */
 
-export type RunRow = { e: string; run_id: string; parent_session: string | null; preview_status: string | null; ledger_status: string | null };
+export type RunRow = {
+  e: string; run_id: string; commit_sha: string | null; parent_session: string | null; preview_status: string | null; ledger_status: string | null;
+};
 export type FileRow = {
   file_id: number; path: string; version: string | null; byte_sha256: string | null; lines: number | null; inventory_state: string | null;
   version_state: string | null;

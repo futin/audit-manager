@@ -47,8 +47,12 @@ const Bar = ({ share, tone = 'bL' }: { share: number; tone?: string }) => (
   </span>
 );
 
+/** Said under a dimension: its counts never include them, whatever the toggle, so they are neither counted nor left out. */
+const NO_DIMENSION = 'Verification agents belong to no dimension.';
+
 /** What the Repeats total leaves out, or counts, under the two header toggles. */
-function repeatsScope({ attempts, verification }: ReadsQuery, left: CoverageSummary['excluded']): string {
+function repeatsScope({ dim, attempts, verification }: ReadsQuery, left: CoverageSummary['excluded']): string {
+  if (dim !== undefined) return `${attempts ? 'Counts retries.' : `Leaves out ${count(left.retryAgents)} retries.`} ${NO_DIMENSION}`;
   if (attempts && verification) return 'Counts retries and verification agents too.';
   const out = [!attempts && `${count(left.retryAgents)} retries`, !verification && `${count(left.skepticAgents)} verification agents`].filter(Boolean);
   const counted = attempts ? 'Counts retries. ' : verification ? 'Counts verification agents. ' : '';
@@ -56,13 +60,13 @@ function repeatsScope({ attempts, verification }: ReadsQuery, left: CoverageSumm
 }
 
 /** Whose messages the token total sums, and what the agents still left out used: `unknown` when one of those left no usage, so the figure is only a part. */
-function tokensScope({ attempts, verification }: ReadsQuery, more: number, unknown: boolean): string {
-  const who = ['the accepted auditors', attempts && 'their retries', verification && 'the verification agents'].filter((w): w is string => !!w);
+function tokensScope({ dim, attempts, verification }: ReadsQuery, more: number, unknown: boolean): string {
+  const who = ['the accepted auditors', attempts && 'their retries', dim === undefined && verification && 'the verification agents'].filter((w): w is string => !!w);
   const from = who.length === 3 ? `${who[0]}, ${who[1]} and ${who[2]}` : who.join(' and ');
-  const out = [!attempts && 'retries', !verification && 'verification'].filter(Boolean).join(' and ');
+  const out = [!attempts && 'retries', dim === undefined && !verification && 'verification'].filter(Boolean).join(' and ');
   const used = unknown ? (more > 0 ? `at least ${tokens(more)} more` : 'an unknown amount more') : `${tokens(more)} more`;
   const rest = out && `${out[0].toUpperCase()}${out.slice(1)} used ${used}. `;
-  return `From the messages of ${from}, once per agent. ${rest}Not a price, and not split by file.`;
+  return `From the messages of ${from}, once per agent. ${rest}${dim === undefined ? '' : `${NO_DIMENSION} `}Not a price, and not split by file.`;
 }
 
 type Props = { summary: CoverageSummary; query: ReadsQuery; go(patch: ReadsQuery): void };
@@ -196,7 +200,7 @@ export function ReadsSummary({ summary, query, go }: Props) {
               name="Tokens"
               value={
                 <>
-                  <b>{atLeast(usage.partial)}{tokens(used)}</b> · {count(usage.agents)} {query.verification ? 'agents' : 'auditors'}
+                  <b>{atLeast(usage.partial)}{tokens(used)}</b> · {count(usage.agents)} {query.verification && query.dim === undefined ? 'agents' : 'auditors'}
                 </>
               }
               open={open === 'tokens'}

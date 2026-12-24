@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import type { CoverageCurrent, CurrentDimension, CurrentSignal, FileSort, PreviewSummary } from '../../../../shared/coverage';
-import type { RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
+import type { RowSummary, RunListItem } from '../../../../shared/types';
 import { ApiDown } from '../../components/ApiDown';
 import { LoadError } from '../../components/LoadError';
 import { RepoHeader } from '../../components/RepoHeader';
@@ -278,16 +278,6 @@ export function CoverageView({ rows, rowId, query, next = false, file, today = t
   useListScroll(file ? 'file' : next ? 'other' : 'list', routeHref({ view: 'coverage', rowId, dim, signal, sort, q }));
   const summary = useCoverage('summary', rowId, null, {}, { enabled, refresh: runSet });
   const files = useCoverage('files', rowId, null, { dim, q, signal, sort }, { enabled: enabled && listed !== undefined, refresh: runSet });
-  // The commit a file's code is read at: that of the audit holding the version the key names, which only the run's detail says.
-  const evidence = file?.v?.split(':')[0];
-  const included = summary.data?.runs.included;
-  const commit = useRowLoad<string | null>(`${rowId}|${evidence}`, evidence !== undefined && included !== undefined, runSet, async (signal) => {
-    for (const id of included!) {
-      const { run } = await getJson<RunDetail>(`/api/rows/${encodeURIComponent(rowId)}/runs/${encodeURIComponent(id)}`, { signal });
-      if (run.evidenceId === evidence) return run.commit ?? null;
-    }
-    return null;
-  });
 
   if (!row) return <p className="cv-state">No such repo.</p>;
 
@@ -361,7 +351,6 @@ export function CoverageView({ rows, rowId, query, next = false, file, today = t
         href={(at) => routeHref({ view: 'coverage-file', rowId, dim, signal, sort, q, ...at })}
         back={address({})}
         runs={list}
-        commit={commit && 'loaded' in commit ? commit.loaded : null}
         refresh={runSet}
         today={today}
       />

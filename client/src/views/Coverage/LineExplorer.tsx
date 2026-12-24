@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import type { Band, CoverageFile, MissingRun } from '../../../../shared/coverage';
+import { bucketOf, type Band, type CoverageFile, type MissingRun } from '../../../../shared/coverage';
 import type { RunListItem } from '../../../../shared/types';
 import { ApiDown } from '../../components/ApiDown';
 import { isReadable, isUnavailable, useCoverage, type CoverageParams } from '../../hooks/useCoverage';
 import { ApiDownError } from '../../lib/api';
 import { queryString, routeHref, type FileAt } from '../../lib/route';
 import { Events } from './Events';
-import { bandAt, between, bucketOf, columns, countText, lineTip, parseGoTo, passages, tally, TINT, type Selection } from './lines';
+import { bandAt, between, columns, countText, lineTip, parseGoTo, passages, tally, TINT, type Selection } from './lines';
 import { NoCode, PICKABLE } from './NoCode';
 import { Notice } from './Notice';
 import { Rail } from './Rail';
@@ -28,8 +28,6 @@ export type LineExplorerProps = {
   back: string;
   /** The repo's runs, to name an audit by its day and time. */
   runs: RunListItem[];
-  /** The commit the code is read at, when known. */
-  commit: string | null;
   refresh: string;
   today: string;
 };
@@ -99,13 +97,13 @@ type ViewerProps = LineExplorerProps & {
 
 const NO_BANDS: Band[] = [];
 
-function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today, file, loading, stale, retry, backLink }: ViewerProps) {
+function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, loading, stale, retry, backLink }: ViewerProps) {
   const bands = loading ? NO_BANDS : file.bands;
   const uncertain = file.evidence.state === 'uncertain' || file.version === null;
   const partial = !loading && (file.evidence.state === 'partial' || bands.some((b) => b.occurrences === null));
   const why = partial ? unknownWhy(file, runs, today) : [];
   const banner = why.join(' ');
-  const short = commit?.slice(0, 7) ?? null;
+  const short = file.commit?.slice(0, 7) ?? null;
 
   // The run's filters are about reads, not bytes, so the source is asked for by its version alone.
   const sourceUrl = uncertain
