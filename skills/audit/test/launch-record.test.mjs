@@ -553,3 +553,32 @@ test("isRepoBusy answers the same with a cache, and reads nothing twice", () => 
   renameLoop(home, "lp", { repo: "/r", dimension: "docs", beat: ago(1), outcome: "reached" });
   assert.deepEqual(both(), { busy: false });
 });
+
+test("isRepoBusy answers the same from a listing the caller already has, and then lists nothing itself", () => {
+  const idle = tmpHome();
+  putLaunch(idle, "L1", { status: "refused" });
+  const launched = tmpHome();
+  putLaunch(launched, "L1", { status: "started", dim: "tests", loopId: "lp" });
+  putLoop(launched, "lp", { repo: "/r", dimension: "tests", beat: ago(1) });
+  const typed = tmpHome();
+  putLoop(typed, "lp", { repo: "/r", dimension: "docs", beat: ago(1) });
+  const cases = [
+    ["an idle repo", idle, {}, false],
+    ["a live launch", launched, {}, true],
+    ["a live hand-typed loop", typed, {}, true],
+    ["exceptLaunchId", launched, { exceptLaunchId: "L1" }, false],
+    ["dims", typed, { dims: ["tests"] }, false]
+  ];
+  for (const [name, home, opts, busy] of cases) {
+    const plain = isRepoBusy(home, "/r", T, opts);
+    assert.equal(plain.busy, busy, name);
+    const listed = { launches: listLaunches(home, "/r").launches, loops: listLoops(home, "/r") };
+    const spy = mock.method(fs, "readdirSync");
+    try {
+      assert.deepEqual(isRepoBusy(home, "/r", T, { ...opts, listed }), plain, name);
+      assert.equal(spy.mock.callCount(), 0, name);
+    } finally {
+      spy.mock.restore();
+    }
+  }
+});
