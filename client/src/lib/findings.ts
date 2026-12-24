@@ -109,6 +109,16 @@ export function findingDims(run: Run, order: string[]): string[] {
   return order.filter((d) => run.findings.some((f) => f.dimensions.includes(d)));
 }
 
+/**
+ * The filter a page opens on when its address names `dim`: that dimension, or All when no finding of the run has it or when the finding the address opens is
+ * outside it (the dialog walks the list as filtered, so the finding must be in it).
+ */
+export function openingDim(run: Run, order: string[], dim: string | undefined, findingId: string | undefined): DimFilter {
+  if (dim === undefined || !findingDims(run, order).includes(dim)) return null;
+  const f = run.findings.find((x) => x.id === findingId);
+  return f && !f.dimensions.includes(dim) ? null : dim;
+}
+
 /** One tab's rows: findings grouped Critical, Important, Minor (report order inside a group); for Refuted, the unparsed lines follow. */
 export function tabRows(run: Run, tab: Tab): Row[] {
   const mine = run.findings.filter((f) => tabOf(f.status) === tab);
@@ -124,4 +134,10 @@ export function tabCounts(run: Run): Record<Tab, number> {
 /** The first of New, Still open, Resolved, Refuted with any rows; null when there are none at all. */
 export function initialTab(run: Run): Tab | null {
   return TABS.find((t) => tabRows(run, t).length > 0) ?? null;
+}
+
+/** The tab a page opens on when its address names no tab: the open finding's own, else the first with rows. */
+export function openingTab(run: Run, findingId: string | undefined): Tab {
+  const f = run.findings.find((x) => x.id === findingId);
+  return f ? tabOf(f.status) : (initialTab(run) ?? 'new');
 }

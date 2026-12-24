@@ -12,11 +12,15 @@ type Props = { items: AgingItem[]; rowId: string; /** The newest column's run id
 const toRow = (a: AgingItem): Row => ({ kind: 'finding', finding: a });
 
 /**
- * The longest-open findings of the newest run, oldest first seen first. A row opens the FindingModal over Trends,
- * walking this list; the hash never changes, so the modal state is local.
+ * The longest-open findings of the newest run, oldest first seen first. A row opens the FindingModal over Trends, walking this list; the hash never changes,
+ * so the modal state is local. It is the open finding's id, since a refetch under the dialog can move the finding or drop it from the list; without its run id,
+ * which a newer run changes.
  */
 export function LongestOpen({ items, rowId, latestRunId, openNow, today }: Props) {
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const index = items.findIndex((a) => a.id === open);
+  // Forgotten rather than hidden, so the dialog does not open again by itself when the finding comes back.
+  if (open !== null && index < 0) setOpen(null);
   const rows = items.map(toRow);
   return (
     <section className="pane tr-aging" aria-label="Open the longest">
@@ -42,12 +46,12 @@ export function LongestOpen({ items, rowId, latestRunId, openNow, today }: Props
                   <b>{days}</b> {days === 1 ? 'day' : 'days'} open
                 </span>
               }
-              onOpen={() => setOpen(i)}
+              onOpen={() => setOpen(a.id)}
             />
           );
         })}
       </div>
-      {open !== null && <FindingModal rows={rows} index={open} today={today} onIndex={setOpen} onClose={() => setOpen(null)} />}
+      {index >= 0 && <FindingModal rows={rows} index={index} today={today} onIndex={(i) => setOpen(items[i].id)} onClose={() => setOpen(null)} />}
     </section>
   );
 }

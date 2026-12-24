@@ -65,6 +65,8 @@ a.st:hover { background: var(--strip-hi) }
   display: inline-flex; align-items: center; justify-content: center; flex: none; cursor: pointer;
 }
 .ib:hover { background: var(--strip-hi); color: var(--ink) }
+.ib:disabled { opacity: .35; cursor: default }
+.ib:disabled:hover { background: var(--strip); color: var(--ink2) }
 .ib.loc-copy { width: 28px; height: 28px }
 
 /* ── Tag */
@@ -150,8 +152,6 @@ code.k {
 .fm-sp { flex: 1 }
 .fm-count { font-size: 12px; color: var(--ink3); margin-right: 4px }
 .fm-count b { color: var(--ink) }
-.fm .ib:disabled { opacity: .35; cursor: default }
-.fm .ib:disabled:hover { background: var(--strip); color: var(--ink2) }
 .fm-x { margin-left: 6px }
 .fm-title { font-size: 18px; font-weight: 600; line-height: 1.4; letter-spacing: -.01em }
 .fm-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-weight: 400; overflow-wrap: anywhere }

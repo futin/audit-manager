@@ -70,9 +70,9 @@ function serve(frame: CoverageFrame, opts: Opts = {}) {
 function Page({ row = okRow }: { row?: RowSummary }) {
   const route = useRoute();
   if (route.view === 'coverage' || route.view === 'coverage-next')
-    return <CoverageView rows={[row]} rowId={ID} query={route.view === 'coverage' ? route : {}} next={route.view === 'coverage-next'} today={TODAY} />;
+    return <CoverageView rows={[row]} rowId={ID} query={route.view === 'coverage' ? route : {}} next={route.view === 'coverage-next'} plan={route.view === 'coverage-next' ? route : undefined} today={TODAY} />;
   if (route.view === 'reads' || route.view === 'reads-next')
-    return <ReadsView rows={[okRow]} meta={meta} rowId={ID} runId={route.runId} query={route} next={route.view === 'reads-next'} today={TODAY} />;
+    return <ReadsView rows={[okRow]} meta={meta} rowId={ID} runId={route.runId} query={route} next={route.view === 'reads-next'} plan={route.view === 'reads-next' ? route : undefined} today={TODAY} />;
   return null;
 }
 
@@ -224,7 +224,7 @@ describe('next-available', () => {
     const api = open('next-available', { answer: (url) => (url.includes('bucket=deferred') ? held.reply : undefined) });
     await rows();
     await click(await tab('Deferred'));
-    expect(api.nexts()[1]).toBe('bucket=deferred');
+    await waitFor(() => expect(api.nexts()[1]).toBe('bucket=deferred'));
     expect(await tiles()).toHaveLength(8);
     expect(screen.queryByRole('table', { name: 'Transitions' })).not.toBeInTheDocument();
     const one = nextOf('next-available').transitions.items[0];
@@ -487,6 +487,42 @@ describe('states of the plan', () => {
   });
 });
 
+describe('the tab and the dimension in the address', () => {
+  it.each([
+    ['Coverage', 'next-available', `#/r/${ID}/coverage/next`, '?bucket=deferred&planDim=bugs', '‹ Coverage', `#/r/${ID}/coverage`],
+    ['Run › Reads', 'next-match', `#/r/${ID}/run/${RUN}/reads/next?dim=tests`, '&bucket=deferred&planDim=bugs', '‹ Reads', `#/r/${ID}/run/${RUN}/reads?dim=tests`]
+  ])('keeps both through a reload under %s, and gives neither to the way back', async (_page, frame, hash, added, back, list) => {
+    const first = open(frame, { hash });
+    await rows();
+    const before = window.history.length;
+    await click(await tab('Deferred'));
+    await waitFor(() => expect(first.nexts().at(-1)).toBe('bucket=deferred'));
+    act(() => void fireEvent.change(within(document.querySelector('[aria-label="Transitions"]') as HTMLElement).getByRole('combobox', { name: 'Dimension' }), { target: { value: 'bugs' } }));
+    await waitFor(() => expect(first.nexts().at(-1)).toBe('dim=bugs&bucket=deferred'));
+    expect(window.location.hash).toBe(`${hash}${added}`);
+    // A pick is a step the browser's Back undoes.
+    expect(window.history.length).toBe(before + 2);
+    cleanup();
+
+    const again = open(frame, { hash: window.location.hash });
+    await rows();
+    expect(again.nexts()).toEqual(['dim=bugs&bucket=deferred']);
+    expect(await tab('Deferred')).toHaveAttribute('aria-pressed', 'true');
+    expect(within(await region('Transitions')).getByRole('combobox', { name: 'Dimension' })).toHaveValue('bugs');
+    expect(screen.getByRole('link', { name: back })).toHaveAttribute('href', list);
+
+    await click(await tab('Picked'));
+    await waitFor(() => expect(window.location.hash).toBe(`${hash}${added.replace('bucket=deferred&', '')}`));
+    await waitFor(() => expect(again.nexts().at(-1)).toBe('dim=bugs&bucket=picked'));
+  });
+
+  it('never sends the Reads list’s own dimension to the plan', async () => {
+    const api = open('next-match', { hash: `#/r/${ID}/run/${RUN}/reads/next?dim=bugs` });
+    await rows();
+    expect(api.nexts()).toEqual(['bucket=picked']);
+  });
+});
+
 describe('late answers', () => {
   const next = () => nextOf('next-available');
   const named = (names: string[], offset = 0, total = 4) =>
@@ -518,12 +554,14 @@ describe('late answers', () => {
 
   it('ignores an earlier tab’s answer that arrives after a later one’s', async () => {
     const deferredTab = deferred();
-    open('next-available', {
+    const api = open('next-available', {
       answer: (url) =>
         url.includes('bucket=deferred') ? deferredTab.reply : url.includes('bucket=skipped') ? named(['skipped.ts'], 0, 1) : undefined
     });
     await rows();
     await click(await tab('Deferred'));
+    // The pick goes through the hash, whose event is a task of its own: the second pick waits until the first one has asked.
+    await waitFor(() => expect(api.nexts()).toContain('bucket=deferred'));
     await click(await tab('Skipped'));
     await waitFor(async () => expect(await paths()).toEqual(['skipped.ts']));
     await act(async () => deferredTab.release(named(['deferred.ts'], 0, 1)));

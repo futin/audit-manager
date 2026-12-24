@@ -47,7 +47,8 @@ const box = (over: Partial<Box> = {}): Box => ({
 
 /** `post: 'down'` rejects the launch's fetch (an ApiDownError); `liveAfter` is what `GET …/live` answers after the first read — `'down'` rejects it;
  *  `liveFirst: 'down'` rejects the read on open. */
-type Api = { live?: Partial<RunView>; liveFirst?: 'down'; liveAfter?: Partial<RunView> | 'down'; health?: Partial<AgentsHealth>; post?: { status: number; body: unknown } | 'down' };
+type Api = { live?: Partial<RunView>; liveFirst?: 'down'; liveAfter?: Partial<RunView> | 'down'; health?: Partial<AgentsHealth>; post?: Reply | Promise<Reply> | 'down' };
+type Reply = { status: number; body: unknown };
 const json = (body: unknown, status = 200) =>
   Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 
@@ -66,6 +67,7 @@ function mockApi(api: Api = {}) {
     if (url === '/api/agents/health') return json(health);
     if (url === `/api/rows/${ID}/launches` && init?.method === 'POST') {
       if (api.post === 'down') return Promise.reject(new TypeError('Failed to fetch'));
+      if (api.post instanceof Promise) return api.post.then((r) => json(r.body, r.status));
       return json(api.post?.body ?? { launchId: 'L1' }, api.post?.status ?? 200);
     }
     return json({ message: 'nope' }, 404);
@@ -139,7 +141,7 @@ describe('RunModal: focus trap', () => {
     outside.remove();
   });
 
-  it('"Run audit" disabling itself while it has focus pulls focus back to the dialog, where Escape still closes', async () => {
+  it('"Run audit" disabling itself while it has focus pulls focus back to the dialog, where Escape closes once the launch answered', async () => {
     const { onClose } = await open({ from: 'tests', api: { post: { status: 500, body: { message: 'boom' } } } });
     const run = runBtn();
     run.focus();
@@ -148,8 +150,10 @@ describe('RunModal: focus trap', () => {
     expect(run).toBeDisabled();
     expect(document.activeElement).toBe(screen.getByRole('dialog'));
     fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    await dlg().findByRole('alert');
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
-    await settle();
   });
 });
 
@@ -844,6 +848,65 @@ describe('RunModal: command chip and Run', () => {
     fireEvent.click(dlg().getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+});
+
+describe('RunModal: while the launch is on its way', () => {
+  /** Clicks Run with the POST held; `answer` releases it. */
+  async function launching() {
+    let answer!: (r: Reply) => void;
+    const post = new Promise<Reply>((resolve) => (answer = resolve));
+    const onClose = jest.fn();
+    const onLaunched = jest.fn();
+    const { fetchMock } = await open({ from: 'tests', onClose, onLaunched, api: { post } });
+    fireEvent.click(runBtn());
+    return { answer: async (r: Reply) => { answer(r); await settle(); await settle(); }, onClose, onLaunched, fetchMock };
+  }
+  const tryToClose = () => {
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(dlg().getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(dlg().getByRole('button', { name: 'Close' }));
+    fireEvent.click(document.querySelector('.rm-scrim') as HTMLElement);
+  };
+
+  it('nothing closes the dialog; a 200 then closes it once', async () => {
+    const { answer, onClose, onLaunched } = await launching();
+    tryToClose();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dlg().getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(dlg().getByRole('button', { name: 'Close' })).toBeDisabled();
+    await answer({ status: 200, body: { launchId: 'L1' } });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onLaunched).toHaveBeenCalledTimes(1);
+  });
+
+  it('a 409 shows its message and the dialog can be closed again', async () => {
+    const { answer, onClose } = await launching();
+    tryToClose();
+    await answer({ status: 409, body: { message: 'tests is running on this repo', code: 'run-live' } });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dlg().getByRole('alert')).toHaveTextContent('tests is running on this repo');
+    fireEvent.click(document.querySelector('.rm-scrim') as HTMLElement);
+    fireEvent.click(dlg().getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(dlg().getByRole('button', { name: 'Close' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([
+    ['200', { status: 200, body: { launchId: 'L1' } }],
+    ['409', { status: 409, body: { message: 'tests is running on this repo', code: 'run-live' } }]
+  ])('a %s that lands after the page went away calls nothing and reads nothing', async (_status, reply) => {
+    const { answer, onClose, onLaunched, fetchMock } = await launching();
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')! as unknown as [string, { signal?: AbortSignal }];
+    cleanup();
+    const before = fetchMock.mock.calls.length;
+    await answer(reply);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onLaunched).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls).toHaveLength(before);
+    // The launch itself is left to run: the server may have taken it already.
+    expect(post[1].signal?.aborted ?? false).toBe(false);
   });
 });
 
