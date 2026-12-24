@@ -6,6 +6,8 @@ import { test } from "node:test";
 
 import { LOCK_STALE_MS, withFileLock, withFileLockAsync } from "../file-lock.mjs";
 
+// A wait no working lock ever uses up, for the cases that must end with the lock taken: a loaded machine can stall a few file calls for seconds.
+const AMPLE_MS = 60_000;
 const tmpLock = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "file-lock-")), "x.json.lock");
 const age = (file, ms) => {
   const t = new Date(Date.now() - ms);
@@ -86,7 +88,7 @@ test("a stale <lock>.break left by a crash is removed and the stale lock then re
   staleLock(lock);
   fs.writeFileSync(`${lock}.break`, "");
   age(`${lock}.break`, LOCK_STALE_MS + 50_000);
-  assert.deepEqual(withFileLock(lock, () => "ran", { waitMs: 200 }), { busy: false, value: "ran" });
+  assert.deepEqual(withFileLock(lock, () => "ran", { waitMs: AMPLE_MS }), { busy: false, value: "ran" });
   assert.equal(fs.existsSync(`${lock}.break`), false);
 });
 
@@ -112,13 +114,14 @@ test("withFileLockAsync lets a timer fire while it waits on a held lock", async 
   } finally {
     clearInterval(timer);
   }
-  assert.ok(ticks >= 5, `the event loop ran ${ticks} ticks while waiting`);
+  // One tick is the proof: a wait that blocked the event loop gives none. How many fit in the wait depends on the machine.
+  assert.ok(ticks >= 1, "the event loop ran while waiting");
 });
 
 test("withFileLockAsync takes the lock once the holder releases it", async () => {
   const lock = tmpLock();
   fs.writeFileSync(lock, "999999 now other\n");
   setTimeout(() => fs.rmSync(lock), 30);
-  assert.deepEqual(await withFileLockAsync(lock, () => fs.existsSync(lock), { waitMs: 2_000 }), { busy: false, value: true });
+  assert.deepEqual(await withFileLockAsync(lock, () => fs.existsSync(lock), { waitMs: AMPLE_MS }), { busy: false, value: true });
   assert.equal(fs.existsSync(lock), false);
 });
