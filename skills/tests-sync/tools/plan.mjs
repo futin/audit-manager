@@ -127,6 +127,12 @@ export function matchGlob(filePath, glob) {
   return globToRegExp(glob).test(filePath);
 }
 
+/** True when `filePath` is one of the plan's `config` files. An entry is a glob, and an exact path is a glob that matches only itself. The one reading of
+ * `config`: the stamp's inputs, the PR gate and the fix guard all go through it. */
+export function isConfig(filePath, config = []) {
+  return config.some((glob) => matchGlob(filePath, glob));
+}
+
 /** The tracked files the plan measures, sorted: matched by a `sources` glob, by no `exclude` glob, and not on the test side. */
 export function inScopeSources(tracked, plan) {
   const include = plan.sources.map(globToRegExp);

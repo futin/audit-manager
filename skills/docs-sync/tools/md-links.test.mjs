@@ -134,3 +134,38 @@ test("parseLinks: any RFC 3986 scheme is dropped (git+ssh:, x-man-page:, s3:), b
   assert.equal(cleanTarget("git+ssh://h/r.git"), null);
   assert.equal(cleanTarget("a.ts:12"), "a.ts");
 });
+
+test("parseLinks: a bare target keeps its balanced parentheses (a Next.js route group); an unbalanced ( is not a link", () => {
+  assert.deepEqual(parseLinks("[p](app/(app)/page.tsx)"), [{ line: 1, raw: "app/(app)/page.tsx", path: "app/(app)/page.tsx", anchor: null }]);
+  assert.deepEqual(linkTargets("[p](a(b(c)).md 'title') [q](q.md)"), ["a(b(c)).md", "q.md"]);
+  assert.deepEqual(parseLinks("[p](a(b.md)"), []);
+});
+
+test("parseLinks: a linked image gives both targets, the outer link first", () => {
+  assert.deepEqual(parseLinks("[![ci](b.svg)](docs/ci.md)"), [
+    { line: 1, raw: "docs/ci.md", path: "docs/ci.md", anchor: null },
+    { line: 1, raw: "b.svg", path: "b.svg", anchor: null },
+  ]);
+  // The inner one is on its own line, and a link after the pair is still counted from the right place.
+  assert.deepEqual(parseLinks("[\n![ci](b.svg)\n](ci.md)\n[z](z.md)").map((l) => [l.line, l.raw]), [[1, "ci.md"], [2, "b.svg"], [4, "z.md"]]);
+});
+
+test("parseLinks: brackets nest in the link text; an escaped or unclosed one does not count", () => {
+  assert.deepEqual(linkTargets("[a [b] c](x.md)"), ["x.md"]);
+  assert.deepEqual(linkTargets("[a \\] b](x.md) [a [b](y.md)"), ["x.md", "y.md"]);
+  assert.deepEqual(linkTargets("\\[a](x.md)"), []);
+});
+
+test("parseLinks: brackets inside a target are part of it, not another link", () => {
+  assert.deepEqual(linkTargets("[p](app/[id](x)/page.tsx)"), ["app/[id](x)/page.tsx"]);
+});
+
+test("parseLinks: a backslash escape in a target names the plain character in path and anchor; raw stays as written", () => {
+  assert.deepEqual(parseLinks("[p](a\\(b.md#c\\_d)"), [{ line: 1, raw: "a\\(b.md#c\\_d", path: "a(b.md", anchor: "c_d" }]);
+});
+
+test("parseLinks: a CRLF doc's fenced block is a fence, as in its LF copy", () => {
+  const lf = "# t\n\n```sh\n# one\n\n# two\n[x](nope.md)\n```\n[y](y.md)\n";
+  assert.deepEqual(parseLinks(lf.replace(/\n/g, "\r\n")), parseLinks(lf));
+  assert.deepEqual(linkTargets(lf.replace(/\n/g, "\r\n")), ["y.md"]);
+});

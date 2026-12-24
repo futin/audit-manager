@@ -7,7 +7,7 @@ import path from "node:path";
 import { isMain, parseCli } from "../../audit/cli.mjs";
 import { isTestSide } from "../../audit/test-paths.mjs";
 import { DEFAULT_TIMEOUT_MINUTES, failureOf, git as runGit, loadPlan, runShell, shellQuote } from "./tests-sync.mjs";
-import { matchGlob } from "./plan.mjs";
+import { isConfig, matchGlob } from "./plan.mjs";
 
 export { shellQuote };
 
@@ -126,9 +126,9 @@ export function guard(root, { base = "HEAD", round = false } = {}, { git: run = 
   if (changed === null) throw new FixUsage(`cannot diff against ${base}`);
   const untracked = run(top, ["ls-files", "--others", "--exclude-standard", "-z"]);
   if (untracked === null) throw new FixUsage("cannot list untracked files");
-  const config = loaded.error ? baseConfig(run, top, base) : (loaded.plan.config ?? []);
+  const config = loaded.error ? baseConfig(run, top, base) : loaded.plan.config;
   const refuses = (p) => {
-    if (p === PLAN_PATH || config.some((g) => matchGlob(p, g))) return true;
+    if (p === PLAN_PATH || isConfig(p, config)) return true;
     if (p === SNAPSHOT_PATH) return round;
     return !isTestSide(p);
   };

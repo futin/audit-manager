@@ -5,12 +5,18 @@
 import path from "node:path";
 
 // Inline markdown links: [text](target) or [text](<target>), with an optional "title", 'title' or (title) after whitespace. Image syntax (`![alt](src)`)
-// matches too; the "!" sits outside the match. Group 1 is a `<…>` target (spaces allowed), group 2 a bare one (no whitespace): as in CommonMark,
-// `[a](x y.md)` is not a link at all. Module-private, because a /g regex carries `lastIndex` between calls.
-const MD_LINK_RE = /\[[^\]]*\]\(\s*(?:<([^>\n]*)>|([^\s)]+))(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?\s*\)/g;
+// matches too; the "!" sits outside the match. The text may nest brackets, so a linked image (`[![alt](src)](target)`) is two links. A `<…>` target may
+// hold spaces; a bare one holds no whitespace and only balanced parentheses: as in CommonMark, `[a](x y.md)` and `[a](b(c.md)` are not links at all. A
+// backslash escapes the next character. The regexes are sticky, so each reads at one index only.
+const ANGLE_TARGET_RE = /<([^>\n]*)>/y;
+const LINK_END_RE = /(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?\s*\)/y;
+const LINK_START_RE = /\(\s*/y;
+// CommonMark lets a parser cap the nesting; the cap also keeps an untrusted doc of repeated `[a](` from rescanning to its end at each one.
+const MAX_PARENS = 32;
+const ESCAPE_RE = /\\([!-/:-@[-`{-~])/g;
 // An RFC 3986 scheme (`https:`, `git+ssh:`, `x-man-page:`, `s3:`), but not a `path:<line>` editor hint such as `a.ts:12` or `README.md:3#h`.
 const SCHEME_RE = /^[a-z][a-z0-9+.-]*:(?!\d+(?:#|$))/i;
-const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})([^\r]*)\r?$/;
 const FENCE_CLOSE_RE = /^ {0,3}(`{3,}|~{3,})[ \t\r]*$/;
 // A newline that ends a paragraph: the next line holds only whitespace (or the text ends). Sticky, so it tests at one index.
 const BLANK_LINE_RE = /\n[ \t\r]*(?:\n|$)/y;
@@ -103,22 +109,83 @@ export function cleanTarget(raw) {
   return target.length > 0 ? target : null;
 }
 
+/** `re`'s match at index `at` of `text`, or null; `re` is sticky. */
+function matchAt(re, text, at) {
+  re.lastIndex = at;
+  return re.exec(text);
+}
+
+/** The end of the bare link target starting at `from`: the first whitespace or unbalanced `)`; -1 when a `(` stays open or nests past the cap. */
+function bareTargetEnd(text, from) {
+  let depth = 0;
+  let i = from;
+  for (; i < text.length && !/\s/.test(text[i]); i++) {
+    if (text[i] === "\\" && i + 1 < text.length && !/\s/.test(text[i + 1])) i++;
+    else if (text[i] === "(") {
+      if (++depth > MAX_PARENS) return -1;
+    } else if (text[i] === ")" && depth-- === 0) return i;
+  }
+  return depth === 0 ? i : -1;
+}
+
+/** The `(target "title")` part at index `at`, just past a link text's `]`: `{ target, end }`, `end` past the closing `)`; null when it is not one. */
+function readTarget(text, at) {
+  const open = matchAt(LINK_START_RE, text, at);
+  if (!open) return null;
+  const from = at + open[0].length;
+  const angle = matchAt(ANGLE_TARGET_RE, text, from);
+  const to = angle ? from + angle[0].length : bareTargetEnd(text, from);
+  if (to <= from) return null;
+  const close = matchAt(LINK_END_RE, text, to);
+  return close && { target: angle ? angle[1] : text.slice(from, to), end: to + close[0].length };
+}
+
+/** The index of each `[` in `text` mapped to that of its matching `]`: nested pairs counted, backslash-escaped brackets skipped. */
+function bracketPairs(text) {
+  const pairs = new Map();
+  const open = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\\") i++;
+    else if (text[i] === "[") open.push(i);
+    else if (text[i] === "]" && open.length > 0) pairs.set(open.pop(), i);
+  }
+  return pairs;
+}
+
+/** Every inline link in `text` as `{ index, target }`, by start offset. A link's text is scanned for links of its own; its target is not. */
+function scanLinks(text) {
+  const pairs = bracketPairs(text);
+  const links = [];
+  const targetEnds = new Map(); // a found link's `]` → the index past its closing `)`
+  for (let i = 0; i < text.length; ) {
+    const close = pairs.get(i);
+    const link = close === undefined ? null : readTarget(text, close + 1);
+    if (link) {
+      links.push({ index: i, target: link.target });
+      targetEnds.set(close, link.end);
+    }
+    i = targetEnds.get(i) ?? i + 1;
+  }
+  return links;
+}
+
 /**
  * Every inline link in `content` outside code (see `stripCode`), in document order: `{ line, raw, path, anchor }`, `line` 1-based. `raw` is the target as
- * written — the bracket content of a `<…>` target, otherwise the text up to the first whitespace (a link title is dropped); `path` is `cleanTarget(raw)`
- * (null for an anchor-only link); `anchor` the text after the first `#`, percent-decoded (kept as is when the escape is malformed), or null — so
- * `#%C3%BCberblick` compares equal to the heading slug `überblick`. Links with a URL scheme are dropped entirely.
+ * written — the bracket content of a `<…>` target, otherwise the bare target (a link title is dropped); `path` is `cleanTarget` of it with its backslash
+ * escapes resolved (null for an anchor-only link); `anchor` the text after the first `#`, percent-decoded (kept as is when the escape is malformed), or
+ * null — so `#%C3%BCberblick` compares equal to the heading slug `überblick`. Links with a URL scheme are dropped entirely.
  */
 export function parseLinks(content) {
   const out = [];
   let line = 1;
   let at = 0;
-  for (const match of stripCode(content).matchAll(MD_LINK_RE)) {
-    for (; at < match.index; at++) if (content[at] === "\n") line++;
-    const raw = (match[1] ?? match[2]).trim();
+  for (const link of scanLinks(stripCode(content))) {
+    for (; at < link.index; at++) if (content[at] === "\n") line++;
+    const raw = link.target.trim();
     if (SCHEME_RE.test(raw)) continue;
-    const hash = raw.indexOf("#");
-    let anchor = hash >= 0 && hash < raw.length - 1 ? raw.slice(hash + 1) : null;
+    const target = raw.replace(ESCAPE_RE, "$1");
+    const hash = target.indexOf("#");
+    let anchor = hash >= 0 && hash < target.length - 1 ? target.slice(hash + 1) : null;
     if (anchor !== null) {
       try {
         anchor = decodeURIComponent(anchor);
@@ -126,7 +193,7 @@ export function parseLinks(content) {
         // malformed escape: keep the undecoded text, as cleanTarget does for the path
       }
     }
-    out.push({ line, raw, path: cleanTarget(raw), anchor });
+    out.push({ line, raw, path: cleanTarget(target), anchor });
   }
   return out;
 }

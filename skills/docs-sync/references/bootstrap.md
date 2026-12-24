@@ -73,7 +73,7 @@ A maintenance pass may append that doc to `docs:` itself, without a round trip, 
    already agree with `standard-1`, so the entry writes itself.
 3. It carries a `verified:` stamp. An unstamped doc is a draft nobody has read against
    the code; adopting it into the contract is a scope decision, not a correction.
-4. Nothing else about it is in doubt — no dead links, no `no-sources`.
+4. Nothing else about it is in doubt — no dead links, no `no-sources` or `bad-sources`.
 
 Write `path` and `kind` only. A `note:` is a human's gloss; omit it, or copy the doc's
 H1 verbatim — never compose one.

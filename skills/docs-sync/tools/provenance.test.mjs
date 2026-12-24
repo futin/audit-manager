@@ -311,6 +311,50 @@ test('statusOf reports stale and names the changed files', () => {
   })
 })
 
+// git C-quotes a non-ASCII name in `diff --name-only` output (core.quotePath) unless it is asked for `-z`.
+test('statusOf and snapshot name a changed non-ASCII source by its real path', () => {
+  const r = repoFixture()
+  r.write('src/café.ts', 'export const c = 1\n')
+  const base = r.commit('init')
+  r.write('README.md', docWith(['src/'], base))
+  r.write('src/café.ts', 'export const c = 2\n')
+  r.commit('change it')
+
+  assert.deepEqual(statusOf(r.dir, trackedDocs(r.dir)[0]), { state: 'stale', changed: ['src/café.ts'] })
+  assert.deepEqual(provenance.snapshot(r.dir).docs[0].changed, ['src/café.ts'])
+})
+
+// A repo whose README lists `extra` beside src/a.ts, which changed after the stamp.
+function badSourceRepo(extra) {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('init')
+  r.write('README.md', docWith(['src/a.ts', extra], base))
+  r.write('src/a.ts', 'export const a = 2\n')
+  r.commit('change a')
+  return r
+}
+
+test('statusOf names the sources git refuses instead of reading the failed diff as current', () => {
+  for (const bad of ['/src/x', '../x']) {
+    const r = badSourceRepo(bad)
+    assert.deepEqual(statusOf(r.dir, trackedDocs(r.dir)[0]), { state: 'bad-sources', bad: [bad] })
+    assert.deepEqual(provenance.snapshot(r.dir).docs[0].bad, [bad])
+  }
+})
+
+test('statusOf is still not current when the whole diff fails but every source passes alone', () => {
+  const r = badSourceRepo('src/b.ts')
+  const runner = (repo, args) => (args[0] === 'diff' && args.includes('src/a.ts') && args.includes('src/b.ts') ? null : provenance.git(repo, args))
+  assert.deepEqual(statusOf(r.dir, trackedDocs(r.dir)[0], runner), { state: 'bad-sources', bad: [] })
+})
+
+test('CLI: a source git cannot read is printed under its doc and exits 1', () => {
+  const out = run('--repo', badSourceRepo('/src/x').dir)
+  assert.equal(out.status, 1, out.stderr)
+  assert.match(out.stdout, /README\.md {2}bad-sources\n +bad source: \/src\/x\n/)
+})
+
 // Node's spawnSync caps output at 1 MiB by default and reports an overflow as an error with status null; the runner once read that as a plain failure,
 // so a `git diff --name-only` past the cap came back null, the changed list empty, and a stale doc reported current.
 test('statusOf reports stale with every file listed when the changed-file list is over 1 MiB', () => {
@@ -396,6 +440,34 @@ test('slugify keeps non-ASCII letters and numbers, as GitHub does', () => {
   assert.equal(slugify('Über die Größe'), 'über-die-größe')
   assert.equal(slugify('日本語 ok'), '日本語-ok')
   assert.equal(slugify('snake_case & ü'), 'snake_case--ü')
+})
+
+test('slugify trims the heading before it removes characters, as GitHub does, and drops a closing # run', () => {
+  assert.equal(slugify('🚀 Getting started'), '-getting-started')
+  assert.equal(slugify('Done ✅'), 'done-')
+  assert.equal(slugify('  Title  '), 'title')
+  assert.equal(slugify('Title ##'), 'title')
+  assert.equal(slugify('Title ##  '), 'title')
+})
+
+test('headingsOf reads a CRLF doc the same as its LF copy, fenced # lines left out', () => {
+  const lf = '# t\n\n```sh\n# one\n\n# two\n[x](nope.md)\n```\n#\n## 🚀 Go ##\n'
+  assert.deepEqual(headingsOf(lf), ['t', '-go'])
+  assert.deepEqual(headingsOf(lf.replace(/\n/g, '\r\n')), ['t', '-go'])
+})
+
+test('checkLinks matches the anchor GitHub gives a heading that starts with an emoji', () => {
+  const r = repoFixture()
+  const text = '# Doc\n\n## 🚀 Getting started\n\n[ok](#-getting-started)\n[bad](#getting-started)\n'
+  assert.deepEqual(checkLinks(r.dir, 'README.md', text), [{ line: 6, target: '#getting-started', reason: 'no such heading in this doc' }])
+})
+
+test('checkLinks follows a target with balanced parentheses, and the outer target of a linked image', () => {
+  const r = repoFixture()
+  r.write('app/(app)/page.tsx', '')
+  r.write('b.svg', '')
+  const text = '# Doc\n\n[p](app/(app)/page.tsx)\n[![ci](b.svg)](docs/ci.md)\n'
+  assert.deepEqual(checkLinks(r.dir, 'README.md', text), [{ line: 4, target: 'docs/ci.md', reason: 'no such file' }])
 })
 
 test('headingsOf suffixes a repeated slug -1, -2, as GitHub does', () => {
@@ -759,6 +831,23 @@ test('--migrate-all converts every legacy doc and counts what it touched', () =>
     const text = fs.readFileSync(path.join(r.dir, rel), 'utf8')
     assert.ok(!text.includes('---'), rel)
     assert.equal(parseStamp(text).verified, base)
+  }
+})
+
+test('--migrate and --migrate-all outside a git repository exit 2 and convert nothing', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'provenance-nogit-'))
+  const doc = path.join(dir, 'README.md')
+  const body = legacyDoc(['src/a.ts'], 'abc1234')
+  fs.writeFileSync(doc, body)
+  for (const args of [['--migrate-all'], ['--migrate', 'README.md']]) {
+    const out = spawnSync('node', [SCRIPT, '--repo', dir, ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(dir) },
+    })
+    assert.equal(out.status, 2, args.join(' '))
+    assert.match(out.stderr, /^not a git repository: /, args.join(' '))
+    assert.equal(out.stdout, '', args.join(' '))
+    assert.equal(fs.readFileSync(doc, 'utf8'), body, args.join(' '))
   }
 })
 
