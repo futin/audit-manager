@@ -1,11 +1,12 @@
 import type { Meta, RowSummary, RunListItem, TrendsResponse } from '../../../../shared/types';
 import { DatePicker, formatRange, type DatePickerChange } from '../../components/DatePicker';
 import { useRowLoad } from '../../hooks/useRowLoad';
-import { ApiDownError, getJson } from '../../lib/api';
+import { getJson } from '../../lib/api';
 import { formatDay, last30, todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { RANGE_PRESETS, rangeQuery, type RangePresetId } from '../../lib/range';
 import { routeHref, type RangeValue } from '../../lib/route';
+import { LoadError } from '../../components/LoadError';
 import { RepoHeader } from '../../components/RepoHeader';
 import { DimensionsTable } from './DimensionsTable';
 import { LongestOpen } from './LongestOpen';
@@ -106,13 +107,10 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
   );
 
   if (current && 'error' in current) {
-    const e = current.error;
     return (
       <section className="tr" data-view="trends">
         {header()}
-        <p className="tr-state" role="alert">
-          {e instanceof ApiDownError ? 'The board API is not reachable.' : e.message}
-        </p>
+        <LoadError error={current.error} onRetry={current.retry} />
       </section>
     );
   }

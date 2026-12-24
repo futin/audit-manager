@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import type { Box, Meta, RowSummary, StateView as StateViewData } from '../../../../shared/types';
 import { useLiveRun } from '../../hooks/useLiveRun';
 import { useRowLoad } from '../../hooks/useRowLoad';
-import { ApiDownError, dismissLive, getState } from '../../lib/api';
+import { dismissLive, getState } from '../../lib/api';
 import { todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { routeHref } from '../../lib/route';
+import { LoadError } from '../../components/LoadError';
 import { RepoHeader } from '../../components/RepoHeader';
 import { DimensionCard } from './DimensionCard';
 import { Measurements } from './Measurements';
@@ -68,9 +69,7 @@ export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = t
     return (
       <section className="rv" data-view="state">
         {header}
-        <p className="rv-state" role="alert">
-          {current.error instanceof ApiDownError ? 'The board API is not reachable.' : current.error.message}
-        </p>
+        <LoadError error={current.error} onRetry={current.retry} />
       </section>
     );
   }

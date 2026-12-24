@@ -3,6 +3,7 @@ import { ERROR_CODES } from '../../../../shared/errors';
 import type { CoverageSummary, DimensionRow, FileSort } from '../../../../shared/coverage';
 import type { Meta, RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
 import { ApiDown } from '../../components/ApiDown';
+import { LoadError } from '../../components/LoadError';
 import { RepoHeader } from '../../components/RepoHeader';
 import { isReadable, isUnavailable, useCoverage } from '../../hooks/useCoverage';
 import { useRowLoad } from '../../hooks/useRowLoad';
@@ -109,15 +110,14 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, file,
   if (loaded && 'error' in loaded) {
     const e = loaded.error;
     return page(
-      <p className="cv-state" role="alert">
-        {e instanceof ApiDownError ? 'The board API is not reachable.' : e.message}
+      <LoadError error={e} onRetry={loaded.retry}>
         {e instanceof ApiError && e.status === 404 && e.code === ERROR_CODES.noSuchRun && (
           <>
             {' '}
             <a href={routeHref({ view: 'run', rowId })}>Latest run</a>
           </>
         )}
-      </p>
+      </LoadError>
     );
   }
   if (!loaded) return page(null);
@@ -159,7 +159,8 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, file,
   const errors = [summary.error, wide.error, file ? null : files.error];
   const busy = errors.find(isUnavailable);
   if (busy) return page(<Notice alert title={busy.message} onRetry={retry} />, picker);
-  if (errors.some((e) => e instanceof ApiDownError)) return page(<ApiDown onRetry={retry} />, picker);
+  const down = errors.find((e) => e instanceof ApiDownError);
+  if (down) return page(<ApiDown error={down} onRetry={retry} />, picker);
   if (next)
     return page(
       <NextPlan

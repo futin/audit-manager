@@ -2,11 +2,12 @@ import { useRef, useState } from 'react';
 import { ERROR_CODES } from '../../../../shared/errors';
 import type { Meta, RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
 import { useRowLoad } from '../../hooks/useRowLoad';
-import { ApiDownError, ApiError, getJson } from '../../lib/api';
+import { ApiError, getJson } from '../../lib/api';
 import { todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { routeHref } from '../../lib/route';
 import { CodeText } from '../../components/CodeText';
+import { LoadError } from '../../components/LoadError';
 import { FindingsList } from './FindingsList';
 import { RepoHeader } from '../../components/RepoHeader';
 import { ReportCard } from './ReportCard';
@@ -65,19 +66,17 @@ export function RunView({ rows, meta, rowId, runId, findingId, firmReadPct, toda
 
   if (current && 'error' in current) {
     const e = current.error;
-    const text = e instanceof ApiDownError ? 'The board API is not reachable.' : e.message;
     return (
       <section className="rv" data-view="run">
         {header()}
-        <p className="rv-state" role="alert">
-          {text}
+        <LoadError error={e} onRetry={current.retry}>
           {e instanceof ApiError && e.status === 404 && e.code === ERROR_CODES.noSuchRun && (
             <>
               {' '}
               <a href={routeHref({ view: 'run', rowId })}>Latest run</a>
             </>
           )}
-        </p>
+        </LoadError>
       </section>
     );
   }
