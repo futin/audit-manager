@@ -2,7 +2,9 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { BEAT_WINDOW } from "../audit/launch-record.mjs";
 import { registryFile } from "../audit/register.mjs";
+import { readProcess } from "../audit/state-owner.mjs";
 import { DEFAULT_READ_PCT } from "./read-share.mjs";
 
 export const SCHEMA = 1;
@@ -47,7 +49,9 @@ export function validateLoop(loop) {
   }
   if (!STATUSES.includes(loop.status)) errors.push(`status must be one of ${STATUSES.join(", ")}`);
   if (!Array.isArray(loop.rounds)) errors.push("rounds must be an array");
-  // Optional, absent from files an older driver wrote: the heartbeat, the stop command, the session the driver is waiting on and its process group.
+  // Optional, absent from files an older driver wrote: the driver's start time, the heartbeat, the stop command, the session the driver is waiting on and its
+  // process group.
+  if (loop.pidStart !== undefined && typeof loop.pidStart !== "string") errors.push("pidStart must be a string");
   if (loop.beat !== undefined && typeof loop.beat !== "string") errors.push("beat must be an ISO time string");
   if (loop.stopCommand !== undefined && typeof loop.stopCommand !== "string") errors.push("stopCommand must be a string");
   if (loop.step?.session !== undefined && typeof loop.step.session !== "string") errors.push("step.session must be a string");
@@ -105,14 +109,39 @@ export function readLoop(dir) {
   return errors.length ? { error: `${file}: ${errors[0]}` } : { loop };
 }
 
-/** Running: no `outcome` and the recorded pid is alive. A pid the OS will not let us signal (EPERM) still exists. */
-export function isRunning(loop, { kill = process.kill } = {}) {
+/**
+ * Makes `pid` the loop's driver, with the start time `ps` gives it as `pidStart`. A dead driver's `pidStart` never stays beside a new pid: when `ps` cannot
+ * say, the field goes and isRunning falls back to the beat.
+ */
+export function setDriver(loop, pid, readProc = readProcess) {
+  loop.pid = pid;
+  delete loop.pidStart;
+  try {
+    const start = readProc(pid)?.lstart;
+    if (start) loop.pidStart = start;
+  } catch {
+    /* ps failed */
+  }
+  return loop;
+}
+
+/**
+ * Running: no `outcome` and the recorded pid is alive and still the driver. A pid the OS will not let us signal (EPERM) still exists. The OS reuses pids, so a
+ * live one counts only when its start time is the recorded `pidStart`; when `ps` fails, the signal decides. A loop.json without `pidStart` needs a beat (else a
+ * `startedAt`) within BEAT_WINDOW instead, past which the board calls the loop lost.
+ */
+export function isRunning(loop, { kill = process.kill, readProc = readProcess, now = Date.now } = {}) {
   if (loop.outcome || !Number.isInteger(loop.pid)) return false;
   try {
     kill(loop.pid, 0);
-    return true;
   } catch (e) {
-    return e?.code === "EPERM";
+    if (e?.code !== "EPERM") return false;
+  }
+  if (loop.pidStart === undefined) return now() - Date.parse(loop.beat ?? loop.startedAt) <= BEAT_WINDOW;
+  try {
+    return readProc(loop.pid)?.lstart === loop.pidStart;
+  } catch {
+    return true;
   }
 }
 

@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { readProcess } from "../../audit/state-owner.mjs";
 import { amHome, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, readPctOf, validateLoop, writeLoop } from "../loop-state.mjs";
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -87,14 +88,51 @@ test("readLoop: truncated, wrong schema, missing -> one-line { error }", () => {
   assert.ok(readLoop(path.join(dir, "none")).error);
 });
 
+const STARTED_AT = "Fri Dec  4 09:05:07 2026";
+const psSays = (lstart) => () => (lstart === null ? null : { ppid: 1, lstart, comm: "node" });
+
 test("isRunning", () => {
-  assert.equal(isRunning(loop({ outcome: "reached" }), { kill: () => true }), false);
-  assert.equal(isRunning(loop(), { kill: () => true }), true);
-  assert.equal(isRunning(loop({ pid: process.pid })), true);
+  const driver = (over = {}) => loop({ pidStart: STARTED_AT, ...over });
+  const readProc = psSays(STARTED_AT);
+  assert.equal(isRunning(driver({ outcome: "reached" }), { kill: () => true, readProc }), false);
+  assert.equal(isRunning(driver(), { kill: () => true, readProc }), true);
   const err = (code) => () => { throw Object.assign(new Error(code), { code }); };
-  assert.equal(isRunning(loop(), { kill: err("ESRCH") }), false);
-  assert.equal(isRunning(loop(), { kill: err("EPERM") }), true);
-  assert.equal(isRunning(loop({ pid: undefined }), { kill: () => true }), false);
+  assert.equal(isRunning(driver(), { kill: err("ESRCH"), readProc }), false);
+  assert.equal(isRunning(driver(), { kill: err("EPERM"), readProc }), true);
+  assert.equal(isRunning(driver({ pid: undefined }), { kill: () => true, readProc }), false);
+});
+
+test("isRunning: a live pid with another start time is a reused number, not the driver; so is one ps no longer finds", () => {
+  const live = { kill: () => true };
+  assert.equal(isRunning(loop({ pidStart: STARTED_AT }), { ...live, readProc: psSays("Fri Dec  4 11:00:00 2026") }), false);
+  assert.equal(isRunning(loop({ pidStart: STARTED_AT }), { ...live, readProc: psSays(null) }), false);
+});
+
+test("isRunning: when ps fails the signal decides, whatever start time is recorded", () => {
+  const readProc = () => { throw new Error("spawn ps ENOENT"); };
+  assert.equal(isRunning(loop({ pidStart: STARTED_AT }), { kill: () => true, readProc }), true);
+});
+
+test("isRunning: a loop with no pidStart (an older driver's) also needs a beat, else a startedAt, within 5 minutes; ps is not asked", () => {
+  const NOW = Date.parse("2026-12-04T12:00:00Z");
+  const deps = { kill: () => true, now: () => NOW, readProc: () => assert.fail("no start time to compare") };
+  const at = (min) => new Date(NOW - min * 60_000).toISOString();
+  const old = "2026-12-01T00:00:00.000Z";
+  assert.equal(isRunning(loop({ startedAt: old, beat: at(5) }), deps), true);
+  assert.equal(isRunning(loop({ startedAt: old, beat: at(5.1) }), deps), false);
+  assert.equal(isRunning(loop({ startedAt: at(1), beat: undefined }), deps), true);
+  assert.equal(isRunning(loop({ startedAt: old, beat: undefined }), deps), false);
+});
+
+test("isRunning: the real ps recognises this process by its start time", () => {
+  const { lstart } = readProcess(process.pid);
+  assert.equal(isRunning(loop({ pid: process.pid, pidStart: lstart })), true);
+  assert.equal(isRunning(loop({ pid: process.pid, pidStart: STARTED_AT })), false);
+});
+
+test("validateLoop: pidStart is a string when present", () => {
+  assert.deepEqual(validateLoop(loop({ pidStart: STARTED_AT })), []);
+  assert.match(validateLoop(loop({ pidStart: 5 })).join("\n"), /pidStart must be a string/);
 });
 
 test("findLoops filters by repo and dimension, newest first, skips unreadable", () => {

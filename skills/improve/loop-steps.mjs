@@ -16,6 +16,8 @@ import { readCiFix, readResolve } from "./round.mjs";
 export const RECONCILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "audit", "reconcile-land.mjs");
 /** Reconcile passes one audits PR may take before the loop gives up on a default branch that keeps moving. */
 export const MAX_RECONCILES = 5;
+/** Updates one behind PR may take before the loop gives up the same way. */
+export const MAX_UPDATES = 5;
 
 /**
  * A killed round's kept worktree, made ready to respawn its session (spec §6 Resume): uncommitted changes and the fix branch discarded, HEAD back
@@ -467,6 +469,14 @@ export async function land(ctx, {
       }
     }
     const resolve = kind !== "fix" ? undefined : !step.resolved || resumeResolve ? "open" : "spent";
+    // A CI fix the killed driver left unfinished is replayed before the default branch comes in: its commits are judged from `step.ciBase`, and after a merge
+    // that range would also hold the default branch's own audits/ files.
+    if (resumeCiFix && ["behind", "conflicted", "red"].includes(state)) {
+      ciUsed = true;
+      resumeCiFix = false;
+      await pushed(await runCiFix(ctx, n, wt, step, branch, pr, view));
+      continue;
+    }
     if (state === "conflicted") {
       if (resolve === "open") {
         resumeResolve = false;
@@ -479,6 +489,11 @@ export async function land(ctx, {
       fail(`${ctx.where}: ${what}${named}; PR left open`, { conflicts });
     }
     if (state === "behind") {
+      // Each update restarts the check deadline, so without a cap a busy default branch keeps the loop here for good. Counted before it runs, so a killed one
+      // counts too.
+      if ((step.updates ?? 0) >= MAX_UPDATES) fail(`${ctx.where}: the default branch keeps moving (${MAX_UPDATES} branch updates); PR left open`);
+      step.updates = (step.updates ?? 0) + 1;
+      save();
       if (await updateBranch(ctx, wt, branch, kind, resolve)) {
         resumeResolve = false;
         await pushed(await runResolve(ctx, n, wt, step, branch, pr, true));
@@ -492,9 +507,8 @@ export async function land(ctx, {
     if (state === "red") {
       const names = failingChecks(view).map((c) => c.name).join(", ");
       if (kind === "audit") fail(`${ctx.where}: check red on the audits PR (${names}); its files are never edited, so nothing to fix; PR left open`);
-      if (ciUsed && !resumeCiFix) fail(`${ctx.where}: still red after one CI fix (${names}); PR left open`);
+      if (ciUsed) fail(`${ctx.where}: still red after one CI fix (${names}); PR left open`);
       ciUsed = true;
-      resumeCiFix = false;
       await pushed(await runCiFix(ctx, n, wt, step, branch, pr, view));
       continue;
     }
@@ -512,6 +526,7 @@ export async function land(ctx, {
   }
   await deleteRemote(wt, branch);
   pr.pulled = await pullDefault(ctx);
+  delete step.updates; // counted per PR
   save();
   if (kind === "audit" && checkWindow && step.checked !== true) {
     await repairLastWindow(ctx, { n, wt, step, branch, name: recordName(step, named), repairBranch });

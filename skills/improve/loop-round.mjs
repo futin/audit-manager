@@ -111,9 +111,10 @@ export async function playRound(ctx, { n, final, pending, resume }) {
     ]
       .filter(Boolean)
       .join(" ");
-    // A new round session audits again: the id it reports replaces any the killed one left.
-    delete step.auditSession;
-    ran = await session({ prompt, cwd: wt, name: `improve ${loop.loopId} r${n}`, log: `r${n}`, audit: true });
+    // A new round session audits again, so the id it reports replaces any the killed one left. One told to resume an audit runs none: the record is the killed
+    // session's, and so is the id.
+    if (!resumeAudit) delete step.auditSession;
+    ran = await session({ prompt, cwd: wt, name: `improve ${loop.loopId} r${n}`, log: `r${n}`, audit: !resumeAudit });
   } else {
     loop.status = "merging";
     ctx.where = `round ${n} ${step.at}`;
