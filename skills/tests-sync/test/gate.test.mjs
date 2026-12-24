@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { gate, git as runGit, measure } from "../tools/tests-sync.mjs";
+import { gate, git as runGit, measure, snapshot } from "../tools/tests-sync.mjs";
 import { commitAll, git, makeRepo } from "./helpers.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -275,4 +275,24 @@ test("--measure runs no suite when the diff touches no source, test, config or p
   git(repo, "rm", "-q", "src/a.js");
   commitAll(repo, "drop a");
   assert.ok((await lines(repo, { measure: true })).lines.includes(ran));
+});
+
+test("a glob in the plan's config: the stamp records what it matches, and a change needs a re-stamp", async () => {
+  const cfg = "packages/a/jest.config.js";
+  const f = await fixture({ config: ["**/jest.config.*"] });
+  edit(f.repo, cfg, "1\n");
+  assert.deepEqual(await lines(f.repo), { exitCode: 1, lines: [RULE3] });
+  await stampIt(f.repo);
+  const { inputs } = JSON.parse(fs.readFileSync(path.join(f.repo, ".tests-sync/snapshot.json"), "utf8"));
+  assert.equal(inputs[cfg], git(f.repo, "hash-object", cfg));
+  assert.equal((await lines(f.repo)).exitCode, 0);
+
+  edit(f.repo, cfg, "2\n");
+  assert.deepEqual(snapshot(f.repo).files.map((x) => `${x.path} ${x.state}/${x.why}`), ["src/a.js stale/inputs", "src/b.js stale/inputs"]);
+});
+
+test("--measure runs the suites when the diff touches only a file a config glob matches", async () => {
+  const f = await fixture({ config: ["**/jest.config.*"] });
+  edit(f.repo, "packages/a/jest.config.js", "1\n");
+  assert.deepEqual(await lines(f.repo, { measure: true }), { exitCode: 0, lines: ["tests-sync: 0 changed source(s) covered"] });
 });

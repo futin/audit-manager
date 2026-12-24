@@ -43,7 +43,8 @@ one-line message: that is the cue for bootstrap.
    - Jest: `<the repo's jest command> --coverage --coverageReporters=lcov --coverageDirectory="$(dirname {lcov})"` (Jest names the file `lcov.info`; the
      directory is what the flag takes, so check the suite's lcov really lands at `{lcov}`'s directory under that name before trusting it)
    - `sources`: globs of the source files that count, from the source dirs the census shows. Test files and fixture paths are always excluded.
-   - `config`: repo-relative files whose change can change a suite's result — the runners' configs, `package.json`, the lockfile.
+   - `config`: repo-relative files or globs (`*`, `**`, `?`, `{a,b}`) whose change can change a suite's result — the runners' configs, `package.json`,
+     the lockfile.
    - optional per suite, for the fix pass: `tests` (a non-empty array of globs of the test files the suite runs, from the runner config) and `scoped` (a
      command with the literal `{files}` exactly once and no `{lcov}`, replaced by the space-separated shell-quoted test paths: Jest
      `<the repo's jest command> --runTestsByPath {files}`, node:test `node --test {files}`, with the suite's env). Without them `run-tests` runs the

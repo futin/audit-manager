@@ -11,7 +11,7 @@ import { processGroups } from "../../audit/process-group.mjs";
 import { readRepoFile } from "../../audit/repo-file.mjs";
 import { isTestSide } from "../../audit/test-paths.mjs";
 import { parseLcov, reduceCoverage } from "./lcov.mjs";
-import { PlanError, inScopeSources, readPlan } from "./plan.mjs";
+import { PlanError, inScopeSources, isConfig, readPlan } from "./plan.mjs";
 
 const SNAPSHOT_PATH = ".tests-sync/snapshot.json";
 const PLAN_PATH = ".tests-sync/plan.json";
@@ -49,18 +49,17 @@ function indexBlobs(repo, run) {
 }
 
 function inputsFrom(blobs, plan) {
-  const config = new Set(plan.config ?? []);
   const inputs = {};
   for (const p of Object.keys(blobs).sort()) {
-    if (isTestSide(p) || config.has(p)) inputs[p] = blobs[p];
+    if (isTestSide(p) || isConfig(p, plan.config)) inputs[p] = blobs[p];
   }
   return inputs;
 }
 
 /**
- * The snapshot's `inputs` as the checked-out tree has them now: blob of every tracked test-side file plus every tracked `config` path, keys sorted, paths
- * relative to the work-tree root (`repo` may be any directory inside it). Throws when `repo` is not in a work tree or git fails: a stamp must never be
- * written from an empty-looking `{}`.
+ * The snapshot's `inputs` as the checked-out tree has them now: blob of every tracked test-side file plus every tracked file a `config` glob matches, keys
+ * sorted, paths relative to the work-tree root (`repo` may be any directory inside it). Throws when `repo` is not in a work tree or git fails: a stamp must
+ * never be written from an empty-looking `{}`.
  */
 export function currentInputs(repo, plan, { git: run = git } = {}) {
   const root = run(repo, ["rev-parse", "--show-toplevel"]);
@@ -492,14 +491,13 @@ export async function gate(repo, { base, measure: fresh = false, git: run = git 
   const blobs = indexBlobs(root, run);
   if (diffOut === null || blobs === null) return { exitCode: 2, lines: [`cannot diff against ${base}`] };
   const diff = diffOut.split("\0").filter(Boolean);
-  const config = new Set(plan.config ?? []);
 
   // Measure mode only: a diff with no in-scope source (deleted ones included), test-side file, config file or the plan itself cannot change any gated
   // number, so the suites are not run — a docs- or audits-only PR would otherwise pay the whole suite for a pass it cannot lose. The stamp form keeps
   // reading the snapshot, which costs nothing and still has rule 4 to apply.
   if (fresh) {
     const sources = new Set(inScopeSources(diff, plan));
-    if (!diff.some((p) => sources.has(p) || isTestSide(p) || config.has(p) || p === PLAN_PATH)) {
+    if (!diff.some((p) => sources.has(p) || isTestSide(p) || isConfig(p, plan.config) || p === PLAN_PATH)) {
       return { exitCode: 0, lines: ["tests-sync: no source, test, config or plan file changed — suites not run"] };
     }
   }
@@ -523,7 +521,7 @@ export async function gate(repo, { base, measure: fresh = false, git: run = git 
   const changed = new Set(diff.filter((p) => p in blobs));
   for (const f of files) if (changed.has(f.path) && f.state !== "covered") fail.push(gateRow(f));
   const stampForm = stamp !== null && !stamp.unreadable;
-  if (stampForm && diff.some((p) => isTestSide(p) || config.has(p) || p === PLAN_PATH) && (stamp.planChanged || stamp.inputsChangedCount > 0)) {
+  if (stampForm && diff.some((p) => isTestSide(p) || isConfig(p, plan.config) || p === PLAN_PATH) && (stamp.planChanged || stamp.inputsChangedCount > 0)) {
     fail.push("tests-sync: tests, config or plan changed without a re-stamp");
   }
   if (stampForm && touched.has(SNAPSHOT_PATH) && stampMismatch(root, blobs, plan)) {

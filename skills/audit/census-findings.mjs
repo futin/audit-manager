@@ -44,6 +44,9 @@ const ROWS = {
   untracked: () => ["planned but carries no docs-sync stamp", "docs-sync: untracked"],
   "baseline-missing": (s) => [`its verified baseline ${sha7(s)} is not an ancestor of HEAD`, "docs-sync: baseline-missing"],
   "no-sources": () => ["tracked but declares no sources", "docs-sync: no-sources"],
+  "bad-sources": (s) => [
+    s.bad?.length ? `its stamp lists sources git cannot read: ${s.bad.join(", ")}` : "git could not diff its sources", "docs-sync: bad-sources",
+  ],
   stale: (s) => {
     const changed = s.changed ?? [];
     const more = changed.length > CHANGED_SHOWN ? ` (+${changed.length - CHANGED_SHOWN} more)` : "";

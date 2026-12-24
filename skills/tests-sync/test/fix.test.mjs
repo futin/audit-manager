@@ -148,6 +148,13 @@ test("guard allows test-side edits and untracked fixtures, refuses everything el
   }
 });
 
+test("guard reads a config entry as a glob: it refuses a test-side file the glob matches", () => {
+  const repo = guardRepo(["**/setup.*"]);
+  edit(repo, "test/setup.mjs");
+  edit(repo, "test/a.test.mjs");
+  assert.deepEqual(guard(repo, {}), { ok: false, refused: ["test/setup.mjs"] });
+});
+
 test("guard refuses a deletion and both sides of a rename", () => {
   const repo = guardRepo([]);
   fs.rmSync(path.join(repo, "src/b.mjs"));
