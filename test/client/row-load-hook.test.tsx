@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import { act, fireEvent, renderHook } from '@testing-library/react';
 import { useRowLoad } from '../../client/src/hooks/useRowLoad';
+import { ApiDownError, ApiError } from '../../client/src/lib/api';
 
 /** A load whose every call hands back its signal and a way to settle it from the test. */
 function deferredLoads<T>() {
@@ -150,15 +151,31 @@ describe('useRowLoad', () => {
       expect(load).toHaveBeenCalledTimes(3);
     });
 
-    it('a failed refetch on a new run set keeps the loaded answer', async () => {
+    it.each([
+      ['no answer', new ApiDownError()],
+      ['a 500', new ApiError(500, 'boom')]
+    ])('a refetch on a new run set that fails with %s keeps the loaded answer', async (_, error) => {
       const { load, calls } = deferredLoads<string>();
       const { result, rerender } = renderLoad(load);
       await act(async () => calls[0].resolve('A1'));
 
       rerender({ k: 'a', enabled: true, runSet: 'r2' });
-      await act(async () => calls[1].reject(new Error('boom')));
+      await act(async () => calls[1].reject(error));
 
       expect(result.current).toEqual({ loaded: 'A1' });
+    });
+
+    it('a refetch the API answers with a 404 replaces the loaded answer: what was shown is gone', async () => {
+      const { load, calls } = deferredLoads<string>();
+      const { result, rerender } = renderLoad(load);
+      await act(async () => calls[0].resolve('A1'));
+      const gone = new ApiError(404, 'No such run.', 'no-such-run');
+
+      rerender({ k: 'a', enabled: true, runSet: 'r2' });
+      expect(result.current).toEqual({ loaded: 'A1' });
+      await act(async () => calls[1].reject(gone));
+
+      expect(result.current).toEqual({ error: gone, retry: expect.any(Function) });
     });
 
     it('a failed load of a new key never brings the old key’s answer back', async () => {

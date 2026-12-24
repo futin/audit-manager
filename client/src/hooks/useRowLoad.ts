@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { isAbort } from '../lib/api';
+import { isAbort, isRefusal } from '../lib/api';
 
 /** What a row view has to draw from, for the current key only: the loaded value, or the error and a way to load again. */
 export type RowLoad<T> = { loaded: T } | { error: Error; retry: () => void };
@@ -13,7 +13,8 @@ type Held<T> = { key: string; good: { loaded: T } | null; error: Error | null };
  *
  * - `key` names what is shown (the row, plus the run or range). A new key hides the old answer at once.
  * - `runSet` is a refetch trigger only (the row's latest run id and run count): a re-audit refetches, but the old answer stays on screen until the new one
- *   lands, so a refreshed rows list never blanks the page. It stays too when that refetch fails.
+ *   lands, so a refreshed rows list never blanks the page. It stays too when that refetch fails, unless the API refused it (a 4xx): then what was shown is
+ *   gone, a removed run for one, and the error takes its place.
  * - `load` must read nothing that `key` does not encode: it is not a dependency, so a new closure per render never refetches.
  *
  * A failed load is not the end of the page: the error comes with a `retry`, and while the newest load for the key has failed, kept answer or not, the tab
@@ -36,8 +37,11 @@ export function useRowLoad<T>(key: string, enabled: boolean, runSet: string, loa
     setHeld((h) => (h?.key === key && h.error ? { ...h, error: null } : h));
     load(ctl.signal).then(
       (loaded) => live && setHeld({ key, good: { loaded }, error: null }),
-      (e: unknown) =>
-        live && !isAbort(e) && setHeld((h) => ({ key, good: h?.key === key ? h.good : null, error: e instanceof Error ? e : new Error(String(e)) }))
+      (e: unknown) => {
+        if (!live || isAbort(e)) return;
+        const error = e instanceof Error ? e : new Error(String(e));
+        setHeld((h) => ({ key, good: h?.key === key && !isRefusal(error) ? h.good : null, error }));
+      }
     );
     return () => {
       live = false;

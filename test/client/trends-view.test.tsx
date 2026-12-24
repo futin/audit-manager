@@ -197,7 +197,7 @@ describe('TrendsView load failures', () => {
     );
     renderTrends(okRow());
     expect(await screen.findByRole('alert')).toHaveTextContent('Bad range.');
-    // Asking again gives the same answer; another range is the way out.
+    // Another range is the way out.
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Last 10 runs/ })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Dimensions across runs' })).not.toBeInTheDocument();

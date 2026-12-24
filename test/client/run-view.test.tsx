@@ -1173,8 +1173,30 @@ describe('RunView states', () => {
     renderRun(okRow('r1'), { runId: 'bogus' });
     expect(await screen.findByText('No such run.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Latest run' })).toHaveAttribute('href', '#/r/cad/run');
-    // Asking again for a run that is not there gives the same answer.
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('a run that came back after a 404 is drawn when the tab becomes visible, since that error has no Retry', async () => {
+    mockApi({ runStatus: 404, runMessage: 'No such run.', runCode: 'no-such-run' });
+    renderRun(okRow('r1'), { runId: 'r1' });
+    expect(await screen.findByText('No such run.')).toBeInTheDocument();
+    mockApi({ detail: detailOf(runAt('r1')) });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await loaded()).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('a pinned run removed while its page is open says so once the rows refresh', async () => {
+    mockApi({ detail: detailOf(runAt('r1')) });
+    const { rerender } = renderRun(okRow('r2'), { runId: 'r1' });
+    await loaded();
+    mockApi({ runStatus: 404, runMessage: 'No such run.', runCode: 'no-such-run' });
+    const row = okRow('r2');
+    rerender(<RunView firmReadPct={80} rows={[{ ...row, runCount: row.runCount - 1 }]} meta={meta} rowId={ID} runId="r1" today={TODAY} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No such run.');
+    expect(screen.getByRole('link', { name: 'Latest run' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Run summary' })).not.toBeInTheDocument();
   });
 
   it('links to the latest run by the no-such-run code, whatever the message says', async () => {
