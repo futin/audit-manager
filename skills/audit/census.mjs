@@ -772,7 +772,7 @@ function testsSyncState(ctx) {
  * Committer time (ms) of the last commit touching repo-relative `relPath`, or null (untracked, outside the repo, git failure, budget spent). Cached per
  * ctx. All calls in one run share a wall-clock budget (docsGitBudgetMs), started by the first call that spawns git: each call may use only what is left,
  * and once the budget is spent or a call times out, the breaker trips — one stderr line says so, and every later call returns null without spawning, so
- * analyzeDoc falls back to mtimes for the rest of the run.
+ * its callers (analyzeDoc, computeManifestAgeDays) fall back to mtimes for the rest of the run.
  */
 function lastCommitMs(ctx, relPath) {
   if (!ctx.commitMsCache) ctx.commitMsCache = new Map();
@@ -814,7 +814,7 @@ function tripDocsGitBreaker(ctx) {
   if (ctx.docsGitTripped) return;
   ctx.docsGitTripped = true;
   const seconds = Number((ctx.docsGitBudgetMs / 1000).toFixed(1));
-  process.stderr.write(`census: docs git log over its ${seconds}s budget — staleAgainst falls back to mtimes for the rest of this run\n`);
+  process.stderr.write(`census: docs git log over its ${seconds}s budget — staleAgainst and manifestAgeDays fall back to mtimes for the rest of this run\n`);
 }
 
 /** One `docs.docs[]` entry: link count, dead links (target doesn't exist),
@@ -953,17 +953,21 @@ function hasLockfileAtRoot(repoPath) {
   return false;
 }
 
-/** Days since the mtime of the first manifest found at repo root, checked in
- * MANIFEST_AGE_BASENAMES order (package.json first); null when none exist. */
-function computeManifestAgeDays(repoPath) {
+/**
+ * Whole days since the last commit of the first manifest found at repo root, checked in MANIFEST_AGE_BASENAMES order (package.json first); null when none
+ * exist. A checkout sets mtimes to its own time, so the mtime counts only when there is no commit date: no git, an untracked manifest, or lastCommitMs's
+ * budget spent.
+ */
+function computeManifestAgeDays(ctx) {
   for (const name of MANIFEST_AGE_BASENAMES) {
+    let mtimeMs;
     try {
-      const stat = fs.statSync(path.join(repoPath, name));
-      const ageMs = Date.now() - stat.mtimeMs;
-      return Math.floor(ageMs / (1000 * 60 * 60 * 24));
+      mtimeMs = fs.statSync(path.join(ctx.repoPath, name)).mtimeMs;
     } catch {
-      // Not present (or unreadable): try the next manifest basename.
+      continue; // Not present (or unreadable): try the next manifest basename.
     }
+    const changedMs = (ctx.git ? lastCommitMs(ctx, name) : null) ?? mtimeMs;
+    return Math.floor((Date.now() - changedMs) / (1000 * 60 * 60 * 24));
   }
   return null;
 }
@@ -1010,7 +1014,7 @@ function buildSecurity(ctx) {
   return {
     envFiles,
     lockfile: hasLockfileAtRoot(ctx.repoPath),
-    manifestAgeDays: computeManifestAgeDays(ctx.repoPath),
+    manifestAgeDays: computeManifestAgeDays(ctx),
     grepHits: buildGrepHits(ctx),
   };
 }
@@ -1114,11 +1118,20 @@ function buildPriorAudits(ctx) {
   return audits;
 }
 
-/** Pulls the YAML list values under a top-level `packages:` key out of
- * pnpm-workspace.yaml's raw text — a line-based subset parse, not a real
- * YAML parser (same zero-dep tradeoff as every other heuristic in this
- * file). Stops at the first line that's neither a `- item` list entry nor
- * blank. */
+/**
+ * One `- item` value of a YAML list, comment removed: a quoted value runs to its closing quote, an unquoted one to the first `#` that starts the text or
+ * follows whitespace. "" when nothing is left.
+ */
+function yamlItemValue(text) {
+  const quoted = text.match(/^(["'])(.*?)\1/);
+  return quoted ? quoted[2] : text.replace(/(^|\s)#.*$/, "").trim();
+}
+
+/**
+ * Pulls the YAML list values under a top-level `packages:` key out of pnpm-workspace.yaml's raw text — a line-based subset parse, not a real YAML parser
+ * (same zero-dep tradeoff as every other heuristic in this file). Blank lines, comments and empty items are skipped; any other line that is not a
+ * `- item` ends the list. The flow form (`packages: [a, b]`) is not read.
+ */
 function parsePnpmWorkspacePackages(content) {
   const packages = [];
   let inPackages = false;
@@ -1128,27 +1141,30 @@ function parsePnpmWorkspacePackages(content) {
       if (/^packages:\s*(#.*)?$/.test(line)) inPackages = true;
       continue;
     }
-    const item = line.match(/^\s*-\s*(.+?)\s*$/);
-    if (item) {
-      packages.push(item[1].trim().replace(/^["']|["']$/g, ""));
-      continue;
-    }
-    if (line.trim().length === 0) continue;
-    break;
+    if (/^\s*(#|$)/.test(line)) continue;
+    const item = line.match(/^\s*-\s*(.*)$/);
+    if (!item) break;
+    const value = yamlItemValue(item[1]);
+    if (value !== "") packages.push(value);
   }
 
   return packages;
 }
 
-/** Monorepo/workspace marker detection, checked in this order: pnpm ->
- * lerna -> cargo -> go. Only the pnpm branch has a documented package-list
- * extraction; the brief gives no extraction heuristic for the other three,
- * so they report packages as []. */
+/** The packages `dir`'s pnpm-workspace.yaml names; [] when it is missing or holds only settings (pnpm keeps those in the same file). */
+function pnpmWorkspacePackages(dir) {
+  const content = readFileIfSmall(dir, "pnpm-workspace.yaml");
+  return content === null ? [] : parsePnpmWorkspacePackages(content);
+}
+
+/**
+ * Monorepo/workspace marker detection, checked in this order: pnpm -> lerna -> cargo -> go. A pnpm-workspace.yaml counts only when it names at least one
+ * package. Only the pnpm branch has a documented package-list extraction; the brief gives no extraction heuristic for the other three, so they report
+ * packages as [].
+ */
 function buildWorkspaces(ctx) {
-  const pnpmContent = readFileIfSmall(ctx.repoPath, "pnpm-workspace.yaml");
-  if (pnpmContent !== null) {
-    return { type: "pnpm", packages: parsePnpmWorkspacePackages(pnpmContent) };
-  }
+  const pnpmPackages = pnpmWorkspacePackages(ctx.repoPath);
+  if (pnpmPackages.length > 0) return { type: "pnpm", packages: pnpmPackages };
 
   if (fs.existsSync(path.join(ctx.repoPath, "lerna.json"))) {
     return { type: "lerna", packages: [] };
@@ -1438,8 +1454,9 @@ function parseJscpd(json, root, cwd) {
  * from the scan path, not the cwd.
  */
 function runJscpd(bin, source, ctx, root) {
-  const tmp = realpathOr(fs.mkdtempSync(path.join(os.tmpdir(), "audit-jscpd-")));
+  let tmp = null;
   try {
+    tmp = realpathOr(fs.mkdtempSync(path.join(os.tmpdir(), "audit-jscpd-")));
     const ignore = [...[...DIR_SKIP].map((dir) => `**/${dir}/**`), ...JSCPD_TEST_GLOBS].join(",");
     const args = [
       "--reporters", "json", "--output", tmp, "--silent", "--gitignore", "--format", "javascript,jsx,typescript,tsx",
@@ -1456,7 +1473,7 @@ function runJscpd(bin, source, ctx, root) {
       return parseJscpd(JSON.parse(fs.readFileSync(report, "utf8")), root, tmp);
     });
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    if (tmp !== null) fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -1468,8 +1485,9 @@ function realpathOr(dir) {
   }
 }
 
+/** True when `dir` holds a pnpm-workspace.yaml that names at least one package, or a package.json with `workspaces`. */
 function hasWorkspacesManifest(dir) {
-  if (fs.existsSync(path.join(dir, "pnpm-workspace.yaml"))) return true;
+  if (pnpmWorkspacePackages(dir).length > 0) return true;
   try {
     const manifest = JSON.parse(readFileIfSmall(dir, "package.json"));
     return manifest !== null && typeof manifest === "object" && manifest.workspaces !== undefined;
@@ -1479,8 +1497,8 @@ function hasWorkspacesManifest(dir) {
 }
 
 /**
- * The monorepo root knip must run from: the nearest dir from the censused dir up to the git top level (both inclusive) holding
- * pnpm-workspace.yaml or a package.json with `workspaces`. Without git, or with no such dir, the censused dir itself. Always a real path.
+ * The monorepo root knip must run from: the nearest dir from the censused dir up to the git top level (both inclusive) that hasWorkspacesManifest
+ * accepts. Without git, or with no such dir, the censused dir itself. Always a real path.
  */
 function findWorkspaceRoot(ctx) {
   const start = realpathOr(ctx.repoPath);
@@ -1525,9 +1543,13 @@ function buildDeadCode(ctx) {
       result.tools[name] = { status: "untrusted" };
       continue;
     }
-    const { status, fields } = runners[name](found);
-    result.tools[name] = status;
-    Object.assign(result, fields);
+    try {
+      const { status, fields } = runners[name](found);
+      result.tools[name] = status;
+      Object.assign(result, fields);
+    } catch (err) {
+      result.tools[name] = { status: "failed", message: lastChars(err?.message ?? err, TOOL_MESSAGE_MAX) };
+    }
   }
   return result;
 }

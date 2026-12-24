@@ -652,6 +652,37 @@ test("security.envFiles, lockfile, and manifestAgeDays", () => {
   assert.ok(census.security.manifestAgeDays >= 0);
 });
 
+test("security.manifestAgeDays in git is the age of the manifest's last commit, not of its checkout", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  const manifest = path.join(dir, "package.json");
+  fs.appendFileSync(manifest, "\n");
+  const date = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000).toISOString();
+  execFileSync("git", ["-C", dir, ...GIT_ID, "commit", "-q", "-m", "old manifest", "--", "package.json"], {
+    stdio: "ignore",
+    env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+  });
+
+  const age = runCensus(dir).security.manifestAgeDays;
+  assert.ok(age === 400 || age === 401, `manifestAgeDays: ${age}`);
+});
+
+/** Sets the mtime of `dir`'s package.json `days` days back. */
+function ageManifest(dir, days) {
+  const then = new Date(Date.now() - days * 24 * 60 * 60 * 1000 - 60_000);
+  fs.utimesSync(path.join(dir, "package.json"), then, then);
+}
+
+test("security.manifestAgeDays falls back to the mtime without git, and for an untracked manifest", () => {
+  const { dir } = makeTmpRepo();
+  ageManifest(dir, 10);
+  assert.equal(runCensus(dir).security.manifestAgeDays, 10);
+
+  const untracked = writeRepo({ "a.ts": "export const a = 1;\n" });
+  fs.writeFileSync(path.join(untracked, "package.json"), "{}\n");
+  ageManifest(untracked, 10);
+  assert.equal(runCensus(untracked).security.manifestAgeDays, 10);
+});
+
 test("security.grepHits finds eval( and dangerouslySetInnerHTML, pickle.loads is empty", () => {
   const { dir } = makeTmpRepo();
   const census = runCensus(dir);
@@ -806,6 +837,33 @@ test("meta.workspaces: markers are checked in the order pnpm, lerna, cargo, go",
   delete all["lerna.json"];
   assert.equal(runCensus(workspaceRepo(all)).meta.workspaces.type, "cargo");
 });
+
+const SETTINGS_ONLY_PNPM = "allowBuilds:\n  esbuild: true\n";
+
+test("meta.workspaces: a pnpm-workspace.yaml that names no package is not a workspace marker", () => {
+  for (const text of [SETTINGS_ONLY_PNPM, "packages:\n", "packages:\n  - # nothing\n  -\n"]) {
+    assert.deepEqual(runCensus(workspaceRepo({ "pnpm-workspace.yaml": text })).meta.workspaces, { type: null, packages: [] }, text);
+  }
+});
+
+test("meta.workspaces: a settings-only pnpm-workspace.yaml does not hide lerna.json", () => {
+  const dir = workspaceRepo({ "pnpm-workspace.yaml": SETTINGS_ONLY_PNPM, "lerna.json": "{}" });
+  assert.equal(runCensus(dir).meta.workspaces.type, "lerna");
+});
+
+for (const [name, text, packages] of [
+  ["a whole-line comment does not end the list", "packages:\n  - apps/*\n  # shared libs\n  - packages/*\n", ["apps/*", "packages/*"]],
+  ["a comment after a quoted value is dropped", "packages:\n  - \"apps/*\" # web\n  - 'libs/*'\n", ["apps/*", "libs/*"]],
+  ["a comment after an unquoted value is dropped", "packages:\n  - apps/* # web\n", ["apps/*"]],
+  ["a # with no whitespace before it is part of the value", "packages:\n  - a#b\n", ["a#b"]],
+  ["a # inside quotes is part of the value", "packages:\n  - \"a #b\"\n", ["a #b"]],
+  ["an item holding only a comment, or nothing, is dropped", "packages:\n  - # nothing\n  -\n  - apps/*\n", ["apps/*"]],
+  ["the next top-level key ends the list", "packages:\n  - apps/*\nallowBuilds:\n  esbuild: true\n", ["apps/*"]],
+]) {
+  test(`meta.workspaces, pnpm packages list: ${name}`, () => {
+    assert.deepEqual(runCensus(workspaceRepo({ "pnpm-workspace.yaml": text })).meta.workspaces, { type: "pnpm", packages });
+  });
+}
 
 test("fail-open: a section that throws lands in census.errors[name] while the other sections still build", () => {
   const { dir } = makeTmpRepo({
@@ -1055,6 +1113,24 @@ test("knip invalid JSON is failed and jscpd still runs", () => {
   assert.deepEqual(knipLists(deadCode), {});
   assert.equal(deadCode.tools.jscpd.status, "ran");
   assert.equal(deadCode.dupeCount, 3);
+});
+
+test("jscpd failing to make its temp dir is its own failed status and knip's results stay", () => {
+  const { dir } = makeTmpRepo();
+  const bins = fs.mkdtempSync(path.join(os.tmpdir(), "audit-bin-"));
+  const vars = {
+    AUDIT_KNIP_BIN: fakeBin(bins, "knip"),
+    AUDIT_JSCPD_BIN: fakeBin(bins, "jscpd"),
+    FAKE_KNIP_STDOUT_FILE: KNIP_SAMPLE,
+    TMPDIR: path.join(bins, "missing"),
+  };
+  const census = withEnv(vars, () => runCensus(dir, { trusted: true }));
+  assert.equal(census.errors?.deadCode, undefined);
+  assert.equal(census.deadCode.tools.knip.status, "ran");
+  assert.deepEqual(knipLists(census.deadCode), KNIP_SAMPLE_LISTS);
+  assert.equal(census.deadCode.tools.jscpd.status, "failed");
+  assert.match(census.deadCode.tools.jscpd.message, /mkdtemp/);
+  assert.equal("dupes" in census.deadCode, false);
 });
 
 test("knip non-zero exit is failed with stderr tail", () => {
@@ -1308,6 +1384,23 @@ test("no ancestor walk without git", () => {
   assert.ok(!args.includes("--workspace"), args.join(" "));
 });
 
+test("a settings-only pnpm-workspace.yaml above the censused dir is not a workspace root for knip", () => {
+  const dir = writeRepo({
+    "package.json": "{}\n",
+    "pnpm-workspace.yaml": SETTINGS_ONLY_PNPM,
+    "pkg/package.json": '{ "name": "pkg" }\n',
+    "pkg/a.ts": "export const a = 1;\n",
+  });
+  const pathDir = isolatedPathDir();
+  fakeBin(pathDir, "knip");
+  const record = tmpRecord();
+  const deadCode = discoverCensus(path.join(dir, "pkg"), pathDir, { FAKE_KNIP_RECORD: record });
+  assert.equal(deadCode.tools.knip.status, "ran");
+  const { cwd, args } = firstRecord(record);
+  assert.equal(cwd, fs.realpathSync(path.join(dir, "pkg")));
+  assert.ok(!args.includes("--workspace"), args.join(" "));
+});
+
 test("census of the workspace root passes no workspace flag", () => {
   const { dir } = makeTmpRepo({ git: true });
   const pathDir = isolatedPathDir();
@@ -1506,7 +1599,7 @@ test("docs staleAgainst in git compares last-commit dates, not mtimes", () => {
 // The docs pass's `git log -1` calls share one wall-clock budget per run (AUDIT_GIT_BUDGET_MS in tests). Fixture: README → docs/a.md, and docs/a|b|c.md
 // each → ../lib/d.ts, all in one commit (so git dates say "not stale") while mtimes make lib/d.ts newer than every doc (so mtimes say "stale").
 // The docs pass would query 5 distinct paths: README.md, docs/a.md, docs/b.md, docs/c.md, lib/d.ts.
-const BUDGET_LINE = /census: docs git log over its [\d.]+s budget — staleAgainst falls back to mtimes for the rest of this run/g;
+const BUDGET_LINE = /census: docs git log over its [\d.]+s budget — staleAgainst and manifestAgeDays fall back to mtimes for the rest of this run/g;
 
 function budgetRepo() {
   const dir = writeRepo({
