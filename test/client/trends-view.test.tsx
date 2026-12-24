@@ -197,12 +197,26 @@ describe('TrendsView load failures', () => {
     );
     renderTrends(okRow());
     expect(await screen.findByRole('alert')).toHaveTextContent('Bad range.');
+    // Another range is the way out.
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Last 10 runs/ })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Dimensions across runs' })).not.toBeInTheDocument();
   });
   it('says the API is not reachable when the fetch rejects', async () => {
     (global as unknown as { fetch: unknown }).fetch = jest.fn(() => Promise.reject(new TypeError('Failed to fetch')));
     renderTrends(okRow());
     expect(await screen.findByRole('alert')).toHaveTextContent('The board API is not reachable.');
+  });
+  it('Retry draws the page after a failed load', async () => {
+    const f = mockApi(response());
+    const answers = f.getMockImplementation()!;
+    f.mockImplementation((url: string) => (url.startsWith(`/api/rows/${ID}/trends?`) ? json({ message: 'Trends exploded.' }, 500) : answers(url)));
+    renderTrends(okRow());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Trends exploded.');
+    f.mockImplementation(answers);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await loaded()).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

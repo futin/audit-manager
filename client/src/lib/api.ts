@@ -21,6 +21,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The API answered that what was asked for is not there or not valid (a 4xx), as opposed to failing to answer or answering that it failed. */
+export const isRefusal = (e: Error): boolean => e instanceof ApiError && e.status < 500;
+
 /** How long one request may take, headers and body together, before it is abandoned as `ApiDownError`. Every request but a launch gets this. */
 export const REQUEST_TIMEOUT_MS = 15_000;
 

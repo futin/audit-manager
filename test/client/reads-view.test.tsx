@@ -584,6 +584,26 @@ describe('the other states of one audit’s page', () => {
   });
 });
 
+describe('a failed run load', () => {
+  it('shows its error, and Retry draws the page', async () => {
+    let down = true;
+    open('reads-complete', { answer: (url) => (down && url === `/api/rows/${ID}/runs` ? { status: 500, body: undefined } : undefined) });
+    expect(await screen.findByRole('alert')).toHaveTextContent('The board API is not reachable.');
+    down = false;
+    click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await region('Summary')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('a run that is not there links to the latest one, with no Retry', async () => {
+    const gone = { status: 404, body: { message: 'No such run.', code: 'no-such-run' } };
+    open('reads-complete', { answer: (url) => (url.startsWith(`/api/rows/${ID}/runs/`) ? gone : undefined) });
+    expect(await screen.findByRole('alert')).toHaveTextContent('No such run.');
+    expect(screen.getByRole('link', { name: 'Latest run' })).toHaveAttribute('href', `#/r/${ID}/run`);
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+});
+
 describe('a 503', () => {
   const body = () => loadFrame('coverage-503-busy').error!;
 

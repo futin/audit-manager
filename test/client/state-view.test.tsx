@@ -322,6 +322,20 @@ describe('StateView states', () => {
     expect(await screen.findByText('registered · no run record — shows here after its next /audit')).toBeInTheDocument();
   });
 
+  it('a failed state read shows its error under the header, and Retry draws the page', async () => {
+    const fetchMock = mockApi({ rowState: 'ok', state: workedExample() });
+    const answers = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) => (url === `/api/rows/${ID}/state` ? Promise.reject<never>(new TypeError('Failed to fetch')) : answers(url, init)));
+    render(<StateView rows={[okRow()]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today={TODAY} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The board API is not reachable.');
+    expect(screen.getByRole('link', { name: 'State' })).toHaveClass('on');
+
+    fetchMock.mockImplementation(answers);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('region', { name: 'State summary' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('says No such repo. for an unknown row', () => {
     mockApi({ rowState: 'ok', state: null });
     render(<StateView rows={[]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today={TODAY} />);

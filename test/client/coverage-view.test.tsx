@@ -591,6 +591,17 @@ describe('in place of the page', () => {
     expect(await screen.findByText('The board API is not reachable.')).toBeInTheDocument();
     expect(retry()).toBeInTheDocument();
   });
+
+  it('a failed runs list shows its error, and Retry draws the page', async () => {
+    let down = true;
+    open('coverage-now', { answer: (url) => (down && url === `/api/rows/${ID}/runs` ? { status: 500, body: undefined } : undefined) });
+    expect(await screen.findByRole('alert')).toHaveTextContent('The board API is not reachable.');
+    nothingBelow();
+    down = false;
+    fireEvent.click(retry()!);
+    expect(await region('Read so far')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });
 
 describe('the coverage routes in the app', () => {

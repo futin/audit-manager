@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWhatsNew } from 'ui-kit';
 import { DEFAULT_BOARD_SETTINGS } from '../../shared/settings';
 import type { Meta, RowsResponse } from '../../shared/types';
-import { ApiDown } from './components/ApiDown';
 import { Banner } from './components/Banner';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { LoadError } from './components/LoadError';
 import { ReleasesDrawer } from './components/ReleasesDrawer';
 import { SideRail } from './components/SideRail';
 import { DisplaySettingsProvider } from './hooks/useDisplaySettings';
 import { useBoardSettings } from './hooks/useBoardSettings';
-import { ApiDownError, getJson, isAbort } from './lib/api';
+import { getJson, isAbort } from './lib/api';
 import { OverviewSortContext, pageKey, parseRoute, routeHref, useRoute } from './lib/route';
 import { sortRows, type OverviewSort } from './lib/rows';
 import { CoverageView } from './views/Coverage/CoverageView';
@@ -29,8 +29,8 @@ function Shell() {
   const route = useRoute();
   const board = useBoardSettings();
   const [data, setData] = useState<Data | null>(null);
-  const [down, setDown] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  // Why the newest load failed; null once one succeeds.
+  const [failure, setFailure] = useState<Error | null>(null);
   // `null` until the reader picks one: the Overview starts from the saved setting, and changing it there never writes it back. A pick also goes into the
   // hash (`#/?sort=…`), as Trends keeps its range, so a reload or a copied URL opens on it. A sort read from the hash becomes the pick too, so it outlives
   // the first navigation: the rail keeps its order on the other views. `OverviewSortContext` hands the pick to the rail's Overview link and the repo views'
@@ -62,12 +62,10 @@ function Shell() {
       const [meta, rows] = await Promise.all([getJson<Meta>('/api/meta', { signal }), getJson<RowsResponse>('/api/rows', { signal }), withSettings ? board.load() : undefined]);
       if (mine !== ticket.current) return;
       setData({ meta, rows });
-      setDown(false);
       setFailure(null);
     } catch (e) {
       if (isAbort(e) || mine !== ticket.current) return;
-      if (e instanceof ApiDownError) setDown(true);
-      else setFailure(e instanceof Error ? e.message : 'Could not load the board.');
+      setFailure(e instanceof Error ? e : new Error('Could not load the board.'));
     }
   }, [board.load]);
 
@@ -130,12 +128,8 @@ function Shell() {
           <div className="wrap wide">
             {data && !data.rows.registry.readable && <Banner cause={data.rows.registry.cause ?? 'unknown cause'} />}
             <ErrorBoundary resetKey={routeKey}>
-              {down ? (
-                <ApiDown onRetry={() => void load()} />
-              ) : failure ? (
-                <p className="api-error" role="alert">
-                  {failure}
-                </p>
+              {failure ? (
+                <LoadError error={failure} onRetry={() => void load()} />
               ) : data && route.view === 'overview' ? (
                 <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} sort={sort} onSort={pickSort} />
               ) : data && route.view === 'state' ? (

@@ -175,6 +175,22 @@ describe('App shell', () => {
     expect(screen.queryByText('The board API is not reachable.')).not.toBeInTheDocument();
   });
 
+  it("Retry after API-down shows the API's own error once it answers one, and a further Retry draws the board", async () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(() => Promise.reject(new TypeError('Failed to fetch')));
+    render(<App />);
+    expect(await screen.findByText('The board API is not reachable.')).toBeInTheDocument();
+    const fetchMock = mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0)] });
+    const fallback = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string) => (url === '/api/rows' ? json({ message: 'Rows exploded.' }, 500) : fallback(url)));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Rows exploded.')).toBeInTheDocument();
+    expect(screen.queryByText('The board API is not reachable.')).not.toBeInTheDocument();
+    fetchMock.mockImplementation(fallback);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('shows a banner for an unreadable registry', async () => {
     mockApi({ registry: { readable: false, cause: 'invalid JSON' }, rows: [] });
     render(<App />);
@@ -634,11 +650,11 @@ describe('App shell request cancellation and timeout', () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(14_999);
     });
-    expect(screen.queryByText('The board API is not reachable.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await act(async () => {
       await jest.advanceTimersByTimeAsync(1);
     });
-    expect(screen.getByText('The board API is not reachable.')).toBeInTheDocument();
+    expect(screen.getByText('The board API did not answer in 15 s.')).toBeInTheDocument();
   });
 });
 
