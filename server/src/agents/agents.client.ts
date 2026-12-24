@@ -17,11 +17,21 @@ type Answer = { ok: boolean; status: number; json: unknown };
 type Lost = { lost: true; ok: boolean; status: number };
 
 /**
- * A spawn's outcome. `refused`: the dashboard said no (a non-2xx, its body read or not) or the request never got through, so nothing started. `unknown`: it
- * took the request but no session id came back — the budget ran out, a 2xx reply was cut off after its headers, or a desktop launch is held in the app — so
- * a session may exist and the launch must not be marked failed.
+ * A spawn's outcome. `refused`: the dashboard said no (a non-2xx, its body read or not) or no connection to it was ever made, so nothing started. `unknown`:
+ * it took the request, or may have, but no session id came back — the budget ran out, the connection dropped before any headers, a 2xx reply was cut off
+ * after them, or a desktop launch is held in the app — so a session may exist and the launch must not be marked failed.
  */
 export type SpawnAnswer = { sessionId: string } | { refused: string } | { unknown: string };
+
+/**
+ * The fetch failures that prove no connection was made, so the dashboard never saw the request. Any other failure before the headers counts as "may have
+ * started": a wrong `unknown` leaves a `starting` record that can still end (a Dashboard launch by its liveness window, a Desktop one, which has no window,
+ * when the user dismisses it), while a wrong `refused` writes a `failed` that nothing can take back and frees the repo for a second launch.
+ */
+const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'EADDRNOTAVAIL', 'UND_ERR_CONNECT_TIMEOUT']);
+
+/** The system or undici code of a fetch rejection, which fetch nests one level down in `cause`. */
+const causeCode = (e: unknown): unknown => (e as { cause?: { code?: unknown } | null } | null)?.cause?.code;
 
 export type AgentsConfig = { url: string; publicUrl: string; token: string };
 
@@ -87,6 +97,7 @@ export class AgentsClient {
     };
     const res = await this.send('POST', '/api/spawn', body, this.spawnTimeoutMs);
     if (res === 'timeout') return { unknown: 'the dashboard did not answer in time' };
+    if (res === 'dropped') return { unknown: 'the connection to the dashboard dropped before it answered' };
     if (res === 'unreachable') return { refused: 'the dashboard did not answer' };
     // The headers arrived, so the dashboard took the request: a 2xx may have started a session, a non-2xx said no before the body was lost.
     if ('lost' in res) {
@@ -99,7 +110,7 @@ export class AgentsClient {
     return { sessionId: answer.sessionId };
   }
 
-  /** One call under its budget, the body read included; null when nothing complete came back (refused connection, timeout, a body that stalls or is cut). */
+  /** One call under its budget, the body read included; null when nothing complete came back (no connection, a dropped one, a timeout, a cut body). */
   private async call(method: 'GET' | 'POST', path: string, body?: unknown, budgetMs = this.timeoutMs): Promise<Answer | null> {
     const res = await this.send(method, path, body, budgetMs);
     return typeof res === 'string' || 'lost' in res ? null : res;
@@ -107,9 +118,15 @@ export class AgentsClient {
 
   /**
    * `call`, telling apart why no complete answer came back: its own budget ran out (`timeout`: the request may have been taken), the status and headers
-   * arrived but the body read failed (`Lost`: the request was taken, the reply was cut off), or the call never got through (`unreachable`).
+   * arrived but the body read failed (`Lost`: the request was taken, the reply was cut off), the connection failed before any headers (`dropped`: the request
+   * may have been taken), or no connection was ever made (`unreachable`).
    */
-  private async send(method: 'GET' | 'POST', path: string, body?: unknown, budgetMs = this.timeoutMs): Promise<Answer | Lost | 'timeout' | 'unreachable'> {
+  private async send(
+    method: 'GET' | 'POST',
+    path: string,
+    body?: unknown,
+    budgetMs = this.timeoutMs
+  ): Promise<Answer | Lost | 'timeout' | 'dropped' | 'unreachable'> {
     const cfg = this.config();
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), budgetMs);
@@ -130,9 +147,10 @@ export class AgentsClient {
         // not JSON: callers treat it as no body
       }
       return { ok: res.ok, status: res.status, json };
-    } catch {
+    } catch (e) {
       if (ctl.signal.aborted) return 'timeout';
-      return head ? { lost: true, ...head } : 'unreachable';
+      if (head) return { lost: true, ...head };
+      return NEVER_CONNECTED.has(causeCode(e) as string) ? 'unreachable' : 'dropped';
     } finally {
       clearTimeout(timer);
     }

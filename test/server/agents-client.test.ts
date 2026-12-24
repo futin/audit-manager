@@ -186,6 +186,33 @@ describe('AgentsClient', () => {
     await stub.close();
   });
 
+  it('a spawn whose socket drops after the request, before any headers, is unknown: the dashboard may have started the session', async () => {
+    const stub = await startStub({ 'POST /api/spawn': { drop: true } });
+    process.env.AM_AGENTS_URL = stub.url;
+    expect(await client.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({
+      unknown: 'the connection to the dashboard dropped before it answered'
+    });
+    expect(stub.seen[0].body).toMatchObject({ project: '-a', prompt: 'p' });
+  });
+
+  it('a fetch failure with no code is unknown too: only a code that proves no connection is a refusal', async () => {
+    const fetching = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed'));
+    try {
+      expect(await client.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({
+        unknown: 'the connection to the dashboard dropped before it answered'
+      });
+    } finally {
+      fetching.mockRestore();
+    }
+  });
+
+  it('a health or project read whose socket drops before any headers is no answer', async () => {
+    const stub = await startStub({ 'GET /api/health': { drop: true }, 'GET /api/configs': { drop: true } });
+    process.env.AM_AGENTS_URL = stub.url;
+    expect(await client.health()).toEqual(OFF);
+    expect(await client.projectFor('/a')).toBeNull();
+  });
+
   it('spawn with the dashboard down is a refusal', async () => {
     process.env.AM_AGENTS_URL = await deadUrl();
     expect(await client.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({

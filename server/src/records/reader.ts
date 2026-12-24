@@ -13,24 +13,33 @@ export type RowData = {
   mdOnly: number;
 };
 
+/** What a file's bytes say, good or bad: the same for as long as the file is the same, so it is memoised. */
 type Parsed = { record: RunRecord } | { cause: string };
+/** The file could not be read at all (EACCES, EMFILE, an I/O error): it says nothing about the bytes and may pass by itself, so it is never memoised. */
+type Unread = { cause: string; transient: true };
+
+/** A file's identity on disk: `ino` tells apart a file renamed into place at the same size and mtime, `ctimeMs` one whose permissions were fixed. */
+type Stamp = { ino: number; size: number; mtimeMs: number; ctimeMs: number };
 
 /**
- * Parsed records by absolute path, each stamped with the file's `mtimeMs` and `size`: a rewritten file has a new stamp, so it is read again and replaces
- * its old entry under the same key. Bounded by liveness, not by count: `readRows` — the full read behind `GET /api/rows` — drops every key it did not just
- * read, so a deleted file or an unregistered repo falls out on the next full read and the map never holds more than the live record count. (A count-capped
- * LRU thrashes once the live records outnumber the cap: each read of a fixed-order pass evicts the entry the next pass needs first.)
+ * Parsed records by absolute path, each stamped with the file's identity (`Stamp`): a rewritten file has a new stamp, so it is read again and replaces its old
+ * entry under the same key. A failed read is not held: the next read tries the file again. Bounded by liveness, not by count: `readRows` — the full read behind
+ * `GET /api/rows` — drops every key it did not just read, so a deleted file or an unregistered repo falls out on the next full read and the map never holds
+ * more than the live record count. (A count-capped LRU thrashes once the live records outnumber the cap: each read of a fixed-order pass evicts the entry the
+ * next pass needs first.)
  */
-const memo = new Map<string, { mtimeMs: number; size: number; parsed: Parsed }>();
+const memo = new Map<string, { stamp: Stamp; parsed: Parsed }>();
 
 /** The memo's current entry count. Tests read it. */
 export const memoSize = (): number => memo.size;
 
-function memoised(path: string, mtimeMs: number, size: number, parse: () => Parsed): Parsed {
+const sameFile = (a: Stamp, b: Stamp): boolean => a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
+
+function memoised(path: string, stamp: Stamp, parse: () => Parsed | Unread): Parsed | Unread {
   const hit = memo.get(path);
-  if (hit && hit.mtimeMs === mtimeMs && hit.size === size) return hit.parsed;
+  if (hit && sameFile(hit.stamp, stamp)) return hit.parsed;
   const parsed = parse();
-  memo.set(path, { mtimeMs, size, parsed });
+  if (!('transient' in parsed)) memo.set(path, { stamp, parsed });
   return parsed;
 }
 
@@ -42,10 +51,16 @@ const isDir = (p: string): boolean => {
   }
 };
 
-function parse(file: string, path: string, runDay: string, skill: Skill): Parsed {
+function parse(file: string, path: string, runDay: string, skill: Skill): Parsed | Unread {
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (e) {
+    return { cause: `could not read the file — ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`, transient: true };
+  }
   let value: unknown;
   try {
-    value = JSON.parse(readFileSync(path, 'utf8'));
+    value = JSON.parse(text);
   } catch {
     return { cause: 'invalid JSON' };
   }
@@ -89,14 +104,15 @@ export function readRow(entry: RegistryEntry, skill: Skill, seen?: Set<string>):
   } catch {
     return row;
   }
-  const regular = new Map<string, { mtimeMs: number; size: number; day: string; ext: string }>();
+  const regular = new Map<string, { stamp: Stamp; day: string; ext: string }>();
   for (const name of names.sort()) {
     // The skill's report-name grammar: the plain name, the same-day `-audit-2` and the legacy `-2-audit` (older merge-ledger renames).
     const report = skill.parseReportName(name);
     if (!report) continue;
     try {
       const st = lstatSync(join(audits, name));
-      if (st.isFile()) regular.set(name, { mtimeMs: st.mtimeMs, size: st.size, day: report.date, ext: report.ext });
+      const stamp = { ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs };
+      if (st.isFile()) regular.set(name, { stamp, day: report.date, ext: report.ext });
     } catch {
       // vanished between readdir and lstat
     }
@@ -110,7 +126,7 @@ export function readRow(entry: RegistryEntry, skill: Skill, seen?: Set<string>):
     }
     const path = join(audits, name);
     seen?.add(path);
-    const parsed = memoised(path, info.mtimeMs, info.size, () => parse(name, path, info.day, skill));
+    const parsed = memoised(path, info.stamp, () => parse(name, path, info.day, skill));
     if ('record' in parsed) row.runs.push(parsed.record);
     else row.unreadable.push({ file: name, cause: parsed.cause });
   }

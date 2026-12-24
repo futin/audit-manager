@@ -287,17 +287,19 @@ export function oneRunPerDimension(busy, dims) {
 /**
  * Whether `repo` has a live run: a live launch record, or a live loop.json however it was started. `exceptLaunchId` skips that record and its loop. With
  * `dims`, only runs whose claim (`claimOf`) intersects them count. Busy answers with every such run as `holders` (launch records first, then unpaired
- * loops); `what`, `launchId` and `loopId` are the first holder's. `cache` goes to both listings and never changes the answer.
+ * loops); `what`, `launchId` and `loopId` are the first holder's. `cache` goes to both listings and never changes the answer. A caller that has just listed
+ * this repo passes `listed` (`{ launches: listLaunches(…).launches, loops: listLoops(…) }`, unfiltered: the gate counts malformed records too) and nothing is
+ * listed again; the answer is then as old as that listing, so a check before a create leaves it out.
  */
-export function isRepoBusy(home, repo, now, { exceptLaunchId, dims, cache } = {}) {
-  const loops = listLoops(home, repo, cache).map(({ loop }) => loop);
+export function isRepoBusy(home, repo, now, { exceptLaunchId, dims, cache, listed } = {}) {
+  const loops = (listed?.loops ?? listLoops(home, repo, cache)).map(({ loop }) => loop);
   const claimed = new Set();
   const holders = [];
   const hold = (what, claim, ids) => {
     if (Array.isArray(dims) && dims.length > 0 && !claim.some((d) => dims.includes(d))) return;
     holders.push({ what, dims: claim, ...ids });
   };
-  for (const { record } of listLaunches(home, repo, cache).launches) {
+  for (const { record } of listed?.launches ?? listLaunches(home, repo, cache).launches) {
     const loop = pairLoop(record, loops);
     if (record.loopId) claimed.add(record.loopId);
     if (loop) claimed.add(loop.loopId);

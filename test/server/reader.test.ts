@@ -1,4 +1,4 @@
-import { mkdirSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, mkdirSync, readFileSync, renameSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { memoSize, readRow, readRows } from '../../server/src/records/reader';
@@ -192,6 +192,68 @@ describe('readRow', () => {
     const second = read(path).runs[0];
     expect(memoSize()).toBe(size);
     expect(second).toBe(first);
+  });
+
+  // Root reads a file whatever its mode, so there is no failed read to see.
+  (process.getuid?.() === 0 ? it.skip : it)('a failed read names its own cause and is not cached: the record reads once its permissions are fixed', () => {
+    const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run: baseRun() }]);
+    const file = join(path, 'audits', '2026-11-30-audit.json');
+    const before = statSync(file);
+    const size = memoSize();
+    chmodSync(file, 0o000);
+    const blocked = read(path);
+    expect(blocked.runs).toEqual([]);
+    expect(blocked.unreadable).toEqual([{ file: '2026-11-30-audit.json', cause: 'could not read the file — EACCES' }]);
+    expect(memoSize()).toBe(size);
+    chmodSync(file, 0o644);
+    const after = statSync(file);
+    expect([after.mtimeMs, after.size]).toEqual([before.mtimeMs, before.size]);
+    const fixed = read(path);
+    expect(fixed.unreadable).toEqual([]);
+    expect(fixed.runs.map((r) => r.run.runId)).toEqual([baseRun().runId]);
+  });
+
+  it('a read that fails once with the file unchanged on disk (EMFILE) is tried again on the next read', () => {
+    const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run: baseRun() }]);
+    const failing = jest.spyOn(fs, 'readFileSync').mockImplementationOnce(() => {
+      throw Object.assign(new Error('EMFILE: too many open files, open'), { code: 'EMFILE' });
+    });
+    try {
+      expect(read(path).unreadable).toEqual([{ file: '2026-11-30-audit.json', cause: 'could not read the file — EMFILE' }]);
+    } finally {
+      failing.mockRestore();
+    }
+    expect(read(path)).toMatchObject({ unreadable: [], runs: [{ file: '2026-11-30-audit.json' }] });
+  });
+
+  it('a file of invalid JSON is still memoised: the second read parses nothing', () => {
+    const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', raw: '{' }]);
+    const expected = [{ file: '2026-11-30-audit.json', cause: 'invalid JSON' }];
+    expect(read(path).unreadable).toEqual(expected);
+    const size = memoSize();
+    const reading = jest.spyOn(fs, 'readFileSync');
+    try {
+      expect(read(path).unreadable).toEqual(expected);
+      expect(reading).not.toHaveBeenCalled();
+    } finally {
+      reading.mockRestore();
+    }
+    expect(memoSize()).toBe(size);
+  });
+
+  it('a file replaced by another of the same size and mtime is read again', () => {
+    const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run: runAt('20261130T090000-aaaaaaa') }]);
+    const file = join(path, 'audits', '2026-11-30-audit.json');
+    const t = new Date('2026-11-30T09:00:00Z');
+    utimesSync(file, t, t);
+    const before = statSync(file);
+    expect(read(path).runs[0].run.runId).toBe('20261130T090000-aaaaaaa');
+    writeFileSync(`${file}.tmp`, readFileSync(file, 'utf8').replaceAll('20261130T090000-aaaaaaa', '20261130T090000-bbbbbbb'));
+    utimesSync(`${file}.tmp`, t, t);
+    renameSync(`${file}.tmp`, file);
+    const after = statSync(file);
+    expect([after.mtimeMs, after.size]).toEqual([before.mtimeMs, before.size]);
+    expect(read(path).runs[0].run.runId).toBe('20261130T090000-bbbbbbb');
   });
 
   it('a malformed census.loc is unreadable with the validator cause', () => {

@@ -54,6 +54,8 @@ export type StateModule = {
 /** `skills/audit/launch-record.mjs` as the board uses it: the launch record's one reader/writer, its liveness rule and the one-run-per-repo gate. */
 /** `newReadCache`'s: parsed launch records and loops by absolute path, opaque to the server. */
 export type ReadCache = { launches: Map<string, unknown>; loops: Map<string, unknown> };
+/** One repo's launch records and loops as `listLaunches` and `listLoops` return them, malformed ones included. */
+export type Listed = { launches: { file: string; record: LaunchRec }[]; loops: { id: string; file: string; loop: LoopRec }[] };
 
 export type LaunchRecordModule = {
   newReadCache(): ReadCache;
@@ -68,7 +70,7 @@ export type LaunchRecordModule = {
   updateLaunchAsync(file: string, writer: 'board' | 'skill', patch: Record<string, unknown>, now: Date, opts?: { waitMs?: number }): Promise<{ record: Record<string, unknown> } | { error: string }>;
   liveness(args: { launch: LaunchRec; loop?: LoopRec | null; now: Date }): Liveness;
   pairLoop<L extends { loopId: string; launch?: string }>(record: { launchId?: string; loopId?: string }, loops: L[]): L | null;
-  isRepoBusy(home: string, repo: string, now: Date, opts?: { exceptLaunchId?: string; dims?: string[]; cache?: ReadCache }): { busy: false } | { busy: true; what: string; launchId?: string; loopId?: string; holders: { what: string; dims: string[]; launchId?: string; loopId?: string }[] };
+  isRepoBusy(home: string, repo: string, now: Date, opts?: { exceptLaunchId?: string; dims?: string[]; cache?: ReadCache; listed?: Listed }): { busy: false } | { busy: true; what: string; launchId?: string; loopId?: string; holders: { what: string; dims: string[]; launchId?: string; loopId?: string }[] };
   oneRunPerDimension(busy: { holders: { what: string; dims: string[] }[] }, dims: string[]): string;
 };
 

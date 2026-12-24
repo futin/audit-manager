@@ -290,6 +290,15 @@ describe('launch routes', () => {
       expect(record.reason).toBeUndefined();
     });
 
+    it('a spawn whose socket drops before any headers answers 200 and leaves the record starting, not failed', async () => {
+      routes['POST /api/spawn'] = { drop: true };
+      const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
+      const [record] = launches();
+      expect(res.body).toEqual({ launchId: record.launchId });
+      expect(record.status).toBe('starting');
+      expect(record.reason).toBeUndefined();
+    });
+
     it('hostile or out-of-vocabulary bodies are 400, an unknown row 404, a foreign Host 403', async () => {
       const bad = [{}, 'x', null, { ...measure, kind: '../x' }, { ...measure, model: 'gpt' }, { ...measure, dims: ['nope'] }, { ...measure, dims: [] }, { kind: 'improve', surface: 'desktop' }, { kind: 'improve', surface: 'dashboard', dim: 'tests', target: 50, rounds: 2 }, { ...measure, surface: 'desktop' }];
       for (const b of bad) await http().post(`/api/rows/${id}/launches`).send(b as never).expect(400);
@@ -335,13 +344,47 @@ describe('launch routes', () => {
       const spy = jest.spyOn(fs, 'readFileSync');
       try {
         const first = (await live().expect(200)).body;
-        // Each input once, although the request lists launches twice (the view, then the busy gate): both go through the one cache. Without this the
-        // second half could pass on a poll that read nothing at all.
+        // Each input once, and once only. Without this the second half could pass on a poll that read nothing at all.
         const read = ours(spy.mock.calls);
         for (const p of [audit, launch, loop]) expect(read.filter((r) => r === p)).toEqual([p]);
         spy.mockClear();
         expect((await live().expect(200)).body).toEqual(first);
         expect(ours(spy.mock.calls)).toEqual([join(home, 'registry.json')]);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('an unchanged second live poll folds no state; a run record that lands in between is folded in', async () => {
+      // A live whole-repo Measure claims every dimension, so `busy.dims` names exactly the applicable ones.
+      writeRecord('L1', { dims: null });
+      const skill = app.get<Skill>(SKILL);
+      const real = skill.state;
+      const folds = jest.fn(real.stateAfter);
+      skill.state = { ...real, stateAfter: folds };
+      try {
+        const first = (await live().expect(200)).body;
+        expect(Object.keys(first.busy.dims)).toEqual(DIMS);
+        expect(folds).toHaveBeenCalledTimes(1);
+        expect((await live().expect(200)).body).toEqual(first);
+        expect(folds).toHaveBeenCalledTimes(1);
+        const next = measuredRun('20261201T090000-bbbbbbb', { tests: 60 }, [{ dim: 'db', reason: 'no database' }]);
+        writeFileSync(join(repo, 'audits', '2026-12-01-audit.json'), JSON.stringify(next));
+        expect(Object.keys((await live().expect(200)).body.busy.dims)).toEqual(DIMS.filter((d) => d !== 'db'));
+      } finally {
+        skill.state = real;
+      }
+    });
+
+    it('one live poll lists the launch records and the loops once each, for the view and the busy gate together', async () => {
+      writeRecord('L1', { kind: 'improve', dim: 'tests', loopId: 'lp' });
+      writeLoop('lp', { launch: 'L1' });
+      const spy = jest.spyOn(fs, 'readdirSync');
+      try {
+        const body = (await live().expect(200)).body;
+        expect(body.live).toBe(true);
+        expect(Object.keys(body.dims)).toEqual(['tests']);
+        expect(spy.mock.calls.map((c) => String(c[0])).filter((p) => p.startsWith(home)).sort()).toEqual([join(home, 'improve'), join(home, 'launches')]);
       } finally {
         spy.mockRestore();
       }
