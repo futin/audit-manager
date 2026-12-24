@@ -78,6 +78,15 @@ test("createLoop: an unreadable loop.json counts as existing and is not replaced
   assert.deepEqual(fs.readdirSync(dir), ["loop.json"]);
 });
 
+test("createLoop: any other error than an existing loop.json is thrown, not read as an id already taken; no temp file left", (t) => {
+  const dir = tmp();
+  t.mock.method(fs, "linkSync", () => {
+    throw Object.assign(new Error("EPERM: operation not permitted, link"), { code: "EPERM" });
+  });
+  assert.throws(() => createLoop(dir, loop()), { code: "EPERM" });
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
 test("readLoop: truncated, wrong schema, missing -> one-line { error }", () => {
   const dir = tmp();
   fs.writeFileSync(path.join(dir, "loop.json"), '{"schema": 1, "loop');
@@ -158,18 +167,19 @@ test("validateLoop: step.sessionPid is an integer above 1 when present", () => {
   assert.deepEqual(validateLoop(loop({ step: { round: 1, at: "session" } })), []);
 });
 
-test("validateLoop accepts beat, stopCommand and step.session; a loop without them (an old file) still validates", () => {
+test("validateLoop accepts beat, stopCommand, step.session and step.auditSession; a loop without them (an old file) still validates", () => {
   assert.deepEqual(validateLoop(loop()), []);
   const live = loop({
     beat: "2026-12-04T09:06:00.000Z",
     stopCommand: "node /a/loop.mjs abandon --loop /b",
-    step: { round: 1, at: "session", session: "s-1" },
+    step: { round: 1, at: "session", session: "s-1", auditSession: "s-0" },
     rounds: [{ n: 1, session: "s-1" }],
   });
   assert.deepEqual(validateLoop(live), []);
   assert.ok(validateLoop(loop({ beat: 5 })).length > 0);
   assert.ok(validateLoop(loop({ stopCommand: {} })).length > 0);
   assert.ok(validateLoop(loop({ step: { round: 1, at: "session", session: 3 } })).length > 0);
+  assert.deepEqual(validateLoop(loop({ step: { round: 1, at: "session", auditSession: 3 } })), ["step.auditSession must be a string"]);
 });
 
 // ---- Measure loops ----

@@ -119,6 +119,21 @@ test("dimension not-applicable in the newest record", () => {
   assert.match(preflight(base(s)).refusal, /not-applicable/);
 });
 
+/** An older run record beside setup()'s 2026-12-04 one, listing docs with `status`. */
+const olderRecord = (s, status) =>
+  fs.writeFileSync(path.join(s.repoDir, "audits", "2026-12-03-audit.json"), JSON.stringify({ state: { dims: { docs: { status } } } }));
+
+test("not-applicable is read from the newest record only, by preflight and preflightMeasure alike", () => {
+  const na = setup({ record: { state: { dims: { docs: { status: "not-applicable" } } } } });
+  olderRecord(na, "measured");
+  assert.match(preflight(base(na)).refusal, /not-applicable/);
+  assert.match(preflightMeasure(mbase(na, { dims: ["docs"] })).refusal, /not-applicable/);
+  const measured = setup();
+  olderRecord(measured, "not-applicable");
+  assert.equal(preflight(base(measured)).refusal, null);
+  assert.equal(preflightMeasure(mbase(measured, { dims: ["docs"] })).refusal, null);
+});
+
 test("repo not in the registry", () => {
   assert.match(preflight(base(setup({ registered: false }))).refusal, /registry|register/i);
 });
@@ -145,6 +160,7 @@ test("preflightMeasure: remote, gh auth, registry, an unknown or not-applicable 
   const na = setup({ record: { state: { dims: { docs: { status: "not-applicable" } } } } });
   assert.match(preflightMeasure(mbase(na, { dims: ["docs"] })).refusal, /docs as not-applicable/);
   assert.equal(preflightMeasure(mbase(na, { dims: ["tests"] })).refusal, null);
+  assert.equal(preflightMeasure(mbase(na, { dims: null })).refusal, null, "a whole-repo Measure skips the check");
 });
 
 test("preflightMeasure: a live run on the repo refuses; its own launch id is skipped", () => {

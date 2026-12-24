@@ -336,6 +336,51 @@ test("the summary Measure holding the repo box stays beside a held older one, or
   assert.deepEqual(reasons(keep), { S0: "unfinished: run loop.mjs resume or abandon on it", S1: "newer than kept run S0", X: "newer than kept run S0" });
 });
 
+/** A held docs loop, then `S`, a summary Measure on dimensions the loop does not claim: only the repo box can keep it. */
+const heldAndSummary = (w) => {
+  w.loop("LA", { startedAt: "2026-09-01T00:00:00Z" });
+  ended(w, "S", "09-05", undefined, { kind: "measure", dims: ["security", "tests"] });
+};
+const HELD = "unfinished: run loop.mjs resume or abandon on it";
+
+test("a newest typed audit holds the repo box alone: an older summary Measure goes", () => {
+  const w = world();
+  heldAndSummary(w);
+  ended(w, "T", "09-20", undefined, { origin: "typed", kind: "audit", status: "started", outcome: "done" });
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove.map((u) => u.id), ["S"]);
+  assert.deepEqual(reasons(keep), { LA: HELD, T: "newer than kept run LA" });
+});
+
+test("a dismissed newest typed audit gives the repo box up: the summary Measure behind it stays", () => {
+  const w = world();
+  heldAndSummary(w);
+  ended(w, "T", "09-20", undefined, { origin: "typed", kind: "audit", status: "started", outcome: "done", dismissedAt: "2026-09-21T00:00:00Z" });
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove, []);
+  assert.deepEqual(reasons(keep), { LA: HELD, S: "newer than kept run LA", T: "newer than kept run LA" });
+});
+
+test("a dismissed summary Measure never holds the repo box: it goes, and the undismissed one behind it stays", () => {
+  const w = world();
+  heldAndSummary(w);
+  ended(w, "S2", "09-10", undefined, { kind: "measure", dims: ["db", "runtime"], dismissedAt: "2026-09-11T00:00:00Z" });
+  ended(w, "X", "09-20", "fe-be");
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove.map((u) => u.id), ["S2"]);
+  assert.deepEqual(reasons(keep), { LA: HELD, S: "newer than kept run LA", X: "newer than kept run LA" });
+});
+
+test("only the newest summary Measure that wins a dimension holds the repo box: an older one that wins another goes", () => {
+  const w = world();
+  heldAndSummary(w);
+  ended(w, "S2", "09-10", undefined, { kind: "measure", dims: ["db", "runtime"] });
+  ended(w, "X", "09-20", "fe-be");
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove.map((u) => u.id), ["S"]);
+  assert.deepEqual(reasons(keep), { LA: HELD, S2: "newer than kept run LA", X: "newer than kept run LA" });
+});
+
 test("a kept run's winners keep their own boxes' winners in turn; a Measure's boxes come from its loop's dims", () => {
   const w = world();
   w.loop("LA", { startedAt: "2026-09-01T00:00:00Z" });
@@ -375,6 +420,27 @@ test("a run of a repo that no longer exists goes with its worktree directory, wi
   fs.rmSync(w.repo, { recursive: true });
   assert.equal(w.prune({ withWorktrees: true }).removed.length, 1);
   assert.ok(!fs.existsSync(dir) && !fs.existsSync(file));
+});
+
+test("a repo that cannot be read for any other reason than being gone goes to git: its refusal keeps the worktree", () => {
+  const w = world();
+  w.launch("A", { loopId: "L1" });
+  const dir = w.loop("L1", { outcome: "failed", endedAt: OLD });
+  const wt = path.join(dir, "wt-r1");
+  fs.mkdirSync(wt);
+  // A link to itself: stat fails with ELOOP, for root too, where a parent without permissions (EACCES) would not stop root.
+  fs.rmSync(w.repo, { recursive: true });
+  fs.symlinkSync(w.repo, w.repo);
+  const calls = [];
+  const runner = (cmd, args) => {
+    calls.push([cmd, ...args]);
+    return { status: 128, stdout: "", stderr: "fatal: cannot change to the repo\n" };
+  };
+  const { removed, kept } = applyPrune(w.plan({ withWorktrees: true }), { runner });
+  assert.deepEqual(calls, [["git", "-C", w.repo, "worktree", "remove", wt]]);
+  assert.deepEqual(removed, []);
+  assert.deepEqual(reasons(kept), { A: "git worktree remove refused: fatal: cannot change to the repo" });
+  assert.ok(fs.existsSync(wt));
 });
 
 test("a record's lock file goes with it", () => {

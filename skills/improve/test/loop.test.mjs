@@ -86,7 +86,12 @@ function fakeGit(w, args) {
   const [sub, ...r] = a;
   switch (sub) {
     case "worktree":
-      if (r[0] === "add") fs.mkdirSync(r[2], { recursive: true });
+      if (r[0] === "add") {
+        const dir = r[1] === "--detach" ? r[2] : r[1];
+        // As real git: an existing directory with anything in it is refused.
+        if (fs.existsSync(dir) && fs.readdirSync(dir).length) return { status: 128, stdout: "", stderr: `fatal: '${dir}' already exists` };
+        fs.mkdirSync(dir, { recursive: true });
+      }
       if (r[0] === "remove") fs.rmSync(r.at(-1), { recursive: true, force: true });
       return ok();
     case "rev-parse":
@@ -290,6 +295,16 @@ const drive = (s, w, over = {}) =>
 
 const count = (w, re) => w.calls.filter((c) => re.test(c)).length;
 const index = (w, re) => w.calls.findIndex((c) => re.test(c));
+/**
+ * Both calls happened, `first` before `then`. Comparing two bare `index` results is no order check: a call that never happened is -1, which is before
+ * everything.
+ */
+const assertOrder = (w, first, then, message = "order") => {
+  const [a, b] = [index(w, first), index(w, then)];
+  assert.ok(a >= 0, `${message}: no call matches ${first}`);
+  assert.ok(b >= 0, `${message}: no call matches ${then}`);
+  assert.ok(a < b, `${message}: ${first} is call ${a}, ${then} is call ${b}`);
+};
 const prCreates = (w) => w.calls.filter((c) => c.startsWith("gh pr create"));
 
 // ---- happy paths and stop rules ----
@@ -326,7 +341,7 @@ test("the PR body is round.json's, with the loop id line appended; the worktree 
   assert.ok(pr.body.startsWith("## What's new\n\nNone\n\n## Verification\n\naudit"));
   assert.match(pr.body, new RegExp(LOOP_ID));
   assert.ok(count(w, new RegExp(`worktree add --detach ${path.join(s.dir, "wt-r1")} origin/main`)) === 1);
-  assert.ok(index(w, /git -C \S+ fetch origin/) < index(w, /worktree add/));
+  assertOrder(w, /git -C \S+ fetch origin/, /worktree add/);
 });
 
 test("round 1's fixes merge, round 2 reaches: two audits PRs, one fix PR, prev passed on", async () => {
@@ -700,6 +715,12 @@ const nothingLanded = (w) => {
   assert.equal(prCreates(w).length, 0);
   assert.equal(count(w, /gh pr merge/), 0);
 };
+/** Round 1 landed both its PRs, and nothing of round 2 was pushed, opened as a PR or merged. */
+const onlyRoundOneLanded = (w) => {
+  assert.deepEqual(w.calls.filter((c) => /git -C \S+ push/.test(c) && !c.includes("--delete")).map((c) => c.split(" ").at(-1)), [AUDIT(1), FIX(1)]);
+  assert.equal(prCreates(w).length, 2);
+  assert.equal(count(w, /gh pr merge/), 2);
+};
 
 test("a session claiming reached below the target: failed, nothing pushed", async () => {
   const s = setup();
@@ -715,6 +736,15 @@ test("a session claiming reached below the target: failed, nothing pushed", asyn
 test("a graded Critical the session left out of findings, stop null: failed, its fix never lands", async () => {
   const s = setup();
   const w = world(s, { records: withCritical(), sessions: [writes(roundJson(1))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /Critical c/);
+  nothingLanded(w);
+});
+
+test("a graded Critical carried as deferred is held like a new one: failed, its fix never lands", async () => {
+  const s = setup();
+  const w = world(s, { records: withCritical({ status: "carried-deferred" }), sessions: [writes(roundJson(1))] });
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "failed");
   assert.match(loop.reason, /Critical c/);
@@ -949,7 +979,7 @@ test("resume at session with the audits branch committed: changes discarded, res
   assert.ok(count(w, /wt-r1 clean -fd/) === 1);
   assert.equal(count(w, new RegExp(`branch -D ${FIX(1)}`)), 1, "the unmeasured fix branch is discarded");
   assert.equal(count(w, /worktree add(?!.*-reconcile)/), 0, "the kept worktree is reused");
-  assert.ok(index(w, /reset --hard/) < index(w, /^session/));
+  assertOrder(w, /reset --hard/, /^session/);
   assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 read 80 loop ${s.dir} resume-audit ${RUN(1)}`);
   assert.equal(loop.outcome, "reached");
 });
@@ -975,7 +1005,7 @@ test("resume at session with a record-less audits branch: the stale branch is de
   const w = world(s, { localBranches: [AUDIT(1)], auditFiles: [], sessions: [seesBranches(roundJson(1, { stop: "reached" }), seen)] });
   const loop = await drive(s, w);
   assert.equal(count(w, new RegExp(`branch -D ${AUDIT(1)}$`)), 1);
-  assert.ok(index(w, new RegExp(`branch -D ${AUDIT(1)}$`)) < index(w, /^session/));
+  assertOrder(w, new RegExp(`branch -D ${AUDIT(1)}$`), /^session/);
   assert.deepEqual(seen[0], [], "the session starts with no round branch");
   assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 read 80 loop ${s.dir}`);
   assert.equal(loop.outcome, "reached");
@@ -988,7 +1018,7 @@ test("resume at session with the worktree gone: rebuilt at the recorded base, st
   const w = world(s, { localBranches: [AUDIT(1), FIX(1)], auditFiles: [], sessions: [seesBranches(roundJson(1, { stop: "reached" }), seen)] });
   const loop = await drive(s, w);
   assert.equal(count(w, new RegExp(`worktree add --detach ${path.join(s.dir, "wt-r1")} h0$`)), 1, "at the recorded base, not origin/main");
-  assert.ok(index(w, /worktree prune/) < index(w, /worktree add/));
+  assertOrder(w, /worktree prune/, /worktree add/);
   assert.deepEqual(seen[0], []);
   assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 read 80 loop ${s.dir}`);
   assert.equal(loop.outcome, "reached");
@@ -2893,7 +2923,7 @@ test("a conflict on an audits branch inside audits/ is resolved by reconcile (th
   assert.equal(loop.outcome, "reached", loop.reason);
   assert.equal(reconcileCalls(w).length, 1);
   assert.equal(count(w, /merge --abort/), 0, "the stopped merge is concluded by the commit, not aborted");
-  assert.ok(index(w, /git -C \S+ commit -m/) > index(w, /reconcile-land/));
+  assertOrder(w, /reconcile-land/, /git -C \S+ commit -m/);
 });
 
 test("a conflict outside audits/ on an audits branch fails: merging origin/main into <branch> conflicts outside audits/ (src/a.ts)", async () => {
@@ -3072,7 +3102,7 @@ test("Measure: the same reconcile before merge, and loop.rounds[0].run is the mo
   assert.equal(loop.outcome, "merged", loop.reason);
   assert.equal(reconcileCalls(w).length, 1);
   assert.ok(reconcileCalls(w)[0].includes("--record audits/2026-12-04-audit.json"));
-  assert.ok(index(w, /reconcile-land/) < index(w, /gh pr merge 10 --squash/));
+  assertOrder(w, /reconcile-land/, /gh pr merge 10 --squash/);
   assert.equal(loop.rounds[0].run, MOVED_RUN);
 });
 
@@ -3123,9 +3153,9 @@ test("resume with a reconcile commit still local (ahead of origin/<branch>): pus
   const w = world(s, { script: [aheadOnce], prs: { 3: { head: AUDIT(1), views: ["green"] } } });
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "reached", loop.reason);
-  const push = index(w, new RegExp(`push origin ${AUDIT(1)}$`));
-  assert.ok(push > 0 && push < index(w, /gh pr merge 3 --squash/), w.calls.join("\n"));
-  assert.ok(index(w, /diff --name-only origin\/main\.\.\.\S+r1-audit$/) < push, "audits-only check before the push");
+  const push = new RegExp(`push origin ${AUDIT(1)}$`);
+  assertOrder(w, push, /gh pr merge 3 --squash/);
+  assertOrder(w, /diff --name-only origin\/main\.\.\.\S+r1-audit$/, push, "audits-only check before the push");
   assert.ok(count(w, /gh pr view 3/) >= 2, "checks read again after the push");
 });
 
@@ -3177,8 +3207,9 @@ test("after an audits-PR merge a stale stored state at the tip opens a reconcile
   );
   assert.match(prCreates(w)[1], new RegExp(`--head ${REPAIR}`));
   assert.equal(count(w, /gh pr merge 11 --squash/), 1);
-  assert.ok(index(w, /gh pr merge 10 --squash/) < index(w, /reconcile-land/) && index(w, /reconcile-land/) < index(w, /gh pr merge 11 --squash/));
-  assert.ok(index(w, new RegExp(`worktree add --detach ${RECON_WT(s)} ${TIP}`)) < index(w, /reconcile-land/), "the repair worktree is made from the tip");
+  assertOrder(w, /gh pr merge 10 --squash/, /reconcile-land/);
+  assertOrder(w, /reconcile-land/, /gh pr merge 11 --squash/);
+  assertOrder(w, new RegExp(`worktree add --detach ${RECON_WT(s)} ${TIP}$`), /reconcile-land/, "the repair worktree is made from the tip");
   const snaps = snapshots(w).map((l) => l.step);
   assert.ok(snaps.some((st) => st?.repair && !st.checked), "the repair is on the step while it runs, unchecked");
   assert.ok(snaps.some((st) => st?.checked === true), "step.checked saved after the check");
@@ -3200,6 +3231,22 @@ test("the post-merge check fails on an audits/coverage.json at the tip that is n
   assert.ok(loop.reason.includes(`audits/coverage.json at ${TIP} is not JSON; the PR is already merged, nothing repaired`), loop.reason);
   assert.equal(reconcileCalls(w).length, 0);
   assert.equal(count(w, /gh pr merge 11/), 0, "no repair PR");
+});
+
+test("a report at the tip that is not JSON is passed over by the post-merge check: the loop goes on, nothing repaired", async () => {
+  const s = setup();
+  const script = [
+    tipIs,
+    tipHas(RUN(5), REACHED),
+    { match: new RegExp(`show ${TIP}:audits/${RUN(5)}$`), result: { stdout: "{ not json" }, times: 99 },
+    showing(TIP, REACHED, runWith("A", ["A"])),
+  ];
+  const w = world(s, { script, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w, { watch: true });
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.equal(count(w, new RegExp(`show ${TIP}:audits/${RUN(5)}$`)), 1, "the broken report was read");
+  assert.equal(reconcileCalls(w).length, 0);
+  assert.ok(snapshots(w).some((l) => l.step?.checked === true));
 });
 
 test("another run landed after the squash commit: the check reads the tip, and the repair is reconciled against the tip as --default", async () => {
@@ -3256,6 +3303,17 @@ test("a driver killed after the merge and before step.checked runs the check on 
   assert.equal(count(w, /gh pr merge 3/), 0);
   assert.equal(reconcileCalls(w).length, 1);
   assert.equal(count(w, /gh pr merge 10 --squash/), 1, "the repair PR (the fake numbers it 10)");
+});
+
+test("a driver killed during the repair leaves its worktree behind: resume removes it before making it again", async () => {
+  const s = resumable("pr-audit", { prs: RESUME_PRS(3, null), round: roundJson(1, { stop: "reached" }) });
+  fs.mkdirSync(RECON_WT(s));
+  fs.writeFileSync(path.join(RECON_WT(s), "left.txt"), "x");
+  const w = world(s, { script: [...stale(), reconciled(), staged(`audits/${REACHED}`)], prs: { 3: { head: AUDIT(1), views: ["merged"] } } });
+  const loop = await drive(s, w, { watch: true });
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assertOrder(w, new RegExp(`worktree remove --force ${RECON_WT(s)}$`), new RegExp(`worktree add --detach ${RECON_WT(s)} ${TIP}$`));
+  assert.equal(count(w, /gh pr merge 10 --squash/), 1);
 });
 
 test("a driver killed after the repair commit (step.repair, no PR saved): no second check, the committed repair branch is pushed and its PR looked up", async () => {
@@ -3391,7 +3449,7 @@ test("GitHub reports the fix PR conflicted → the same resolve session", async 
   assert.equal(loop.outcome, "budget", loop.reason);
   assert.equal(w.sessions[1].prompt, `/improve-round docs resolve round 1 loop ${s.dir}`);
   const spawn = index(w, /^session \/improve-round docs resolve/);
-  assert.ok(index(w, /merge --no-edit origin\/main/) < spawn, "the driver starts the merge before the session");
+  assertOrder(w, /merge --no-edit origin\/main/, /^session \/improve-round docs resolve/, "the driver starts the merge before the session");
   assert.ok(w.calls.slice(spawn).some((c) => new RegExp(`push origin ${FIX(1)}$`).test(c)));
   assert.equal(count(w, /gh pr merge 11 --squash/), 1);
 });
@@ -3482,10 +3540,10 @@ test("resume at pr-audit with MERGE_HEAD left by a killed reconcile: the merge i
   const w = world(s, { script: [mergeHead, moved(), reconciled()], prs: { 3: { head: AUDIT(1), views: ["green"] } } });
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "reached", loop.reason);
-  assert.ok(index(w, /merge --abort/) < index(w, /switch /), "the stopped merge is aborted before the switch");
-  assert.ok(index(w, /reset --hard/) < index(w, /switch /));
+  assertOrder(w, /merge --abort/, /switch /, "the stopped merge is aborted before the switch");
+  assertOrder(w, /reset --hard/, /switch /);
   assert.equal(reconcileCalls(w).length, 1, "the reconcile reruns");
-  assert.ok(index(w, /merge --abort/) < index(w, /reconcile-land/));
+  assertOrder(w, /merge --abort/, /reconcile-land/);
 });
 
 test("resume at resolve: the resolve session reruns from a clean merge, then the push and the wait", async () => {
@@ -3498,7 +3556,8 @@ test("resume at resolve: the resolve session reruns from a clean merge, then the
   const loop = await drive(s, w);
   assert.equal(w.sessions.filter((o) => /resolve/.test(o.prompt)).length, 1);
   assert.match(w.sessions[0].prompt, /resolve round 1/);
-  assert.ok(index(w, /merge --abort/) < index(w, /switch /), "a leftover merge is aborted before the switch");
+  assertOrder(w, /merge --abort/, /switch /, "a leftover merge is aborted before the switch");
+  assertOrder(w, /merge --no-edit origin\/main/, /^session .*resolve round 1/, "the merge is started again before the session");
   assert.equal(count(w, new RegExp(`push origin ${FIX(1)}$`)), 1);
   assert.equal(count(w, /gh pr merge 7 --squash/), 1, loop.reason);
 });
@@ -3512,6 +3571,7 @@ test("resumed at resolve, a pending first poll (GitHub recomputing mergeability)
   });
   const loop = await drive(s, w);
   assert.equal(w.sessions.filter((o) => /resolve/.test(o.prompt)).length, 1, "the resolve session reruns");
+  assertOrder(w, /merge --no-edit origin\/main/, /^session .*resolve round 1/, "the merge is started again before the session");
   assert.equal(count(w, new RegExp(`push origin ${FIX(1)}$`)), 1);
   assert.equal(count(w, /gh pr merge 7 --squash/), 1, loop.reason);
 });
@@ -3631,6 +3691,7 @@ test("provisional while the record's share is firm: failed, nothing pushed", asy
   assert.equal(loop.outcome, "failed");
   assert.match(loop.reason, /provisional/);
   assert.match(loop.reason, /nothing pushed/);
+  onlyRoundOneLanded(w);
 });
 
 test("provisional below the target: failed, nothing pushed", async () => {
@@ -3639,6 +3700,7 @@ test("provisional below the target: failed, nothing pushed", async () => {
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "failed");
   assert.match(loop.reason, /nothing pushed/);
+  onlyRoundOneLanded(w);
 });
 
 test("reached on a low read share: failed, the message names share and threshold, nothing pushed", async () => {
@@ -3649,6 +3711,7 @@ test("reached on a low read share: failed, the message names share and threshold
   assert.match(loop.reason, /35%/);
   assert.match(loop.reason, /80%/);
   assert.match(loop.reason, /nothing pushed/);
+  nothingLanded(w);
 });
 
 test("reached on a record without a ledger: failed, names no coverage ledger, nothing pushed", async () => {
@@ -3658,6 +3721,7 @@ test("reached on a record without a ledger: failed, names no coverage ledger, no
   assert.equal(loop.outcome, "failed");
   assert.match(loop.reason, /no coverage ledger/);
   assert.match(loop.reason, /nothing pushed/);
+  nothingLanded(w);
 });
 
 test("a low share under a lower threshold: reached is accepted", async () => {

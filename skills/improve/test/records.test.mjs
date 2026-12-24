@@ -30,6 +30,12 @@ test("compareRecords", () => {
   assert.deepEqual(r.new, ["F5"]);
 });
 
+test("compareRecords: carried-deferred is graded and still open on either side", () => {
+  const prev = { findings: [f("D1", "carried-deferred"), f("D2", "new"), f("D3", "carried-deferred")] };
+  const next = { findings: [f("D1", "still-open"), f("D2", "carried-deferred"), f("D4", "carried-deferred")] };
+  assert.deepEqual(compareRecords(prev, next, "docs"), { resolved: ["D3"], stillOpen: ["D1", "D2"], new: ["D4"] });
+});
+
 test("compareRecords: F6 refuted is in no list", () => {
   const r = compareRecords({ findings: [f("F6", "new")] }, { findings: [f("F6", "refuted")] }, "docs");
   assert.deepEqual(r, { resolved: [], stillOpen: [], new: [] });
