@@ -223,9 +223,16 @@ test("Bash: a sed over a glob numbers lines across the matches", () => {
 
 test("Bash: a sed operand of unknown length (outside the repo, an unmatched glob, no lines counted) leaves the files after it uncredited", () => {
   const lineMap = { "src/a.ts": 100, "src/b.ts": 20, "src/gone.ts": 0 };
-  for (const unknown of ["/etc/hosts", "dist/*.js", "src/gone.ts"]) {
+  for (const unknown of ["/etc/hosts", "dist/*.js", "src/gone.ts", "<(echo hi)"]) {
     assert.deepEqual(credits(`sed -n '1,110p' src/a.ts ${unknown} src/b.ts`, lineMap, { files: [] }), { "src/a.ts": [[1, 100]] }, unknown);
   }
+});
+
+test("Bash: a sed that starts with stdin or a process substitution leaves the files after it uncredited", () => {
+  for (const command of ["sed -n '4,5p' - src/b.ts < src/a.ts", "sed -n '4,5p' <(echo hi) src/b.ts", "echo x; sed -n -e 4p - src/b.ts <<< hi"]) {
+    assert.deepEqual(credits(command, { "src/a.ts": 100, "src/b.ts": 20 }), {}, command);
+  }
+  assert.deepEqual(credits("sed -ns '4,5p' - src/b.ts < src/a.ts", { "src/b.ts": 20 }), { "src/b.ts": [[4, 5]] });
 });
 
 test("Bash: sed credits every -e script, in any spelling, and takes every other word for a file", () => {
@@ -276,6 +283,26 @@ test("Bash: a read whose stdout is redirected away covers nothing, and the targe
     "(echo x; cat src/a.ts; echo y) | grep x > out",
     "(echo x; cat src/a.ts; echo y) | grep x",
     "{ echo x; cat src/a.ts; } | grep x",
+    "ls | while read x; do echo $x; cat src/a.ts; done > /tmp/x",
+    "echo a | while read x; do\ncat src/a.ts\ndone | grep x",
+    "echo a | {\ncat src/a.ts\n} > out",
+    "time {\ncat src/a.ts\n} > out",
+    "! {\ncat src/a.ts\n} > out",
+    "f() {\ncat src/a.ts\n}  > out",
+    "function f {\ncat src/a.ts\n} > out",
+    "ls | while read x; do cat src/a.ts; done | while read y; do echo $y; done",
+    "if true; then echo x | while read x; do cat src/a.ts; done; fi > out",
+    "if false; then :; elif {\ncat src/a.ts\n} > out; then :; fi",
+    "(for x in 1; do echo $x; cat src/a.ts; done) > out",
+    "(echo x; case $x in a) echo;; esac; cat src/a.ts; echo y) > out",
+    "(\ncase $x in\na)\ncat src/a.ts\n;;\nesac\n) > out",
+    "(\ncase $x in\n(a|b)\necho x;;\ndone)\ncat src/a.ts\n;;\nesac\n) | grep x",
+    "(echo x; case $(uname) in a) (echo y);; b) echo;; esac; cat src/a.ts; echo y) > out",
+    "case $x in\n(a|b)\n{\ncat src/a.ts\n} > out\n;;\nesac",
+    "(y=$(case $x in a) echo;; esac); cat src/a.ts; echo z) > out",
+    "(diff <(case $x in a) echo;; esac) b; cat src/a.ts; echo z) > out",
+    "(case $x in esac; cat src/a.ts; echo z) > out",
+    "(cat src/b.ts; case $x in a) echo;; esac; cat src/a.ts; case $x in a) echo; esac) > out",
   ]) {
     assert.deepEqual([...spansOf(jsonl(bash(command, { cwd: ROOT })), { "src/a.ts": 100 }).keys()], [], command);
   }
@@ -302,6 +329,26 @@ test("Bash: a read that still prints to the agent is credited whatever else is r
     "(echo x; cat src/a.ts; echo y) 2>/dev/null",
     "(echo x; echo y) > out; cat src/a.ts",
     "echo $(date) > out; cat src/a.ts",
+    "echo done; echo }; cat src/a.ts; echo done > out; echo } | grep x",
+    "cat src/a.ts; echo $(for x in 1; do echo; done) > out",
+    "cat src/a.ts; function f { echo x; }",
+    "case $x in\na)\ncat src/a.ts\n;;\nesac",
+    "cat src/a.ts; case $x in a) echo;; esac > out",
+    "echo a | while read x; do\ncat src/a.ts\ndone",
+    "echo a | while read x; do echo $x; done > out; cat src/a.ts",
+    "for x in 1; do case $x in done) echo;; esac; done; cat src/a.ts",
+    "cat src/a.ts; echo a | while read x; do echo $x; done > out",
+    "cat src/a.ts; ! { echo x; } > out",
+    "cat src/a.ts; time { echo x; } > out",
+    "cat src/a.ts; if false; then :; elif { echo x; } > out; then :; fi",
+    "cat src/a.ts; f() { echo x; } > out",
+    "cat src/a.ts; f () { echo x; } > out",
+    "cat src/a.ts; (function f { echo x; } > out; f)",
+    "cat src/a.ts; case $x in a) { echo x; } > out;; esac",
+    "cat src/a.ts; (case $x in a) echo;; b) echo;; esac; echo y) > out",
+    "cat src/a.ts; (echo $(case $x in a) echo;; esac); echo z) > out",
+    "cat src/a.ts; (diff <(case $x in a) echo;; esac) b; echo z) > out",
+    "cat src/a.ts\nfor x in 1; do\ncase $x in\ndone) echo;;\nesac\ndone > out",
     "(# it's here\ncat src/a.ts\n)",
     "echo '>' && cat src/a.ts",
   ]) {

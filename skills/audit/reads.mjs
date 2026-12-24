@@ -121,6 +121,13 @@ function makeMapper(repoRoot, aliases) {
 /** A redirection operator, without its file descriptor. */
 const REDIRECT = /&>>?|<<<|<<-?|<>|<&|<|>>|>\||>&|>/y;
 
+/** The word that closes each shell group, by the word that opens it. */
+const GROUP_CLOSER = { for: "done", while: "done", until: "done", select: "done", "{": "}", if: "fi", case: "esac" };
+const CLOSERS = new Set(Object.values(GROUP_CLOSER));
+
+/** Words after which the next word still starts a command. */
+const COMMAND_FOLLOWS = new Set(["while", "until", "do", "if", "then", "elif", "else", "{", "!", "time"]);
+
 /**
  * Splits a shell command into segments of word tokens on unquoted `&&`, `;`, `||`, `&` and newlines; a segment with an unquoted `|` is marked piped, and
  * `first` counts the words of its first pipe stage. Comments, backslash-newlines and redirections with their targets are no words; `hidden` marks a segment
@@ -136,10 +143,14 @@ function shellSegments(command) {
   let hidden = false;
   let redirect = null; // the redirection whose target is the next word
   let shown = { 1: true, 2: true }; // file descriptor → whether the agent sees what is written to it (a tool result shows stdout and stderr)
-  const parens = []; // one entry per open `(`: the index of a subshell's first segment, or null for any other parenthesis
-  let subshell = null; // the subshell this segment has closed, whose redirection or pipe is still to come: { from, own, piped }
+  // Open groups and parentheses, innermost last: what closes each and its first segment. `literal` is a `(` that starts no subshell, `pattern` a `case` whose
+  // next `)` ends a pattern.
+  const open = [];
+  let closed = null; // the group this segment has closed, whose redirection or pipe is still to come: { from, own, piped }
+  let atCommand = true; // whether the next word starts a command, the only place a shell reads `done` or `{` as more than text
   const endWord = () => {
     if (word === null) return;
+    const ended = redirect && !/^[<>]\(/.test(word) ? null : word;
     if (!redirect) words.push(word);
     else if (/^&?>/.test(redirect.op)) {
       // A target other than a descriptor counts as unseen, a `>(…)` included: what its command prints is unknown.
@@ -150,6 +161,21 @@ function shellSegments(command) {
     }
     redirect = null;
     word = null;
+    if (ended !== null && (atCommand || (ended === "esac" && open.at(-1)?.pattern))) startCommand(ended.replace(/^.*\(/s, "")); // `$(case` starts a case
+  };
+  /** Opens or closes a group when `w`, the word at a command's start, is a reserved one. */
+  const startCommand = (w) => {
+    if (open.at(-1)?.pattern && w !== "esac") atCommand = false;
+    else if (CLOSERS.has(w)) {
+      // A closer whose opener we missed (`function f { …; }`) closes everything since the innermost `(`: too much hidden is the safe side.
+      const at = open.findLastIndex((g) => g.closer === w || g.closer === ")");
+      const from = open[at]?.from ?? 0;
+      if (open[at]?.closer === w) open.length = at;
+      closeGroup(from);
+    } else {
+      if (Object.hasOwn(GROUP_CLOSER, w)) open.push({ closer: GROUP_CLOSER[w], from: segments.length, pattern: w === "case" });
+      atCommand = COMMAND_FOLLOWS.has(w) || w === ")"; // `f()` is followed by the function's body
+    }
   };
   const endStage = () => {
     endWord();
@@ -157,19 +183,28 @@ function shellSegments(command) {
     redirect = null;
     shown = { 1: true, 2: true };
   };
-  const endSubshell = () => {
-    if (!subshell) return;
-    hideInner(segments.slice(subshell.from), { hidden, piped: subshell.piped });
-    hidden ||= subshell.own;
-    subshell = null;
+  /** Marks the closed group's segments hidden when what follows the group took their output. One with a pipe of its own is credited nothing anyway. */
+  const endGroup = () => {
+    if (!closed) return;
+    for (const seg of segments.slice(closed.from)) if (hidden || (closed.piped && !seg.piped)) seg.hidden = true;
+    hidden ||= closed.own;
+    closed = null;
+  };
+  const closeGroup = (from) => {
+    endStage();
+    endGroup();
+    closed = { from, own: hidden, piped: false };
+    hidden = false;
+    atCommand = true;
   };
   const endSegment = () => {
     endStage();
-    endSubshell();
+    endGroup();
     if (words.length) segments.push({ words, piped, hidden, first: piped ? firstStage : words.length });
     words = [];
     piped = false;
     hidden = false;
+    atCommand = true;
   };
   for (let i = 0; i < command.length; i++) {
     const ch = command[i];
@@ -201,11 +236,13 @@ function shellSegments(command) {
     const op = REDIRECT.exec(command)?.[0];
     if (op) {
       if ((op === "<" || op === ">") && command[i + 1] === "(") {
-        // Process substitution: its first word is dropped like a redirection's target, and hides nothing.
+        // Process substitution: an operand of unknown content, so it counts as stdin's `-`. Its first word is dropped like a redirection's target.
         endWord();
+        if (!redirect) words.push("-");
         redirect ??= { op: "<", fd: 0 };
         word = `${op}(`;
-        parens.push(null);
+        open.push({ closer: ")", from: segments.length, literal: true });
+        atCommand = true;
         i++;
         continue;
       }
@@ -218,18 +255,27 @@ function shellSegments(command) {
       i += op.length - 1;
       continue;
     }
-    if (ch === "(") parens.push(atStart ? segments.length : null);
-    else if (ch === ")") {
-      const from = parens.pop() ?? null;
-      if (from !== null) {
-        word = (word ?? "") + ch;
-        endStage();
-        endSubshell();
-        subshell = { from, own: hidden, piped: false };
-        hidden = false;
+    if (ch === "(" && !(atStart && open.at(-1)?.pattern)) { // the optional `(` before a case pattern opens nothing
+      open.push({ closer: ")", from: segments.length, literal: !atStart });
+      if (word?.endsWith("$")) atCommand = true;
+    } else if (ch === ")") {
+      if (atCommand && CLOSERS.has(word)) endWord(); // `esac)`, `done)`
+      const at = open.findLastIndex((g) => g.pattern || g.closer === ")");
+      const { from = 0, literal = false, pattern = false } = open[at] ?? {};
+      if (at !== -1) open.length = pattern ? at + 1 : at;
+      if (!literal) word = (word ?? "") + ch;
+      if (pattern) {
+        open[at].pattern = false;
+        endWord();
+        atCommand = true;
+        continue;
+      }
+      if (!literal) {
+        closeGroup(from);
         continue;
       }
     }
+    if (ch === ";" && /[;&]/.test(command[i + 1] ?? "") && open.at(-1)?.closer === "esac") open.at(-1).pattern = true;
     if (ch === ";" || ch === "\n" || ch === "&") {
       endSegment();
       continue;
@@ -244,7 +290,8 @@ function shellSegments(command) {
       if (command[i + 1] === "&") i++;
       if (!piped) firstStage = words.length;
       piped = true;
-      if (subshell) subshell.piped = true;
+      if (closed) closed.piped = true;
+      atCommand = true;
       continue;
     }
     if (ch === " " || ch === "\t") {
@@ -254,38 +301,12 @@ function shellSegments(command) {
     word = (word ?? "") + ch;
   }
   endSegment();
-  hideGroups(segments);
   return segments;
 }
 
-/** The word that closes each shell group, by the word that opens it. */
-const GROUP_CLOSER = { for: "done", while: "done", until: "done", select: "done", "{": "}", if: "fi", case: "esac" };
-
-/** Marks a group's segments hidden when the redirection or the pipe after the group takes their output. One with a pipe of its own is credited nothing anyway. */
-function hideInner(inner, { hidden, piped }) {
-  for (const seg of inner) if (hidden || (piped && !seg.piped)) seg.hidden = true;
-}
-
-/** Hides the segments of every group closed by a word (`for … done`, `{ …; }`) that is redirected or piped: `done > out`. Subshells are the tokenizer's. */
-function hideGroups(segments) {
-  const open = [];
-  segments.forEach((seg, i) => {
-    const at = open.findLastIndex((g) => g.closer === seg.words[0]);
-    if (at !== -1) {
-      const [group] = open.splice(at);
-      hideInner(segments.slice(group.from, i), seg);
-      return;
-    }
-    for (const w of seg.words) {
-      if (Object.hasOwn(GROUP_CLOSER, w)) open.push({ closer: GROUP_CLOSER[w], from: i });
-      if (!["do", "then", "else", "{"].includes(w)) break;
-    }
-  });
-}
-
 /**
- * `[{ file, spanFor(lineCount, before) }]` for one non-piped segment, or [] when the segment is not a read command we parse. An entry with `earlier` (a sed over
- * several files) numbers its lines across them: `before` is the line count of those earlier operands together.
+ * `[{ file, spanFor(lineCount, before) }]` for one non-piped segment, or [] when the segment is not a read command we parse. An entry with `earlier` (a sed
+ * over several files) numbers its lines across them: `before` is the line count of those earlier operands together.
  */
 function readsInSegment(words) {
   const [cmd, ...args] = words;
@@ -339,7 +360,7 @@ function readsInSegment(words) {
       // A script file's ranges are unknown, and an in-place edit prints into the file.
       else if (/^--(file|in-place)(=|$)/.test(a)) return [];
       else if (a.startsWith("--")) continue;
-      else if (a.startsWith("-")) {
+      else if (a.startsWith("-") && a !== "-") {
         // Short flags cluster (`-ne`), and `-e` takes the rest of the word or the next one.
         const [, flags, script] = a.match(/^-([^e]*)(?:e(.*))?$/s);
         if (/[fi]/.test(flags)) return [];
@@ -359,7 +380,7 @@ function readsInSegment(words) {
     }
     if (!ranges.length) return [];
     ranges.sort((x, y) => x[0] - y[0]); // sed prints in line order, whatever order the script names the lines in
-    return files.map((file, k) => ({
+    const reads = files.map((file, k) => ({
       file,
       earlier: separate ? [] : files.slice(0, k),
       spanFor: (lc, before = 0) =>
@@ -368,6 +389,7 @@ function readsInSegment(words) {
           .map(([a, b]) => [Math.max(a - before, 1), Math.min(b - before, lc)])
           .filter(([a, b]) => a <= b),
     }));
+    return reads.filter((r) => r.file !== "-"); // stdin is no file, but its lines count for the files after it
   }
   return [];
 }
@@ -635,8 +657,8 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
   };
 
   /**
-   * The spans of a printed read, of a file (or saved output) of `lc` lines. A read numbered across files needs the length of every earlier operand: one we cannot
-   * tell (outside the repo, an unmatched glob, a path no lines were counted for) leaves this one uncredited, since an under-credit is the safe side.
+   * The spans of a printed read, of a file (or saved output) of `lc` lines. A read numbered across files needs the length of every earlier operand: one we
+   * cannot tell (stdin, outside the repo, an unmatched glob, a path no lines were counted for) leaves this one uncredited, since an under-credit is the safe side.
    */
   const spansOfRead = (p, lc) => {
     let before = 0;
