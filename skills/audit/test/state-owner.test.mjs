@@ -508,6 +508,41 @@ test("the CLI end to end as a subprocess: this test process is the verified owne
   assert.equal(fs.existsSync(state), false);
 });
 
+test("the CLI's cleanup also sweeps an orphaned state beside it; a sweep that throws costs one stderr line, never the exit code", () => {
+  ageProcess();
+  const home = mkdtemp("so-home-");
+  const env = { ...process.env, AM_HOME: home };
+  const run = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", env });
+  const claimed = (name) => {
+    const state = path.join(home, "audit-state", name);
+    fs.mkdirSync(state, { recursive: true });
+    const c = run("claim", "--state", state, "--invoked-at", mkdtemp("so-sweep-"));
+    assert.equal(c.status, 0, c.stderr);
+    return { state, token: c.stdout.trim() };
+  };
+  const orphan = path.join(home, "audit-state", "orphan");
+  fs.mkdirSync(orphan, { recursive: true });
+  fs.writeFileSync(path.join(orphan, "manifest.json"), JSON.stringify({ invokedAt: path.join(home, "deleted-worktree") }));
+  const a = claimed("a");
+  const refused = run("cleanup", "--state", a.state, "--token", "0".repeat(32));
+  assert.equal(refused.status, 1);
+  assert.ok(fs.existsSync(orphan), "a refused cleanup sweeps nothing");
+  const done = run("cleanup", "--state", a.state, "--token", a.token);
+  assert.equal(done.status, 0, done.stderr);
+  assert.doesNotMatch(done.stderr, /sweep/);
+  assert.deepEqual([a.state, orphan].map((d) => fs.existsSync(d)), [false, false]);
+
+  const b = claimed("b");
+  fs.mkdirSync(path.join(home, "coverage"));
+  fs.symlinkSync(mkdtemp("so-elsewhere-"), path.join(home, "coverage", "pending"));
+  const r = run("cleanup", "--state", b.state, "--token", b.token);
+  assert.equal(r.status, 0);
+  const said = r.stderr.match(/^state-owner\.mjs: .*$/gm) ?? [];
+  assert.equal(said.length, 1, r.stderr);
+  assert.match(said[0], /^state-owner\.mjs: sweep: refusing /);
+  assert.equal(fs.existsSync(b.state), false);
+});
+
 test("usage: no arguments, an unknown command, an unknown flag and a missing flag exit 2", () => {
   const io = { home: mkdtemp("so-home-"), ppid: 101, readProc: table(procs()), startedAt: CLI_AT, out: () => {}, err: () => {} };
   for (const argv of [[], ["nope"], ["claim"], ["claim", "--state", "x"], ["claim", "--bogus"], ["release", "--state", "x"], ["cleanup", "--token", "t"], ["release-claim", "--token", "t"]]) {

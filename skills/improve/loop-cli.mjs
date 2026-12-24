@@ -7,6 +7,7 @@ import path from "node:path";
 import { parseCli } from "../audit/cli.mjs";
 import { identityOf } from "../audit/identity.mjs";
 import { LAUNCH_SCHEMA, launchFile, newLaunchId, readLaunch, updateLaunch, writeLaunch } from "../audit/launch-record.mjs";
+import { RETENTION_DAYS, trySweep } from "../audit/sweep.mjs";
 import { lastLine } from "./loop-errors.mjs";
 import { SCHEMA, amHome, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, writeLoop } from "./loop-state.mjs";
 import { preflight, preflightMeasure } from "./preflight.mjs";
@@ -21,8 +22,7 @@ const USAGE =
   " measure-id --repo <dir> | measure --repo <dir> --loop-id <id> --launch <id> [<dims>] |" +
   " prune [--days <N>] [--dry-run]";
 
-/** How long an ended run stays under AM_HOME, counted from its last activity (docs/subsystems/improve-json.md, "Retention"). */
-const PRUNE_DAYS = 30;
+/** The longest `--days`. The default, RETENTION_DAYS, counts from a run's last activity (docs/subsystems/improve-json.md, "Retention"). */
 const PRUNE_DAYS_MAX = 3650;
 // How many ids `start` tries in one second: the plain one, then `-2` … `-9`.
 const MAX_LOOP_ID_N = 9;
@@ -51,7 +51,7 @@ export function launchGate(home, launchId) {
  * (a run that is only too recent, or newer than a kept one, is counted alone).
  */
 function pruneCli(v, { home, runner, now, log }) {
-  const days = v.days === undefined ? PRUNE_DAYS : Number(v.days);
+  const days = v.days === undefined ? RETENTION_DAYS : Number(v.days);
   const dry = v["dry-run"] === true;
   const plan = planPrune({ home, now: new Date(now()), days, withWorktrees: true });
   const { removed, kept } = dry ? { removed: plan.remove, kept: plan.keep } : applyPrune(plan, { runner });
@@ -63,16 +63,18 @@ function pruneCli(v, { home, runner, now, log }) {
 
 /**
  * The automatic prune of `start` and `measure`: silent, never touches a run that still has a worktree, and never costs the new loop more than one stderr
- * line. Called once the new loop.json is written, so the new run (and the launch record it names, however old) is unfinished and stays.
+ * line. Called once the new loop.json is written, so the new run (and the launch record it names, however old) is unfinished and stays. The sweep of what
+ * crashed audits left (audit/sweep.mjs) follows on the same terms, with one stderr line of its own.
  */
 function autoPrune({ home, runner, now, error }) {
   try {
-    const { kept } = applyPrune(planPrune({ home, now: new Date(now()), days: PRUNE_DAYS, withWorktrees: false }), { runner });
+    const { kept } = applyPrune(planPrune({ home, now: new Date(now()), days: RETENTION_DAYS, withWorktrees: false }), { runner });
     const failed = kept.find((k) => k.reason.startsWith("remove failed: "));
     if (failed) error(`prune: ${failed.id}: ${failed.reason}`);
   } catch (e) {
     error(`prune: ${e?.message ?? e}`);
   }
+  trySweep({ home, now: new Date(now()) }, error);
 }
 
 /** Records the spawned driver's pid unless the driver already wrote loop.json itself. */

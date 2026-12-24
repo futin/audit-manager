@@ -8,7 +8,7 @@
 // reaches a name; the manifest carries the project key (a SHA-256), never a path. Staging identical facts again is "unchanged"; other facts under a
 // pending name throw EVIDENCE_CONFLICT.
 //
-// Library: import { projectKey, stagePackage, listPackages, EvidenceError } from "./evidence-package.mjs"
+// Library: import { projectKey, stagePackage, listPackages, sweepStaging, EvidenceError } from "./evidence-package.mjs"
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -24,6 +24,9 @@ export class EvidenceError extends Error {
     this.code = code;
   }
 }
+
+/** A live stagePackage writes, syncs and renames its staging directory within seconds; one this old was left by a process that died. */
+const STAGING_STALE_MS = 60 * 60_000;
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 const invalid = (why) => new EvidenceError("EVIDENCE_INVALID", `evidence package: ${why}`);
@@ -205,6 +208,37 @@ export function stagePackage(home, pkg, { now, beforeRename } = {}) {
   }
   fsyncPath(pendingDir);
   return "staged";
+}
+
+/**
+ * Removes the `pending/.staging-*` directories a killed stagePackage left (its random name means no later stage reuses one), judged by mtime. A younger one
+ * is kept: its stager may be alive. Any other name is never touched. Throws EVIDENCE_PATH on a linked folder, before removing anything.
+ * @param {string | undefined} home
+ * @param {{ now?: Date, dryRun?: boolean }} [opts] `dryRun` reports the same without removing
+ * @returns {{ removed: string[], kept: { path: string, reason: string }[] }} absolute paths
+ */
+export function sweepStaging(home, { now = new Date(), dryRun = false } = {}) {
+  const coverage = coverageDir(home);
+  const pendingDir = path.join(coverage, "pending");
+  const out = { removed: [], kept: [] };
+  if (!ownDir(coverage, { create: false }) || !ownDir(pendingDir, { create: false })) return out;
+  for (const name of fs.readdirSync(pendingDir).filter((n) => n.startsWith(".staging-")).sort()) {
+    const dir = path.join(pendingDir, name);
+    try {
+      const st = lstatOrNull(dir);
+      if (!st) continue; // its stager finished meanwhile
+      if (!st.isDirectory()) out.kept.push({ path: dir, reason: "not a real directory" });
+      else if (now.getTime() - st.mtimeMs <= STAGING_STALE_MS) {
+        out.kept.push({ path: dir, reason: "written within the last hour, so its stager may still run" });
+      } else {
+        if (!dryRun) fs.rmSync(dir, { recursive: true, force: true });
+        out.removed.push(dir);
+      }
+    } catch (err) {
+      out.kept.push({ path: dir, reason: `remove failed: ${err.message}` });
+    }
+  }
+  return out;
 }
 
 /**

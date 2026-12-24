@@ -2405,6 +2405,26 @@ test("a prune that throws costs start one line, never the loop", async () => {
   assert.equal(r.out.length, 3);
 });
 
+test("start also sweeps what crashed audits left under AM_HOME; a sweep that throws costs one line, never the loop", async () => {
+  const h = launchHome();
+  const orphan = path.join(h.home, "audit-state", "orphan");
+  fs.mkdirSync(orphan, { recursive: true });
+  fs.writeFileSync(path.join(orphan, "manifest.json"), JSON.stringify({ invokedAt: path.join(h.home, "deleted-worktree") }));
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 0);
+  assert.equal(r.out.length, 2);
+  assert.equal(fs.existsSync(orphan), false);
+
+  const bad = launchHome();
+  fs.mkdirSync(path.join(bad.home, "coverage"));
+  fs.writeFileSync(path.join(bad.home, "coverage", "pending"), "");
+  const b = await bad.run(["--launch", bad.launchId]);
+  assert.equal(b.code, 0);
+  assert.equal(b.spawned, 1);
+  assert.match(b.out[0], /^sweep: refusing .*pending/);
+  assert.equal(b.out.length, 3);
+});
+
 test("measure prunes old ended runs before it spawns the driver", async () => {
   const h = measureHome({ launch: { status: "started", phase: "audit" } });
   const old = oldRun(h.home);
