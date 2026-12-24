@@ -382,8 +382,9 @@ function stateHold(state, claim, { readProc, now }) {
 
 /**
  * Removes the run states nobody can come back to, each with its claims and slot reservations: `$STATE` is derived from the audited path, so once that
- * checkout is deleted no later run resumes or cleans it. A state goes only when its owner is dead (or it has no claim), its checkout is gone, and its evidence
- * is published. An `unpublished` one may be the last copy of a run's evidence and is only ever reported. The judgement is repeated under the claims lock
+ * checkout is deleted no later run resumes or cleans it. A state goes only when its owner is dead (or it has no claim), its checkout is gone, and no evidence
+ * publication is unsettled: a run killed before it reached publication has no `publication.json` and goes too. An `unpublished` one (started, not settled) may
+ * be the last copy of a run's evidence and is only ever reported. The judgement is repeated under the claims lock
  * right before the deletion, so a claim taken meanwhile wins. One state that cannot be judged or removed is kept with the reason; the others still go.
  * @param {{ home: string, readProc: ReadProc, now?: Date, dryRun?: boolean }} o `dryRun` reports the same without removing
  * @returns {{ removed: string[], kept: { path: string, reason: string }[] }} physical paths

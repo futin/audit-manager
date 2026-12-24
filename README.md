@@ -136,7 +136,8 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   interrupted publication resumes by re-running `record.mjs` on the same state, and `evidence.mjs abandon` gives up a run that refuses to resume or whose
   staging keeps failing.
 - **Cleanup.** `node "$AUDIT/sweep.mjs" --dry-run` shows what the automatic sweep would remove from `AM_HOME` and why it keeps the rest; without `--dry-run`
-  it removes it. Run state whose evidence was never published is listed as `unpublished` and never deleted.
+  it removes it. Run state whose evidence publication was started and has not settled (its `publication.json` is there and does not say `settled`) is
+  listed as `unpublished` and never deleted. A run killed before it reached publication has none, so once its checkout is gone it is removed with its state.
 - **Backup.** A dump covers the whole database, both schemas; the board settings exist nowhere else. Stop the board and start only the database
   (`docker compose stop`, then `docker compose up -d --wait db`). The first command dumps, the second restores; after either, start the board again
   (`docker compose up -d`):

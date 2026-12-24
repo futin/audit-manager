@@ -1097,7 +1097,8 @@ registry; it holds the claim through the deletion and then releases it. It refus
 re-run step 6's ledger command on the state (step 0) and clean up after it settles; if that command refuses to resume, or keeps failing to stage with the
 same error, step 0's `evidence.mjs abandon --state "$STATE" --token "$TOKEN"` settles it. Never delete such a state by hand.
 A done cleanup also sweeps what earlier runs left under the audit-manager home (`sweep.mjs`: previews older than 30 days, staging directories older than an
-hour, and the state of a dead run whose checkout is gone, unless its evidence is unpublished); a failed sweep prints one line and changes nothing here.
+hour, and the state of a dead run whose checkout is gone, unless it holds a `publication.json` that is not `settled`); a failed sweep prints one line and
+changes nothing here.
 The report, its run.json and the ledger are the durable artifacts; state left behind makes the next run look like a resume.
 
 ## Edge cases

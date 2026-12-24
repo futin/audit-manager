@@ -18,7 +18,8 @@ const DAY = 24 * HOUR;
 const NOW = new Date("2026-12-21T12:00:00Z");
 const E1 = "0f8e2c1a-7b3d-4c5e-9a1b-2c3d4e5f6a7b";
 const E2 = "1f8e2c1a-7b3d-4c5e-9a1b-2c3d4e5f6a7b";
-const HOST = { 100: { ppid: 1, lstart: "Mon Dec 21 09:00:00 2026", comm: "claude" } };
+// `startedMs` as readProcess gives it: `lstart` names no zone, so without it the owner's age against NOW would depend on the machine's time zone.
+const HOST = { 100: { ppid: 1, lstart: "Mon Dec 21 09:00:00 2026", comm: "claude", startedMs: Date.parse("2026-12-21T09:00:00Z") } };
 const alive = (pid) => HOST[pid] ?? null;
 const dead = () => null;
 const unreadable = () => {
@@ -53,7 +54,7 @@ function run(home, name, { gone = true, manifest = true } = {}) {
   fs.mkdirSync(state, { recursive: true });
   if (manifest) fs.writeFileSync(path.join(state, "manifest.json"), JSON.stringify({ invokedAt: repo }));
   const c = claimState({ home, state, invokedAt: repo, ppid: 100, readProc: alive, startedAt: NOW.getTime() });
-  assert.ok(c.ok);
+  assert.ok(c.ok && c.owner, "the fixture's claim must record its owner");
   const d = claimDestination({ home, state, token: c.token, destination: repo, slot: path.join(repo, "audits", "2026-12-21-audit.md"), readProc: alive });
   assert.ok(d.ok);
   if (gone) fs.rmSync(repo, { recursive: true });
