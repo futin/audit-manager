@@ -93,6 +93,21 @@ test("never stalled without prev or with final", () => {
   assert.equal(decide({ ...base, repoDir: f.dir, prevRunFile: P, final: true }).stop, null);
 });
 
+test("CLI: --prev reaches the stall rule, and --final turns it off", () => {
+  const f = fixture();
+  f.write(P, record({ score: 80, findings: [finding("F1", "new")] }));
+  f.write(N, record({ score: 80, findings: [finding("F1", "still-open")] }));
+  const stop = (...extra) => JSON.parse(execFileSync("node", [CLI, "--repo", f.dir, "--dim", "docs", "--target", "90", ...extra], { encoding: "utf8" })).stop;
+  assert.equal(stop(), null);
+  assert.equal(stop("--prev", P), "stalled");
+  assert.equal(stop("--prev", P, "--final"), null);
+});
+
+test("no run record at all is failed, with no run named", () => {
+  const f = fixture();
+  assert.deepEqual(decide({ ...base, repoDir: f.dir }), { run: null, reused: false, score: null, grade: null, stop: "failed", reason: "no run record", open: [] });
+});
+
 test("no score for the dimension is failed, not reached", () => {
   const f = fixture();
   f.write(N, record({ dimensions: { docs: { score: null } } }));
@@ -118,11 +133,12 @@ test("open lists graded findings of dim with key when present", () => {
         finding("F4", "carried-not-run"),
         finding("F5", "resolved"),
         finding("F6", "new", { dimensions: ["bugs"] }),
+        finding("F7", "carried-deferred"),
       ],
     }),
   );
   const { open } = decide({ ...base, repoDir: f.dir });
-  assert.deepEqual(open.map((o) => o.id), ["F1", "F2", "F3"]);
+  assert.deepEqual(open.map((o) => o.id), ["F1", "F2", "F3", "F7"]);
   assert.deepEqual(open[0], { id: "F1", severity: "Critical", file: "a.md", line: 3, claim: "claim F1" });
   assert.equal(open[2].key, "docs-sync:docs/x.md");
   assert.equal("key" in open[0], false);
@@ -224,6 +240,17 @@ test("reusableRecord: an untracked source file is null; an untracked file under 
   fs.writeFileSync(path.join(f.dir, "audits", "notes.md"), "untracked audit note\n");
   assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), N);
   fs.writeFileSync(path.join(f.dir, "new-source.js"), "export const y = 2;\n");
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), null);
+});
+
+test("reusableRecord: a source file renamed into audits/ is null, its old path counting as changed", () => {
+  const f = fixture();
+  f.write(N, record({ commit: f.head() }));
+  git(f.dir, "add", "-A");
+  git(f.dir, "commit", "-q", "-m", "audits");
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), N);
+  git(f.dir, "mv", "README.md", "audits/README.md");
+  git(f.dir, "commit", "-q", "-m", "rename");
   assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), null);
 });
 

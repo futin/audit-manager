@@ -52,16 +52,17 @@ test("step 1 audits with --trusted; the session never pushes, opens a PR or merg
 
 test("step 1 answers every question /audit can raise in a deep run: no backlog filing, monorepo `all`, no seed, no fresh run", () => {
   const answers = section(round, "1. Audit").split("\n");
-  const row = (start) => {
+  /** The row's answer cell alone: the question beside it often holds the word an assertion looks for. */
+  const answer = (start) => {
     const line = answers.find((l) => l.startsWith(`| ${start}`));
     assert.ok(line, `step 1's answer table has no row for ${start}`);
-    return line;
+    return line.split("|")[2].trim();
   };
-  assert.match(row("Promote these to the backlog?"), /file nothing/i);
-  assert.match(row("Monorepo"), /`all`/);
-  assert.match(row("Trust"), /--trusted/);
-  assert.match(row("Seed the coverage ledger"), /no/i);
-  assert.match(row("Resume"), /resume/i);
+  assert.match(answer("Promote these to the backlog?"), /file nothing/i);
+  assert.match(answer("Monorepo"), /`all`/);
+  assert.match(answer("Trust"), /--trusted/);
+  assert.match(answer("Seed the coverage ledger"), /^No\b/);
+  assert.match(answer("Resume"), /^Resume\b.*never ask for a fresh run/);
   assert.match(flat(section(round, "1. Audit")), /any other question[^.]*nothing outside `audits\/`/i);
 });
 
