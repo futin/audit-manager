@@ -3,6 +3,7 @@ import { ERROR_CODES } from '../../../../shared/errors';
 import type { Meta, RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
 import { useRowLoad } from '../../hooks/useRowLoad';
 import { ApiDownError, ApiError, getJson } from '../../lib/api';
+import { openingDim, type DimFilter, type Tab } from '../../lib/findings';
 import { todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { routeHref } from '../../lib/route';
@@ -20,6 +21,9 @@ export type RunViewProps = {
   rowId: string;
   runId?: string;
   findingId?: string;
+  /** The findings filter the address names. */
+  dim?: string;
+  tab?: Tab;
   /** The Score is firm at board setting (percent); a dimension read less than this shows its score provisional. */
   firmReadPct: number;
   /** The browser's local day; a prop so a test can pin it. */
@@ -29,7 +33,7 @@ export type RunViewProps = {
 type Loaded = { detail: RunDetail; runs: RunListItem[] };
 
 /** One audited repo's page: header with ‹ › and the run picker, summary tiles, report cards, findings, and what the run did not cover (a collapsed section). */
-export function RunView({ rows, meta, rowId, runId, findingId, firmReadPct, today = todayLocal() }: RunViewProps) {
+export function RunView({ rows, meta, rowId, runId, findingId, dim, tab, firmReadPct, today = todayLocal() }: RunViewProps) {
   const row = rows.find((r) => r.id === rowId);
   const wanted = runId ?? row?.latest?.runId;
   const key = `${rowId}|${wanted}`;
@@ -45,11 +49,16 @@ export function RunView({ rows, meta, rowId, runId, findingId, firmReadPct, toda
     ]);
     return { detail, runs };
   });
-  // The findings' dimension filter, tagged with the run it belongs to and reset to All when another run loads. `found` counts the report card's Found
-  // clicks, so the list can move off a tab the new filter leaves empty (a filter button keeps the tab).
-  const [filterOn, setFilterOn] = useState<{ runId: string; dim: string | null }>({ runId: '', dim: null });
+  // The findings' dimension filter, tagged with the run it belongs to. `found` counts the report card's Found clicks, so the list can move off a tab the new
+  // filter leaves empty (a filter button keeps the tab).
+  const [filterOn, setFilterOn] = useState<{ runId: string; dim: DimFilter }>({ runId: '', dim: null });
   const [found, setFound] = useState(0);
   const list = useRef<HTMLDivElement>(null);
+  // Set anew during render whenever another run, or none, is on screen (RunView is not keyed on the run): a run opens on the dimension its address names, else
+  // on All, and so does a run reopened later, even one left before the next had loaded.
+  const loadedRun = current && 'loaded' in current ? current.loaded.detail.run : undefined;
+  const opening = { runId: loadedRun?.runId ?? '', dim: loadedRun ? openingDim(loadedRun, meta.dimensions, dim, findingId) : null };
+  if (filterOn.runId !== opening.runId) setFilterOn(opening);
 
   if (!row) return <p className="rv-state">No such repo.</p>;
   if (row.state !== 'ok') {
@@ -91,12 +100,11 @@ export function RunView({ rows, meta, rowId, runId, findingId, firmReadPct, toda
 
   const { detail, runs } = current.loaded;
   const run = detail.run;
-  // Reset during render (RunView is not keyed on the run), so a run reopened later starts on All too; the guard keeps this pass on All as well.
-  if (filterOn.runId !== run.runId) setFilterOn({ runId: run.runId, dim: null });
-  const filter = filterOn.runId === run.runId ? filterOn.dim : null;
-  const onFilter = (dim: string | null) => setFilterOn({ runId: run.runId, dim });
-  const onFound = (dim: string) => {
-    onFilter(dim);
+  // This pass still holds the old filter when the run just changed.
+  const filter = (filterOn.runId === run.runId ? filterOn : opening).dim;
+  const onFilter = (d: DimFilter) => setFilterOn({ runId: run.runId, dim: d });
+  const onFound = (d: string) => {
+    onFilter(d);
     setFound((n) => n + 1);
     // jsdom has no scrollIntoView.
     list.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
@@ -118,6 +126,7 @@ export function RunView({ rows, meta, rowId, runId, findingId, firmReadPct, toda
           run={run}
           rowId={rowId}
           findingId={findingId}
+          routeTab={tab}
           today={today}
           dims={meta.dimensions}
           filter={filter}

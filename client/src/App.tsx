@@ -10,7 +10,7 @@ import { SideRail } from './components/SideRail';
 import { DisplaySettingsProvider } from './hooks/useDisplaySettings';
 import { useBoardSettings } from './hooks/useBoardSettings';
 import { ApiDownError, getJson, isAbort } from './lib/api';
-import { OverviewSortContext, routeHref, useRoute } from './lib/route';
+import { OverviewSortContext, pageKey, parseRoute, routeHref, useRoute } from './lib/route';
 import { sortRows, type OverviewSort } from './lib/rows';
 import { CoverageView } from './views/Coverage/CoverageView';
 import { ReadsView } from './views/Coverage/ReadsView';
@@ -87,17 +87,25 @@ function Shell() {
   }, [load]);
 
   // The API re-reads the registry and every audits/ folder per request, so the board refetches the list (keeping what it shows meanwhile) whenever the
-  // route changes or the tab comes back: a repo re-audited or registered in another window shows up without a reload, and a vanished latest run stops
-  // resolving to the same stale runId. Until the stored settings have loaded (a first load that failed and recovered here rather than through Retry,
-  // or one the server answered with defaults), each refresh asks for them too; once they have, it stays rows-only.
+  // reader goes to another page or the tab comes back: a repo re-audited or registered in another window shows up without a reload, and a vanished latest
+  // run stops resolving to the same stale runId. A hash that only moves within the page (a filter, a range, a line of a file) refetches nothing: walking a
+  // file's lines would ask once per key press. Until the stored settings have loaded (a first load that failed and recovered here rather than through
+  // Retry, or one the server answered with defaults), each refresh asks for them too; once they have, it stays rows-only.
+  const page = useRef(pageKey(route));
   useEffect(() => {
+    const onHash = () => {
+      const next = pageKey(parseRoute(window.location.hash));
+      if (next === page.current) return;
+      page.current = next;
+      refreshRows();
+    };
     const onVisible = () => {
       if (document.visibilityState === 'visible') refreshRows();
     };
-    window.addEventListener('hashchange', refreshRows);
+    window.addEventListener('hashchange', onHash);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      window.removeEventListener('hashchange', refreshRows);
+      window.removeEventListener('hashchange', onHash);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [refreshRows]);
@@ -129,13 +137,13 @@ function Shell() {
               ) : data && route.view === 'overview' ? (
                 <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} sort={sort} onSort={pickSort} />
               ) : data && route.view === 'state' ? (
-                <StateView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} />
+                <StateView key={route.rowId} rows={data.rows.rows} meta={data.meta} rowId={route.rowId} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} />
               ) : data && route.view === 'run' ? (
-                <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} runId={route.runId} findingId={route.view === 'run' ? route.findingId : undefined} />
+                <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} runId={route.runId} findingId={route.findingId} dim={route.dim} tab={route.tab} />
               ) : data && (route.view === 'reads' || route.view === 'reads-next' || route.view === 'reads-file') ? (
-                <ReadsView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} runId={route.runId} query={route} file={route.view === 'reads-file' ? route : undefined} next={route.view === 'reads-next'} />
+                <ReadsView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} runId={route.runId} query={route} file={route.view === 'reads-file' ? route : undefined} next={route.view === 'reads-next'} plan={route.view === 'reads-next' ? route : undefined} />
               ) : data && (route.view === 'coverage' || route.view === 'coverage-next' || route.view === 'coverage-file') ? (
-                <CoverageView rows={data.rows.rows} rowId={route.rowId} query={route.view === 'coverage' || route.view === 'coverage-file' ? route : {}} file={route.view === 'coverage-file' ? route : undefined} next={route.view === 'coverage-next'} />
+                <CoverageView rows={data.rows.rows} rowId={route.rowId} query={route.view === 'coverage' || route.view === 'coverage-file' ? route : {}} file={route.view === 'coverage-file' ? route : undefined} next={route.view === 'coverage-next'} plan={route.view === 'coverage-next' ? route : undefined} />
               ) : data && route.view === 'trends' ? (
                 <TrendsView
                   rows={data.rows.rows}

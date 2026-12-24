@@ -3,6 +3,7 @@ import { CONFIDENCES, CURRENT_SIGNALS, FILE_SORTS, SIGNAL_CODES, type Confidence
 import { isDay } from '../../../shared/derive';
 import { BOARD_SETTING_VALUES } from '../../../shared/settings';
 import type { BoardSettings } from '../../../shared/types';
+import { TABS, type Tab } from './findings';
 
 export type RangeValue = { preset: BoardSettings['trendsRange'] } | { from: string; to: string };
 
@@ -20,6 +21,12 @@ export type ReadsQuery = {
   sort?: FileSort;
   q?: string;
 };
+const PLAN_BUCKETS = ['deferred', 'skipped'] as const;
+/**
+ * The Next run page's own filters, on `reads-next` and `coverage-next`. No `bucket` is the Picked tab. `planDim` narrows the plan's list; the `dim` beside it
+ * on `reads-next` is the Reads list's filter, carried for the way back, and never reaches the plan.
+ */
+export type PlanQuery = { bucket?: (typeof PLAN_BUCKETS)[number]; planDim?: string };
 /** Where the one-file page is: the version key, the line scrolled to and the selected range. */
 export type FileAt = { v?: string; line?: number; lo?: number; hi?: number };
 
@@ -27,12 +34,14 @@ export type Route =
   | { view: 'overview'; sort?: BoardSettings['overviewSort'] }
   | { view: 'settings' }
   | { view: 'state'; rowId: string }
-  | { view: 'run'; rowId: string; runId?: string; findingId?: string }
+  /** `dim` and `tab` are the findings filter; a missing one is All dimensions and the tab the page opens on. */
+  | { view: 'run'; rowId: string; runId?: string; findingId?: string; dim?: string; tab?: Tab }
   | { view: 'trends'; rowId: string; range?: RangeValue }
   | ({ view: 'coverage'; rowId: string } & CoverageQuery)
-  | { view: 'coverage-next'; rowId: string }
+  | ({ view: 'coverage-next'; rowId: string } & PlanQuery)
   | ({ view: 'coverage-file'; rowId: string } & CoverageQuery & FileAt)
-  | ({ view: 'reads' | 'reads-next'; rowId: string; runId: string } & ReadsQuery)
+  | ({ view: 'reads'; rowId: string; runId: string } & ReadsQuery)
+  | ({ view: 'reads-next'; rowId: string; runId: string } & ReadsQuery & PlanQuery)
   | ({ view: 'reads-file'; rowId: string; runId: string } & ReadsQuery & FileAt);
 
 const PRESETS = BOARD_SETTING_VALUES.trendsRange;
@@ -99,6 +108,8 @@ function readsQuery(params: URLSearchParams): ReadsQuery {
   });
 }
 
+const planQuery = (params: URLSearchParams): PlanQuery => set({ bucket: oneOf(params.get('bucket'), PLAN_BUCKETS), planDim: matching(params.get('planDim'), DIM) });
+
 function fileAt(params: URLSearchParams): FileAt {
   const lo = positive(params.get('lo'));
   const hi = positive(params.get('hi'));
@@ -115,8 +126,9 @@ export function queryString(fields: Record<string, string | number | boolean | u
 }
 
 /**
- * `#/[?sort=worst|newest|name]`, `#/settings`, `#/r/<row>` (State), `#/r/<row>/run` (newest run), `#/r/<row>/run/<run>[/f/<finding>]`, `#/r/<row>/trends[?range=…|?from=…&to=…]`,
- * `#/r/<row>/coverage[/next|/file]` and `#/r/<row>/run/<run>/reads[/next|/file]` with their queries; anything else is the overview.
+ * `#/[?sort=worst|newest|name]`, `#/settings`, `#/r/<row>` (State), `#/r/<row>/run` (newest run), `#/r/<row>/run/<run>[/f/<finding>][?dim=…&tab=…]`,
+ * `#/r/<row>/trends[?range=…|?from=…&to=…]`, `#/r/<row>/coverage[/next|/file]` and `#/r/<row>/run/<run>/reads[/next|/file]` with their queries; anything
+ * else is the overview.
  */
 export function parseRoute(hash: string): Route {
   const [path, query = ''] = hash.replace(/^#/, '').split('?', 2);
@@ -144,17 +156,18 @@ export function parseRoute(hash: string): Route {
   const params = new URLSearchParams(query);
   if (parts[2] === 'coverage') {
     if (parts.length === 3) return { view: 'coverage', rowId, ...set(listQuery(params, CURRENT_SIGNALS)) };
-    if (parts.length === 4 && parts[3] === 'next') return { view: 'coverage-next', rowId };
+    if (parts.length === 4 && parts[3] === 'next') return { view: 'coverage-next', rowId, ...planQuery(params) };
     if (parts.length === 4 && parts[3] === 'file') return { view: 'coverage-file', rowId, ...fileAt(params), ...set(listQuery(params, CURRENT_SIGNALS)) };
   }
   if (parts[2] === 'run' && parts[4] === 'reads') {
     const runId = parts[3];
     if (parts.length === 5) return { view: 'reads', rowId, runId, ...readsQuery(params) };
-    if (parts.length === 6 && parts[5] === 'next') return { view: 'reads-next', rowId, runId, ...readsQuery(params) };
+    if (parts.length === 6 && parts[5] === 'next') return { view: 'reads-next', rowId, runId, ...readsQuery(params), ...planQuery(params) };
     if (parts.length === 6 && parts[5] === 'file') return { view: 'reads-file', rowId, runId, ...fileAt(params), ...readsQuery(params) };
   }
-  if (parts[2] === 'run' && parts.length === 4) return { view: 'run', rowId, runId: parts[3] };
-  if (parts[2] === 'run' && parts.length === 6 && parts[4] === 'f') return { view: 'run', rowId, runId: parts[3], findingId: parts[5] };
+  const findings = set({ dim: matching(params.get('dim'), DIM), tab: oneOf(params.get('tab'), TABS) });
+  if (parts[2] === 'run' && parts.length === 4) return { view: 'run', rowId, runId: parts[3], ...findings };
+  if (parts[2] === 'run' && parts.length === 6 && parts[4] === 'f') return { view: 'run', rowId, runId: parts[3], findingId: parts[5], ...findings };
   return OVERVIEW;
 }
 
@@ -174,6 +187,8 @@ const listFields = ({ dim, signal, sort, q }: CoverageQuery | ReadsQuery) => ({ 
 const readsFields = ({ dim, shard, agent, confidence, attempts, verification, signal, sort, q }: ReadsQuery) =>
   ({ dim, shard, agent, confidence, attempts, verification, signal, sort, q });
 
+const planFields = ({ bucket, planDim }: PlanQuery) => ({ bucket, planDim });
+
 export function routeHref(route: Route): string {
   const e = encodeURIComponent;
   switch (route.view) {
@@ -188,6 +203,7 @@ export function routeHref(route: Route): string {
       if (route.runId !== undefined) {
         href += `/${e(route.runId)}`;
         if (route.findingId !== undefined) href += `/f/${e(route.findingId)}`;
+        href += queryString({ dim: route.dim, tab: route.tab });
       }
       return href;
     }
@@ -200,19 +216,26 @@ export function routeHref(route: Route): string {
     case 'coverage':
       return `#/r/${e(route.rowId)}/coverage${queryString(listFields(route))}`;
     case 'coverage-next':
-      return `#/r/${e(route.rowId)}/coverage/next`;
+      return `#/r/${e(route.rowId)}/coverage/next${queryString(planFields(route))}`;
     case 'coverage-file': {
       const at = { v: route.v, line: route.line, lo: route.lo, hi: route.hi };
       return `#/r/${e(route.rowId)}/coverage/file${queryString({ ...at, ...listFields(route) })}`;
     }
     case 'reads':
+      return `#/r/${e(route.rowId)}/run/${e(route.runId)}/reads${queryString(readsFields(route))}`;
     case 'reads-next':
-      return `#/r/${e(route.rowId)}/run/${e(route.runId)}/reads${route.view === 'reads-next' ? '/next' : ''}${queryString(readsFields(route))}`;
+      return `#/r/${e(route.rowId)}/run/${e(route.runId)}/reads/next${queryString({ ...readsFields(route), ...planFields(route) })}`;
     case 'reads-file': {
       const at = { v: route.v, line: route.line, lo: route.lo, hi: route.hi };
       return `#/r/${e(route.rowId)}/run/${e(route.runId)}/reads/file${queryString({ ...at, ...readsFields(route) })}`;
     }
   }
+}
+
+/** Which page a route shows: the view, the repo, the run and, on a one-file page, the file version. Filters, ranges and lines move within a page. */
+export function pageKey(route: Route): string {
+  const { view, rowId, runId, v }: { view: Route['view']; rowId?: string; runId?: string; v?: string } = route;
+  return JSON.stringify([view, rowId, runId, v]);
 }
 
 function subscribe(onChange: () => void): () => void {

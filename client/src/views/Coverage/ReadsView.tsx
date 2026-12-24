@@ -9,7 +9,7 @@ import { useRowLoad } from '../../hooks/useRowLoad';
 import { ApiDownError, ApiError, getJson } from '../../lib/api';
 import { todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
-import { routeHref, type FileAt, type ReadsQuery } from '../../lib/route';
+import { routeHref, type FileAt, type PlanQuery, type ReadsQuery } from '../../lib/route';
 import { RunHeader } from '../Run/RunHeader';
 import { FileList } from './FileList';
 import { LineExplorer } from './LineExplorer';
@@ -34,6 +34,8 @@ export type ReadsViewProps = {
   query: ReadsQuery;
   /** The page is Next run. */
   next?: boolean;
+  /** Next run's own filters, from the address. */
+  plan?: PlanQuery;
   /** The page is one file, at this place in it. */
   file?: FileAt;
   /** The browser's local day; a prop so a test can pin it. */
@@ -41,7 +43,7 @@ export type ReadsViewProps = {
 };
 
 /** Run › Reads: what one deep audit read. */
-export function ReadsView({ rows, meta, rowId, runId, query, next = false, file, today = todayLocal() }: ReadsViewProps) {
+export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan = {}, file, today = todayLocal() }: ReadsViewProps) {
   const row = rows.find((r) => r.id === rowId);
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
   // The run's detail for the header, and the runs for the picker.
@@ -91,7 +93,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, file,
   const picked = shown?.dimensions.flatMap((d) => d.shards.flatMap((s) => [s.agent, ...s.otherAttempts])).find((a) => a && a.agentId === agent);
   const toggle = picked ? toggleFor(picked) : undefined;
   const needed = toggle !== undefined && !query[toggle] ? toggle : undefined;
-  // The saved plan takes no filters, and the corrected address is the Reads page's: following it would leave the plan.
+  // The saved plan takes none of these filters, and the corrected address is the Reads page's: following it would leave the plan.
   const corrected = !next && needed ? address({ [needed]: true }) : undefined;
   useEffect(() => {
     if (corrected) window.location.replace(corrected);
@@ -169,6 +171,10 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, file,
         runs={runs}
         shards={summary.data?.preview?.shards ?? null}
         back={{ href: routeHref({ ...query, view: 'reads', rowId, runId }), label: '‹ Reads' }}
+        filter={plan}
+        onFilter={(patch) => {
+          window.location.hash = routeHref({ ...query, view: 'reads-next', rowId, runId, bucket: plan.bucket, planDim: plan.planDim, ...patch });
+        }}
         compare
         report={report}
         refresh={runSet}

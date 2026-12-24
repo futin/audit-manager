@@ -806,7 +806,7 @@ describe('RunView findings', () => {
   it('another run opens on All dimensions, and so does the first run again', async () => {
     function Routed() {
       const route = useRoute();
-      return route.view === 'run' ? <RunView firmReadPct={80} rows={[okRow(C2)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
+      return route.view === 'run' ? <RunView firmReadPct={80} rows={[okRow(C2)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} dim={route.dim} tab={route.tab} today={TODAY} /> : null;
     }
     (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) =>
       url === `/api/rows/${ID}/runs` ? json(three()) : json(detailOf(runAt(decodeURIComponent(url.split('/').pop()!))))
@@ -829,6 +829,39 @@ describe('RunView findings', () => {
     await waitFor(() => expect(screen.getByRole('link', { name: 'Older run' })).toHaveAttribute('href', `#/r/${ID}/run/${A}`));
     expect(pressed('Dimension')).toBe('All dimensions');
     expect(pressed('Status')).toBe('New 3');
+    // Its own address can name a dimension, and then it opens on that one.
+    act(() => {
+      window.location.hash = `${screen.getByRole('link', { name: 'Older run' }).getAttribute('href')!}?dim=docs&tab=open`;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Newer run' })).toHaveAttribute('href', `#/r/${ID}/run/${C1}`));
+    await waitFor(() => expect(pressed('Dimension')).toBe('docs'));
+    expect(pressed('Status')).toMatch(/^Still open/);
+  });
+
+  it('a run left before the next one loaded opens on All dimensions again', async () => {
+    function Routed() {
+      const route = useRoute();
+      return route.view === 'run' ? <RunView firmReadPct={80} rows={[okRow(C2)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} dim={route.dim} tab={route.tab} today={TODAY} /> : null;
+    }
+    // Only the first run ever answers.
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) =>
+      url === `/api/rows/${ID}/runs` ? json(three()) : url.endsWith(`/${C1}`) ? json(detailOf(runAt(C1))) : new Promise(() => undefined)
+    );
+    const go = (hash: string) =>
+      act(() => {
+        window.location.hash = hash;
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+    window.location.hash = `#/r/${ID}/run/${C1}`;
+    render(<Routed />);
+    await loaded();
+    fireEvent.click(dimButton('fe-be'));
+    go(`#/r/${ID}/run/${A}`);
+    expect(screen.queryByRole('region', { name: 'Findings' })).toBeNull();
+    go(`#/r/${ID}/run/${C1}`);
+    await loaded();
+    expect(pressed('Dimension')).toBe('All dimensions');
   });
 
   it('a row opens the modal on it and writes its id with replaceState; stepping rewrites it; Escape closes and writes the bare run', async () => {
@@ -897,7 +930,7 @@ describe('RunView findings', () => {
     expect(count()).toBe('2 of 2');
     expect(dialog()).toHaveTextContent('An auditor line the skill could not read as a finding.');
     expect(dialog()).toHaveTextContent('bugs | server/lib/usage.ts | no line number in this auditor line');
-    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}`);
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}?tab=refuted`);
     fireEvent.keyDown(dialog()!, { key: 'ArrowLeft' });
     expect(count()).toBe('1 of 2');
     expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${ids(run, 'refuted')[0]}`);
@@ -928,7 +961,7 @@ describe('RunView findings across shell re-renders', () => {
     const route = useRoute();
     const [, setTick] = React.useState(0);
     rerenderShell = () => setTick((n) => n + 1);
-    return route.view === 'run' ? <RunView firmReadPct={80} rows={[okRow(run.runId)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
+    return route.view === 'run' ? <RunView firmReadPct={80} rows={[okRow(run.runId)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} dim={route.dim} tab={route.tab} today={TODAY} /> : null;
   }
   const navigate = (hash: string) =>
     act(() => {
@@ -945,7 +978,7 @@ describe('RunView findings across shell re-renders', () => {
     fireEvent.click(within(list()).getByRole('button', { name: 'fe-be' }));
     fireEvent.click(within(list()).getByRole('button', { name: /^Resolved/ }));
     fireEvent.click(within(list()).getAllByTitle('Open the finding')[0]);
-    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${ids(run, 'resolved')[1]}`);
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${ids(run, 'resolved')[1]}?dim=fe-be`);
     act(() => rerenderShell());
     expect(pressedIn('Dimension')).toBe('fe-be');
     expect(pressedIn('Status')).toBe('Resolved');
@@ -987,7 +1020,7 @@ describe('RunView findings across shell re-renders', () => {
     expect(dialog()).toHaveTextContent(target);
     fireEvent.keyDown(dialog()!, { key: 'Escape' });
     expect(dialog()).toBeNull();
-    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}`);
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}?tab=resolved`);
     navigate(`#/r/${ID}/run/${run.runId}/f/${target}`);
     await waitFor(() => expect(dialog()).toHaveTextContent(target));
     expect(pressedIn('Status')).toBe('Resolved');
@@ -1007,6 +1040,110 @@ describe('RunView findings across shell re-renders', () => {
     expect(pressedIn('Dimension')).toBe('All dimensions');
     expect(pressedIn('Status')).toBe('Refuted');
     expect(dialog()?.querySelector('.fm-count')).toHaveTextContent('1 of 2');
+  });
+});
+
+describe('RunView findings filter in the address', () => {
+  const list = () => screen.getByRole('region', { name: 'Findings' });
+  const pressedIn = (name: string) => (within(list()).getByRole('group', { name }).querySelector('[aria-pressed="true"]') as HTMLElement).firstChild?.textContent;
+  const dialog = () => screen.queryByRole('dialog');
+  const idsOf = (run: Run, tab: 'new' | 'open' | 'resolved' | 'refuted') => tabRows(run, tab).map((r) => (r.kind === 'finding' ? r.finding.id : null));
+  const pickDim = (label: string) => fireEvent.click(within(list()).getByRole('button', { name: label }));
+  const pickTab = (label: string) => fireEvent.click(within(list()).getByRole('button', { name: new RegExp(`^${label}`) }));
+  const run = baseRun();
+  const base = `#/r/${ID}/run/${run.runId}`;
+  function Routed() {
+    const route = useRoute();
+    return route.view === 'run' ? <RunView firmReadPct={80} rows={[okRow(run.runId)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} dim={route.dim} tab={route.tab} today={TODAY} /> : null;
+  }
+  const mount = async (hash: string) => {
+    window.location.hash = hash;
+    mockApi({ detail: detailOf(run) });
+    render(<Routed />);
+    await loaded();
+  };
+  const reload = async () => {
+    cleanup();
+    await mount(window.location.hash);
+  };
+  const navigate = (hash: string) =>
+    act(() => {
+      window.location.hash = hash;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+
+  it('keeps the dimension and the tab through a reload, replacing the address in place', async () => {
+    await mount(base);
+    const before = window.history.length;
+    pickDim('fe-be');
+    expect(window.location.hash).toBe(`${base}?dim=fe-be`);
+    pickTab('Resolved');
+    expect(window.location.hash).toBe(`${base}?dim=fe-be&tab=resolved`);
+    expect(window.history.length).toBe(before);
+    await reload();
+    expect(pressedIn('Dimension')).toBe('fe-be');
+    expect(pressedIn('Status')).toBe('Resolved');
+    expect(within(list()).getAllByTitle('Open the finding')).toHaveLength(1);
+    pickTab('New');
+    pickDim('All dimensions');
+    // Both back to what the page opens on, so neither is written.
+    expect(window.location.hash).toBe(base);
+  });
+
+  it('keeps them with a finding open, and closing it keeps both', async () => {
+    await mount(base);
+    pickDim('fe-be');
+    pickTab('Resolved');
+    fireEvent.click(within(list()).getAllByTitle('Open the finding')[0]);
+    // The tab is the finding's own, so it goes unsaid while the finding is named.
+    expect(window.location.hash).toBe(`${base}/f/${idsOf(run, 'resolved')[1]}?dim=fe-be`);
+    await reload();
+    expect(pressedIn('Dimension')).toBe('fe-be');
+    expect(pressedIn('Status')).toBe('Resolved');
+    expect(dialog()?.querySelector('.fm-count')).toHaveTextContent('1 of 1');
+    fireEvent.keyDown(dialog()!, { key: 'Escape' });
+    expect(dialog()).toBeNull();
+    expect(window.location.hash).toBe(`${base}?dim=fe-be&tab=resolved`);
+    expect(pressedIn('Dimension')).toBe('fe-be');
+    expect(pressedIn('Status')).toBe('Resolved');
+  });
+
+  it('opens a finding outside the named dimension on All dimensions, and a dimension without findings on All too', async () => {
+    const refuted = idsOf(run, 'refuted')[0]!;
+    await mount(`${base}/f/${refuted}?dim=docs&tab=new`);
+    expect(dialog()).toHaveTextContent(refuted);
+    expect(pressedIn('Dimension')).toBe('All dimensions');
+    expect(pressedIn('Status')).toBe('Refuted');
+    // Nothing is written before the reader acts.
+    expect(window.location.hash).toBe(`${base}/f/${refuted}?dim=docs&tab=new`);
+    cleanup();
+    await mount(`${base}?dim=architecture`);
+    expect(pressedIn('Dimension')).toBe('All dimensions');
+    expect(window.location.hash).toBe(`${base}?dim=architecture`);
+  });
+
+  it('follows a navigation inside the run: its dimension and tab, or All and the opening tab where it names none', async () => {
+    await mount(base);
+    navigate(`${base}?dim=fe-be&tab=resolved`);
+    await waitFor(() => expect(pressedIn('Dimension')).toBe('fe-be'));
+    expect(pressedIn('Status')).toBe('Resolved');
+    navigate(`${base}/f/${idsOf(run, 'resolved')[1]}?dim=fe-be`);
+    await waitFor(() => expect(dialog()?.querySelector('.fm-count')).toHaveTextContent('1 of 1'));
+    expect(pressedIn('Dimension')).toBe('fe-be');
+    navigate(base);
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(pressedIn('Dimension')).toBe('All dimensions');
+    expect(pressedIn('Status')).toBe('New');
+  });
+
+  it("writes the report card's Found with the tab it lands on", async () => {
+    await mount(base);
+    pickTab('Refuted');
+    const card = screen.getByRole('table', { name: 'Dimensions of this run' });
+    const docs = within(card).getAllByRole('row').find((r) => r.querySelector('[role="cell"] b')?.textContent === 'docs') as HTMLElement;
+    fireEvent.click(within(docs).getByTitle("Show this dimension's findings below"));
+    expect(pressedIn('Status')).toBe('New');
+    expect(window.location.hash).toBe(`${base}?dim=docs`);
   });
 });
 

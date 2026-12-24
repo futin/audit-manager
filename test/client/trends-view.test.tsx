@@ -792,6 +792,44 @@ describe('TrendsView longest open', () => {
     expect(dialog.getByText('the fix of f1')).toBeInTheDocument();
     expect(dialog.getByText('the skeptic upheld it')).toBeInTheDocument();
   });
+  describe('when the list is refetched under an open dialog', () => {
+    const four = () => ['f1', 'f2', 'f3', 'f4'].map((id) => aging(id, '2026-11-20'));
+    const dialog = () => screen.queryByRole('dialog');
+    /** Opens `f3`, then answers later requests with `next()`; the returned function is the rows refresh that says a newer run landed. */
+    async function openThird() {
+      let ag = four();
+      (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) =>
+        url.startsWith(`/api/rows/${ID}/trends?`) ? json(response({ columns: threeCols(), aging: ag })) : json([])
+      );
+      let runCount = 7;
+      const view = () => <TrendsView rows={[{ ...okRow(), runCount }]} meta={meta} rowId={ID} defaultRange="last10" today={TODAY} />;
+      const { rerender } = render(view());
+      await loaded();
+      fireEvent.click(rowsOf(screen.getByRole('region', { name: 'Open the longest' }))[2]);
+      expect(dialog()).toHaveTextContent('claim f3');
+      expect(dialog()).toHaveTextContent('3 of 4');
+      return async (keep: (id: string) => boolean) => {
+        // A newer run read them, so every item carries its run id.
+        ag = four().filter((a) => keep(a.id)).map((a) => ({ ...a, runId: `r${++runCount}` }));
+        rerender(view());
+        await act(() => new Promise<void>((r) => setTimeout(r, 0)));
+      };
+    }
+    it('stays on its finding when an earlier one left the list', async () => {
+      const refetch = await openThird();
+      await refetch((id) => id !== 'f1');
+      expect(dialog()).toHaveTextContent('claim f3');
+      expect(dialog()).toHaveTextContent('2 of 3');
+    });
+    it('closes when its finding left the list, and stays closed when that finding returns', async () => {
+      const refetch = await openThird();
+      await refetch((id) => id !== 'f3');
+      expect(dialog()).toBeNull();
+      await refetch(() => true);
+      expect(rowsOf(screen.getByRole('region', { name: 'Open the longest' }))).toHaveLength(4);
+      expect(dialog()).toBeNull();
+    });
+  });
   it('reads None. with no open finding, and no rows', async () => {
     const list = await listOf([]);
     expect(within(list).getByText('None.')).toBeInTheDocument();
