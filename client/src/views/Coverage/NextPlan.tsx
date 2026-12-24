@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import type { CoverageNext, PlanBucket, Transition } from '../../../../shared/coverage';
 import type { RunListItem } from '../../../../shared/types';
 import { ApiDown } from '../../components/ApiDown';
@@ -6,6 +6,7 @@ import { useCopy } from '../../components/copy';
 import { Segmented } from '../../components/Segmented';
 import { isReadable, isUnavailable, useCoverage } from '../../hooks/useCoverage';
 import { ApiDownError } from '../../lib/api';
+import type { PlanQuery } from '../../lib/route';
 import { DimensionChip, ShowMore } from './FileList';
 import { Notice, RunNotice } from './Notice';
 import { count, dayName, modeText, planReasonText, previewReasonsText, previewReasonText, runName } from './words';
@@ -21,6 +22,9 @@ type Props = {
   /** The plan's shard count, which its preview summary holds and `/next` does not. */
   shards: number | null;
   back: { href: string; label: string };
+  /** The tab and the dimension of the list, held by the page's address so a reload and a copied link keep them. */
+  filter: PlanQuery;
+  onFilter(patch: PlanQuery): void;
   /** Say how a later audit's actual plan came out. Only the page of one audit does. */
   compare?: boolean;
   /** The link to this audit's report, for the notices that offer it. */
@@ -200,9 +204,9 @@ function Check({ command }: { command: string }) {
 
 /** Next run: the plan an audit saved when it ended. It is asked for only while this page is open. Keyed by the row and run, so nothing outlives them. */
 export function NextPlan(props: Props) {
-  const { rowId, runId, report, refresh } = props;
-  const [tab, setTab] = useState<Tab>('picked');
-  const [dim, setDim] = useState<string>();
+  const { rowId, runId, filter, onFilter, report, refresh } = props;
+  const tab: Tab = filter.bucket ?? 'picked';
+  const dim = filter.planDim;
   const answer = useCoverage('next', rowId, runId, { dim, bucket: tab }, { refresh });
   const { data, error } = answer;
   // The filters narrow only the list, so the plan's own part stays while a new one is on its way.
@@ -238,10 +242,10 @@ export function NextPlan(props: Props) {
               label="Files of the next run"
               items={TABS.map(([key, label]) => ({ key, label, count: tabCount(key) ?? undefined }))}
               value={tab}
-              onChange={setTab}
+              onChange={(t) => onFilter({ bucket: t === 'picked' ? undefined : t })}
             />
             <span className="cv-sp" />
-            <DimensionChip value={dim} dims={plan.assumptions.dimensions.filter((d) => !d.censusOnly).map((d) => d.dim)} onPick={setDim} />
+            <DimensionChip value={dim} dims={plan.assumptions.dimensions.filter((d) => !d.censusOnly).map((d) => d.dim)} onPick={(d) => onFilter({ planDim: d })} />
           </div>
           {list && list.items.length > 0 && <TransitionTable items={list.items} />}
           {list && list.items.length === 0 && <p className="sm muted">No files match.</p>}

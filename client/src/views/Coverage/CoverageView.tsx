@@ -9,7 +9,7 @@ import { useRowLoad } from '../../hooks/useRowLoad';
 import { ApiDownError, getJson } from '../../lib/api';
 import { formatDay, todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
-import { routeHref, type CoverageQuery, type FileAt } from '../../lib/route';
+import { routeHref, type CoverageQuery, type FileAt, type PlanQuery } from '../../lib/route';
 import { Decision, DimensionChip, FileList, pathColumn, stripColumn, type FileColumn } from './FileList';
 import { LineExplorer } from './LineExplorer';
 import { NextPlan } from './NextPlan';
@@ -25,6 +25,8 @@ export type CoverageViewProps = {
   query: CoverageQuery;
   /** The page is Next run. */
   next?: boolean;
+  /** Next run's own filters, from the address. */
+  plan?: PlanQuery;
   /** The page is one file, at this place in it. */
   file?: FileAt;
   /** The browser's local day; a prop so a test can pin it. */
@@ -262,7 +264,7 @@ function NextAudit({ current, runs, rowId, today }: { current: CoverageCurrent; 
 }
 
 /** One audited repo's Coverage page: what the deep audits have read of it up to now. */
-export function CoverageView({ rows, rowId, query, next = false, file, today = todayLocal() }: CoverageViewProps) {
+export function CoverageView({ rows, rowId, query, next = false, plan = {}, file, today = todayLocal() }: CoverageViewProps) {
   const row = rows.find((r) => r.id === rowId);
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
   // The runs list says whether there is a deep audit at all, without which no coverage is asked for, and gives each audit's day.
@@ -329,6 +331,10 @@ export function CoverageView({ rows, rowId, query, next = false, file, today = t
           runs={list}
           shards={current.preview?.shards ?? null}
           back={{ href: address({}), label: '‹ Coverage' }}
+          filter={plan}
+          onFilter={(patch) => {
+            window.location.hash = routeHref({ view: 'coverage-next', rowId, bucket: plan.bucket, planDim: plan.planDim, ...patch });
+          }}
           report={
             <a className="cv-link u sm" href={routeHref({ view: 'run', rowId, runId: current.newestRunId })}>
               Open its report ›

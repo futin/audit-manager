@@ -1,4 +1,4 @@
-import { filteredCounts, filteredRows, findingDims, initialTab, statusLong, statusShort, tabCounts, tabOf, tabRows, verdictOf, VERDICT, verificationText, type Row } from '../../client/src/lib/findings';
+import { filteredCounts, filteredRows, findingDims, initialTab, openingDim, openingTab, statusLong, statusShort, tabCounts, tabOf, tabRows, verdictOf, VERDICT, verificationText, type Row } from '../../client/src/lib/findings';
 import type { Finding, Run } from '../../shared/types';
 import { baseRun, strippedRun } from '../fixtures';
 
@@ -55,6 +55,27 @@ describe('initialTab', () => {
   });
   it('is null with no findings and no unparsed lines', () => {
     expect(initialTab(withFindings([]))).toBeNull();
+  });
+});
+
+describe('what a page opens on', () => {
+  const run = withFindings([finding('a', 'new'), { ...finding('b', 'resolved'), dimensions: ['bugs'] }]);
+  const ORDER = ['fe-be', 'docs', 'bugs'];
+  it('takes the named dimension when the run has it and the named finding belongs to it, else All', () => {
+    expect(openingDim(run, ORDER, 'bugs', undefined)).toBe('bugs');
+    expect(openingDim(run, ORDER, 'bugs', 'b')).toBe('bugs');
+    expect(openingDim(run, ORDER, 'bugs', 'a')).toBeNull();
+    // An id the run does not hold opens nothing, so it has no say.
+    expect(openingDim(run, ORDER, 'bugs', 'gone')).toBe('bugs');
+    expect(openingDim(run, ORDER, 'docs', undefined)).toBeNull();
+    expect(openingDim(run, ORDER, undefined, undefined)).toBeNull();
+  });
+  it('opens on the finding’s own tab, else the first with rows, else New', () => {
+    expect(openingTab(run, 'b')).toBe('resolved');
+    expect(openingTab(run, undefined)).toBe('new');
+    expect(openingTab(run, 'gone')).toBe('new');
+    expect(openingTab(withFindings([finding('c', 'refuted')]), undefined)).toBe('refuted');
+    expect(openingTab(withFindings([]), undefined)).toBe('new');
   });
 });
 

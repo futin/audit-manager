@@ -15,6 +15,8 @@ describe('route', () => {
       '#/r/row1/run/r1/f/F-20261129T101500-f791402-1',
       { view: 'run', rowId: 'row1', runId: 'r1', findingId: 'F-20261129T101500-f791402-1' }
     ],
+    ['#/r/row1/run/r1?dim=fe-be&tab=resolved', { view: 'run', rowId: 'row1', runId: 'r1', dim: 'fe-be', tab: 'resolved' }],
+    ['#/r/row1/run/r1/f/F-1?dim=fe-be&tab=open', { view: 'run', rowId: 'row1', runId: 'r1', findingId: 'F-1', dim: 'fe-be', tab: 'open' }],
     ['#/r/row1/trends', { view: 'trends', rowId: 'row1' }],
     ['#/r/row1/trends?range=last10', { view: 'trends', rowId: 'row1', range: { preset: 'last10' } }],
     ['#/r/row1/trends?from=2026-11-12&to=2026-11-29', { view: 'trends', rowId: 'row1', range: { from: '2026-11-12', to: '2026-11-29' } }]
@@ -49,6 +51,13 @@ describe('route', () => {
     expect(parseRoute('#/r/')).toEqual({ view: 'overview' });
     expect(parseRoute('#/nonsense')).toEqual({ view: 'overview' });
     expect(parseRoute('#/r/%E0%A4%A')).toEqual({ view: 'overview' });
+  });
+
+  it('drops an unknown or malformed run filter, and any filter where no run is named', () => {
+    expect(parseRoute('#/r/a/run/r1?dim=Bad%20One&tab=closed')).toEqual({ view: 'run', rowId: 'a', runId: 'r1' });
+    expect(parseRoute('#/r/a/run/r1/f/F-1?dim=&tab=')).toEqual({ view: 'run', rowId: 'a', runId: 'r1', findingId: 'F-1' });
+    expect(parseRoute('#/r/a/run?dim=bugs&tab=open')).toEqual({ view: 'run', rowId: 'a' });
+    expect(routeHref({ view: 'run', rowId: 'a', dim: 'bugs', tab: 'open' })).toBe('#/r/a/run');
   });
 
   it('drops an unknown range', () => {
@@ -104,12 +113,15 @@ describe('coverage and reads routes', () => {
     ['#/r/cad/coverage', { view: 'coverage', rowId: 'cad' }],
     ['#/r/cad/coverage?dim=fe-be&signal=stuck&sort=path&q=a+b%2Fc', { view: 'coverage', rowId: 'cad', dim: 'fe-be', signal: 'stuck', sort: 'path', q: 'a b/c' }],
     ['#/r/cad/coverage/next', { view: 'coverage-next', rowId: 'cad' }],
+    ['#/r/cad/coverage/next?bucket=deferred&planDim=bugs', { view: 'coverage-next', rowId: 'cad', bucket: 'deferred', planDim: 'bugs' }],
     ['#/r/cad/coverage/file', { view: 'coverage-file', rowId: 'cad' }],
     [`#/r/cad/coverage/file?v=${encodeURIComponent(KEY)}&line=12&lo=3&hi=40`, { view: 'coverage-file', rowId: 'cad', v: KEY, line: 12, lo: 3, hi: 40 }],
     ['#/r/cad/run/r1/reads', { view: 'reads', rowId: 'cad', runId: 'r1' }],
     [`#/r/cad/run/r1/reads?${readsQuery}`, { view: 'reads', rowId: 'cad', runId: 'r1', ...reads }],
     ['#/r/cad/run/r1/reads?agent=a81', { view: 'reads', rowId: 'cad', runId: 'r1', agent: 'a81' }],
     [`#/r/cad/run/r1/reads/next?${readsQuery}`, { view: 'reads-next', rowId: 'cad', runId: 'r1', ...reads }],
+    [`#/r/cad/run/r1/reads/next?${readsQuery}&bucket=skipped&planDim=fe-be`,
+      { view: 'reads-next', rowId: 'cad', runId: 'r1', ...reads, bucket: 'skipped', planDim: 'fe-be' }],
     [`#/r/cad/run/r1/reads/file?v=${encodeURIComponent(KEY)}&line=7&lo=1&hi=9&${readsQuery}`,
       { view: 'reads-file', rowId: 'cad', runId: 'r1', v: KEY, line: 7, lo: 1, hi: 9, ...reads }]
   ])('round-trips %s', (hash, route) => {
@@ -125,6 +137,14 @@ describe('coverage and reads routes', () => {
     expect(parseRoute('#/r/cad/run/r1/reads?shard=2&confidence=maybe&attempts=0&verification=yes&signal=nope')).toEqual({ view: 'reads', rowId: 'cad', runId: 'r1' });
     // A shard and an agent cannot be selected together; the shard, which needs its dimension, wins.
     expect(parseRoute('#/r/cad/run/r1/reads?dim=db&shard=1&agent=a81')).toEqual({ view: 'reads', rowId: 'cad', runId: 'r1', dim: 'db', shard: 1 });
+  });
+
+  it('drops an unknown plan bucket and a malformed plan dimension, and gives neither to the lists', () => {
+    // Picked is the page's opening tab, so it is never written and never read.
+    expect(parseRoute('#/r/cad/coverage/next?bucket=picked&planDim=Bad%20One&dim=bugs')).toEqual({ view: 'coverage-next', rowId: 'cad' });
+    expect(parseRoute('#/r/cad/run/r1/reads/next?bucket=changed&planDim=&dim=bugs')).toEqual({ view: 'reads-next', rowId: 'cad', runId: 'r1', dim: 'bugs' });
+    expect(parseRoute('#/r/cad/run/r1/reads?bucket=deferred&planDim=bugs')).toEqual({ view: 'reads', rowId: 'cad', runId: 'r1' });
+    expect(parseRoute('#/r/cad/coverage?bucket=deferred&planDim=bugs')).toEqual({ view: 'coverage', rowId: 'cad' });
   });
 
   it('treats an unknown path under coverage or reads as the overview', () => {

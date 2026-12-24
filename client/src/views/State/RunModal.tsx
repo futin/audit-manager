@@ -123,11 +123,23 @@ export function RunModal({ rowId, repoName, state, dims, scriptDims, bands, from
     return () => ctl.abort();
   }, [rowId]);
 
-  // Aborts a post-failure re-read of the run view when the modal unmounts, so it never sets state on a closed modal.
+  // Once the modal unmounts, a launch still on its way calls nothing and reads nothing, and a re-read of the run view after a failure is aborted. The POST
+  // itself is left to run: the server may have taken it already.
   const reread = useRef<AbortController | null>(null);
-  useEffect(() => () => reread.current?.abort(), []);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      reread.current?.abort();
+    };
+  }, []);
 
-  const panel = useDialogFocus(onClose);
+  // While a launch is on its way the reader cannot close the modal: its answer, a refusal above all, would have nowhere to show.
+  const dismiss = () => {
+    if (!busy) onClose();
+  };
+  const panel = useDialogFocus(dismiss);
 
   const isMeasure = tab === 'measure';
   const deep = depth === 'deep';
@@ -192,9 +204,11 @@ export function RunModal({ rowId, repoName, state, dims, scriptDims, bands, from
     setError(null);
     try {
       await postLaunch(rowId, checked.ok);
+      if (gone.current) return;
       onLaunched?.();
       onClose();
     } catch (e) {
+      if (gone.current) return;
       // Two answers say the run view may have changed under the modal: a 409 run-live (a run claimed the dimension first) and an ApiDownError (timed
       // out, or unreachable, so the server may have taken the launch). Read the run view once for either: it redraws the pickers and notes. Only an
       // ApiDownError can mean "taken": every dimension of the claim is busy in the fresh view and was free in the view held before the POST, or for All
@@ -272,7 +286,7 @@ export function RunModal({ rowId, repoName, state, dims, scriptDims, bands, from
   );
 
   return (
-    <div className="rm-scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="rm-scrim" onClick={(e) => e.target === e.currentTarget && dismiss()}>
       <div ref={panel} className="rm" role="dialog" aria-modal="true" aria-label="Run" tabIndex={-1}>
         <div className="rm-row">
           <GradeChip grade={headGrade} size="big" className="rm-g" />
@@ -281,7 +295,7 @@ export function RunModal({ rowId, repoName, state, dims, scriptDims, bands, from
             <div className="xs muted">{sub}</div>
           </div>
           <span className="rv-sp" />
-          <button type="button" className="ib" aria-label="Close" onClick={onClose}>
+          <button type="button" className="ib" aria-label="Close" disabled={busy} onClick={dismiss}>
             <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
               <path d="m4 4 8 8M12 4l-8 8" />
             </svg>
@@ -496,7 +510,7 @@ export function RunModal({ rowId, repoName, state, dims, scriptDims, bands, from
             </button>
           )}
           <span className="rv-sp" />
-          <button type="button" className="rm-btn" onClick={onClose}>
+          <button type="button" className="rm-btn" disabled={busy} onClick={dismiss}>
             Cancel
           </button>
           <button type="button" className="rm-btn p" disabled={blocked} title={severalNote ?? undefined} onClick={run}>

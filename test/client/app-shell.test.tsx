@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { App } from '../../client/src/App';
 import type { ReleasesResponse } from 'ui-kit';
 import { BANDS } from '../bands';
-import type { BoardSettings, Meta, RowSummary, RowsResponse, RunDetail } from '../../shared/types';
+import type { BoardSettings, Meta, RowSummary, RowsResponse, RunDetail, StateView as StateViewData } from '../../shared/types';
 import { SETTINGS_SOURCE_HEADER } from '../../shared/settings';
 import { modeOf } from '../../shared/derive';
 import { baseRun } from '../fixtures';
@@ -398,13 +398,57 @@ describe('App shell row refresh', () => {
     expect(await rail().findByText('beta')).toBeInTheDocument();
   });
 
-  it('refetches the rows on a route change', async () => {
+  it('refetches the rows when the reader goes to another page', async () => {
     mockRows([list(row('a', 'alpha', 0)), list(row('a', 'alpha', 0), row('b', 'beta', 0))]);
     render(<App />);
     expect(await rail().findByText('alpha')).toBeInTheDocument();
     window.location.hash = '#/settings';
     fireEvent(window, new HashChangeEvent('hashchange'));
     expect(await rail().findByText('beta')).toBeInTheDocument();
+  });
+
+  const V1 = '7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44:405';
+  const V2 = '7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44:406';
+  const fileHash = (v: string, line: number) => `#/r/a/coverage/file?v=${encodeURIComponent(v)}&line=${line}`;
+  /** Opens the shell at `from`, goes to `to`, and answers how many `/api/rows` requests the move cost. `written` is what the page puts in the address before. */
+  async function refreshesOf(from: string, to: string, written?: string) {
+    window.location.hash = from;
+    await hashSettled();
+    const fetchMock = mockRows([list(row('a', 'alpha', 0), row('b', 'beta', 0))]);
+    render(<App />);
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    const rowsGets = () => fetchMock.mock.calls.filter(([url]) => url === '/api/rows').length;
+    expect(rowsGets()).toBe(1);
+    if (written) window.history.replaceState(null, '', written);
+    await act(async () => {
+      window.location.hash = to;
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(window.location.hash).toBe(to);
+    return rowsGets() - 1;
+  }
+
+  it.each([
+    ['the line of a file', fileHash(V1, 1), fileHash(V1, 2)],
+    ['the line of a file under Reads', '#/r/a/run/r1/reads/file?line=1', '#/r/a/run/r1/reads/file?line=2'],
+    ['the search on Coverage', '#/r/a/coverage', '#/r/a/coverage?q=server'],
+    ['the range on Trends', '#/r/a/trends', '#/r/a/trends?range=all']
+  ])('a hash change that moves only %s refetches no rows', async (_what, from, to) => {
+    expect(await refreshesOf(from, to)).toBe(0);
+  });
+
+  it.each([
+    ['view', '#/r/a/coverage', '#/r/a/trends'],
+    ['row', '#/r/a/trends', '#/r/b/trends'],
+    ['run', '#/r/a/run/r1', '#/r/a/run/r2'],
+    ['file version', fileHash(V1, 1), fileHash(V2, 1)]
+  ])('a hash change to another %s refetches the rows once', async (_what, from, to) => {
+    expect(await refreshesOf(from, to)).toBe(1);
+  });
+
+  it('going back to the address of the newest run refetches the rows once, after the Run page wrote a run into it', async () => {
+    // The Run page names its run in the address when a finding is opened, with no `hashchange`.
+    expect(await refreshesOf('#/r/a/run', '#/r/a/run', '#/r/a/run/r1/f/F-1')).toBe(1);
   });
 
   it('loads the board settings on a refresh when the first load failed, not only on Retry', async () => {
@@ -468,8 +512,9 @@ describe('App shell row refresh', () => {
     mockRows([list(row('a', 'alpha', 0)), slow, list(row('c', 'gamma', 0))]);
     render(<App />);
     expect(await rail().findByText('alpha')).toBeInTheDocument();
-    fireEvent(window, new HashChangeEvent('hashchange'));
-    fireEvent(window, new HashChangeEvent('hashchange'));
+    setVisibility('visible');
+    fireEvent(document, new Event('visibilitychange'));
+    fireEvent(document, new Event('visibilitychange'));
     expect(await rail().findByText('gamma')).toBeInTheDocument();
     // Inside act, so a stale write would actually flush before the assertion reads the rail.
     await act(async () => {
@@ -496,7 +541,8 @@ describe('App shell row refresh', () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     // The settings are still missing, so this refresh asks for them too; it answers at once with gamma.
-    fireEvent(window, new HashChangeEvent('hashchange'));
+    setVisibility('visible');
+    fireEvent(document, new Event('visibilitychange'));
     expect(await rail().findByText('gamma')).toBeInTheDocument();
     await act(async () => {
       releaseSettings();
@@ -562,7 +608,7 @@ describe('App shell request cancellation and timeout', () => {
   /** A promise that never settles, and rejects with an AbortError once `signal` aborts — what the browser's fetch does. */
   const stalled = (signal: AbortSignal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
 
-  it('a second hashchange aborts the first refresh request', async () => {
+  it('a second page change aborts the first refresh request', async () => {
     let n = 0;
     const fetchMock = jest.fn((url: string, init?: { signal?: AbortSignal }) => {
       if (url === '/api/meta') return json(meta);
@@ -575,8 +621,11 @@ describe('App shell request cancellation and timeout', () => {
     await new Promise((r) => setTimeout(r, 0));
     render(<App />);
     expect(await rail().findByText('alpha')).toBeInTheDocument();
-    fireEvent(window, new HashChangeEvent('hashchange'));
-    fireEvent(window, new HashChangeEvent('hashchange'));
+    // `replaceState` fires no event of its own, so each page change is exactly the one dispatched here.
+    for (const hash of ['#/settings', '#/']) {
+      window.history.replaceState(null, '', hash);
+      fireEvent(window, new HashChangeEvent('hashchange'));
+    }
     const rowsCalls = () => fetchMock.mock.calls.filter(([url]) => url === '/api/rows');
     await waitFor(() => expect(rowsCalls()).toHaveLength(3));
     expect(rowsCalls()[1][1]!.signal!.aborted).toBe(true);
@@ -606,6 +655,49 @@ describe('App shell request cancellation and timeout', () => {
       await jest.advanceTimersByTimeAsync(1);
     });
     expect(screen.getByText('The board API did not answer in 15 s.')).toBeInTheDocument();
+  });
+});
+
+describe('App shell Run dialog', () => {
+  afterEach(() => {
+    cleanup();
+    window.location.hash = '';
+  });
+
+  it('the Run dialog of one repo is gone on another repo, and stays gone on the way back', async () => {
+    const state: StateViewData['state'] = {
+      overall: { grade: 'B', score: 80, heldBy: null, mean: 80 },
+      basis: { size: 1, first: '2026-12-01', last: '2026-12-01' },
+      newest: { runDay: '2026-12-01', modeLabel: 'deep · incremental', dims: null },
+      open: { C: 0, I: 0, M: 0 },
+      dims: {
+        architecture: {
+          status: 'measured', grade: 'B', score: 80, runDay: '2026-12-01', depth: 'audit', changedSince: 2, runId: 'r1', tier: 'deep', inScope: 64, readShare: 1,
+          open: { C: 0, I: 0, M: 0 }, buckets: { dependents: 1, sample: 2 }
+        }
+      },
+      measurements: []
+    };
+    const fetchMock = mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0), row('b', 'beta', 0)] });
+    const rest = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string) => (/^\/api\/rows\/[ab]\/state$/.test(url) ? json({ rowState: 'ok', state }) : rest(url)));
+    window.location.hash = '#/r/a';
+    await new Promise((r) => setTimeout(r, 0));
+    render(<App />);
+    const go = (hash: string) =>
+      act(async () => {
+        window.location.hash = hash;
+        await new Promise((r) => setTimeout(r, 20));
+      });
+    const summary = () => screen.findByRole('region', { name: 'State summary' });
+    fireEvent.click(within(await summary()).getByRole('button', { name: 'Run' }));
+    expect(screen.getByRole('dialog', { name: 'Run' })).toBeInTheDocument();
+    await go('#/r/b');
+    expect(await summary()).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await go('#/r/a');
+    expect(await summary()).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 
