@@ -189,8 +189,9 @@ export class LaunchesService {
       oneShot: body.surface === 'dashboard'
     });
     if ('unknown' in spawned) {
-      // The dashboard took the request, so a session may be running: the record stays `starting`, and the liveness windows (or the skill's own
-      // `started`) decide what it becomes. Only a definite refusal is a `failed`, which the skill can never take back.
+      // The dashboard took the request, or may have, so a session may be running: the record stays `starting` until the skill's own `started`, the liveness
+      // window (Dashboard only) or a dismiss (a Desktop launch has no window) decides what it becomes. Only a definite refusal is a `failed`, which the skill
+      // can never take back.
       this.logger.warn(`launch ${made.launchId}: ${spawned.unknown}; left starting`);
       return { launchId: made.launchId };
     }

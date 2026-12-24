@@ -25,8 +25,8 @@ export type SpawnAnswer = { sessionId: string } | { refused: string } | { unknow
 
 /**
  * The fetch failures that prove no connection was made, so the dashboard never saw the request. Any other failure before the headers counts as "may have
- * started": a wrong `unknown` only leaves a `starting` record for the liveness windows to retire, while a wrong `refused` writes a `failed` that nothing can
- * take back and frees the repo for a second launch.
+ * started": a wrong `unknown` leaves a `starting` record that can still end (a Dashboard launch by its liveness window, a Desktop one, which has no window,
+ * when the user dismisses it), while a wrong `refused` writes a `failed` that nothing can take back and frees the repo for a second launch.
  */
 const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'EADDRNOTAVAIL', 'UND_ERR_CONNECT_TIMEOUT']);
 
