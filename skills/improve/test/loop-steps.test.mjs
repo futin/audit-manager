@@ -10,7 +10,7 @@ import { identityOf } from "../../audit/identity.mjs";
 import { makeContext } from "../loop-context.mjs";
 import { Halt, Limited } from "../loop-errors.mjs";
 import { SCHEMA, loopDir, readLoop, writeLoop } from "../loop-state.mjs";
-import { MAX_RECONCILES, RECONCILE, reconcileAudits, runCiFix, runResolve } from "../loop-steps.mjs";
+import { MAX_RECONCILES, MAX_UPDATES, RECONCILE, land, reconcileAudits, runCiFix, runResolve } from "../loop-steps.mjs";
 import { cliMain, spawnDetachedDriver } from "../loop.mjs";
 
 const LOOP_MJS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "loop.mjs");
@@ -239,6 +239,39 @@ test("a session the usage limit stopped is Limited, not a failure: no outcome is
   assert.ok(e instanceof Limited);
   assert.ok(!(e instanceof Halt));
   assert.equal(h.onDisk().outcome, undefined);
+});
+
+// ---- land: a behind fix PR ----
+
+const view = (mergeStateStatus) => ok(JSON.stringify({ state: "OPEN", mergeStateStatus, statusCheckRollup: [{ name: "ci", status: "COMPLETED", conclusion: "SUCCESS" }], headRefOid: "aaa", isCrossRepository: false }));
+const landFix = (h) => land(h.ctx, { n: 1, wt: h.wt, step: h.step, kind: "fix", text: { title: "t", body: "b" } });
+
+test("land: a fix PR that is behind on every look fails after MAX_UPDATES branch updates, each counted on disk before it runs", async () => {
+  assert.equal(MAX_UPDATES, 5);
+  const seen = [];
+  const h = harness({
+    step: { at: "pr-fix", prs: { audit: null, fix: { number: 12, url: "u" } } },
+    script: [
+      ...MERGED,
+      { match: /^gh pr view 12 /, result: view("BEHIND"), times: 99 },
+      { match: /merge --no-edit origin\/main$/, result: () => (seen.push(readLoop(h.dir).loop.step.updates), {}), times: 99 },
+    ],
+  });
+  const e = await thrown(landFix(h));
+  assert.ok(e instanceof Halt);
+  assert.equal(e.outcome, "failed");
+  assert.equal(e.message, "round 1 pr-fix (PR #12): the default branch keeps moving (5 branch updates); PR left open");
+  assert.deepEqual(seen, [1, 2, 3, 4, 5]);
+});
+
+test("land: a merged PR takes its update count with it, so the round's next PR starts from none", async () => {
+  const h = harness({
+    step: { at: "pr-fix", updates: 4, prs: { audit: null, fix: { number: 12, url: "u" } } },
+    script: [...MERGED, { match: /^gh pr view 12 /, result: view("BEHIND") }, { match: /^gh pr view 12 /, result: view("CLEAN") }],
+  });
+  assert.equal(await landFix(h), "merged");
+  assert.ok(h.calls.some((c) => c.startsWith("gh pr merge 12 ")));
+  assert.equal(h.onDisk().step.updates, undefined);
 });
 
 // ---- the context ----

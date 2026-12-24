@@ -7,12 +7,13 @@ import path from "node:path";
 import { parseCli } from "../audit/cli.mjs";
 import { identityOf } from "../audit/identity.mjs";
 import { LAUNCH_SCHEMA, launchFile, newLaunchId, readLaunch, updateLaunch, writeLaunch } from "../audit/launch-record.mjs";
+import { readProcess } from "../audit/state-owner.mjs";
 import { RETENTION_DAYS, trySweep } from "../audit/sweep.mjs";
 import { lastLine } from "./loop-errors.mjs";
-import { SCHEMA, amHome, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, writeLoop } from "./loop-state.mjs";
+import { SCHEMA, amHome, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, setDriver, writeLoop } from "./loop-state.mjs";
 import { preflight, preflightMeasure } from "./preflight.mjs";
 import { asyncRunner, realInstall, realRunner, realSpawnSession, reapSession, unreapedLine } from "./process.mjs";
-import { applyPrune, planPrune } from "./prune.mjs";
+import { STRAY_LEFT, applyPrune, planPrune, strayCommand } from "./prune.mjs";
 import { parseRequest } from "./request.mjs";
 import { readMeasure } from "./round.mjs";
 
@@ -47,57 +48,68 @@ export function launchGate(home, launchId) {
 }
 
 /**
- * The `prune` subcommand: worktrees go too, when git agrees they are clean. Prints every removed run, and the kept ones a person can do something about
- * (a run that is only too recent, or newer than a kept one, is counted alone).
+ * The `prune` subcommand: worktrees go too, when git agrees they are clean. Prints every removed run, and the kept ones a person can do something about (a run
+ * that is only too recent, or newer than a kept one, is counted alone). A directory with a worktree and no readable loop.json is no run: it gets a line of its
+ * own, a kept one with the command that removes it by hand, and is not counted.
  */
 function pruneCli(v, { home, runner, now, log }) {
   const days = v.days === undefined ? RETENTION_DAYS : Number(v.days);
   const dry = v["dry-run"] === true;
   const plan = planPrune({ home, now: new Date(now()), days, withWorktrees: true });
-  const { removed, kept } = dry ? { removed: plan.remove, kept: plan.keep } : applyPrune(plan, { runner });
+  const planned = {
+    removed: plan.remove,
+    kept: plan.keep,
+    strays: { removed: plan.strays.filter((s) => s.reason === null), kept: plan.strays.filter((s) => s.reason !== null) },
+  };
+  const { removed, kept, strays } = dry ? planned : applyPrune(plan, { runner });
   for (const u of removed) log(`${dry ? "would remove" : "removed"} ${u.id} (${u.repo})`);
   for (const k of kept) if (!/^(ended within|newer than) /.test(k.reason)) log(`kept ${k.id} (${k.repo}): ${k.reason}`);
+  for (const s of strays.removed) log(`${dry ? "would remove" : "removed"} ${s.dir} (no loop.json)`);
+  for (const s of strays.kept) log(`kept ${s.dir}: ${s.reason}; ${/^written within /.test(s.reason) ? "if not" : "to remove it"}: ${strayCommand(s, runner)}`);
   log(dry ? `would prune ${removed.length} runs, keep ${kept.length}` : `pruned ${removed.length} runs, kept ${kept.length}`);
   return 0;
 }
 
 /**
- * The automatic prune of `start` and `measure`: silent, never touches a run that still has a worktree, and never costs the new loop more than one stderr
- * line. Called once the new loop.json is written, so the new run (and the launch record it names, however old) is unfinished and stays. The sweep of what
- * crashed audits left (audit/sweep.mjs) follows on the same terms, with one stderr line of its own.
+ * The automatic prune of `start` and `measure`: silent, never touches a run or a directory that still has a worktree, and never costs the new loop more than
+ * two stderr lines: a removal that failed, and the old directories that hold a worktree and no loop.json (a young one may be a Measure in flight). Called once
+ * the new loop.json is written, so the new run (and the launch record it names, however old) is unfinished and stays. The sweep of what crashed audits left
+ * (audit/sweep.mjs) follows on the same terms, with one stderr line of its own.
  */
 function autoPrune({ home, runner, now, error }) {
   try {
-    const { kept } = applyPrune(planPrune({ home, now: new Date(now()), days: RETENTION_DAYS, withWorktrees: false }), { runner });
+    const { kept, strays } = applyPrune(planPrune({ home, now: new Date(now()), days: RETENTION_DAYS, withWorktrees: false }), { runner });
     const failed = kept.find((k) => k.reason.startsWith("remove failed: "));
     if (failed) error(`prune: ${failed.id}: ${failed.reason}`);
+    const [first, ...more] = strays.kept.filter((s) => s.reason === STRAY_LEFT);
+    if (first) error(`prune: ${first.dir}${more.length ? ` and ${more.length} more` : ""} ${more.length ? "hold" : "holds"} a worktree and ${STRAY_LEFT}`);
   } catch (e) {
     error(`prune: ${e?.message ?? e}`);
   }
   trySweep({ home, now: new Date(now()) }, error);
 }
 
-/** Records the spawned driver's pid unless the driver already wrote loop.json itself. */
-function recordPid(dir, pid) {
+/** Records the spawned driver's pid and start time unless the driver already wrote loop.json itself. */
+function recordPid(dir, pid, { readProc }) {
   const r = readLoop(dir);
-  if (r.loop && !Number.isInteger(r.loop.pid)) writeLoop(dir, { ...r.loop, pid });
+  if (r.loop && !Number.isInteger(r.loop.pid)) writeLoop(dir, setDriver(r.loop, pid, readProc));
 }
 
 /** Why a loop dir already holds a loop: it is running, finished, dead (resume or abandon it), or its loop.json is unreadable. */
-function existingLoopLine(dir, { kill }) {
+function existingLoopLine(dir, live) {
   const r = readLoop(dir);
   if (r.error) return r.error;
   if (r.loop.outcome) return `loop ${r.loop.loopId} is finished (${r.loop.outcome})`;
-  if (isRunning(r.loop, { kill })) return `loop ${r.loop.loopId} is running (pid ${r.loop.pid})`;
+  if (isRunning(r.loop, live)) return `loop ${r.loop.loopId} is running (pid ${r.loop.pid})`;
   return unfinishedLine({ dir, loop: r.loop });
 }
 
 /** A loop dir's loop for resume/abandon: `{ loop }`, or `{ code }` after printing why it is refused. */
-function dormant(dir, { kill, error }) {
+function dormant(dir, { live, error }) {
   const r = readLoop(dir);
   if (r.error) return error(r.error), { code: 1 };
   if (r.loop.outcome) return error(`loop ${r.loop.loopId} is finished (${r.loop.outcome})`), { code: 1 };
-  if (isRunning(r.loop, { kill })) return error(`loop ${r.loop.loopId} is running (pid ${r.loop.pid})`), { code: 1 };
+  if (isRunning(r.loop, live)) return error(`loop ${r.loop.loopId} is running (pid ${r.loop.pid})`), { code: 1 };
   return { loop: r.loop };
 }
 
@@ -105,11 +117,13 @@ function dormant(dir, { kill, error }) {
  * The CLI; resolves the exit code. `deps` replaces the real side effects in tests. `runLoop`, `spawnDriver` and `self` (the absolute path of loop.mjs,
  * which `stopCommand` names) have no default here: loop.mjs's `cliMain` supplies them, so this module never imports loop.mjs.
  * @param {string[]} argv
- * @param {{ runLoop: Function, spawnDriver: Function, self: string, runner?: Function, env?: object, kill?: Function, log?: Function,
+ * @param {{ runLoop: Function, spawnDriver: Function, self: string, runner?: Function, env?: object, kill?: Function, readProc?: Function, log?: Function,
  *   error?: Function, now?: () => number, abandonWaitMs?: number, sleep?: (ms: number) => Promise<void> }} deps
  */
 export async function cliMain(argv, deps) {
-  const { runner = realRunner, env = process.env, kill = process.kill, spawnDriver, runLoop, self, now = Date.now } = deps;
+  const { runner = realRunner, env = process.env, kill = process.kill, readProc = readProcess, spawnDriver, runLoop, self, now = Date.now } = deps;
+  /** What isRunning asks the machine. */
+  const live = { kill, readProc, now };
   const { abandonWaitMs = 30_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = deps;
   const { log = console.log, error = console.error } = deps;
   const [sub, ...rest] = argv;
@@ -140,7 +154,7 @@ export async function cliMain(argv, deps) {
   const home = amHome(env);
 
   if (sub === "measure-preflight" || sub === "measure-id" || sub === "measure") {
-    return measureCli(sub, { v, pos, home, runner, kill, spawnDriver, self, now, log, error });
+    return measureCli(sub, { v, pos, home, runner, live, spawnDriver, self, now, log, error });
   }
 
   if (sub === "start") {
@@ -156,7 +170,7 @@ export async function cliMain(argv, deps) {
     if (req.error) return refuse(req.error, undefined, 1);
     const repo = identityOf(repoDir);
     const [newest] = findLoops(home, repo, req.dimension);
-    if (newest && !newest.loop.outcome && !isRunning(newest.loop, { kill })) return refuse(unfinishedLine(newest), undefined, 3);
+    if (newest && !newest.loop.outcome && !isRunning(newest.loop, live)) return refuse(unfinishedLine(newest), undefined, 3);
     const { refusal, allowAutoMerge } = preflight({ repoDir, dim: req.dimension, amHome: home, runner, launchId: v.launch, now: new Date(now()) });
     if (refusal) return refuse(refusal, allowAutoMerge, 1);
     const tip = defaultTip(repoDir, runner);
@@ -185,11 +199,11 @@ export async function cliMain(argv, deps) {
       });
       if (created) break;
       // An unreadable loop.json is not this clone's: it reads as another's, and the next id is tried.
-      if (readLoop(dir).loop?.repo === repo) return refuse(existingLoopLine(dir, { kill }), allowAutoMerge, 1);
+      if (readLoop(dir).loop?.repo === repo) return refuse(existingLoopLine(dir, live), allowAutoMerge, 1);
     }
     autoPrune({ home, runner, now, error });
     const { pid, logFile } = spawnDriver(dir);
-    recordPid(dir, pid);
+    recordPid(dir, pid, live);
     if (gate.file) updateLaunch(gate.file, "skill", { status: "started", loopId, allowAutoMerge }, new Date(now()));
     log(`loop ${dir}`);
     log(`log ${logFile}`);
@@ -200,7 +214,7 @@ export async function cliMain(argv, deps) {
     const loops = findLoops(home, identityOf(path.resolve(v.repo)));
     if (!loops.length) log("no loops");
     for (const { loop } of loops) {
-      const state = loop.outcome ? loop.status : isRunning(loop, { kill }) ? loop.status : `${loop.status} (dead)`;
+      const state = loop.outcome ? loop.status : isRunning(loop, live) ? loop.status : `${loop.status} (dead)`;
       log(`${loop.loopId} ${loop.kind === "measure" ? "measure" : loop.dimension} status ${state} round ${roundOf(loop)} outcome ${loop.outcome ?? "-"}`);
     }
     return 0;
@@ -211,7 +225,7 @@ export async function cliMain(argv, deps) {
   if (sub === "run") {
     const r = readLoop(dir);
     if (r.error) return error(r.error), 1;
-    if (!r.loop.outcome && r.loop.pid !== process.pid && isRunning(r.loop, { kill })) return error(`loop ${r.loop.loopId} is running (pid ${r.loop.pid})`), 1;
+    if (!r.loop.outcome && r.loop.pid !== process.pid && isRunning(r.loop, live)) return error(`loop ${r.loop.loopId} is running (pid ${r.loop.pid})`), 1;
     const loop = await runLoop({ dir, runner: deps.runner ?? asyncRunner, spawnSession: realSpawnSession, install: realInstall });
     log(`${loop.loopId}: ${loop.outcome} — ${loop.reason}`);
     return 0;
@@ -219,17 +233,17 @@ export async function cliMain(argv, deps) {
 
   if (sub === "abandon") {
     const r = readLoop(dir);
-    if (!r.error && !r.loop.outcome && r.loop.pid !== process.pid && isRunning(r.loop, { kill })) {
-      return stopRunning(dir, r.loop, { kill, sleep, waitMs: abandonWaitMs, log, error, now });
+    if (!r.error && !r.loop.outcome && r.loop.pid !== process.pid && isRunning(r.loop, live)) {
+      return stopRunning(dir, r.loop, { live, sleep, waitMs: abandonWaitMs, log, error, now });
     }
   }
 
-  const d = dormant(dir, { kill, error });
+  const d = dormant(dir, { live, error });
   if (d.code !== undefined) return d.code;
 
   if (sub === "resume") {
     const { pid, logFile } = spawnDriver(dir);
-    writeLoop(dir, { ...readLoop(dir).loop, pid });
+    writeLoop(dir, setDriver(readLoop(dir).loop, pid, readProc));
     log(`loop ${dir}`);
     log(`log ${logFile}`);
     return 0;
@@ -253,7 +267,7 @@ function defaultTip(repoDir, runner) {
 }
 
 /** `measure-preflight`, `measure-id` and `measure`: the Measure form's three steps (spec board-run §5.1, §7.1). Resolves the exit code. */
-async function measureCli(sub, { v, pos, home, runner, kill, spawnDriver, self, now, log, error }) {
+async function measureCli(sub, { v, pos, home, runner, live, spawnDriver, self, now, log, error }) {
   const repoDir = path.resolve(v.repo);
 
   if (sub === "measure-id") {
@@ -300,11 +314,11 @@ async function measureCli(sub, { v, pos, home, runner, kill, spawnDriver, self, 
       allowAutoMerge: launch.allowAutoMerge === true,
       startedAt: new Date(now()).toISOString(),
     });
-    if (!made.created) return fail(existingLoopLine(dir, { kill }));
+    if (!made.created) return fail(existingLoopLine(dir, live));
     updateLaunch(gate.file, "skill", { loopId }, new Date(now()));
     autoPrune({ home, runner, now, error });
     const { pid, logFile } = spawnDriver(dir);
-    recordPid(dir, pid);
+    recordPid(dir, pid, live);
     log(`loop ${dir}`);
     log(`log ${logFile}`);
     return 0;
@@ -371,21 +385,22 @@ async function writeStopped(dir, loop, what, { kill, log, error, now }) {
  * Abandon of a running loop (spec §7.7): SIGTERM to the driver, which ends the loop itself. If its pid is still alive after `waitMs` (polled every
  * 100 ms through `sleep`), the outcome is written here and the line says the driver did not answer. Branches, PRs and worktrees stay as they are.
  */
-async function stopRunning(dir, loop, { kill, sleep, waitMs, log, error, now }) {
+async function stopRunning(dir, loop, { live, sleep, waitMs, log, error, now }) {
+  const { kill } = live;
   try {
     kill(loop.pid, "SIGTERM");
   } catch (e) {
     if (e?.code !== "ESRCH") return error(`cannot signal the driver (pid ${loop.pid}): ${e?.message ?? e}`), 1;
   }
   const step = Math.min(100, waitMs);
-  for (let waited = 0; waited < waitMs && isRunning(loop, { kill }); waited += step) await sleep(step);
+  for (let waited = 0; waited < waitMs && isRunning(loop, live); waited += step) await sleep(step);
   const after = readLoop(dir);
   if (after.loop?.outcome) {
     log(`loop ${after.loop.loopId}: ${after.loop.outcome} (${after.loop.reason})`);
     return 0;
   }
   const base = after.loop ?? loop;
-  const what = isRunning(base, { kill })
+  const what = isRunning(base, live)
     ? `abandoned while running; the driver (pid ${loop.pid}) did not answer SIGTERM within ${waitMs / 1000} s`
     : "abandoned while running; the driver exited without recording an outcome";
   return writeStopped(dir, base, what, { kill, log, error, now });

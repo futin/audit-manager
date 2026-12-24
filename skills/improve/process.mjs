@@ -83,7 +83,9 @@ const groups = processGroups();
  * The driver's runner: like `makeRunner`, but each call is an asynchronous child process (its own process group), so the event loop keeps turning while
  * it runs: the heartbeat still ticks and SIGTERM is heard. A running call is killed with the sessions (`killSessions`) when the driver is told to stop.
  * Resolves `{ status, stdout, stderr }`; a spawn error or a timeout is status 1 with the reason as stderr. A group that ignores the timeout's SIGTERM is
- * sent SIGKILL after `graceMs`, so a stubborn child cannot hang the await; one whose leader exits sooner is sent it then, so nothing outlives the call.
+ * sent SIGKILL after `graceMs`; one whose leader exits sooner is sent it then. A child that left the group (`setsid`) gets neither signal and can hold the
+ * output pipes open, so `close` never comes: a second after the grace, counted from the timeout or from the leader's own exit, the pipes are dropped and the
+ * call resolves.
  */
 export function makeAsyncRunner(timeoutMs, { graceMs = 2000 } = {}) {
   return (cmd, args, opts = {}) =>
@@ -93,16 +95,27 @@ export function makeAsyncRunner(timeoutMs, { graceMs = 2000 } = {}) {
       let timedOut = false;
       let settled = false;
       let child;
+      let drain;
       const done = (status, why = "") => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        clearTimeout(drain);
         groups.release(child?.pid);
         resolve({ status, stdout, stderr: `${stderr}${why}` });
+      };
+      const ended = (code) => (timedOut ? done(1, `timed out after ${timeoutMs / 1000} s`) : done(code ?? 1));
+      const endWithoutClose = () => {
+        drain ??= setTimeout(() => {
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+          ended(child.exitCode);
+        }, graceMs + 1000);
       };
       const timer = setTimeout(() => {
         timedOut = true;
         groups.terminate(child?.pid, graceMs);
+        endWithoutClose();
       }, timeoutMs);
       try {
         child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], detached: true, ...opts });
@@ -113,7 +126,8 @@ export function makeAsyncRunner(timeoutMs, { graceMs = 2000 } = {}) {
       child.stdout.on("data", (d) => (stdout += d));
       child.stderr.on("data", (d) => (stderr += d));
       child.once("error", (e) => done(1, e.message));
-      child.once("close", (code) => (timedOut ? done(1, `timed out after ${timeoutMs / 1000} s`) : done(code ?? 1)));
+      child.once("exit", endWithoutClose);
+      child.once("close", ended);
     });
 }
 

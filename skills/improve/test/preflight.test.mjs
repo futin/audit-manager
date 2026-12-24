@@ -180,12 +180,17 @@ test("an unreadable registry refuses, in preflight and preflightMeasure", () => 
   assert.deepEqual(preflightMeasure(mbase(s)), { refusal: "the registry is unreadable (invalid JSON): fix or remove it", allowAutoMerge: true });
 });
 
-test("a gh api answer that is not JSON counts as auto-merge off, in preflight and preflightMeasure", () => {
-  const garbled = (cmd, args) => (args[0] === "api" ? { status: 0, stdout: "<html>rate limited</html>", stderr: "" } : runner()(cmd, args));
-  const r = preflight(base(setup(), { runner: garbled }));
-  assert.match(r.refusal, /does not allow auto-merge/);
-  assert.equal(r.allowAutoMerge, false);
-  assert.deepEqual(preflightMeasure(mbase(setup(), { runner: garbled })), { refusal: null, allowAutoMerge: false });
+test("a repo read that fails or is not JSON refuses as unreadable, never as auto-merge off, in preflight and preflightMeasure", () => {
+  for (const [answer, why] of [
+    [{ status: 1, stdout: "", stderr: "gh: retrying\nerror connecting to api.github.com\n" }, "error connecting to api.github.com"],
+    [{ status: 1, stdout: "", stderr: "" }, "exit 1"],
+    [{ status: 0, stdout: "<html>rate limited</html>", stderr: "" }, "the answer is not JSON"],
+  ]) {
+    const failing = (cmd, args) => (args[0] === "api" && args[1] === "repos/acme/widgets" ? answer : runner()(cmd, args));
+    const refusal = `cannot read acme/widgets from GitHub (gh api repos/acme/widgets): ${why}`;
+    assert.deepEqual(preflight(base(setup(), { runner: failing })), { refusal });
+    assert.deepEqual(preflightMeasure(mbase(setup(), { runner: failing })), { refusal, allowAutoMerge: null });
+  }
 });
 
 test("a repo with no CI checks refuses, after the auto-merge refusal, in preflight", () => {

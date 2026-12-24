@@ -119,12 +119,11 @@ export function makeContext(o) {
   };
 
   /**
-   * Spawns a session and fails the loop when it ran past its timeout. `audit` marks the round's own audit session: only its id is kept as
-   * `step.auditSession` (a CI-fix or resolve session never is, and never overwrites it). `step.sessionPid` names the running session's process group, so
-   * a later process can end it when this driver dies (reapSession).
+   * Spawns a session and fails the loop when the spawner killed it at its timeout. The clock is not asked: it also counts the hours a laptop slept. `audit`
+   * marks the round's own audit session: only its id is kept as `step.auditSession` (a CI-fix or resolve session never is, and never overwrites it).
+   * `step.sessionPid` names the running session's process group, so a later process can end it when this driver dies (reapSession).
    */
   ctx.session = async ({ prompt, cwd, name, log, audit = false }) => {
-    const started = now();
     const files = { outFile: path.join(logs, `${log}.jsonl`), errFile: path.join(logs, `${log}.err`) };
     const onSession = (id) => {
       ctx.lastSession = id;
@@ -146,7 +145,7 @@ export function makeContext(o) {
     }
     ctx.save();
     if (r?.error) fail(`${ctx.where}: the session could not start: ${r.error}`);
-    if (r?.timedOut || now() - started > t.sessionMs) fail(`${ctx.where}: session timed out after ${minutes(t.sessionMs)} min`);
+    if (r?.timedOut) fail(`${ctx.where}: session timed out after ${minutes(t.sessionMs)} min`);
     return r;
   };
 
