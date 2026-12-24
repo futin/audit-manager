@@ -286,10 +286,13 @@ export function statusOf(repo, doc, run = git) {
   // Exit 1 (not an ancestor) and an unknown object both read as null; exit 0 is ''.
   if (run(repo, ['merge-base', '--is-ancestor', doc.meta.verified, 'HEAD']) === null) return { state: 'baseline-missing' }
 
-  const out = run(repo, [
-    'diff', '--name-only', `${doc.meta.verified}..HEAD`, '--', ...doc.meta.sources,
-  ])
-  const changed = out ? out.split('\n').filter(Boolean) : []
+  // `-z` for the same reason as lsFiles: without it git C-quotes a non-ASCII name.
+  const diff = (sources) => run(repo, ['diff', '--name-only', '-z', `${doc.meta.verified}..HEAD`, '--', ...sources])
+  const out = diff(doc.meta.sources)
+  // One source git refuses (a path outside the repo) fails the whole diff, so the doc has no answer, and no answer is never `current`. `bad` names
+  // the refused ones; it is empty when each source passes alone.
+  if (out === null) return { state: 'bad-sources', bad: doc.meta.sources.filter((source) => diff([source]) === null) }
+  const changed = out.split('\0').filter(Boolean)
   return changed.length ? { state: 'stale', changed } : { state: 'current' }
 }
 
@@ -540,10 +543,14 @@ export function slugify(heading) {
   return heading
     // GitHub slugs the rendered text: a markdown link contributes its text, never its URL.
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    // The markdown parser trims the heading and drops a closing `#` run before the slugger sees it. Nothing is trimmed after the removal below: GitHub
+    // keeps the space an emoji leaves behind, so `## 🚀 Go` anchors as `-go`.
+    .trim()
+    .replace(/(?:^|\s)#+$/, '')
+    .trimEnd()
     .toLowerCase()
     // Unicode-aware, as GitHub's slugger is: letters, marks and numbers in any script survive (`## Café` → `café`), and so do `_` and `-`.
     .replace(/[^\p{L}\p{M}\p{N}\s_-]/gu, '')
-    .trim()
     // One hyphen per space, not per run: GitHub strips "&" and keeps the two
     // spaces around it, so "Reports & exit" anchors as "reports--exit".
     .replace(/\s/g, '-')
@@ -554,9 +561,10 @@ export function slugify(heading) {
 // A slug already taken in this doc gets GitHub's `-1`, `-2`, … suffix, skipping any suffixed form that is itself taken (`## Notes` twice → `notes`,
 // `notes-1`).
 export function headingsOf(text) {
-  const raw = text.split('\n')
+  const lf = toLf(text)
+  const raw = lf.split('\n')
   const seen = new Set()
-  return stripCode(text)
+  return stripCode(lf)
     .split('\n')
     .flatMap((line, i) => {
       if (!/^#{1,6}\s/.test(line)) return []
@@ -615,7 +623,7 @@ export function checkLinks(repo, docPath, text) {
 // Everything the report prints, as data, for a caller that grades it (`/audit`'s census). Read-only. A malformed plan throws, as readPlan does; outside a
 // git work tree there is nothing to judge — the states are git facts — so the answer is empty whatever is on disk.
 //   plan       null, or { layout, docs: [{ path, kind? }], outOfScope: [path] }
-//   docs       by path: one per tracked doc { path, kind?, state, verified?, sources, changed?, deadLinks }, plus { state: 'untracked' } for a
+//   docs       by path: one per tracked doc { path, kind?, state, verified?, sources, changed?, bad?, deadLinks }, plus { state: 'untracked' } for a
 //              planned doc git lists that carries no closing stamp block
 //   overlaps   overlapWarnings, verbatim
 //   violations kindViolations + planDrift, verbatim, as main prints them
@@ -646,6 +654,7 @@ export function snapshot(repo, { git: run = git } = {}) {
     if (doc.meta.verified) entry.verified = doc.meta.verified
     entry.sources = doc.meta.sources
     if (status.state === 'stale') entry.changed = status.changed
+    if (status.state === 'bad-sources') entry.bad = status.bad
     entry.deadLinks = checkLinks(repo, doc.path, doc.text)
     return measure(entry, doc.text, doc.meta.kind)
   })
@@ -682,8 +691,8 @@ const USAGE = `usage:
   provenance.mjs --stamp <doc> [--repo <path>]
   provenance.mjs --migrate <doc>|--migrate-all [--repo <path>]`
 
-// A git that could not run, or whose output overflowed, is an environment error: exit 2 with one line, never 1, which means dead links or layout
-// violations.
+// A git that could not run, or whose output overflowed, is an environment error: exit 2 with one line, never 1, which means dead links, bad sources or
+// layout violations.
 export function main(argv) {
   try {
     return runCli(argv)
@@ -715,6 +724,12 @@ function runCli(argv) {
       console.error(`unknown argument: ${arg}\n${USAGE}`)
       return 2
     }
+  }
+
+  // A mistyped --repo or a plain directory is a usage error in every mode, not a clean repo with nothing tracked.
+  if (git(repo, ['rev-parse', '--is-inside-work-tree']) !== 'true') {
+    console.error(`not a git repository: ${repo}`)
+    return 2
   }
 
   // Shape only, never a baseline: --migrate-all is safe in a way --stamp-all
@@ -781,12 +796,6 @@ function runCli(argv) {
     return 2
   }
 
-  // A mistyped --repo or a plain directory is a usage error, not a clean repo with nothing tracked.
-  if (git(repo, ['rev-parse', '--is-inside-work-tree']) !== 'true') {
-    console.error(`not a git repository: ${repo}`)
-    return 2
-  }
-
   // One snapshot, printed: a second look at any of it would repeat the git and link work. It also lists planned docs without a stamp; those are not
   // tracked, and only the budget section reports them.
   const snap = snapshot(repo)
@@ -812,6 +821,9 @@ function runCli(argv) {
     }
     if (doc.state === 'baseline-missing') {
       console.log(`${' '.repeat(width)}  baseline ${doc.verified} is not an ancestor of HEAD`)
+    }
+    if (doc.state === 'bad-sources') {
+      for (const source of doc.bad) console.log(`${' '.repeat(width)}  bad source: ${source}`)
     }
   }
 
@@ -841,9 +853,9 @@ function runCli(argv) {
     for (const d of dead) console.log(`  ${d.doc}:${d.line} -> ${d.target} (${d.reason})`)
   }
 
-  // Legacy contract unchanged: without a plan only dead links fail the run.
+  // Without a plan only dead links and bad sources fail the run: both are a doc naming a path that is not there to read.
   // A plan file is the opt-in that gives layout violations teeth.
-  if (dead.length) return 1
+  if (dead.length || docs.some((d) => d.state === 'bad-sources')) return 1
   if (plan && snap.violations.length) return 1
   return 0
 }

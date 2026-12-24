@@ -161,6 +161,7 @@ The output is not equally urgent:
 | dead link / anchor | the doc is **wrong** — it points at a file or heading that isn't there | fix first; exits non-zero in every mode |
 | `plan-drift` / `kind-mismatch` / `unaccounted` | the tree and the layout contract disagree — a doc is unplanned, mis-kinded, misplaced, or a stray markdown file is accounted for nowhere | exits non-zero when a plan exists; fix via bootstrap/migration, never inline. Sole exception, under a `standard-1` plan only: a `tracked-not-in-plan` doc meeting all four auto-add conditions in `references/bootstrap.md` step 0 |
 | `baseline-missing` | the doc's stamp names a commit that is no longer in history — someone amended or rebased under it | fix next; until it is re-reviewed and restamped, this doc has no staleness signal at all |
+| `bad-sources` | the stamp lists a source git cannot read (an absolute path, or one above the repo root), printed as `bad source: <path>`, so nothing was compared | fix first: correct the path in the stamp's `sources`; exits non-zero in every mode, because until then this doc has no staleness signal at all |
 | `stale` | the doc **may** be behind — files under its sources changed | the work-list |
 | `unstamped` | staleness unknown — treat the whole doc as suspect | read it, then stamp it |
 | `no-sources` | the doc is tracked but describes nothing | give it sources or take it out of scope |

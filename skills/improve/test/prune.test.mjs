@@ -155,7 +155,7 @@ test("two records of one loop are one run, placed by the later start: the loop n
   assert.deepEqual(w.plan().remove.map((u) => u.launchFiles), [[first, second]]);
 });
 
-test("an unparsable record and a directory without loop.json are never touched", () => {
+test("an unparsable record and a directory with neither a loop.json nor a worktree are never touched", () => {
   const w = world();
   w.launch("A", { status: "refused" });
   const garbage = launchFile(w.home, "garbage");
@@ -167,6 +167,77 @@ test("an unparsable record and a directory without loop.json are never touched",
   assert.deepEqual(removed.map((u) => u.id), ["A"]);
   assert.deepEqual(kept, []);
   assert.ok(fs.existsSync(garbage) && fs.existsSync(bare));
+});
+
+/** A Measure's directory `id` that stopped before its loop.json, with a real worktree `wt-r1`, every entry last touched at `at`. */
+function strayMeasure(w, { id = "M1", at = OLD } = {}) {
+  const { git } = withWorktree(w);
+  const dir = loopDir(w.home, id);
+  const wt = path.join(dir, "wt-r1");
+  fs.mkdirSync(dir, { recursive: true });
+  git("worktree", "add", "-q", "--detach", wt);
+  fs.writeFileSync(path.join(wt, "untracked.txt"), "x");
+  const touch = (t) => [wt, dir].forEach((f) => fs.utimesSync(f, new Date(t), new Date(t)));
+  touch(at);
+  return { dir, wt, git, touch };
+}
+
+test("a directory with a worktree and no loop.json is listed, not removed, by the automatic prune, however old", () => {
+  const w = world();
+  const { dir, wt } = strayMeasure(w);
+  const { strays } = applyPrune(w.plan({ withWorktrees: false }), { runner: noRunner });
+  assert.deepEqual(strays, { removed: [], kept: [{ dir, worktrees: [wt], old: true, reason: "no loop.json: run loop.mjs prune to remove it" }] });
+  assert.ok(fs.existsSync(wt));
+});
+
+test("the manual prune removes such a directory once it is older than `days`, dirty or not, and git forgets the worktree", () => {
+  const w = world();
+  const { dir, wt, git } = strayMeasure(w);
+  const { strays } = applyPrune(w.plan({ withWorktrees: true }), { runner: realRunner });
+  assert.deepEqual(strays.kept, []);
+  assert.deepEqual(strays.removed.map((s) => [s.dir, s.worktrees]), [[dir, [wt]]]);
+  assert.ok(!fs.existsSync(dir));
+  assert.ok(!git("worktree", "list", "--porcelain").includes(`${path.sep}M1${path.sep}`));
+});
+
+test("the manual prune keeps a younger one, whichever entry is young: a Measure in flight has no loop.json yet", () => {
+  const w = world();
+  const { dir, wt, touch } = strayMeasure(w);
+  const recent = new Date("2026-12-10T00:00:00Z");
+  for (const young of [dir, wt]) {
+    touch(OLD);
+    fs.utimesSync(young, recent, recent);
+    const { strays } = applyPrune(w.plan({ withWorktrees: true }), { runner: noRunner });
+    assert.deepEqual(strays.removed, []);
+    assert.deepEqual(strays.kept.map((s) => s.reason), ["written within 30 days: a Measure may still be running there"]);
+    assert.ok(fs.existsSync(dir));
+  }
+});
+
+test("a loop.json that is there but cannot be read, or is of another schema, keeps its directory: listed, never removed", () => {
+  const w = world();
+  const { dir, touch } = strayMeasure(w);
+  for (const text of ["{", JSON.stringify({ schema: 2 })]) {
+    fs.writeFileSync(path.join(dir, "loop.json"), text);
+    fs.utimesSync(path.join(dir, "loop.json"), new Date(OLD), new Date(OLD));
+    touch(OLD);
+    const { strays } = applyPrune(w.plan({ withWorktrees: true }), { runner: noRunner });
+    assert.deepEqual(strays.kept.map((s) => [s.dir, s.reason]), [[dir, "its loop.json cannot be read"]]);
+    assert.ok(fs.existsSync(dir));
+  }
+});
+
+test("a stray whose repo is gone goes without git; one git refuses to remove stays with the reason", () => {
+  const w = world();
+  const { dir, wt } = strayMeasure(w);
+  const refusing = (cmd, args) => (args.includes("rev-parse") ? realRunner(cmd, args) : { status: 128, stdout: "", stderr: "fatal: cannot remove a locked working tree\n" });
+  const refused = applyPrune(w.plan({ withWorktrees: true }), { runner: refusing }).strays;
+  assert.deepEqual(refused.kept.map((s) => s.reason), ["git worktree remove refused: fatal: cannot remove a locked working tree"]);
+  assert.ok(fs.existsSync(wt));
+  fs.rmSync(w.repo, { recursive: true });
+  const gone = applyPrune(w.plan({ withWorktrees: true }), { runner: noRunner }).strays;
+  assert.deepEqual([gone.removed.length, gone.kept.length], [1, 0]);
+  assert.ok(!fs.existsSync(dir));
 });
 
 test("planning throws when a directory it must list cannot be listed: loops without their records would look like orphans", () => {

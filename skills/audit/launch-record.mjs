@@ -9,7 +9,7 @@ import { withFileLock, withFileLockAsync } from "./file-lock.mjs";
 export const LAUNCH_SCHEMA = 1;
 
 const MIN = 60_000;
-const BEAT_WINDOW = 5 * MIN; // a loop or Measure beat older than this is "no word"; a loop is lost past it
+export const BEAT_WINDOW = 5 * MIN; // a loop or Measure beat older than this is "no word"; a loop is lost past it
 const AUDIT_WINDOW = 30 * MIN; // a typed or pre-driver audit stays live this long between beats
 const STARTING_WINDOW = 10 * MIN; // a Dashboard launch still `starting` after this is lost
 

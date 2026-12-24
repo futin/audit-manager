@@ -897,7 +897,8 @@ function buildDocs(ctx) {
  * it was before docs-sync. `{ planError }` when the file is there but the checker cannot judge it — not loaded, a malformed plan, or any other throw.
  * Otherwise `{ plan, entries }`: the plan's docs inside the audited directory that the census lists, re-based to it, each with its snapshot entry.
  * The snapshot is taken at the git root, because the plan is the repository's; `sync.sources` / `sync.changed` stay git-root-relative. Its git calls
- * run outside the docs git-log budget (lastCommitMs): they are bounded by the number of planned docs, two per stamped doc.
+ * run outside the docs git-log budget (lastCommitMs): they are bounded by the number of planned docs, two per stamped doc (one more per
+ * source for a doc whose diff git refuses).
  */
 function docsSyncState(ctx) {
   if (!ctx.git) return null;

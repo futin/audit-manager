@@ -6,9 +6,11 @@
 // rerun of record.mjs after a crash resumes from the last stage instead of recomputing from a later checkout. A failed ledger write keeps today's exit
 // status and leaves a recovery journal outside the state for `recover-ledger`.
 //
-// CLI:  node evidence.mjs status [<evidenceId>]                 the queue from the files alone: pending and rejected packages, recovery journals
+// CLI:  node evidence.mjs status [<evidenceId>]                 the queue from the files alone: pending and rejected packages, recovery journals;
+//                                                                  it also sweeps what crashed runs left under AM_HOME (sweep.mjs)
 //       node evidence.mjs recover-ledger <evidenceId> --repo <dir>  finish a failed ledger write, then stage `upgrade-<evidenceId>-<attempt>`
-//       node evidence.mjs abandon --state <dir> --token <t>        give up publishing a run whose resume is refused; its ledger texts are kept
+//       node evidence.mjs abandon --state <dir> --token <t>        give up publishing a run whose resume is refused or whose staging failed; its
+//                                                                  ledger texts are kept
 // Exit 0 done, 1 refused or failed, 2 usage.
 //
 // Library: import { abandonPublication, assembleBatch, boundReport, evidenceIdIn, finalizeRun, linkRound, main, publishEvidence, recoverLedger, snapshotOf, statusOf,
@@ -33,6 +35,7 @@ import { identityOf } from "./identity.mjs";
 import { serializeLedger, writeLedgerFile } from "./ledger.mjs";
 import { readPlan } from "./plan-facts.mjs";
 import { claimRecovery, physicalPath, readProcess, releaseRecovery, stateClaimCheck } from "./state-owner.mjs";
+import { trySweep } from "./sweep.mjs";
 
 export { assembleBatch } from "./evidence-batch.mjs";
 
@@ -138,9 +141,9 @@ export function snapshotOf(e, preview) {
 /**
  * Stages the journal's frozen facts: the preview snapshot first (`$STATE/preview.json`, then `AM_HOME/coverage/previews/<e>.json`, 0600), then the
  * `run-<e>` package. "staged" or "unchanged" (an identical package is already pending); "conflict" when other facts are pending under the name (both kept);
- * "failed" on any other error. Never touches the ledger.
+ * "failed" on any other error; those two carry the `error` message. Never touches the ledger.
  * @param {{ state: string, home?: string, journal: object, hooks?: object }} a
- * @returns {{ status: "staged" | "unchanged" | "conflict" | "failed", evidenceId: string, warning?: string }}
+ * @returns {{ status: "staged" | "unchanged" | "conflict" | "failed", evidenceId: string, warning?: string, error?: string }}
  */
 export function publishEvidence({ state, home, journal: j, hooks = {} }) {
   const e = j.e;
@@ -164,9 +167,12 @@ export function publishEvidence({ state, home, journal: j, hooks = {} }) {
   } catch (err) {
     if (err?.hook) throw err;
     const status = err?.code === "EVIDENCE_CONFLICT" ? "conflict" : "failed";
-    return { status, evidenceId: e, warning: `evidence: not staged (${err.message}); the state is kept for recovery — re-run record.mjs on it, or see evidence.mjs status ${e}` };
+    const warning = `evidence: not staged (${err.message}); the state is kept for recovery — re-run record.mjs on it, or see evidence.mjs status ${e}`;
+    return { status, evidenceId: e, error: err.message, warning };
   }
 }
+
+const isStaged = (publish) => publish?.status === "staged" || publish?.status === "unchanged";
 
 /**
  * The real finalization of a deep run with an evidence id: journal, ledger, preview, publication, each stage saved before the next. On a rerun with a
@@ -307,8 +313,12 @@ export function finalizeRun(a) {
   let publication = { status: "settled", evidenceId: e };
   if (j.stage === "previewed" || j.stage === "recovery") {
     publication = publishEvidence({ state, home, journal: j, hooks });
-    const staged = publication.status === "staged" || publication.status === "unchanged";
-    j = { ...j, stage: staged && j.recovery !== "missing" ? "settled" : "recovery" };
+    // `lastPublish` says why a journal is in `recovery`: staging failed (abandon may settle it), or the run is staged and only its recovery journal is missing
+    // (abandon must not: recover-ledger still owes that stored run an upgrade). A staging that succeeded once therefore stands: the facts are frozen, so a
+    // later failure to stage them again takes nothing back.
+    if (!isStaged(publication) && isStaged(j.lastPublish)) publication = { status: j.lastPublish.status, evidenceId: e };
+    else j = { ...j, lastPublish: { status: publication.status, error: publication.error ?? null, at: new Date().toISOString() } };
+    j = { ...j, stage: isStaged(publication) && j.recovery !== "missing" ? "settled" : "recovery" };
     saveJournal(state, j);
     if (publication.warning) warnings.push(publication.warning);
   }
@@ -406,10 +416,11 @@ export function recoverLedger({ home = defaultHome(), e, repo, ppid = process.pp
 }
 
 /**
- * Gives up publishing the run whose state is `state` (the documented way out of a refused resume), for the holder of the state claim `token` only. It
- * refuses unless the resume really is refused (the attempt digest recomputed from the state differs from the journal's), so a healthy resumable journal
- * is never settled over the last durable copy of its facts. Its ledger texts move to the recovery journal unless the ledger is already durable (written,
- * skipped, or the intended bytes on disk); a recovery journal already written is rewritten as `abandoned`, because no run package was staged and
+ * Gives up publishing the run whose state is `state` (the documented way out of a refused resume or a staging that keeps failing), for the holder of the
+ * state claim `token` only. It refuses unless the resume really is refused (the attempt digest recomputed from the state differs from the journal's) or the
+ * journal is in `recovery` because its last staging failed: a healthy resumable journal is never settled over the last durable copy of its facts, nor one
+ * whose run is already staged and waits only for its recovery journal. Its ledger texts move to the recovery journal unless the ledger is already durable
+ * (written, skipped, or the intended bytes on disk); a recovery journal already written is rewritten as `abandoned`, because no run package was staged and
  * `recover-ledger` must not stage an upgrade for it. Then the journal is settled with `abandoned: true`, so step 7's cleanup may delete the state.
  * Nothing is staged; a failed write keeps the state unsettled.
  * @returns {{ ok: boolean, message: string }}
@@ -426,7 +437,14 @@ export function abandonPublication({ state, home = defaultHome(), token }) {
   const current = attemptDigestOf({
     e: j.e, priorDigest: j.priorDigest, intendedDigest: j.intendedDigest, dispatchDigest: dispatchDigestOfState(state), transcriptDigest: transcriptDigestOf(loadAttempts(state)),
   });
-  if (current === j.attemptDigest) {
+  const stagingFailed = j.stage === "recovery" && (j.lastPublish?.status === "failed" || j.lastPublish?.status === "conflict");
+  if (current === j.attemptDigest && !stagingFailed) {
+    if (j.stage === "recovery") {
+      const why = j.lastPublish
+        ? "the run's evidence is already staged and only its recovery journal is missing; re-run record.mjs to write it"
+        : "the journal does not record why staging stopped; re-run record.mjs once: it finishes the publication, or records the failure for abandon to settle";
+      return { ok: false, message: why };
+    }
     return { ok: false, message: "the resume is not refused: the dispatch facts and attempts still match the journal, so record.mjs would resume it; re-run record.mjs instead" };
   }
   let ledger = j.ledger ?? null;
@@ -472,7 +490,7 @@ const USAGE = "usage: evidence.mjs status [<evidenceId>]\n       evidence.mjs re
   + "       evidence.mjs abandon --state <dir> --token <t>\n";
 
 /** The CLI body; returns the exit code. */
-export function main(argv, { home = defaultHome(), out = (s) => process.stdout.write(s), err = (s) => process.stderr.write(s) } = {}) {
+export function main(argv, { home = defaultHome(), out = (s) => process.stdout.write(s), err = (s) => process.stderr.write(s), readProc = readProcess } = {}) {
   const [cmd, ...rest] = argv;
   const parsed = parseCli(rest, { repo: { type: "string" }, state: { type: "string" }, token: { type: "string" } });
   if (!parsed) {
@@ -491,7 +509,9 @@ export function main(argv, { home = defaultHome(), out = (s) => process.stdout.w
       err(USAGE);
       return 2;
     }
+    const swept = trySweep({ home, readProc }, (line) => err(`evidence: ${line}\n`));
     const s = statusOf(home, e);
+    const staging = e ? [] : (swept?.kept ?? []).map((k) => path.basename(k.path)).filter((n) => n.startsWith(".staging-"));
     for (const p of s.pending) out(`pending  ${p.name}${p.incomplete ? " (incomplete)" : ` staged ${p.stagedAt}`}\n`);
     for (const p of s.rejected) out(`rejected ${p.name}${p.code ? ` (${p.code})` : ""}\n`);
     for (const id of s.recovery) {
@@ -499,7 +519,8 @@ export function main(argv, { home = defaultHome(), out = (s) => process.stdout.w
       const why = { conflict: "another ledger was on disk", abandoned: "its publication was abandoned" }[outcome] ?? "the ledger write failed";
       out(`recovery ${id}: ${why}; run: ${RECOVER_HINT(id)}\n`);
     }
-    if (!s.pending.length && !s.rejected.length && !s.recovery.length) out("nothing pending\n");
+    for (const name of staging) out(`stale-staging ${name}\n`);
+    if (!s.pending.length && !s.rejected.length && !s.recovery.length && !staging.length) out("nothing pending\n");
     return 0;
   }
   if (cmd === "recover-ledger" && positionals.length === 1 && values.repo && !values.state && !values.token) {

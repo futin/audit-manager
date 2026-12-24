@@ -84,7 +84,7 @@ scratchpad either: that path is session-scoped, and the session dying is the cas
 |---|---|
 | absent | fresh run — including when `census.json` is already there. A run that died before step 2 settled its dimensions has nothing worth resuming, and the census is cheap next to the auditors |
 | `invokedAt`, `tier`, `dimensions`, `full` all match this invocation | **resume** — below |
-| any of the four differs | different scope, state is not reusable: `node "$CLAUDE_SKILL_DIR/state-owner.mjs" cleanup --state "$STATE" --token "$TOKEN"` (it deletes the state under the claim and releases it), then `mkdir -p -m 700 "$STATE"`, claim again, fresh run. When cleanup refuses with `unpublished`, the old run's evidence is half published: **finish that run first**, never start a fresh one on top of it and never `rm -rf` the state — re-run `node "$CLAUDE_SKILL_DIR/record.mjs" <old manifest repo> --state "$STATE"` under the destination claim, or, when it refuses to resume, `node "$CLAUDE_SKILL_DIR/evidence.mjs" abandon --state "$STATE" --token "$TOKEN"` (the publication-recovery bullet below), then run cleanup again |
+| any of the four differs | different scope, state is not reusable: `node "$CLAUDE_SKILL_DIR/state-owner.mjs" cleanup --state "$STATE" --token "$TOKEN"` (it deletes the state under the claim and releases it), then `mkdir -p -m 700 "$STATE"`, claim again, fresh run. When cleanup refuses with `unpublished`, the old run's evidence is half published: **finish that run first**, never start a fresh one on top of it and never `rm -rf` the state — re-run `node "$CLAUDE_SKILL_DIR/record.mjs" <old manifest repo> --state "$STATE"` under the destination claim, or, when it refuses to resume or keeps failing to stage with the same error, `node "$CLAUDE_SKILL_DIR/evidence.mjs" abandon --state "$STATE" --token "$TOKEN"` (the publication-recovery bullet below), then run cleanup again |
 
 Write it at the end of step 2, once the dimension set is settled:
 
@@ -130,11 +130,12 @@ script-filed and owns no `### <dim>` block, so a resume never waits for one.
 - `publication.json` present and its `stage` is not `settled` → the deep run's evidence is half published (a crash or a failed staging during step 6's
   fifth command). Re-run only that command, `node "$CLAUDE_SKILL_DIR/record.mjs" <repo> --state "$STATE"`, under the destination claim — no auditor, no
   model work. It resumes from the journal: it never rewrites a ledger it already wrote and never recomputes the frozen facts. Until it settles, step 7's
-  cleanup refuses (`unpublished`): the state is the last durable copy of the run's evidence. If it refuses to resume (`refused to resume`: the dispatch
-  facts or captured attempts changed since the run was finalized) and they cannot be restored, give up publishing that run with
+  cleanup refuses (`unpublished`): the state is the last durable copy of the run's evidence. Give up publishing that run in two cases only: it refuses to
+  resume (`refused to resume`: the dispatch facts or captured attempts changed since the run was finalized) and they cannot be restored, or re-running it
+  keeps ending in `evidence: not staged` with the same error and that cause cannot be fixed. Then run
   `node "$CLAUDE_SKILL_DIR/evidence.mjs" abandon --state "$STATE" --token "$TOKEN"` (that Bash call starts with the claim line): it takes the state claim,
-  refuses unless the resume really is refused (a healthy resumable journal is never abandoned), stages nothing, keeps a ledger it had not written yet in the
-  recovery journal (for `recover-ledger`), and settles the journal so step 7 can clean up. Say so in the summary.
+  refuses unless the resume really is refused or the last staging failed (a healthy resumable journal is never abandoned), stages nothing, keeps a ledger
+  it had not written yet in the recovery journal (for `recover-ledger`), and settles the journal so step 7 can clean up. Say so in the summary.
 
 Say in one line what you reused and what still has to run.
 
@@ -191,7 +192,7 @@ Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the eight
 | `boundary` | `feDirs[]`, `beDirs[]`, `sharedTypeFiles[]`, `crossImports[]` (`from`, `to`; capped at 50), `crossImportCount` |
 | `db` | `deps[]`, `schemaPaths[]`, `sqlFiles[]`, `queryHits[]` (`path`, `count`), `dataFiles[]` (`path`, `bytes`, `walBytes`; SQLite-style files found by their own walk, gitignored ones included, largest first, top 20) |
 | `tests` | `testFileCount`, `sourceFileCount`, `runners[]`, `testDirs[]`, `zeroTestDirs[]`; only with a tests-sync plan (`.tests-sync/plan.json` at the git root): `plan` (`path`, `measured` (commit or null), `source?` (`"fresh"`), `planChanged`, `inputsChanged[]` (≤ 5) + `inputsChangedCount`, `suitesFailed[]`, `threshold` (`lines`, `branches`), `counts` (`covered`, `below`, `stale`, `unmeasured`), `snapshotError?`) and `coverage[]` (`path`, `state`, `why?`, `loaded?`, `lines?`, `branches?`, `uncovered?`; the plan's sources inside the audited directory); only when the plan file is there but unusable: `planError` (one line) |
-| `docs` | `docs[]` (`path`, `links`, `deadLinks[]`, `staleAgainst[]`; only with a docs-sync plan: `sync` (`kind?`, `state`, `verified?`, `sources[]`, `changed[]?` — `state` is the checker's: `current`, `stale`, `unstamped`, `baseline-missing`, `no-sources` or `untracked`) and `syncDeadLinks[]` (`line`, `target`, `reason`), `lines` (its prose lines), and, when a cap applies, `budget` (`max`, `kind?`, `reason?`) with `overBudget` (true when `lines` > `max`)); only with a docs-sync plan: `plan` (`path`, `layout`, `planned`, `outOfScope`, `violations[]`); only when the repo has a plan file the checker could not use: `planError` (one line) |
+| `docs` | `docs[]` (`path`, `links`, `deadLinks[]`, `staleAgainst[]`; only with a docs-sync plan: `sync` (`kind?`, `state`, `verified?`, `sources[]`, `changed[]?`, `bad[]?` — `state` is the checker's: `current`, `stale`, `unstamped`, `baseline-missing`, `bad-sources`, `no-sources` or `untracked`) and `syncDeadLinks[]` (`line`, `target`, `reason`), `lines` (its prose lines), and, when a cap applies, `budget` (`max`, `kind?`, `reason?`) with `overBudget` (true when `lines` > `max`)); only with a docs-sync plan: `plan` (`path`, `layout`, `planned`, `outOfScope`, `violations[]`); only when the repo has a plan file the checker could not use: `planError` (one line) |
 | `security` | `envFiles[]`, `lockfile` (bool), `manifestAgeDays`, `grepHits` (keyed by the literals `eval(`, `child_process`, `exec(`, `dangerouslySetInnerHTML`, `pickle.loads`, `yaml.load(` → `{path, count}[]`) |
 | `meta` | `churnTop[]` (`path`, `commits`; files in the census's own file list only, so no deleted or moved-away path; empty when the top-level `git` is false), `entryPoints[]`, `priorAudits[]` (**string-sorted, NOT newest first** — see step 3b), `workspaces` (`type`, `packages[]`) |
 | `deadCode` | `applicable` (`reason` when false — no `package.json` at the root), `tools.knip` / `tools.jscpd` (`status`: `ran` \| `not-installed` \| `untrusted` (knip only: no `--trusted`) \| `timed-out` \| `failed`, plus `source`, `version`, `secs`, `message`), `unusedFiles[]` (cap 50) + `unusedFileCount`, `unusedExports[]` (`path`, `name`, `line`; cap 50) + `unusedExportCount`, `unusedDeps[]` (`name`, `manifest`, `dev`), `unlistedDeps[]` (`name`, `path`; cap 20) + `unlistedDepCount`, `dupes[]` (`lines`, `a`, `b`; cap 30) + `dupeCount`, `dupePercent`. The list fields are present only for a tool whose status is `ran` (knip's lists for knip, the `dupe*` fields for jscpd) |
@@ -401,8 +402,8 @@ each. They are independent; running them in sequence wastes the whole design —
     node "$CLAUDE_SKILL_DIR/census-findings.mjs" file --state "$STATE"
 
 It writes `$STATE/census-findings.json`: one keyed Minor (`key` `docs-sync:<doc path>`) for each planned doc that docs-sync does not report
-verified-current — unstamped, untracked, stale, baseline-missing, no-sources, or current with dead links — and one (`key` `docs-budget:<doc path>`) for
-each planned doc over its prose-line budget, plus the *Not covered* bullets for the docs
+verified-current — unstamped, untracked, stale, baseline-missing, bad-sources, no-sources, or current with dead links — and one (`key`
+`docs-budget:<doc path>`) for each planned doc over its prose-line budget, plus the *Not covered* bullets for the docs
 scope, when `docs` runs; and, when `tests` runs, one keyed Minor (`key` `tests-sync:<path>`) for every in-scope source file whose `tests.coverage` state
 is not `covered` — `below`, `stale` or `unmeasured` — plus the tests coverage bullet for *Not covered*; and, when `dependencies` runs, what
 `dependencies.json` holds: one finding (`key` `deps:<package>`) per vulnerable or deprecated package, at the severity the script gave it, one grouped Minor
@@ -1093,8 +1094,11 @@ repaired by hand, as the 2026-10-15 backlog-manager run had to.
 Then drop the run state with `node "$CLAUDE_SKILL_DIR/state-owner.mjs" cleanup --state "$STATE" --token "$TOKEN"`. It checks the token is still the current claim's,
 then runs `rm -rf "$STATE"` only for a path strictly below `<AM_HOME or ~/.audit-manager>/audit-state/`, never that folder or its parent, which holds the board's
 registry; it holds the claim through the deletion and then releases it. It refuses with `unpublished` while `$STATE/publication.json` is not `settled`:
-re-run step 6's ledger command on the state (step 0) and clean up after it settles; if that command refuses to resume, step 0's
-`evidence.mjs abandon --state "$STATE" --token "$TOKEN"` settles it. Never delete such a state by hand.
+re-run step 6's ledger command on the state (step 0) and clean up after it settles; if that command refuses to resume, or keeps failing to stage with the
+same error, step 0's `evidence.mjs abandon --state "$STATE" --token "$TOKEN"` settles it. Never delete such a state by hand.
+A done cleanup also sweeps what earlier runs left under the audit-manager home (`sweep.mjs`: previews older than 30 days, staging directories older than an
+hour, and the state of a dead run whose checkout is gone, unless it holds a `publication.json` that is not `settled`); a failed sweep prints one line and
+changes nothing here.
 The report, its run.json and the ledger are the durable artifacts; state left behind makes the next run look like a resume.
 
 ## Edge cases

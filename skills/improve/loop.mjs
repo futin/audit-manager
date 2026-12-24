@@ -31,7 +31,7 @@ import { cliMain as cli } from "./loop-cli.mjs";
 import { makeContext } from "./loop-context.mjs";
 import { Halt, Limited, fail } from "./loop-errors.mjs";
 import { cleanup, playRound, reasonOf, runMeasure, waitOutLimit } from "./loop-round.mjs";
-import { readLoop } from "./loop-state.mjs";
+import { readLoop, setDriver } from "./loop-state.mjs";
 import { TIMEOUTS, killSessions, reapSession, unreapedLine } from "./process.mjs";
 import { afterRound } from "./stop.mjs";
 
@@ -58,7 +58,7 @@ export {
  * with a reason. It throws in two cases, and saves nothing in either: loop.json itself cannot be read, or a resumed loop's orphaned session may still be
  * running (unreapedLine), where the loop stays dead, without an outcome, and keeps `step.sessionPid`.
  * @param {{ dir: string, runner: Function, spawnSession: Function, install: Function, now?: () => number, sleep?: (ms: number) => Promise<void>,
- *   timeouts?: Partial<typeof TIMEOUTS>, pid?: number }} o
+ *   timeouts?: Partial<typeof TIMEOUTS>, pid?: number, readProc?: (pid: number) => { lstart: string } | null }} o
  */
 export async function runLoop(o) {
   const { pid = process.pid, beatMs = 60_000 } = o;
@@ -84,7 +84,7 @@ export async function runLoop(o) {
     wake();
   };
 
-  loop.pid = pid;
+  setDriver(loop, pid, o.readProc);
   // A resumed loop's step may name the session of the driver that died, or the usage-limit wait it died in (the replay runs at once). That session may still
   // be running: it is ended here, before any step resets the worktree it writes to or spawns a second one there.
   if (loop.step) {
@@ -103,7 +103,13 @@ export async function runLoop(o) {
   process.on("SIGTERM", onTerm);
   // The beat also ticks while the driver only waits on a session or a check.
   const stopBeat = every(() => {
-    if (!loop.outcome) ctx.save();
+    if (loop.outcome) return;
+    // Thrown out of a timer, a failed write (a full disk, a locked file) would kill the driver mid-round. The next beat or state write tries again.
+    try {
+      ctx.save();
+    } catch (e) {
+      ctx.warn(`heartbeat not written: ${e?.message ?? e}`);
+    }
   }, beatMs);
   try {
     ctx.def = ctx.parseJson(await ctx.gh(loop.repo, "repo", "view", "--json", "defaultBranchRef"), "gh repo view")?.defaultBranchRef?.name;

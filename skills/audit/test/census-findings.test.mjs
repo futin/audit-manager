@@ -65,6 +65,13 @@ test("file: no-sources", () => {
   assert.deepEqual([f.claim, f.evidence], ["tracked but declares no sources", "docs-sync: no-sources"]);
 });
 
+test("file: bad-sources names the sources git cannot read", () => {
+  const f = one(doc("docs/a.md", "bad-sources", { sync: { verified: B0, sources: ["src/a.ts", "/src/x"], bad: ["/src/x"] } }));
+  assert.deepEqual([f.claim, f.evidence], ["its stamp lists sources git cannot read: /src/x", "docs-sync: bad-sources"]);
+  const none = one(doc("docs/a.md", "bad-sources", { sync: { verified: B0, sources: ["src/a.ts"], bad: [] } }));
+  assert.equal(none.claim, "git could not diff its sources");
+});
+
 test("file: stale names its baseline and the changed sources", () => {
   const f = one(doc("docs/a.md", "stale", { sync: { verified: B0, sources: ["src/"], changed: ["src/b.ts", "src/c.ts"] } }));
   assert.deepEqual([f.claim, f.evidence], ["not verified since abc1234; its sources changed", "docs-sync: stale; changed: src/b.ts, src/c.ts"]);

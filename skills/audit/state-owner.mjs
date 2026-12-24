@@ -10,7 +10,8 @@
 //       node state-owner.mjs claim --state <dir> --token <t> --destination <package> [--slot <report .md path>]
 //       node state-owner.mjs release --state <dir> --token <t> [--destination <package>]   a deliberate pause: state is kept
 //       node state-owner.mjs cleanup --state <dir> --token <t>                             owner-checked delete of the state, then release; refused
-//                                                                                          while the run's evidence publication is unsettled
+//                                                                                          while the run's evidence publication is unsettled; a done
+//                                                                                          cleanup then sweeps AM_HOME (sweep.mjs)
 //       node state-owner.mjs release-claim (--state <dir> | --destination <package>) --token <t>   the user's takeover after confirming the owner is gone
 // Exit 0 done, 1 refused or blocked, 2 usage.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -32,6 +33,8 @@ export const OUTLIVES_MARGIN_MS = 2_000;
 const WRAPPERS = new Set(["sh", "bash", "zsh", "dash", "fish", "ksh", "csh", "tcsh", "env", "nice", "nohup", "timeout", "xargs", "sudo", "script", "stdbuf", "sandbox-exec", "bwrap"]);
 const isWrapper = (comm) => WRAPPERS.has(path.basename(comm).replace(/^-/, ""));
 const MAX_HOPS = 64;
+/** How long what an ended run leaves under AM_HOME stays: the one window of the /improve prune, the preview snapshots and a run state nobody can place. */
+export const RETENTION_DAYS = 30;
 
 /** @typedef {{ pid: number, lstart: string, comm: string }} Owner */
 /** @typedef {(pid: number) => { ppid: number, lstart: string, comm: string, startedMs?: number } | null} ReadProc  null = no such process; a throw = the table is unreadable */
@@ -339,8 +342,94 @@ function publicationSettled(state) {
   }
 }
 
+/** Only a path that is certainly not there; one that cannot be read for another reason counts as present. */
+function isGone(p) {
+  try {
+    fs.statSync(p);
+    return false;
+  } catch (e) {
+    return e.code === "ENOENT" || e.code === "ENOTDIR";
+  }
+}
+
+/** The checkout a state was made for: its claim's, else its manifest's; null when neither names an absolute path. */
+function checkoutOf(state, claim) {
+  let invokedAt = claim?.invokedAt;
+  if (!invokedAt) {
+    try {
+      invokedAt = JSON.parse(fs.readFileSync(path.join(state, "manifest.json"), "utf8"))?.invokedAt;
+    } catch {
+      // absent or torn: no record of the checkout
+    }
+  }
+  return typeof invokedAt === "string" && path.isAbsolute(invokedAt) ? invokedAt : null;
+}
+
+/** Why sweepStates leaves `state`, whose current claim is `claim` (null = none), or null when it is an orphan. */
+function stateHold(state, claim, { readProc, now }) {
+  if (claim) {
+    const status = ownerStatus(claim.owner, readProc);
+    if (status !== "dead") return status === "live" ? "its audit session is live" : "its owner cannot be verified";
+  }
+  const checkout = checkoutOf(state, claim);
+  if (checkout) {
+    if (!isGone(checkout)) return `its checkout still exists (${checkout})`;
+  } else if (now.getTime() - fs.statSync(state).mtimeMs <= RETENTION_DAYS * 24 * 60 * 60_000) {
+    return `no record of its checkout, and written within ${RETENTION_DAYS} days`;
+  }
+  return publicationSettled(state) ? null : "unpublished";
+}
+
+/**
+ * Removes the run states nobody can come back to, each with its claims and slot reservations: `$STATE` is derived from the audited path, so once that
+ * checkout is deleted no later run resumes or cleans it. A state goes only when its owner is dead (or it has no claim), its checkout is gone, and no evidence
+ * publication is unsettled: a run killed before it reached publication has no `publication.json` and goes too. An `unpublished` one (started, not settled) may
+ * be the last copy of a run's evidence and is only ever reported. The judgement is repeated under the claims lock
+ * right before the deletion, so a claim taken meanwhile wins. One state that cannot be judged or removed is kept with the reason; the others still go.
+ * @param {{ home: string, readProc: ReadProc, now?: Date, dryRun?: boolean }} o `dryRun` reports the same without removing
+ * @returns {{ removed: string[], kept: { path: string, reason: string }[] }} physical paths
+ */
+export function sweepStates({ home, readProc, now = new Date(), dryRun = false }) {
+  const root = physicalPath(path.join(home, "audit-state"));
+  const out = { removed: [], kept: [] };
+  let entries;
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch (e) {
+    if (e.code === "ENOENT") return out;
+    throw e;
+  }
+  for (const name of entries.filter((d) => d.isDirectory()).map((d) => d.name).sort()) {
+    const state = path.join(root, name);
+    const file = stateFile(home, state);
+    let step = "";
+    try {
+      let hold = stateHold(state, readJson(file), { readProc, now });
+      if (hold === null && !dryRun) {
+        step = "remove failed: ";
+        hold = locked(home, () => {
+          const claim = readJson(file);
+          const still = stateHold(state, claim, { readProc, now });
+          if (still !== null) return still;
+          const dests = claim ? destClaimsOf(home, claim.token) : [];
+          fs.rmSync(state, { recursive: true, force: true });
+          for (const f of dests) fs.rmSync(f, { force: true });
+          dropReservations(home, state);
+          fs.rmSync(file, { force: true });
+          return null;
+        });
+      }
+      if (hold === null) out.removed.push(state);
+      else out.kept.push({ path: state, reason: hold });
+    } catch (e) {
+      if (e.code !== "ENOENT" || fs.existsSync(state)) out.kept.push({ path: state, reason: `${step}${e.message}` }); // else another sweep took it first
+    }
+  }
+  return out;
+}
+
 /** AM_HOME, else `~/.audit-manager`: where claims, states and the evidence queue live. */
-const defaultHome = () => process.env.AM_HOME || path.join(os.homedir(), ".audit-manager");
+export const defaultHome = () => process.env.AM_HOME || path.join(os.homedir(), ".audit-manager");
 
 /**
  * Claims the destination `<package>/audits` for an explicit ledger recovery of evidence id `e` (`evidence.mjs recover-ledger`), with no state claim: the
@@ -500,11 +589,19 @@ export function main(argv, { home, ppid, readProc, out, err, startedAt = process
 }
 
 if (isMain(import.meta.url)) {
-  process.exitCode = main(process.argv.slice(2), {
+  const argv = process.argv.slice(2);
+  const err = (s) => process.stderr.write(s);
+  process.exitCode = main(argv, {
     home: defaultHome(),
     ppid: process.ppid,
     readProc: readProcess,
     out: (s) => process.stdout.write(s),
-    err: (s) => process.stderr.write(s),
+    err,
   });
+  // Every finished audit sweeps what crashed ones left; the exit code stays cleanup's. sweep.mjs imports this module, so it is loaded only here and never
+  // with a top-level await, which would wait on this module's own evaluation.
+  if (argv[0] === "cleanup" && process.exitCode === 0) {
+    const report = (line) => err(`state-owner.mjs: ${line}\n`);
+    import("./sweep.mjs").then(({ trySweep }) => trySweep({ home: defaultHome() }, report), (e) => report(`sweep: ${e.message}`));
+  }
 }

@@ -826,11 +826,19 @@ test("a git call failing twice: failed", async () => {
 
 test("a session past its timeout: failed, the timeout named", async () => {
   const s = setup();
-  const w = world(s, { sessions: [writes(roundJson(1), { advance: 91 * MIN })] });
+  const killed = async (o, w) => (await writes(roundJson(1))(o, w), { timedOut: true });
+  const w = world(s, { sessions: [killed] });
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "failed");
   assert.match(loop.reason, /timed out after 90 min/);
   assert.equal(prCreates(w).length, 0);
+});
+
+test("a session that ended by itself is accepted however far the clock moved: a laptop asleep during the round is no timeout", async () => {
+  const s = setup();
+  const slept = async (o, w) => (await writes(roundJson(1, { stop: "reached" }), { advance: 8 * 60 * MIN })(o, w), { timedOut: false });
+  const loop = await drive(s, world(s, { sessions: [slept] }));
+  assert.equal(loop.outcome, "reached", loop.reason);
 });
 
 test("checks pending past the wait timeout: failed, the timeout named, PR open", async () => {
@@ -1033,6 +1041,25 @@ test("resume at ci-fix with ciBase recorded and a prior commit outside audits/: 
   assert.match(loop.reason, /one CI fix/);
 });
 
+for (const state of ["behind", "dirty"]) {
+  test(`resume at ci-fix on a PR now ${state}: the killed session's commit is judged from ciBase before the default branch is merged in`, async () => {
+    const s = resumable("ci-fix", { prs: RESUME_PRS(null, 7), round: roundJson(1, { reused: true }), extra: { ciFix: true, ciBase: "h0" } });
+    const w = world(s, {
+      prs: { 7: { head: FIX(1), views: [state, state, "green"] } },
+      rangeFiles: { "h0..h0+prior+ci": [] },
+      sessions: [ciFix(1), ...(state === "dirty" ? [resolveSession(1)] : []), finalSession(2)],
+    });
+    w.head = "h0+prior";
+    const loop = await drive(s, w);
+    assert.equal(loop.outcome, "budget", loop.reason);
+    const session = index(w, /^session .* ci-fix round 1/);
+    const judged = index(w, /diff --name-only h0\.\.h0\+prior\+ci -- audits\/$/);
+    const push = index(w, new RegExp(`push origin ${FIX(1)}$`));
+    const merge = index(w, /merge --no-edit origin\/main/);
+    assert.ok(session >= 0 && judged > session && push > judged && merge > push, `session ${session}, judged ${judged}, push ${push}, merge ${merge}`);
+  });
+}
+
 test("a fresh red fix PR: loop.json carries step.ciBase while the CI-fix session runs", async () => {
   const s = setup({ maxRounds: 1 });
   const seen = [];
@@ -1135,6 +1162,37 @@ test("beat: rewritten at least every beatMs while a session runs (fake clock and
   assert.equal(loop.beat, new Date(w.clock.t).toISOString());
   assert.ok(Date.parse(loop.beat) >= START + 150_000);
   assert.equal(readLoop(s.dir).loop.beat, loop.beat);
+});
+
+test("beat: a heartbeat that cannot be written warns and the loop goes on to its normal outcome", async () => {
+  const s = setup({ maxRounds: 1 });
+  let tick;
+  const warnings = [];
+  const blocked = async (o, w) => {
+    const tmp = path.join(s.dir, `loop.json.${process.pid}.tmp`); // writeLoop's temp file: a directory there makes the write throw
+    fs.mkdirSync(tmp);
+    tick();
+    fs.rmdirSync(tmp);
+    await writes(roundJson(1, { stop: "reached" }))(o, w);
+  };
+  const w = world(s, { sessions: [blocked] });
+  const loop = await runLoop({
+    dir: s.dir, runner: w.runner, spawnSession: w.spawnSession, install: () => ok(), now: () => w.clock.t, sleep: async () => {}, pid: 4242,
+    every: (fn) => ((tick = fn), () => {}), warn: (m) => warnings.push(m),
+  });
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /^heartbeat not written: \S/);
+});
+
+test("the driver saves its own start time beside its pid, and drops a dead driver's when ps cannot say", async () => {
+  for (const [readProc, want] of [[() => ({ lstart: "T1" }), "T1"], [() => null, undefined], [() => { throw new Error("no ps"); }, undefined]]) {
+    const s = setup();
+    writeLoop(s.dir, { ...readLoop(s.dir).loop, pid: 1, pidStart: "T0" });
+    const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached" }))] });
+    const loop = await runLoop({ dir: s.dir, runner: w.runner, spawnSession: w.spawnSession, install: () => ok(), now: () => w.clock.t, sleep: async () => {}, pid: 4242, readProc });
+    assert.deepEqual([loop.pid, loop.pidStart, readLoop(s.dir).loop.pidStart], [4242, want, want]);
+  }
 });
 
 test("beat: the real timer fires on beatMs while the driver waits", async () => {
@@ -1740,7 +1798,7 @@ test("makeRunner kills a call past its timeout and reports a failed call naming 
 
 // ---- CLI ----
 
-function cliHome({ outcome, pid = 999999, step = { round: 2, at: "pr-fix", base: "h0" } } = {}) {
+function cliHome({ outcome, beat, pid = 999999, step = { round: 2, at: "pr-fix", base: "h0" } } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "loopcli-"));
   const repoDir = path.join(root, "repo");
   fs.mkdirSync(repoDir);
@@ -1758,11 +1816,14 @@ function cliHome({ outcome, pid = 999999, step = { round: 2, at: "pr-fix", base:
     rounds: [],
     pid,
     startedAt: "2026-12-04T09:00:00.000Z",
+    beat,
     ...(outcome ? { outcome, status: "done" } : {}),
   });
   return { root, repoDir, home, dir };
 }
 
+/** The beat of a driver at work: with no `pidStart` in the file, a live pid counts as the driver only beside one. */
+const beating = () => new Date().toISOString();
 const dead = () => {
   throw Object.assign(new Error("no such process"), { code: "ESRCH" });
 };
@@ -1791,7 +1852,7 @@ test("CLI start with a bad request: exit 1 naming the allowed forms", async () =
 });
 
 test("CLI resume on a running loop: exit 1, nothing spawned", async () => {
-  const h = cliHome({ pid: process.pid });
+  const h = cliHome({ pid: process.pid, beat: beating() });
   const c = capture();
   let spawned = 0;
   const code = await cliMain(["resume", "--loop", h.dir], { env: { AM_HOME: h.home }, spawnDriver: () => (spawned++, { pid: 1, logFile: "x" }), ...c });
@@ -1832,7 +1893,7 @@ test("CLI run as the driver itself: its own pid in loop.json is no reason to ref
 });
 
 test("CLI run while another live driver holds the loop: exit 1 naming its pid, the driver never runs", async () => {
-  const h = cliHome({ pid: 999999 });
+  const h = cliHome({ pid: 999999, beat: beating() });
   const r = await runCli(h, anyPidLive);
   assert.equal(r.code, 1);
   assert.deepEqual(r.ran, []);
@@ -2001,7 +2062,7 @@ test("CLI abandon on a driver that does not answer SIGTERM: its recorded session
   });
   await new Promise((r) => stubborn.stdout.once("data", r));
   await until(() => fs.existsSync(ready), "the fake session to start");
-  writeLoop(s.dir, { ...readLoop(s.dir).loop, pid: stubborn.pid, step: { round: 1, at: "session", sessionPid: session.pid } });
+  writeLoop(s.dir, { ...readLoop(s.dir).loop, pid: stubborn.pid, beat: beating(), step: { round: 1, at: "session", sessionPid: session.pid } });
   const code = await cliMain(["abandon", "--loop", s.dir], { abandonWaitMs: 300, ...capture() });
   assert.equal(code, 0);
   assert.equal(alive(-session.pid), false);
@@ -2013,7 +2074,7 @@ test("CLI abandon on a driver that ignores SIGTERM: after the wait, abandon writ
   const stubborn = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); console.log('ready'); setInterval(() => {}, 1000)"], { stdio: ["ignore", "pipe", "ignore"] });
   try {
     await new Promise((r) => stubborn.stdout.once("data", r)); // the handler is installed before the signal is sent
-    writeLoop(s.dir, { ...readLoop(s.dir).loop, pid: stubborn.pid, status: "merging", step: { round: 1, at: "pr-audit" } });
+    writeLoop(s.dir, { ...readLoop(s.dir).loop, pid: stubborn.pid, beat: beating(), status: "merging", step: { round: 1, at: "pr-audit" } });
     const c = capture();
     const code = await cliMain(["abandon", "--loop", s.dir], { abandonWaitMs: 300, ...c });
     assert.equal(code, 0);
@@ -2032,7 +2093,7 @@ test("CLI abandon on a driver that ignores SIGTERM: after the wait, abandon writ
 test("CLI abandon when the running driver cannot be signalled (EPERM): exit 1 naming the pid, loop.json untouched", async () => {
   const s = setup();
   const PID = 999_991;
-  writeLoop(s.dir, { ...readLoop(s.dir).loop, pid: PID, status: "merging" });
+  writeLoop(s.dir, { ...readLoop(s.dir).loop, pid: PID, beat: beating(), status: "merging" });
   const before = fs.readFileSync(path.join(s.dir, "loop.json"), "utf8");
   const signals = [];
   const kill = (pid, sig) => {
@@ -2050,7 +2111,7 @@ test("CLI abandon when the running driver cannot be signalled (EPERM): exit 1 na
 test("CLI abandon on a driver that dies on SIGTERM without recording an outcome: abandon writes stopped and says it exited", async () => {
   const s = setup();
   const PID = 999_992;
-  writeLoop(s.dir, { ...readLoop(s.dir).loop, pid: PID, status: "merging" });
+  writeLoop(s.dir, { ...readLoop(s.dir).loop, pid: PID, beat: beating(), status: "merging" });
   let terminated = false;
   const kill = (pid, sig) => {
     assert.equal(pid, PID);
@@ -2294,6 +2355,7 @@ const pruneCli = async (home, args = [], runner = noRunner) => {
   const deps = { env: { AM_HOME: home }, runner, now: () => Date.parse("2026-12-11T00:00:00Z"), log: (m) => c.out.push(m), error: (m) => c.err.push(m) };
   return { code: await cliMain(["prune", ...args], deps), ...c };
 };
+const realRun = makeRunner(30_000);
 const amTmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "loopprune-"));
 
 test("prune --dry-run names what would go and deletes nothing", async () => {
@@ -2353,6 +2415,50 @@ test("prune keeps a run whose worktree git refuses to remove, and says why", asy
   assert.deepEqual(old.there(), [true, true]);
 });
 
+/** `home`/improve/M1 as a Measure that stopped before its loop.json leaves it: a worktree of a real repo, last written at `at`. */
+function strayMeasure(home, at) {
+  const repo = fs.realpathSync(amTmp());
+  const git = (...args) => assert.equal(spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args]).status, 0, args.join(" "));
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "one");
+  const dir = loopDir(home, "M1");
+  const wt = path.join(dir, "wt-r1");
+  fs.mkdirSync(dir, { recursive: true });
+  git("worktree", "add", "-q", "--detach", wt);
+  for (const f of [wt, dir]) fs.utimesSync(f, new Date(at), new Date(at));
+  return { repo, dir, wt };
+}
+
+test("prune names a worktree no loop.json owns, with the command that removes it, and removes an old one", async () => {
+  const home = amTmp();
+  const { repo, dir, wt } = strayMeasure(home, "2026-12-10T00:00:00Z");
+  const command = `git --git-dir=${path.join(repo, ".git")} worktree remove --force ${wt} && rm -r ${dir}`;
+  assert.deepEqual((await pruneCli(home, [], realRun)).out, [
+    `kept ${dir}: written within 30 days: a Measure may still be running there; if not: ${command}`,
+    "pruned 0 runs, kept 0",
+  ]);
+  const loopJson = path.join(dir, "loop.json");
+  fs.writeFileSync(loopJson, "{");
+  assert.equal((await pruneCli(home, [], realRun)).out[0], `kept ${dir}: its loop.json cannot be read; to remove it: ${command}`);
+  fs.rmSync(loopJson);
+  for (const f of [wt, dir]) fs.utimesSync(f, new Date("2026-10-01"), new Date("2026-10-01"));
+  assert.deepEqual((await pruneCli(home, ["--dry-run"], realRun)).out, [`would remove ${dir} (no loop.json)`, "would prune 0 runs, keep 0"]);
+  assert.equal(fs.existsSync(wt), true);
+  assert.deepEqual((await pruneCli(home, [], realRun)).out, [`removed ${dir} (no loop.json)`, "pruned 0 runs, kept 0"]);
+  assert.equal(fs.existsSync(dir), false);
+});
+
+test("start names an old worktree no loop.json owns in one line and leaves it; one that may belong to a Measure in flight goes unmentioned", async () => {
+  for (const [at, mentions] of [["2026-10-01T00:00:00Z", 1], ["2026-12-04T09:00:00Z", 0]]) {
+    const h = launchHome();
+    const { dir } = strayMeasure(h.home, at);
+    const r = await h.run(["--launch", h.launchId]);
+    assert.equal(r.code, 0);
+    assert.deepEqual(r.out.filter((l) => l.startsWith("prune: ")), mentions ? [`prune: ${dir} holds a worktree and no loop.json: run loop.mjs prune to remove it`] : []);
+    assert.equal(fs.existsSync(dir), true);
+  }
+});
+
 /** A start's output with the paths of its own home taken out, so two homes compare. */
 const sansHome = (h, out) => out.map((l) => l.replaceAll(h.home, "<home>"));
 
@@ -2403,6 +2509,26 @@ test("a prune that throws costs start one line, never the loop", async () => {
   assert.match(r.out[0], /^prune: .*ENOTDIR/);
   assert.match(r.out[1], /^loop /);
   assert.equal(r.out.length, 3);
+});
+
+test("start also sweeps what crashed audits left under AM_HOME; a sweep that throws costs one line, never the loop", async () => {
+  const h = launchHome();
+  const orphan = path.join(h.home, "audit-state", "orphan");
+  fs.mkdirSync(orphan, { recursive: true });
+  fs.writeFileSync(path.join(orphan, "manifest.json"), JSON.stringify({ invokedAt: path.join(h.home, "deleted-worktree") }));
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 0);
+  assert.equal(r.out.length, 2);
+  assert.equal(fs.existsSync(orphan), false);
+
+  const bad = launchHome();
+  fs.mkdirSync(path.join(bad.home, "coverage"));
+  fs.writeFileSync(path.join(bad.home, "coverage", "pending"), "");
+  const b = await bad.run(["--launch", bad.launchId]);
+  assert.equal(b.code, 0);
+  assert.equal(b.spawned, 1);
+  assert.match(b.out[0], /^sweep: refusing .*pending/);
+  assert.equal(b.out.length, 3);
 });
 
 test("measure prunes old ended runs before it spawns the driver", async () => {
@@ -3630,6 +3756,20 @@ test("a session that reports no id leaves session_id null", async () => {
   const w = world(s, { records: { ...RECORDS(), [REACHED]: evid(record(100, ["b"], "still-open"), E_A) }, sessions: [writes(roundJson(1, { stop: "reached" }))] });
   await drive(s, w);
   assert.deepEqual(links(s), { 1: link(1, E_A) });
+});
+
+test("a round resumed with resume-audit keeps the session that ran the audit, not the one that skipped it", async () => {
+  const s = resumable("session", { round: null, extra: { auditSession: "S-audit" } });
+  const w = world(s, {
+    records: { ...RECORDS(), [REACHED]: evid(record(100, ["b"], "still-open"), E_A) },
+    localBranches: [AUDIT(1)],
+    auditFiles: [`audits/${REACHED}`],
+    sessions: [as("S-resumed", writes(roundJson(1, { stop: "reached" })))],
+  });
+  const loop = await drive(s, w);
+  assert.match(w.sessions[0].prompt, new RegExp(`resume-audit ${REACHED}$`));
+  assert.deepEqual([loop.rounds[0].auditSession, loop.rounds[0].session], ["S-audit", "S-resumed"]);
+  assert.deepEqual(links(s), { 1: link(1, E_A, { session_id: "S-audit" }) });
 });
 
 test("a killed driver resumed after the session keeps the audit session it saved; one resumed at the session takes the new session's id", async () => {

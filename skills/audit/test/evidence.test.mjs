@@ -521,6 +521,20 @@ test("board stopped: the package waits in pending/, status reads it from the fil
   assert.equal(recoverCli(w, ["status", "not-a-uuid"]).status, 2);
 });
 
+test("status sweeps what crashed runs left and names a staging directory too young to remove", (t) => {
+  const w = world(t);
+  const pending = path.join(w.amHome, "coverage", "pending");
+  const [old, young] = [".staging-old", ".staging-young"].map((n) => path.join(pending, n));
+  for (const d of [old, young]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+  const past = new Date(Date.now() - 2 * 60 * 60_000);
+  fs.utimesSync(old, past, past);
+  const r = recoverCli(w, ["status"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "stale-staging .staging-young\n");
+  assert.deepEqual([old, young].map((d) => fs.existsSync(d)), [false, true]);
+  assert.equal(recoverCli(w, ["status", w.e]).stdout, "nothing pending\n", "a query for one run names only that run");
+});
+
 test("conflicting UUID: other facts already pending under run-<e> → conflict, both kept, the state is unpublished and cleanup refuses", (t) => {
   const w = world(t);
   assert.throws(() => finalize(w, { hooks: crash("beforeStage") }), /crash at beforeStage/);
@@ -647,7 +661,7 @@ test("restart guard: an attempt that differs only in dispatch facts or only in a
   }
 });
 
-/** Changes the dispatch facts so the restart guard refuses the resume (the one state `abandon` is for). */
+/** Changes the dispatch facts so the restart guard refuses the resume (one of the two states `abandon` is for). */
 const refuseResume = (w) => fs.appendFileSync(path.join(w.state, "dispatch-facts.json"), " ");
 
 test("abandon: a run whose ledger is already written settles with no recovery journal; a settled or missing journal is refused", (t) => {
@@ -692,6 +706,88 @@ test("abandon: a healthy resumable journal is refused and left byte for byte as 
   assert.equal(cli.status, 1);
   assert.equal(readText(path.join(w.state, "publication.json")), journal);
   assert.equal(finalize(w).code, 0, "the healthy journal still resumes and settles");
+});
+
+/** Stops before staging, then breaks the frozen base the way no rerun can repair: every later stage fails with EVIDENCE_INVALID. */
+function poisonBase(w) {
+  assert.throws(() => finalize(w, { hooks: crash("beforeStage") }));
+  const j = readJournal(w.state);
+  const base = structuredClone(j.base);
+  base.runs[0].scope = "elsewhere";
+  saveJournal(w.state, { ...j, base });
+}
+
+test("abandon: a publication whose staging fails the same way on every rerun settles, stages nothing and lets cleanup delete the state", (t) => {
+  const w = world(t);
+  poisonBase(w);
+  for (let i = 0; i < 2; i++) {
+    assert.match(finalize(w).err, /evidence: not staged/);
+    const j = readJournal(w.state);
+    assert.equal(j.stage, "recovery");
+    assert.equal(j.lastPublish.status, "failed");
+    assert.match(j.lastPublish.error, /another scope/);
+    assert.ok(!Number.isNaN(Date.parse(j.lastPublish.at)));
+  }
+  const r = recoverCli(w, ["abandon", "--state", w.state, "--token", w.token]);
+  assert.equal(r.status, 0, r.stderr);
+  const j = readJournal(w.state);
+  assert.equal(j.stage, "settled");
+  assert.equal(j.abandoned, true);
+  assert.deepEqual(pendingNames(w), []);
+  const cleanup = spawnSync(process.execPath, [path.join(SKILL, "state-owner.mjs"), "cleanup", "--state", w.state, "--token", w.token], { cwd: w.root, env: w.env, encoding: "utf8" });
+  assert.equal(cleanup.status, 0, cleanup.stderr);
+  assert.equal(fs.existsSync(w.state), false);
+});
+
+test("abandon: a staging conflict is a way in too, and the settled journal of a good run records its staging", (t) => {
+  const w = world(t);
+  assert.equal(finalize(w).code, 0);
+  assert.equal(readJournal(w.state).lastPublish.status, "staged");
+  assert.equal(readJournal(w.state).lastPublish.error, null);
+  const j = readJournal(w.state);
+  saveJournal(w.state, { ...j, stage: "recovery", lastPublish: { ...j.lastPublish, status: "conflict", error: "other facts" } });
+  assert.equal(abandonPublication({ state: w.state, home: w.amHome, token: w.token }).ok, true);
+});
+
+test("abandon: a recovery journal that does not say why staging stopped is refused, naming the record.mjs re-run that records it", (t) => {
+  const w = world(t);
+  poisonBase(w);
+  finalize(w);
+  const { lastPublish, ...before } = readJournal(w.state);
+  assert.ok(lastPublish);
+  saveJournal(w.state, before);
+  const journal = readText(path.join(w.state, "publication.json"));
+  const r = abandonPublication({ state: w.state, home: w.amHome, token: w.token });
+  assert.equal(r.ok, false);
+  assert.match(r.message, /re-run record\.mjs once/);
+  assert.equal(readText(path.join(w.state, "publication.json")), journal);
+});
+
+test("abandon: a run already staged, waiting only for its recovery journal, is refused, also after a later staging failure; a rerun then settles it", (t) => {
+  const w = world(t);
+  const coverage = path.join(w.amHome, "coverage");
+  lockAudits(w);
+  fs.mkdirSync(coverage, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(coverage, "recovery"), "not a directory");
+  finalize(w);
+  const claim = { state: w.state, home: w.amHome, token: w.token };
+  const refused = () => {
+    assert.equal(readJournal(w.state).lastPublish.status, "staged");
+    const r = abandonPublication(claim);
+    assert.equal(r.ok, false);
+    assert.match(r.message, /already staged/);
+    assert.equal(readJournal(w.state).stage, "recovery");
+  };
+  refused();
+  // The ingester applied the package, then pending/ became unusable: the run is still stored, so the staging it had stands.
+  fs.rmSync(path.join(coverage, "pending"), { recursive: true });
+  fs.writeFileSync(path.join(coverage, "pending"), "not a directory");
+  finalize(w);
+  refused();
+  fs.rmSync(path.join(coverage, "recovery"));
+  finalize(w);
+  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(readRecovery(w.amHome, w.e).outcome, "failed", "recover-ledger still stages the upgrade the stored run needs");
 });
 
 test("abandon: needs the state claim — no token, a wrong token or a released claim refuses and changes nothing", (t) => {

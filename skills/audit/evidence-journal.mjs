@@ -4,8 +4,9 @@
 //   intended  the frozen facts, the prior and intended ledger bytes, the dry-run statistics and the attempt digest are saved; the ledger is untouched
 //   ledger    the ledger outcome is known (written, skipped, failed or conflict)
 //   previewed the next-plan preview, or its failure, is frozen
-//   recovery  staging failed: the state is kept for publication only, never resumed as model work
-//   settled   the run package is staged; normal cleanup may delete the state
+//   recovery  staging failed, or the run is staged but its recovery journal could not be written (`lastPublish` tells which): the state is kept for
+//             publication only, never resumed as model work
+//   settled   the run package is staged, or publishing was abandoned; normal cleanup may delete the state
 // A resume reads the stage and carries on from it, never recomputing a frozen fact from a later checkout.
 //
 // A failed ledger also gets a recovery journal outside the state, `AM_HOME/coverage/recovery/<evidenceId>/journal.json` (directory 0700, file 0600): the

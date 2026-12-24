@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { PlanError, inScopeSources, matchGlob, readPlan } from "../tools/plan.mjs";
+import { PlanError, inScopeSources, isConfig, matchGlob, readPlan } from "../tools/plan.mjs";
 import { makeRepo } from "./helpers.mjs";
 
 const valid = { schema: 1, suites: [{ name: "a", command: "x {lcov}" }], sources: ["src/**/*.js"] };
@@ -178,4 +178,11 @@ test("readPlan refuses a symlinked plan, and its error holds none of the target'
     assert.doesNotMatch(err.message, /not-a-rea/);
     return true;
   });
+});
+
+test("isConfig: a glob entry matches as a glob, an exact path only itself; no config matches nothing", () => {
+  assert.equal(isConfig("packages/a/jest.config.js", ["**/jest.config.*"]), true);
+  assert.equal(isConfig("package.json", ["jest.config.js", "package.json"]), true);
+  assert.equal(isConfig("web/package.json", ["package.json"]), false);
+  assert.equal(isConfig("package.json", undefined), false);
 });

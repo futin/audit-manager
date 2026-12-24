@@ -6,9 +6,10 @@ import path from "node:path";
 
 import { CODE_EXTENSIONS, isTestFile } from "./test-paths.mjs";
 
-// Extensions the cross-import resolver will both scan for import/require
-// statements and try when resolving a specifier to a file on disk.
-export const IMPORT_RESOLUTION_EXTS = [".ts", ".tsx", ".js", ".mjs"];
+// Extensions the cross-import resolver will both scan for import/require statements and, in this order, append to a specifier when resolving it to a file.
+export const IMPORT_RESOLUTION_EXTS = [".ts", ".tsx", ".js", ".jsx", ".mjs"];
+// What a specifier naming TypeScript's emitted file may stand for on disk.
+const EMITTED_EXT_SOURCES = { ".js": [".ts", ".tsx"], ".jsx": [".tsx"] };
 const IMPORT_SPECIFIER_PATTERNS = [
   /\bfrom\s+['"]([^'"]+)['"]/g, // import ... from "..."; export ... from "..."
   /\bimport\s+['"]([^'"]+)['"]/g, // side-effect import "..."
@@ -86,22 +87,20 @@ export function extractRelativeSpecifiers(content) {
 }
 
 /**
- * Resolves a relative import `specifier` written in `fromRelPath` against
- * `fileSet` (the full repo-relative file list), trying the specifier as
- * given, then swapping/appending each of IMPORT_RESOLUTION_EXTS, then
- * index-file resolution — mirrors Node/TS resolution closely enough to
- * follow the common "source imports './foo.js', real file is './foo.ts'"
- * pattern. Returns the resolved repo-relative path, or null.
+ * Resolves a relative import `specifier` written in `fromRelPath` against `fileSet` (the full repo-relative file list). In order: the path exactly as
+ * written; TypeScript's emitted-extension substitution (`./foo.js` for a `foo.ts` or `foo.tsx`, `./foo.jsx` for a `foo.tsx`); each of
+ * IMPORT_RESOLUTION_EXTS appended to the full path; then `index` with each. No other extension is ever cut: in `./agents.client` the `.client` is part of
+ * the name. Returns the resolved repo-relative path, or null. `resolveFile` in skills/fe-arch/tools/fe-metrics.mjs is its twin over absolute paths: keep
+ * the two orders in step.
  */
 export function resolveRelativeImport(fromRelPath, specifier, fileSet) {
-  const fromDir = path.posix.dirname(fromRelPath);
-  const joined = path.posix.join(fromDir, specifier);
+  const joined = path.posix.join(path.posix.dirname(fromRelPath), specifier);
   const ext = path.posix.extname(joined);
-  const withoutExt = ext ? joined.slice(0, -ext.length) : joined;
 
   const candidates = [joined];
-  for (const e of IMPORT_RESOLUTION_EXTS) candidates.push(withoutExt + e);
-  for (const e of IMPORT_RESOLUTION_EXTS) candidates.push(path.posix.join(withoutExt, "index" + e));
+  for (const e of EMITTED_EXT_SOURCES[ext] ?? []) candidates.push(joined.slice(0, -ext.length) + e);
+  for (const e of IMPORT_RESOLUTION_EXTS) candidates.push(joined + e);
+  for (const e of IMPORT_RESOLUTION_EXTS) candidates.push(path.posix.join(joined, "index" + e));
 
   return candidates.find((candidate) => fileSet.has(candidate)) || null;
 }
