@@ -89,13 +89,15 @@ function Shell() {
   // The API re-reads the registry and every audits/ folder per request, so the board refetches the list (keeping what it shows meanwhile) whenever the
   // reader goes to another page or the tab comes back: a repo re-audited or registered in another window shows up without a reload, and a vanished latest
   // run stops resolving to the same stale runId. A hash that only moves within the page (a filter, a range, a line of a file) refetches nothing: walking a
-  // file's lines would ask once per key press. Until the stored settings have loaded (a first load that failed and recovered here rather than through
-  // Retry, or one the server answered with defaults), each refresh asks for them too; once they have, it stays rows-only.
+  // file's lines would ask once per key press. The address of the newest run always refetches: the Run page replaces it with the run's own when a finding is
+  // opened, which fires no `hashchange`, so coming back to it looks like no move here. Until the stored settings have loaded (a first load that failed and
+  // recovered here rather than through Retry, or one the server answered with defaults), each refresh asks for them too; once they have, it stays rows-only.
   const page = useRef(pageKey(route));
   useEffect(() => {
     const onHash = () => {
-      const next = pageKey(parseRoute(window.location.hash));
-      if (next === page.current) return;
+      const to = parseRoute(window.location.hash);
+      const next = pageKey(to);
+      if (next === page.current && !(to.view === 'run' && to.runId === undefined)) return;
       page.current = next;
       refreshRows();
     };

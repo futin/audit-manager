@@ -394,8 +394,8 @@ describe('App shell row refresh', () => {
   const V1 = '7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44:405';
   const V2 = '7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44:406';
   const fileHash = (v: string, line: number) => `#/r/a/coverage/file?v=${encodeURIComponent(v)}&line=${line}`;
-  /** Opens the shell at `from`, goes to `to`, and answers how many `/api/rows` requests the move cost. */
-  async function refreshesOf(from: string, to: string) {
+  /** Opens the shell at `from`, goes to `to`, and answers how many `/api/rows` requests the move cost. `written` is what the page puts in the address before. */
+  async function refreshesOf(from: string, to: string, written?: string) {
     window.location.hash = from;
     await hashSettled();
     const fetchMock = mockRows([list(row('a', 'alpha', 0), row('b', 'beta', 0))]);
@@ -403,6 +403,7 @@ describe('App shell row refresh', () => {
     expect(await rail().findByText('alpha')).toBeInTheDocument();
     const rowsGets = () => fetchMock.mock.calls.filter(([url]) => url === '/api/rows').length;
     expect(rowsGets()).toBe(1);
+    if (written) window.history.replaceState(null, '', written);
     await act(async () => {
       window.location.hash = to;
       await new Promise((r) => setTimeout(r, 20));
@@ -427,6 +428,11 @@ describe('App shell row refresh', () => {
     ['file version', fileHash(V1, 1), fileHash(V2, 1)]
   ])('a hash change to another %s refetches the rows once', async (_what, from, to) => {
     expect(await refreshesOf(from, to)).toBe(1);
+  });
+
+  it('going back to the address of the newest run refetches the rows once, after the Run page wrote a run into it', async () => {
+    // The Run page names its run in the address when a finding is opened, with no `hashchange`.
+    expect(await refreshesOf('#/r/a/run', '#/r/a/run', '#/r/a/run/r1/f/F-1')).toBe(1);
   });
 
   it('loads the board settings on a refresh when the first load failed, not only on Retry', async () => {
