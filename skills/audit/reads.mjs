@@ -152,9 +152,10 @@ function shellSegments(command) {
     if (word === null) return;
     const ended = redirect && !/^[<>]\(/.test(word) ? null : word;
     if (!redirect) words.push(word);
-    else if (/^&?>/.test(redirect.op)) {
-      // A target other than a descriptor counts as unseen, a `>(…)` included: what its command prints is unknown.
-      const [, fd] = word.match(redirect.op === ">&" ? /^(\d+)$/ : /^\/dev\/(?:fd\/)?(\d+|stdout|stderr)$/) ?? [];
+    else {
+      // Whatever the operator, it says where its descriptor now points: `1<>out` takes stdout away too, and `1<&2` is `1>&2`. A target other than a
+      // descriptor counts as unseen, a `>(…)` included: what its command prints is unknown.
+      const [, fd] = word.match(/^[<>]&$/.test(redirect.op) ? /^(\d+)$/ : /^\/dev\/(?:fd\/)?(\d+|stdout|stderr)$/) ?? [];
       const seen = shown[{ stdout: 1, stderr: 2 }[fd] ?? fd] ?? false;
       if (redirect.op.startsWith("&>") || (redirect.op === ">&" && redirect.fd === 1 && !fd)) shown = { 1: seen, 2: seen };
       else shown[redirect.fd] = seen;
