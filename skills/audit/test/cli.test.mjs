@@ -17,7 +17,7 @@ const CLI_URL = pathToFileURL(path.join(SKILL_DIR, "cli.mjs")).href;
 
 const SKILL_CLIS = [
   "attempt", "census", "census-findings", "checkpoint", "dependencies", "dispatch", "evidence", "grade", "import-legacy", "merge-ledger", "reconcile", "reconcile-land", "record", "register", "render-report", "report-path",
-  "runjson", "scope", "seed-ledger", "state-owner", "trace", "verify-preview",
+  "runjson", "scope", "seed-ledger", "state-owner", "sweep", "trace", "verify-preview",
 ].map((n) => `${n}.mjs`);
 const BIN_CLIS = ["plugin-sync.js", "tailnet.js"];
 
@@ -95,11 +95,15 @@ test("through a symlink to skills/audit/, every skill CLI run with no arguments 
   const link = path.join(dir, "audit");
   fs.symlinkSync(SKILL_DIR, link);
   const { dir: repo } = makeTmpRepo();
+  fs.mkdirSync(path.join(dir, "coverage", "pending", ".staging-young"), { recursive: true }); // what sweep.mjs, which needs no argument, has to report
   for (const cli of SKILL_CLIS) {
     const r = spawnSync(process.execPath, [path.join(link, cli)], { encoding: "utf8", cwd: repo, env: { ...process.env, AM_HOME: dir } });
     if (cli === "census.mjs") {
       assert.equal(r.status, 0, `${cli}: ${r.stderr}`);
       assert.equal(typeof JSON.parse(r.stdout), "object");
+    } else if (cli === "sweep.mjs") {
+      assert.equal(r.status, 0, `${cli}: ${r.stderr}`);
+      assert.match(r.stdout, /^kept .*\.staging-young: /);
     } else if (cli === "register.mjs" || cli === "trace.mjs") {
       assert.equal(r.status, 0, `${cli}: ${r.stderr}`);
       assert.match(r.stderr, /^(register|trace)\.mjs: usage:/);

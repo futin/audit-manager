@@ -72,7 +72,7 @@ Optional settings go in `.env` (copy `.env.example`; every key is commented with
 | `AM_WEB_PORT` | Host port of the web UI (default 5179); also the tailnet port |
 | `AM_API_PORT` | Host port of the API (default 4323) |
 | `AM_PROJECTS_ROOT` | Tree mounted read-only into the server so registered repos resolve (default `~/Documents/custom-projects`) |
-| `AM_HOME` | Registry, run state and unfinished audits' state folder (default `~/.audit-manager`); ended runs older than 30 days are pruned when a loop starts |
+| `AM_HOME` | Registry, run state and unfinished audits' state folder (default `~/.audit-manager`); ended runs older than 30 days are pruned when a loop starts, and a sweep, run when an audit cleans up, a loop starts or `evidence.mjs status` runs, removes what audits left there: next-run previews older than 30 days, interrupted evidence staging older than an hour, and the run state of dead audits whose checkout was deleted |
 | `AM_AGENTS_URL` | claude-agents-dashboard's API as the server reaches it (default `http://host.docker.internal:4173`) |
 | `AM_AGENTS_PUBLIC_URL` | The dashboard as your browser reaches it, for the Session links (default `http://localhost:4173`) |
 | `AM_AGENTS_TOKEN` | The dashboard's token, sent as a bearer token on every call; from Docker the dashboard refuses writes without it |
@@ -129,11 +129,15 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   ```
 
   `$AUDIT` is the installed audit skill directory (the summary prints it expanded). Exit 0 agrees, 1 differs (the first 20 paths are listed; `--json` gives
-  all), 2 cannot say: the checkout, ledger or templates moved since the audit (`stale`) or no preview was saved.
+  all), 2 cannot say: the checkout, ledger or templates moved since the audit (`stale`), no preview was saved, or it was older than 30 days and swept.
 - **Status and recovery.** `node skills/audit/evidence.mjs status [<evidenceId>]` lists what is pending, rejected or awaiting recovery. A package the
   ingester refuses moves to `coverage/rejected/<name>/` with a `reason.json` and is never deleted; move the directory back into `pending/` to retry
   it. When the ledger write failed, the summary names `evidence.mjs recover-ledger <evidenceId> --repo <repo>`, which finishes the write later; an
-  interrupted publication resumes by re-running `record.mjs` on the same state, and `evidence.mjs abandon` gives a run up.
+  interrupted publication resumes by re-running `record.mjs` on the same state, and `evidence.mjs abandon` gives up a run that refuses to resume or whose
+  staging keeps failing.
+- **Cleanup.** `node "$AUDIT/sweep.mjs" --dry-run` shows what the automatic sweep would remove from `AM_HOME` and why it keeps the rest; without `--dry-run`
+  it removes it. Run state whose evidence publication was started and has not settled (its `publication.json` is there and does not say `settled`) is
+  listed as `unpublished` and never deleted. A run killed before it reached publication has none, so once its checkout is gone it is removed with its state.
 - **Backup.** A dump covers the whole database, both schemas; the board settings exist nowhere else. Stop the board and start only the database
   (`docker compose stop`, then `docker compose up -d --wait db`). The first command dumps, the second restores; after either, start the board again
   (`docker compose up -d`):
@@ -259,6 +263,7 @@ check and the tests-sync coverage gate. Merged `feat` / `fix` /
     - skills/audit/register.mjs
     - skills/audit/import-legacy.mjs
     - skills/audit/evidence.mjs
+    - skills/audit/sweep.mjs
     - skills/audit/verify-preview.mjs
     - server/src/coverage/
     - client/src/views/Coverage/
