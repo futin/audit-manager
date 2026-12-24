@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { validateRun } from "../run-schema.mjs";
+import { applyRun, regradeRun, validateState } from "../state.mjs";
 
 const SKILL_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = path.join(SKILL_DIR, "..", "..");
@@ -45,67 +46,104 @@ function section(name) {
   return lines.slice(start + 1, end < 0 ? undefined : end);
 }
 
-/** Field names of the table rows in `lines` marked *checked*, plus `<intro>` when a non-table line of the section is. */
-function checkedIn(lines) {
-  const out = [];
-  for (const line of lines) {
-    if (!/\*checked/i.test(line)) continue;
-    out.push(line.startsWith("| `") ? line.match(/^\| `([^`]+)`/)[1] : "<intro>");
-  }
-  return out.sort();
+/** The field names in the first cell of a table row: `buckets.unread`, `stale` is two fields of `buckets`. */
+function fieldsOf(row) {
+  const names = [...row.split(" | ")[0].matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+  const prefix = names[0].match(/^(\w+\.)\w+$/)?.[1] ?? "";
+  return names.map((n) => (n.includes(".") ? n : prefix + n));
 }
 
-test("run-json.md marks exactly the fields validateRun checks", () => {
-  assert.deepEqual(checkedIn(section("Header")), ["census.loc", "cost", "date", "dims.run", "dims.skipped", "evidenceId", "overall", "runId", "schema"]);
-  assert.deepEqual(checkedIn(section("`dimensions`")), ["<intro>", "score"]);
-  assert.deepEqual(checkedIn(section("`findings`")), ["<intro>", "dimensions", "id", "reason", "severity", "status"]);
-});
-
-const fixture = () => JSON.parse(fs.readFileSync(path.join(SKILL_DIR, "test", "fixture-report", "run.json"), "utf8"));
-const firstDim = (run) => Object.keys(run.dimensions)[0];
-
-// One break per *checked* mark above; each must make validateRun complain.
-const CHECKED = {
-  schema: (r) => { r.schema = 2; },
-  runId: (r) => { delete r.runId; },
-  date: (r) => { delete r.date; },
-  "dims.run": (r) => { r.dims.run = "fe-be"; },
-  "dims.skipped": (r) => { r.dims.skipped = null; },
-  evidenceId: (r) => { r.evidenceId = "not-a-uuid"; },
-  "overall.score": (r) => { r.overall.score = 101; },
-  "overall.heldBy": (r) => { r.overall.heldBy = 3; },
-  "census.loc": (r) => { r.census = { ...r.census, loc: { source: 1200 } }; },
-  dimensions: (r) => { r.dimensions = null; },
-  "dimensions.*.score": (r) => { r.dimensions[firstDim(r)].score = 1.5; },
-  findings: (r) => { r.findings = {}; },
-  "finding id": (r) => { delete r.findings[0].id; },
-  "finding severity": (r) => { r.findings[0].severity = "Major"; },
-  "finding dimensions": (r) => { r.findings[0].dimensions = []; },
-  "finding status": (r) => { r.findings[0].status = "open"; },
-  "finding reason": (r) => { r.findings[0].status = "carried-not-run"; delete r.findings[0].reason; },
-};
-
-// Fields the doc leaves unmarked; validateRun must accept a record that breaks them.
-const UNCHECKED = {
-  tier: (r) => { r.tier = "medium"; },
-  repo: (r) => { r.repo = 5; },
-  "overall.grade": (r) => { r.overall.grade = "Z"; },
-  "dimensions.*.grade": (r) => { r.dimensions[firstDim(r)].grade = 7; },
-  "finding file": (r) => { r.findings[0].file = 5; },
-  "finding cited": (r) => { r.findings[0].cited = "x"; },
-};
-
-test("validateRun rejects a break in each *checked* field and accepts one in an unmarked field", () => {
-  assert.deepEqual(validateRun(fixture()), []);
-  for (const [field, breakIt] of Object.entries(CHECKED)) {
-    const run = fixture();
-    breakIt(run);
-    assert.ok(validateRun(run).length > 0, `validateRun accepts a broken ${field}`);
+/** A section's fields, split by whether their table row is marked *checked*; `<intro>` stands for a marked line outside the table. */
+function marksOf(name) {
+  const checked = [];
+  const unchecked = [];
+  for (const line of section(name)) {
+    const marked = /\*checked/i.test(line);
+    if (line.startsWith("| `")) (marked ? checked : unchecked).push(...fieldsOf(line));
+    else if (marked) checked.push("<intro>");
   }
-  for (const [field, breakIt] of Object.entries(UNCHECKED)) {
-    const run = fixture();
-    breakIt(run);
-    assert.deepEqual(validateRun(run), [], `validateRun rejects ${field}, which run-json.md does not mark *checked*`);
+  return { checked: checked.sort(), unchecked: unchecked.sort() };
+}
+
+/** The report fixture, a valid record; with a state block, as runjson.mjs writes one. */
+const fixture = () => JSON.parse(fs.readFileSync(path.join(SKILL_DIR, "test", "fixture-report", "run.json"), "utf8"));
+const withState = (run) => ({ ...run, state: applyRun(null, regradeRun(run).run) });
+const firstOf = (obj) => Object.values(obj)[0];
+
+// Per section, one or more breaks for each field the doc marks *checked*; each must make the validator complain.
+const BREAKS = {
+  Header: {
+    schema: [(r) => { r.schema = 2; }],
+    runId: [(r) => { delete r.runId; }],
+    date: [(r) => { delete r.date; }],
+    evidenceId: [(r) => { r.evidenceId = "not-a-uuid"; }],
+    "dims.run": [(r) => { r.dims.run = "fe-be"; }, (r) => { r.dims.run = [5]; }],
+    "dims.skipped": [(r) => { r.dims.skipped = null; }, (r) => { r.dims.skipped = [{ dim: "db" }]; }, (r) => { r.dims.skipped = [{ reason: "no DB" }]; }],
+    overall: [(r) => { r.overall = "B"; }, (r) => { r.overall.score = 101; }, (r) => { r.overall.heldBy = 3; }],
+    "census.loc": [(r) => { r.census.loc = "many"; }, (r) => { r.census.loc = { source: 1200 }; }, (r) => { r.census.loc.docs = -1; }],
+    cost: [
+      (r) => { r.cost = "free"; }, (r) => { delete r.cost.agents; }, (r) => { r.cost.auditors = null; }, (r) => { delete r.cost.skeptics.inputTotal; },
+      (r) => { r.cost.auditors.toolCalls = "9"; }, (r) => { r.cost.auditorAgent = ""; }, (r) => { r.cost.orchestrator = {}; },
+    ],
+  },
+  "`dimensions`": {
+    "<intro>": [(r) => { r.dimensions = null; }],
+    score: [(r) => { firstOf(r.dimensions).score = 1.5; }],
+  },
+  "`state`": {
+    "state.basis": [(r) => { r.state.basis = []; }, (r) => { r.state.basis.unshift(5); }, (r) => { r.state.basis.push("another-run"); }],
+    "state.overall": [(r) => { r.state.overall = null; }, (r) => { r.state.overall.score = "80"; }],
+    "state.asOf": [(r) => { r.state.asOf = "main"; }],
+    "state.dims[dim]": [
+      (r) => { r.state.dims = []; }, (r) => { r.state.dims.style = firstOf(r.state.dims); }, (r) => { firstOf(r.state.dims).status = "guessed"; },
+    ],
+  },
+  "`findings`": {
+    "<intro>": [(r) => { r.findings = {}; }],
+    id: [(r) => { delete r.findings[0].id; }],
+    severity: [(r) => { r.findings[0].severity = "Major"; }],
+    dimensions: [(r) => { r.findings[0].dimensions = []; }],
+    status: [(r) => { r.findings[0].status = "open"; }],
+    reason: [(r) => { r.findings[0].status = "carried-not-run"; delete r.findings[0].reason; }],
+  },
+};
+
+for (const [name, breaks] of Object.entries(BREAKS)) {
+  test(`run-json.md ${name}: the *checked* marks are exactly the fields with a break here, and the validator rejects every break`, () => {
+    assert.deepEqual(marksOf(name).checked, Object.keys(breaks).sort());
+    // validateState owns the state block's marks, validateRun every other section's.
+    const [validate, make] = name === "`state`" ? [validateState, () => withState(fixture())] : [validateRun, fixture];
+    assert.deepEqual(validate(make()), []);
+    for (const [field, list] of Object.entries(breaks)) {
+      for (const breakIt of list) {
+        const run = make();
+        breakIt(run);
+        assert.ok(validate(run).length > 0, `${validate.name} accepts a broken ${field}: ${breakIt}`);
+      }
+    }
+  });
+}
+
+/** Sets the dotted `field` under `at` to `value`. */
+function setField(at, field, value) {
+  const keys = field.split(".");
+  const last = keys.pop();
+  for (const key of keys) at = at[key];
+  at[last] = value;
+}
+
+test("validateRun accepts anything in a field run-json.md leaves unmarked", () => {
+  const roots = { Header: (r) => r, "`dimensions`": (r) => firstOf(r.dimensions), "`findings`": (r) => r.findings[0] };
+  for (const [name, root] of Object.entries(roots)) {
+    const { unchecked } = marksOf(name);
+    assert.ok(unchecked.length > 0, `found no unmarked field under ${name}`);
+    for (const field of name === "Header" ? [...unchecked, "overall.grade", "overall.bump"] : unchecked) {
+      for (const value of [undefined, null, 5, "junk", true, [], {}]) {
+        const run = fixture();
+        setField(root(run), field, value);
+        assert.deepEqual(validateRun(run), [], `validateRun rejects ${name} ${field} = ${JSON.stringify(value)}, which run-json.md does not mark *checked*`);
+      }
+    }
   }
 });
 

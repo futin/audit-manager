@@ -290,6 +290,26 @@ test("docs-sync labels: a keyed new Minor reads census-verified, an unkeyed one 
   assert.ok(rowOf(md, "Minor findings", "docs/a.md").startsWith("| Minor (census-verified) |"));
 });
 
+test("a new Critical finding is printed in full under Critical findings and nowhere else", () => {
+  const md = withFindings([
+    { file: "i.ts", status: "new", severity: "Important", verification: "UPHELD i" },
+    { file: "c.ts", status: "new", severity: "Critical", failureScenario: "it breaks", verification: "UPHELD c" },
+  ]);
+  assert.equal(section(md, "Critical findings"), "Critical | docs | c.ts:1 | claim c.ts | e\n\n**Failure scenario:** it breaks\n\n**Verification:** UPHELD c");
+  assert.equal(section(md, "Important findings"), "Important | docs | i.ts:1 | claim i.ts | e\n\n**Verification:** UPHELD i");
+  assert.equal(section(md, "Minor findings"), "None.");
+});
+
+test("the open, resolved and refuted lists rank by severity before dimension order", () => {
+  // Listed worst last, and the worst has the latest dimension, so neither the input order nor the dimension order gives the expected one.
+  const ranks = [["Minor", "architecture"], ["Important", "tests"], ["Critical", "security"]];
+  for (const [status, title] of [["still-open", "Still open from last audit"], ["resolved", "Resolved since last audit"], ["refuted", "Refuted"]]) {
+    const md = withFindings(ranks.map(([severity, dim]) => ({ file: `${dim}.ts`, status, severity, dimensions: [dim], verification: "v" })));
+    const order = [...section(md, title).matchAll(/^(?:\| )?(Critical|Important|Minor) \|/gm)].map((m) => m[1]);
+    assert.deepEqual(order, ["Critical", "Important", "Minor"], title);
+  }
+});
+
 test("docs-sync labels: resolved rows append the left-scope and plan-removed notes only", () => {
   const md = withFindings([
     { file: "docs/DESIGN.md", status: "resolved", verification: "left docs scope (docs-sync plan)" },

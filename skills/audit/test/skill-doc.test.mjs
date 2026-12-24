@@ -33,6 +33,23 @@ test("SKILL.md names every script and $STATE file the incremental run depends on
   assert.match(doc, /checkpoint\.mjs[^\n]*--spans/, "checkpoint.mjs is never called with --spans");
 });
 
+test("SKILL.md runs each script of the incremental run as a command, in the step that owns it", () => {
+  // Prose names most of these scripts too, so only the command itself proves the step is still there.
+  for (const [step, command] of [
+    ["2.", 'scope.mjs" <manifest repo> --state "$STATE" --tier '],
+    ["3.", 'census-findings.mjs" file --state "$STATE"'],
+    ["3.", 'reconcile.mjs" --state "$STATE" --prior '],
+    ["4.", 'census-findings.mjs" merge --state "$STATE" --prior '],
+    ["5.", 'grade.mjs" --state "$STATE"'],
+    ["6.", 'report-path.mjs" <repo>'],
+    ["6.", 'record.mjs" <repo> --state "$STATE" --dry-run'],
+    ["6.", 'runjson.mjs" --state "$STATE" --out '],
+    ["6.", 'render-report.mjs" <the .json path> --out '],
+  ]) {
+    assert.ok(section(step).includes(`node "$CLAUDE_SKILL_DIR/${command}`), `§${step} does not run ${command}`);
+  }
+});
+
 test("Invocation parses a bare `full` token", () => {
   assert.match(section("Invocation"), /`full`/);
 });
