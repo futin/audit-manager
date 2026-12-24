@@ -53,7 +53,11 @@ const watched = (): Sql => ({
 });
 
 const git = (root: string, ...args: string[]) =>
-  execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t.test', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
+  execFileSync(
+    'git',
+    ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t.test', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args],
+    { encoding: 'utf8' }
+  ).trim();
 
 const write = (root: string, path: string, bytes: Buffer | string) => {
   mkdirSync(dirname(join(root, path)), { recursive: true });

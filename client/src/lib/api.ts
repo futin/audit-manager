@@ -24,7 +24,10 @@ export class ApiError extends Error {
 /** The API answered that what was asked for is not there or not valid (a 4xx), as opposed to failing to answer or answering that it failed. */
 export const isRefusal = (e: Error): boolean => e instanceof ApiError && e.status < 500;
 
-/** How long one request may take, headers and body together, before it is abandoned as `ApiDownError`. Every request but a launch gets this. */
+/**
+ * How long one request may take, headers and body together, before it is abandoned as `ApiDownError`. Every request but a launch and a coverage read gets
+ * this.
+ */
 export const REQUEST_TIMEOUT_MS = 15_000;
 
 /**
@@ -33,6 +36,14 @@ export const REQUEST_TIMEOUT_MS = 15_000;
  * launch-record writes; a shorter budget reports a failure for a launch the server goes on to start. `test/server/agents-client.test.ts` guards the sum.
  */
 export const LAUNCH_TIMEOUT_MS = 30_000;
+
+/**
+ * How long a coverage read waits: `getCoverage` and `getSource`. It must exceed the slowest answer the server still gives, its typed “busy” included: the
+ * wait for a read slot (`waitMs`), the read's deadline (`deadlineMs`, both in `server/src/coverage/gate.ts`) and the statement running when that passes
+ * (`STATEMENT_TIMEOUT_MS` in `server/src/coverage/reader.ts`), 5 s + 15 s + 5 s = 25 s. A shorter budget reports the board as down while the server is still
+ * reading. `test/server/coverage-gate.test.ts` guards the sum.
+ */
+export const COVERAGE_TIMEOUT_MS = 30_000;
 
 /** `signal` cancels the request: it then rejects with an `AbortError` `DOMException` (see `isAbort`), never `ApiDownError`. */
 export type RequestOpts = { signal?: AbortSignal };
@@ -72,12 +83,17 @@ export async function sendJson<T>(method: string, path: string, body?: unknown, 
   return reply;
 }
 
+/** A GET of any coverage route that answers JSON. */
+export function getCoverage<T>(path: string, opts: RequestOpts = {}): Promise<T> {
+  return getJson<T>(path, { signal: opts.signal, timeoutMs: COVERAGE_TIMEOUT_MS });
+}
+
 /**
  * `GET …/file/source`: the file's text, sent as `text/plain`, or the typed state answered as JSON in its place. The content type alone tells them apart,
  * so a source file that is JSON stays text.
  */
 export async function getSource(path: string, opts: RequestOpts = {}): Promise<{ text: string } | CoverageSource> {
-  const { res, text } = await send('GET', path, undefined, opts);
+  const { res, text } = await send('GET', path, undefined, { signal: opts.signal, timeoutMs: COVERAGE_TIMEOUT_MS });
   if (res.ok && res.headers.get('content-type')?.startsWith('text/plain')) return { text };
   return parseReply<CoverageSource>(res, text);
 }

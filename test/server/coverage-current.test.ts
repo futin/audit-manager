@@ -36,7 +36,7 @@ const agent = (agent_id: string, dim: string, over: Partial<EvidenceRows['agents
 
 function audit(n: number, spec: Spec): RunFacts {
   const rows: EvidenceRows = {
-    run: { e: `e${n}`, run_id: `r${n}`, parent_session: null, preview_status: null, ledger_status: null },
+    run: { e: `e${n}`, run_id: `r${n}`, commit_sha: `c${n}`, parent_session: null, preview_status: null, ledger_status: null },
     files: Object.entries(spec.files).map(([path, f], i) => {
       const { lines, sha = `sha-${path}`, state = 'confirmed' } = typeof f === 'number' ? { lines: f } : f;
       return { file_id: i + 1, path, version: null, byte_sha256: sha, lines, inventory_state: 'scoped', version_state: state };
@@ -423,7 +423,7 @@ describe('one file', () => {
     expect(found).toMatchObject({ status: 'ok', path: 'a.ts', fileKey: 'e2:1', evidence: { state: 'complete', missingRuns: [] } });
     expect(found.bands.map((b) => [b.lo, b.hi, b.occurrences, b.runs])).toEqual([[1, 40, 1, 1], [41, 60, 2, 2], [61, 80, 1, 1], [81, 100, 0, 0]]);
     expect(found.events.items.map((ev) => [ev.runId, ev.reader])).toEqual([['r1', 'bugs · 1'], ['r2', 'security · 1']]);
-    expect(found.history.items.map((h) => [h.runId, h.dim])).toEqual([['r1', 'bugs'], ['r2', 'security']]);
+    expect([found.commit, detail('e1', 1, older(), newer())!.commit]).toEqual(['c2', 'c1']);
   });
 
   it('is partial, and says which audit, when the newest has no evidence', () => {

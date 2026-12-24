@@ -684,12 +684,13 @@ async function proveSource(repo, states, big) {
   await state("missing", states.repo, runs.missing, 1, { state: "missing" });
   await state("pending", states.repo, runs.pending, 1, { state: "pending" });
   await state("rejected", states.repo, runs.rejected, 1, { state: "rejected", code: "invalid-facts" });
+  const version = Number(psql("SELECT version FROM evidence.schema_version"));
   psql("UPDATE evidence.schema_version SET version = 99");
   try {
     await waitFor("the server to refuse the newer schema", () => serverLogs().includes("unsupported-schema"), 30_000);
     await state("unsupported-schema", states.repo, runs.ok, 1, { state: "unsupported-schema", code: "unsupported-schema" });
   } finally {
-    psql("UPDATE evidence.schema_version SET version = 2");
+    psql(`UPDATE evidence.schema_version SET version = ${version}`);
   }
 }
 

@@ -197,8 +197,7 @@ describe('the row limit', () => {
     const tooLarge = { rows: R, limit: R - 1, runs: 1, fit: 0 };
     expect(await answer<CoverageFiles>(1, '/files?limit=5')).toMatchObject({ status: 'range-too-large', tooLarge, items: [], total: 0, limit: 5 });
     expect(await answer<CoverageFile>(1, `/file?file=${uuid(1)}:1`)).toMatchObject({
-      status: 'range-too-large', tooLarge, fileKey: `${uuid(1)}:1`, path: 'src/a.js', lines: null, bands: [], events: { items: [], total: 0 },
-      history: { items: [], total: 0 }
+      status: 'range-too-large', tooLarge, fileKey: `${uuid(1)}:1`, path: 'src/a.js', lines: null, bands: [], events: { items: [], total: 0 }, commit: null
     });
     expect(loaded()).toEqual([]);
   });

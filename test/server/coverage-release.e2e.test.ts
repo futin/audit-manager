@@ -215,9 +215,6 @@ describe('a missed assignment beside a correctly classified sample', () => {
       uniqueLines: 10, coverage: 1, plan: [{ dim: 'bugs', shard: 1, bucket: 'sample', reason: 'sample' }],
       credit: [{ dim: 'bugs', disposition: 'read', ledgerLines: 10 }]
     });
-    expect((await answer<CoverageFile>(repo, runId(1), fileSuffix(sample.fileKey))).history.items).toMatchObject([
-      { bucket: 'sample', priorKind: 'read', resultingKind: 'read', expectedDisposition: 'read', ledgerLines: 10 }
-    ]);
   });
 });
 

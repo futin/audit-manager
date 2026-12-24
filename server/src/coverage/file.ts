@@ -1,12 +1,12 @@
-import type { CoverageFile, CoverageFilters, FileEvent, LedgerHistoryEntry } from '../../../shared/coverage';
+import type { CoverageFile, CoverageFilters, FileEvent } from '../../../shared/coverage';
 import { gapsOf, pageOf } from './files';
 import { bands, frame, readerLabel, unknownBands } from './metrics';
 import { eligible, type Ingested, select } from './selection';
 import { type FileRow, groupBy, isAttemptOnly, isConfirmed, type SelectedFacts, shardOf, versionKey } from './signals';
 
 /**
- * One file version of audit-observability spec §6.4: every band with its readers, unpaged, beside a page of the calls behind them and of the file's
- * ledger history. The facts may hold only the rows about this file's path.
+ * One file version of audit-observability spec §6.4: every band with its readers, unpaged, beside a page of the calls behind them. The facts may hold only the
+ * rows about this file's path.
  */
 
 /** `e` and `fileId` are the version key. `lo` and `hi` keep the events whose lines intersect them. */
@@ -52,17 +52,6 @@ function eventsOf({ run, file }: Holder, filters: CoverageFilters): FileEvent[] 
     });
 }
 
-const historyOf = ({ run }: Holder, path: string, dim: string | undefined): LedgerHistoryEntry[] => {
-  const ids = new Set(run.evidence.files.filter((f) => f.path === path).map((f) => f.file_id));
-  return run.evidence.decisions
-    .filter((d) => d.phase === 'actual' && ids.has(d.file_id) && (dim === undefined || d.dim === dim))
-    .map((d) => ({
-      runId: run.runId, dim: d.dim, reason: d.initial_reason ?? null, cause: d.cause ?? null, bucket: d.bucket ?? null, priorKind: d.prior_kind ?? null,
-      priorRun: d.prior_run ?? null, priorVersion: d.prior_version ?? null, resultingKind: d.resulting_kind ?? null, resultingRun: d.resulting_run ?? null,
-      ledgerLines: d.ledger_lines ?? null, expectedDisposition: d.expected_disposition ?? null, exception: d.exception_code ?? null,
-    }));
-};
-
 /** Null when no selected run with evidence has that id, or it holds no such file. */
 export function fileDetail(facts: SelectedFacts, filters: CoverageFilters, query: FilePageQuery): CoverageFile | null {
   const { ingested, anchor, comparable, missing, status, code } = frame(facts, filters);
@@ -100,13 +89,12 @@ export function fileDetail(facts: SelectedFacts, filters: CoverageFilters, query
   const events = holders
     .flatMap((h) => eventsOf(h, filters))
     .filter((ev) => !ranged || (ev.lo !== null && ev.hi! >= (query.lo ?? 1) && ev.lo <= (query.hi ?? Infinity)));
-  const history = comparable ? ingested.flatMap((run) => historyOf({ run, file }, file.path, filters.dim)) : [];
 
   return {
-    status, code, fileKey: `${query.e}:${query.fileId}`, path: file.path, version: confirmed ? file.byte_sha256 : null, lines: file.lines,
+    status, code, fileKey: `${query.e}:${query.fileId}`, path: file.path, commit: own.evidence.run.commit_sha,
+    version: confirmed ? file.byte_sha256 : null, lines: file.lines,
     evidence: { state: !confirmed ? 'uncertain' : partial ? 'partial' : 'complete', missingShards, missingRuns: missing },
     bands: partial ? unknownBands(list) : list,
     events: pageOf(events, query),
-    history: pageOf(history, query),
   };
 }

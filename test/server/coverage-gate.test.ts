@@ -1,7 +1,9 @@
 import { EventEmitter } from 'node:events';
 import type { Pool } from 'pg';
 
-import { BusyError, Cancelled, DbFailure, ReadGate, type ReadLimits } from '../../server/src/coverage/gate';
+import { COVERAGE_TIMEOUT_MS } from '../../client/src/lib/api';
+import { BusyError, Cancelled, DbFailure, DEFAULT_LIMITS, ReadGate, type ReadLimits } from '../../server/src/coverage/gate';
+import { STATEMENT_TIMEOUT_MS } from '../../server/src/coverage/reader';
 import { pgSql, type Sql } from '../../server/src/db/sql';
 
 /** An `Sql` that answers every statement with no rows and records how each transaction ended. */
@@ -208,5 +210,11 @@ describe('ReadGate over the pg adapter', () => {
     };
     const err = await rejection(new ReadGate(limits()).read(pgSql({ connect } as unknown as Pool), work));
     expect(err).toBeInstanceOf(DbFailure);
+  });
+});
+
+describe('read budgets', () => {
+  it("the client's coverage budget outwaits the server's slowest answer: the wait for a slot, the deadline and the statement it was in", () => {
+    expect(COVERAGE_TIMEOUT_MS).toBeGreaterThan(DEFAULT_LIMITS.waitMs + DEFAULT_LIMITS.deadlineMs + STATEMENT_TIMEOUT_MS);
   });
 });

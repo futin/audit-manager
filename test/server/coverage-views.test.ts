@@ -240,8 +240,7 @@ describe('file', () => {
     expect(detail.bands[0].readers).toEqual([{ reader: 'bugs · 1', occurrences: 1 }]);
     expect(detail.events).toMatchObject({ total: 5, offset: 2, limit: 2 });
     expect(detail.events.items.map((e) => [e.toolId, e.lo, e.hi])).toEqual([['t3', 5, 5], ['t4', 7, 7]]);
-    expect(detail.history).toMatchObject({ total: 1, items: [] });
-    expect(detail).toMatchObject({ path: 'src/a.js', lines: 10, evidence: { state: 'complete', missingShards: [], missingRuns: [] } });
+    expect(detail).toMatchObject({ path: 'src/a.js', commit: 'abc123', lines: 10, evidence: { state: 'complete', missingShards: [], missingRuns: [] } });
   });
 
   it('keeps the events whose range intersects lo and hi', () => {

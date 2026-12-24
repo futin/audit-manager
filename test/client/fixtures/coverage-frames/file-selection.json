@@ -46,19 +46,6 @@
         "total": 7,
         "offset": 0,
         "limit": 100
-      },
-      "history": {
-        "items": [
-          {"runId":"20261216T081000-b81c2e0","dim":"bugs","reason":"listed","cause":null,"bucket":"unread","priorKind":"listed","priorRun":"20261214T170500-4da90c1","priorVersion":"4315245992ae1075498742c30e27c1975133096274e9ca2b4d1a38acc38fe6aa","resultingKind":"listed","resultingRun":"20261216T081000-b81c2e0","ledgerLines":319,"expectedDisposition":"listed","exception":null},
-          {"runId":"20261216T081000-b81c2e0","dim":"fe-be","reason":"listed","cause":null,"bucket":"deferred","priorKind":"listed","priorRun":"20261214T170500-4da90c1","priorVersion":"4315245992ae1075498742c30e27c1975133096274e9ca2b4d1a38acc38fe6aa","resultingKind":"listed","resultingRun":"20261216T081000-b81c2e0","ledgerLines":319,"expectedDisposition":"listed","exception":null},
-          {"runId":"20261216T081000-b81c2e0","dim":"security","reason":"listed","cause":null,"bucket":"unread","priorKind":"listed","priorRun":"20261214T170500-4da90c1","priorVersion":"4315245992ae1075498742c30e27c1975133096274e9ca2b4d1a38acc38fe6aa","resultingKind":"listed","resultingRun":"20261216T081000-b81c2e0","ledgerLines":319,"expectedDisposition":"listed","exception":null},
-          {"runId":"20261217T133200-6fbdf34","dim":"bugs","reason":"listed","cause":null,"bucket":"unread","priorKind":"listed","priorRun":"20261216T081000-b81c2e0","priorVersion":"4315245992ae1075498742c30e27c1975133096274e9ca2b4d1a38acc38fe6aa","resultingKind":"read","resultingRun":"20261217T133200-6fbdf34","ledgerLines":3204,"expectedDisposition":"read","exception":null},
-          {"runId":"20261217T133200-6fbdf34","dim":"fe-be","reason":"listed","cause":null,"bucket":"unread","priorKind":"listed","priorRun":"20261216T081000-b81c2e0","priorVersion":"4315245992ae1075498742c30e27c1975133096274e9ca2b4d1a38acc38fe6aa","resultingKind":"read","resultingRun":"20261217T133200-6fbdf34","ledgerLines":3204,"expectedDisposition":"read","exception":null},
-          {"runId":"20261217T133200-6fbdf34","dim":"security","reason":"listed","cause":null,"bucket":"unread","priorKind":"listed","priorRun":"20261216T081000-b81c2e0","priorVersion":"4315245992ae1075498742c30e27c1975133096274e9ca2b4d1a38acc38fe6aa","resultingKind":"read","resultingRun":"20261217T133200-6fbdf34","ledgerLines":3204,"expectedDisposition":"read","exception":null}
-        ],
-        "total": 6,
-        "offset": 0,
-        "limit": 100
       }
     },
     "current": {

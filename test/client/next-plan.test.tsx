@@ -462,7 +462,9 @@ describe('states of the plan', () => {
     ['pending', unread('pending'), 'Evidence for this run is waiting to be ingested.', true],
     ['rejected', unread('rejected', 'bad_digest'), 'This run’s evidence was rejected (bad_digest).', false],
     ['unsupported-schema', unread('unsupported-schema', 'newer'), 'The evidence database has an unsupported schema (newer).', false],
-    ['range-too-large', unread('range-too-large', null, { tooLarge: TOO_LARGE }), 'holds over 200,000 evidence rows', false],
+    ['range-too-large', unread('range-too-large', null, { tooLarge: TOO_LARGE }),
+      'This plan holds too much evidence to read at once.' +
+        'The audit, together with any later plan it is compared with, holds over 200,000 evidence rows.', false],
     ['missing', unread('missing'), 'No local read history', false]
   ])('shows the %s notice and no totals', async (_status, reply, words, retry) => {
     open('next-available', { answer: nextOnly(reply) });

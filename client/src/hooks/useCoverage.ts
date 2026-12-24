@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CoverageCurrent, CoverageFile, CoverageFiles, CoverageNext, CoverageStatus, CoverageSummary } from '../../../shared/coverage';
-import { ApiError, getJson, isAbort } from '../lib/api';
+import { ApiError, getCoverage, isAbort } from '../lib/api';
 import { queryString } from '../lib/route';
 
 export type CoverageKind = 'summary' | 'files' | 'file' | 'next';
@@ -72,7 +72,7 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
     const ctl = new AbortController();
     live.current = ctl;
     setHeld((h) => (h?.url === url && worthKeeping(h.data) ? { ...h, error: null, more: false, failedMore: false } : null));
-    getJson<T>(url, { signal: ctl.signal }).then(
+    getCoverage<T>(url, { signal: ctl.signal }).then(
       (data) => !ctl.signal.aborted && setHeld({ url, data, error: null, more: false, failedMore: false }),
       (e: unknown) => !ctl.signal.aborted && !isAbort(e) &&
         setHeld((h) => ({ url, data: h?.url === url ? h.data : null, error: asError(e), more: false, failedMore: false }))
@@ -91,7 +91,7 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
     // The page joins only the items its offset was counted from: a refresh or a Retry that answered meanwhile has started the list again.
     const settle = (then: Omit<Held<T>, 'url' | 'more'>) =>
       setHeld((h) => (h?.url === url && h.data === first ? { url, more: false, ...then } : h));
-    getJson<typeof first>(next, { signal: ctl.signal }).then(
+    getCoverage<typeof first>(next, { signal: ctl.signal }).then(
       (page) => {
         if (ctl.signal.aborted) return;
         // A page the server could not read replaces the list with its typed state: its empty items must not pass for the end of it.

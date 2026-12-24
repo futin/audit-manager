@@ -10,7 +10,8 @@ import { resetDb } from '../db';
 import { bootApp, makeHome, makeRepo, writeRegistry } from '../fixtures';
 
 const BLOCKED = 'Blocked request: Host not allowed';
-const REMOTE_WRITE = 'Blocked request: board changes are local-only';
+/** JSON, because the board shows a refusal's `message`. */
+const REMOTE_WRITE = { message: 'The board is read-only over the tailnet. Make changes on the machine it runs on.' };
 
 describe('Host guard', () => {
   let app: NestExpressApplication;
@@ -56,14 +57,14 @@ describe('Host guard', () => {
   });
 
   describe('tailnet writes', () => {
-    it('refuses POST /api/rows/:id/launches carrying X-Forwarded-For with 403 and a plain-text body', async () => {
+    it('refuses POST /api/rows/:id/launches carrying X-Forwarded-For with 403 and a JSON message', async () => {
       const res = await request(app.getHttpServer())
         .post(`/api/rows/${rowId(repoPath)}/launches`)
         .set('X-Forwarded-For', '100.64.0.2')
         .send({})
         .expect(403);
-      expect(res.headers['content-type']).toMatch(/^text\/plain/);
-      expect(res.text).toBe(REMOTE_WRITE);
+      expect(res.headers['content-type']).toMatch(/^application\/json/);
+      expect(res.body).toEqual(REMOTE_WRITE);
     });
 
     it('refuses PUT /api/settings carrying X-Forwarded-For even with Host: localhost, leaving the settings untouched', async () => {
@@ -74,14 +75,14 @@ describe('Host guard', () => {
         .set('X-Forwarded-For', '100.64.0.2')
         .send({ staleDays: 60 })
         .expect(403);
-      expect(res.text).toBe(REMOTE_WRITE);
+      expect(res.body).toEqual(REMOTE_WRITE);
       expect(await snapshot()).toEqual(before);
     });
 
     it('refuses DELETE /api/registry/:id carrying Tailscale-User-Login, leaving the registry untouched', async () => {
       const before = await snapshot();
       const res = await request(app.getHttpServer()).delete(`/api/registry/${rowId(repoPath)}`).set('Tailscale-User-Login', 'a@b').expect(403);
-      expect(res.text).toBe(REMOTE_WRITE);
+      expect(res.body).toEqual(REMOTE_WRITE);
       expect(await snapshot()).toEqual(before);
     });
 

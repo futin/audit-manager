@@ -26,20 +26,10 @@ function Fact({ value, label, warn }: { value: string; label: string; warn?: boo
   );
 }
 
-const retriesOf = (s: ShardRow) => s.otherAttempts.filter((a) => a.role !== 'skeptic');
-
-/** A shard's agents beside the one whose facts are shown: how many of each kind, and whether the figures above include them. */
-function otherAttempts(shard: ShardRow, query: ReadsQuery): { value: string; label: string } {
-  const retries = retriesOf(shard);
-  const checks = shard.otherAttempts.filter((a) => a.role === 'skeptic');
-  const kinds = [
-    { name: 'retries', list: retries, words: many(retries.length, 'retry', 'retries') },
-    { name: 'verification', list: checks, words: many(checks.length, 'verification agent') }
-  ].filter((k) => k.list.length > 0);
-  if (kinds.length === 0) return { value: 'none', label: query.attempts || query.verification ? 'other attempts' : 'other attempts, not counted' };
-  const out = kinds.filter((k) => !k.list.every((a) => isCounted(a, query)));
-  const state = out.length === 0 ? 'counted' : out.length === kinds.length ? 'not counted' : `${out[0].name} not counted`;
-  return { value: kinds.map((k) => k.words).join(' · '), label: `other attempts, ${state}` };
+/** A shard's agents beside the one whose facts are shown: how many, and whether the figures above include them. */
+function otherAttempts({ otherAttempts: others }: ShardRow, query: ReadsQuery): { value: string; label: string } {
+  if (others.length === 0) return { value: 'none', label: query.attempts ? 'other attempts' : 'other attempts, not counted' };
+  return { value: many(others.length, 'retry', 'retries'), label: `other attempts, ${others.every((a) => isCounted(a, query)) ? 'counted' : 'not counted'}` };
 }
 
 function ShardFacts({ shard, query, agentsUrl }: { shard: ShardRow; query: ReadsQuery; agentsUrl?: string }) {
@@ -134,7 +124,7 @@ function Card({ row, query, picked, onPick, parentSession, agentsUrl }: CardProp
             {row.shards.map((s) => (
               <button key={s.k} type="button" className={`chip cv-chip${open === s.k ? ' on' : ''}`} aria-expanded={open === s.k} title={TRACE[s.trace]} onClick={() => setOpen(open === s.k ? null : s.k)}>
                 <span className={`dot${dot(s.trace)}`} />
-                {[s.k, s.trace === 'complete' ? null : TRACE[s.trace], retriesOf(s).length > 0 ? 'retry' : null].filter((p) => p !== null).join(' · ')}
+                {[s.k, s.trace === 'complete' ? null : TRACE[s.trace], s.otherAttempts.length > 0 ? 'retry' : null].filter((p) => p !== null).join(' · ')}
               </button>
             ))}
           </>
