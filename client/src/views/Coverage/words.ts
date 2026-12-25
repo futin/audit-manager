@@ -8,7 +8,7 @@ const SIGNAL_REASONS: Record<string, string> = {
   no_accepted_attempt: 'no accepted transcript',
   transcript_missing: 'its shard’s transcript is missing',
   parse_failed: 'its shard’s transcript could not be read',
-  // Why a file read before at the same version was given out again (`skills/audit/scope.mjs`), and the server's word for none.
+  // Why a file read before at the same version was given out again (`skills/audit/scope-plan.mjs`), and the server's word for none.
   sample: 'picked for a re-check',
   docs_freshness: 'the doc was due for a freshness check',
   rubric_or_tier: 'the rubric or the tier changed',
@@ -42,7 +42,7 @@ const SIGNAL_REASONS: Record<string, string> = {
   dry_run_stats_changed: 'the ledger’s dry-run counts changed'
 };
 
-/** What the scheduler's cause adds to its reason (`skills/audit/scope.mjs`); null where it says the reason over again. */
+/** What the scheduler's cause adds to its reason (`skills/audit/scope-plan.mjs`); null where it says the reason over again. */
 const CAUSES: Record<string, string | null> = {
   rubric: 'the rubric changed',
   tier: 'the tier changed',
@@ -99,7 +99,7 @@ export const previewReasonText = (code: string, status: string | null): string =
 export const previewReasonsText = (reasons: { code: string }[], status: string | null): string =>
   [...new Set(reasons.map((r) => previewReasonText(r.code, status)))].join(' ');
 
-/** Why the next plan lists a file (`skills/audit/scope.mjs`), where the plan's words differ from a signal's. */
+/** Why the next plan lists a file (`skills/audit/scope-plan.mjs`), where the plan's words differ from a signal's. */
 const PLAN_REASONS: Record<string, string> = {
   listed: 'never credited: under half read',
   first_review: 'no read recorded',
@@ -109,7 +109,7 @@ const PLAN_REASONS: Record<string, string> = {
 
 export const planReasonText = (reason: string | null): string => (reason === null ? '–' : (PLAN_REASONS[reason] ?? signalReasonText(reason)));
 
-/** How the plan read a dimension (`mode` in `skills/audit/scope.mjs`). */
+/** How the plan read a dimension (`mode` in `skills/audit/scope-plan.mjs`). */
 const MODES: Record<string, string> = { delta: 'incremental', full: 'full' };
 export const modeText = (code: string): string => MODES[code] ?? code;
 

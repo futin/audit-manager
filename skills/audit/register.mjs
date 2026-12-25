@@ -9,6 +9,8 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { amHome } from "./am-home.mjs";
+import { writeAtomic } from "./atomic-write.mjs";
 import { isMain } from "./cli.mjs";
 import { withFileLock, withFileLockAsync } from "./file-lock.mjs";
 import { identityOf } from "./identity.mjs";
@@ -43,7 +45,7 @@ export function cliLockWait(env) {
  * @returns {string}
  */
 export function registryFile(env = process.env) {
-  return path.join(env.AM_HOME || path.join(os.homedir(), ".audit-manager"), "registry.json");
+  return path.join(amHome(env), "registry.json");
 }
 
 /**
@@ -117,22 +119,13 @@ export function removeEntry(registry, p) {
 }
 
 /**
- * Atomic write: temp file in the same directory, then rename. Throws on failure.
+ * Writes the registry whole or not at all. Throws on failure.
  * @param {string} file
  * @param {Registry} registry
  * @returns {void}
  */
 export function saveRegistry(file, registry) {
-  const dir = path.dirname(file);
-  fs.mkdirSync(dir, { recursive: true });
-  const tmp = path.join(dir, `.registry.json.${process.pid}.tmp`);
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(registry, null, 2) + "\n");
-    fs.renameSync(tmp, file);
-  } catch (err) {
-    fs.rmSync(tmp, { force: true });
-    throw err;
-  }
+  writeAtomic(file, `${JSON.stringify(registry, null, 2)}\n`);
 }
 
 /** @typedef {{ registry: Registry, changed: boolean } | { unreadable: string } | { locked: true }} RegistryUpdate */

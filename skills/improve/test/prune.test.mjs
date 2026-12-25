@@ -381,6 +381,43 @@ test("only the newest summary Measure that wins a dimension holds the repo box: 
   assert.deepEqual(reasons(keep), { LA: HELD, S2: "newer than kept run LA", X: "newer than kept run LA" });
 });
 
+/** A Measure record of launch dims `dims`, ended on `day`; its own loop, when `loopDims` is given, names those. */
+const measured = (w, id, day, dims, loopDims) => {
+  const at = `2026-${day}T00:00:00Z`;
+  ended(w, id, day, undefined, { kind: "measure", dims, ...(loopDims ? { loopId: `L${id}` } : {}) });
+  if (loopDims) w.loop(`L${id}`, { kind: "measure", dimension: undefined, dims: loopDims, outcome: "reached", startedAt: at, endedAt: at });
+};
+
+test("P1: a Measure launched for the whole repo is a summary even when its loop measured one dimension, so it stays while it wins the repo box", () => {
+  const w = world();
+  w.launch("A", { kind: "measure", dims: ["tests", "db"], loopId: "LA", startedAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z" });
+  w.loop("LA", { kind: "measure", dimension: undefined, dims: ["tests", "db"], startedAt: "2026-09-01T00:00:00Z" });
+  measured(w, "B", "09-10", null, ["docs"]);
+  ended(w, "C", "09-20", "bugs");
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove, []);
+  assert.deepEqual(reasons(keep), { A: HELD, B: "newer than kept run A", C: "newer than kept run A" });
+});
+
+test("P2: a Measure whose dims are unknown may not claim docs, so the newest run that names docs stays beside it", () => {
+  const w = world();
+  w.loop("LA", { startedAt: "2026-09-01T00:00:00Z" });
+  ended(w, "B", "09-10", "docs");
+  measured(w, "M", "09-20", null);
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove, []);
+  assert.deepEqual(reasons(keep), { LA: HELD, B: "newer than kept run LA", M: "newer than kept run LA" });
+});
+
+test("P3: an older run on docs behind the newest one that names it still goes", () => {
+  const w = world();
+  w.loop("LA", { startedAt: "2026-09-01T00:00:00Z" });
+  ended(w, "X", "09-05", "docs");
+  ended(w, "B", "09-10", "docs");
+  measured(w, "M", "09-20", null);
+  assert.deepEqual(w.plan().remove.map((u) => u.id), ["X"]);
+});
+
 test("a kept run's winners keep their own boxes' winners in turn; a Measure's boxes come from its loop's dims", () => {
   const w = world();
   w.loop("LA", { startedAt: "2026-09-01T00:00:00Z" });

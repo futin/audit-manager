@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { abandonPublication, assembleBatch, boundReport, finalizeRun, linkRound, publishEvidence, recoverLedger, statusOf, verificationLine } from "../evidence.mjs";
 import { baseBatch, versionCheck, withOutcome } from "../evidence-batch.mjs";
-import { digestOf, JOURNAL_FILE, readJournal, readRecovery, recoveryDir, saveJournal } from "../evidence-journal.mjs";
+import { digestOf, JOURNAL_FILE, journalStateOf, readRecovery, recoveryDir, saveJournal } from "../evidence-journal.mjs";
 import { EvidenceError, listPackages, projectKey, stagePackage } from "../evidence-package.mjs";
 import { UUID, parsePackageName, roundProblem, stableJson, upgradeProblem, validateBatch } from "../evidence-schema.mjs";
 import { serializeLedger } from "../ledger.mjs";
@@ -193,7 +193,7 @@ test("successful report: one run package with ledger written and preview availab
   assert.equal(run.ledger_digest, digestOf(expected));
   assert.equal(run.preview_status, "available");
   assert.match(run.attempt_digest, /^[0-9a-f]{64}$/);
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
   assert.ok(fs.existsSync(path.join(w.state, "preview.json")));
   const scoped = facts.files.filter((f) => facts.decisions.some((d) => d.phase === "actual" && d.file_id === f.file_id));
   assert.ok(scoped.length > 0, "the scoped files are in the package");
@@ -204,6 +204,14 @@ test("successful report: one run package with ledger written and preview availab
   assert.deepEqual(cleanupState({ home: w.amHome, state: w.state, token: w.token }), { ok: true }, "a settled publication lets step 7 delete the state");
   assert.deepEqual(fs.readdirSync(w.repo).sort(), [".git", "audits", "package.json", "src"], "no new permanent file in the audited checkout");
   assert.deepEqual(fs.readdirSync(path.join(w.repo, "audits")).sort(), [path.basename(w.json), path.basename(w.md), "coverage.json"].sort());
+});
+
+test("record.mjs with an empty AM_HOME stages the package under ~/.audit-manager, not in a coverage/ folder where it was started", (t) => {
+  const w = world(t); // its AM_HOME is <HOME>/.audit-manager, so the child's default is the same folder
+  const r = spawnSync(process.execPath, [path.join(SKILL, "record.mjs"), w.repo, "--state", w.state], { cwd: w.root, env: { ...w.env, AM_HOME: "" }, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(pendingNames(w), [`run-${w.e}`]);
+  assert.equal(fs.existsSync(path.join(w.root, "coverage")), false);
 });
 
 test("rerun of a settled finalization is a no-op: same exit and stdout, nothing restaged, the ledger untouched", (t) => {
@@ -390,7 +398,7 @@ test("failed write with a valid old ledger: exit 1 as before, old ledger kept, f
   assert.equal(rec.prior, old);
   assert.equal(rec.intended, intended);
   assert.equal((fs.statSync(recoveryDir(w.amHome, w.e)).mode & 0o777).toString(8), "700");
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
 
   // Process restart: a rerun keeps exit 1 and stages nothing new. Cleanup then deletes the state; the recovery journal outside it survives.
   const again = finalize(w);
@@ -538,7 +546,7 @@ test("status sweeps what crashed runs left and names a staging directory too you
 test("conflicting UUID: other facts already pending under run-<e> → conflict, both kept, the state is unpublished and cleanup refuses", (t) => {
   const w = world(t);
   assert.throws(() => finalize(w, { hooks: crash("beforeStage") }), /crash at beforeStage/);
-  const j = readJournal(w.state);
+  const j = journalStateOf(w.state).journal;
   const forged = structuredClone(j.base);
   forged.runs[0].dirty = true;
   forged.runs[0].ledger_status = "written";
@@ -549,7 +557,7 @@ test("conflicting UUID: other facts already pending under run-<e> → conflict, 
   assert.equal(r.code, 0, "the ledger was written; a staging conflict does not change the exit");
   assert.match(r.err, /evidence: not staged/);
   assert.equal(readText(path.join(w.amHome, "coverage", "pending", `run-${w.e}`, "facts.json")), theirs);
-  assert.equal(readJournal(w.state).stage, "recovery");
+  assert.equal(journalStateOf(w.state).journal.stage, "recovery");
   assert.deepEqual(cleanupState({ home: w.amHome, state: w.state, token: w.token }), { ok: false, reason: "unpublished" });
   assert.ok(fs.existsSync(w.state), "step 7 never erases the last durable copy");
 });
@@ -562,7 +570,7 @@ test("crash after the journal, before the ledger: the rerun writes the intended 
     const expected = legacyLedger(w);
     assert.throws(() => finalize(w, { hooks: crash(at) }), new RegExp(`crash at ${at}`));
     assert.equal(fs.existsSync(w.ledgerFile), false, `${at}: nothing written yet`);
-    assert.equal(readJournal(w.state).stage, "intended");
+    assert.equal(journalStateOf(w.state).journal.stage, "intended");
     assert.deepEqual(cleanupState({ home: w.amHome, state: w.state, token: w.token }), { ok: false, reason: "unpublished" });
     const r = finalize(w);
     assert.equal(r.code, 0, at);
@@ -576,7 +584,7 @@ test("crash after the ledger replacement: the rerun sees the intended bytes, ski
   assert.throws(() => finalize(w, { hooks: crash("afterLedger") }));
   const written = readText(w.ledgerFile);
   const mtime = fs.statSync(w.ledgerFile).mtimeMs;
-  const journal = readJournal(w.state);
+  const journal = journalStateOf(w.state).journal;
   const r = finalize(w);
   assert.equal(r.code, 0);
   assert.equal(readText(w.ledgerFile), written);
@@ -604,12 +612,12 @@ test("checkout drift on retry: another ledger replaced ours before the write →
   assert.throws(() => finalize(w, { hooks: crash("beforeLedger") }));
   const other = otherLedger(w);
   fs.writeFileSync(w.ledgerFile, other);
-  const intended = readJournal(w.state).intended;
+  const intended = journalStateOf(w.state).journal.intended;
   const r = finalize(w);
   assert.equal(r.code, 1);
   assert.match(r.err, /neither this run's prior nor its intended ledger/);
   assert.equal(readText(w.ledgerFile), other);
-  assert.equal(readJournal(w.state).intended, intended, "the journal keeps the intended ledger");
+  assert.equal(journalStateOf(w.state).journal.intended, intended, "the journal keeps the intended ledger");
   const facts = runFacts(w);
   assert.equal(facts.runs[0].ledger_status, "conflict");
   assert.equal(facts.runs[0].preview_status, "withheld");
@@ -617,7 +625,7 @@ test("checkout drift on retry: another ledger replaced ours before the write →
   const rec = readRecovery(w.amHome, w.e);
   assert.equal(rec.outcome, "conflict");
   assert.equal(rec.intended, intended);
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
   assert.match(recoverCli(w, ["status", w.e]).stdout, new RegExp(`^recovery ${w.e}: another ledger was on disk; run: `, "m"));
 });
 
@@ -648,8 +656,8 @@ test("restart guard: an attempt that differs only in dispatch facts or only in a
     // The way out: abandon keeps the unwritten ledger texts in the recovery journal, settles the journal and stages nothing.
     const out = recoverCli(w, ["abandon", "--state", w.state, "--token", w.token]);
     assert.equal(out.status, 0, out.stderr);
-    assert.equal(readJournal(w.state).stage, "settled");
-    assert.equal(readJournal(w.state).abandoned, true);
+    assert.equal(journalStateOf(w.state).journal.stage, "settled");
+    assert.equal(journalStateOf(w.state).journal.abandoned, true);
     const rec = readRecovery(w.amHome, w.e);
     assert.equal(rec.outcome, "abandoned");
     assert.equal(rec.intended, JSON.parse(journal).intended);
@@ -711,7 +719,7 @@ test("abandon: a healthy resumable journal is refused and left byte for byte as 
 /** Stops before staging, then breaks the frozen base the way no rerun can repair: every later stage fails with EVIDENCE_INVALID. */
 function poisonBase(w) {
   assert.throws(() => finalize(w, { hooks: crash("beforeStage") }));
-  const j = readJournal(w.state);
+  const j = journalStateOf(w.state).journal;
   const base = structuredClone(j.base);
   base.runs[0].scope = "elsewhere";
   saveJournal(w.state, { ...j, base });
@@ -722,7 +730,7 @@ test("abandon: a publication whose staging fails the same way on every rerun set
   poisonBase(w);
   for (let i = 0; i < 2; i++) {
     assert.match(finalize(w).err, /evidence: not staged/);
-    const j = readJournal(w.state);
+    const j = journalStateOf(w.state).journal;
     assert.equal(j.stage, "recovery");
     assert.equal(j.lastPublish.status, "failed");
     assert.match(j.lastPublish.error, /another scope/);
@@ -730,7 +738,7 @@ test("abandon: a publication whose staging fails the same way on every rerun set
   }
   const r = recoverCli(w, ["abandon", "--state", w.state, "--token", w.token]);
   assert.equal(r.status, 0, r.stderr);
-  const j = readJournal(w.state);
+  const j = journalStateOf(w.state).journal;
   assert.equal(j.stage, "settled");
   assert.equal(j.abandoned, true);
   assert.deepEqual(pendingNames(w), []);
@@ -742,9 +750,9 @@ test("abandon: a publication whose staging fails the same way on every rerun set
 test("abandon: a staging conflict is a way in too, and the settled journal of a good run records its staging", (t) => {
   const w = world(t);
   assert.equal(finalize(w).code, 0);
-  assert.equal(readJournal(w.state).lastPublish.status, "staged");
-  assert.equal(readJournal(w.state).lastPublish.error, null);
-  const j = readJournal(w.state);
+  assert.equal(journalStateOf(w.state).journal.lastPublish.status, "staged");
+  assert.equal(journalStateOf(w.state).journal.lastPublish.error, null);
+  const j = journalStateOf(w.state).journal;
   saveJournal(w.state, { ...j, stage: "recovery", lastPublish: { ...j.lastPublish, status: "conflict", error: "other facts" } });
   assert.equal(abandonPublication({ state: w.state, home: w.amHome, token: w.token }).ok, true);
 });
@@ -753,7 +761,7 @@ test("abandon: a recovery journal that does not say why staging stopped is refus
   const w = world(t);
   poisonBase(w);
   finalize(w);
-  const { lastPublish, ...before } = readJournal(w.state);
+  const { lastPublish, ...before } = journalStateOf(w.state).journal;
   assert.ok(lastPublish);
   saveJournal(w.state, before);
   const journal = readText(path.join(w.state, "publication.json"));
@@ -772,11 +780,11 @@ test("abandon: a run already staged, waiting only for its recovery journal, is r
   finalize(w);
   const claim = { state: w.state, home: w.amHome, token: w.token };
   const refused = () => {
-    assert.equal(readJournal(w.state).lastPublish.status, "staged");
+    assert.equal(journalStateOf(w.state).journal.lastPublish.status, "staged");
     const r = abandonPublication(claim);
     assert.equal(r.ok, false);
     assert.match(r.message, /already staged/);
-    assert.equal(readJournal(w.state).stage, "recovery");
+    assert.equal(journalStateOf(w.state).journal.stage, "recovery");
   };
   refused();
   // The ingester applied the package, then pending/ became unusable: the run is still stored, so the staging it had stands.
@@ -786,7 +794,7 @@ test("abandon: a run already staged, waiting only for its recovery journal, is r
   refused();
   fs.rmSync(path.join(coverage, "recovery"));
   finalize(w);
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
   assert.equal(readRecovery(w.amHome, w.e).outcome, "failed", "recover-ledger still stages the upgrade the stored run needs");
 });
 
@@ -815,17 +823,17 @@ test("abandon after a failed ledger whose recovery journal is written: the outco
   lockAudits(w);
   assert.throws(() => finalize(w, { hooks: crash("beforeStage") }));
   assert.equal(readRecovery(w.amHome, w.e).outcome, "failed");
-  assert.equal(readJournal(w.state).recovery, "written");
+  assert.equal(journalStateOf(w.state).journal.recovery, "written");
   refuseResume(w);
   const r = recoverCli(w, ["abandon", "--state", w.state, "--token", w.token]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(readRecovery(w.amHome, w.e).outcome, "abandoned");
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
   assert.deepEqual(pendingNames(w), []);
   unlockAudits(w);
   const again = recoverCli(w, ["recover-ledger", w.e, "--repo", w.repo]);
   assert.equal(again.status, 0, again.stderr);
-  assert.equal(readText(w.ledgerFile), readJournal(w.state).intended);
+  assert.equal(readText(w.ledgerFile), journalStateOf(w.state).journal.intended);
   assert.deepEqual(pendingNames(w), [], "no upgrade for a run that was never staged");
   assert.equal(readRecovery(w.amHome, w.e), null, "the recovery journal is retired");
 });
@@ -833,9 +841,9 @@ test("abandon after a failed ledger whose recovery journal is written: the outco
 test("interrupted after staging, before the journal settles: the restage is unchanged while pending, staged once ingested; one package each time", (t) => {
   const w = world(t);
   assert.throws(() => finalize(w, { hooks: crash("afterStage") }));
-  assert.equal(readJournal(w.state).stage, "previewed");
+  assert.equal(journalStateOf(w.state).journal.stage, "previewed");
   const facts = readText(path.join(w.amHome, "coverage", "pending", `run-${w.e}`, "facts.json"));
-  const j = readJournal(w.state);
+  const j = journalStateOf(w.state).journal;
   assert.equal(publishEvidence({ state: w.state, home: w.amHome, journal: j }).status, "unchanged");
   // The ingester applied it and removed the package; the same facts are staged again and the ingester applies them as an identical no-op.
   fs.rmSync(path.join(w.amHome, "coverage", "pending", `run-${w.e}`), { recursive: true });
@@ -844,7 +852,7 @@ test("interrupted after staging, before the journal settles: the restage is unch
   assert.equal(r.publication.status, "staged");
   assert.deepEqual(pendingNames(w), [`run-${w.e}`]);
   assert.equal(readText(path.join(w.amHome, "coverage", "pending", `run-${w.e}`, "facts.json")), facts);
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
 });
 
 test("failed staging: the ledger is written, the journal moves to recovery, cleanup refuses; a rerun restages and settles", (t) => {
@@ -855,12 +863,12 @@ test("failed staging: the ledger is written, the journal moves to recovery, clea
   const r = finalize(w);
   assert.equal(r.code, 0);
   assert.match(r.err, /evidence: not staged/);
-  assert.equal(readJournal(w.state).stage, "recovery");
+  assert.equal(journalStateOf(w.state).journal.stage, "recovery");
   assert.deepEqual(cleanupState({ home: w.amHome, state: w.state, token: w.token }), { ok: false, reason: "unpublished" });
   fs.rmSync(pending);
   const ledger = readText(w.ledgerFile);
   assert.equal(finalize(w).code, 0);
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
   assert.equal(readText(w.ledgerFile), ledger);
   assert.deepEqual(pendingNames(w), [`run-${w.e}`]);
 });
@@ -870,7 +878,7 @@ test("staging alone never touches the ledger", (t) => {
   assert.throws(() => finalize(w, { hooks: crash("beforeStage") }));
   const ledger = readText(w.ledgerFile);
   const mtime = fs.statSync(w.ledgerFile).mtimeMs;
-  assert.equal(publishEvidence({ state: w.state, home: w.amHome, journal: readJournal(w.state) }).status, "staged");
+  assert.equal(publishEvidence({ state: w.state, home: w.amHome, journal: journalStateOf(w.state).journal }).status, "staged");
   assert.equal(readText(w.ledgerFile), ledger);
   assert.equal(fs.statSync(w.ledgerFile).mtimeMs, mtime);
 });
@@ -897,16 +905,16 @@ test("a recovery journal that cannot be written keeps the publication unsettled;
   const r = finalize(w);
   assert.equal(r.code, 1);
   assert.match(r.err, /recovery journal was not written/);
-  assert.equal(readJournal(w.state).stage, "recovery");
-  assert.equal(readJournal(w.state).recovery, "missing");
+  assert.equal(journalStateOf(w.state).journal.stage, "recovery");
+  assert.equal(journalStateOf(w.state).journal.recovery, "missing");
   assert.deepEqual(pendingNames(w), [`run-${w.e}`], "the run package is staged all the same");
   assert.deepEqual(cleanupState({ home: w.amHome, state: w.state, token: w.token }), { ok: false, reason: "unpublished" });
-  assert.equal(readJournal(w.state).intended, intended, "the state keeps the only copy");
+  assert.equal(journalStateOf(w.state).journal.intended, intended, "the state keeps the only copy");
 
   fs.rmSync(path.join(w.amHome, "coverage", "recovery"));
   const again = finalize(w);
   assert.equal(again.code, 1, "the ledger write still failed: the exit is unchanged");
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
   assert.equal(readRecovery(w.amHome, w.e).intended, intended);
   assert.deepEqual(pendingNames(w), [`run-${w.e}`]);
   assert.deepEqual(cleanupState({ home: w.amHome, state: w.state, token: w.token }), { ok: true });
@@ -923,7 +931,7 @@ test("recover-ledger CLI with AM_HOME unset uses ~/.audit-manager (HOME is a tmp
   const r = spawnSync(process.execPath, [path.join(SKILL, "evidence.mjs"), "recover-ledger", w.e, "--repo", w.repo], { cwd: w.root, env, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /ledger written; upgrade-/);
-  assert.equal(readText(w.ledgerFile), readJournal(w.state).intended);
+  assert.equal(readText(w.ledgerFile), journalStateOf(w.state).journal.intended);
   assert.deepEqual(pendingNames(w), [`run-${w.e}`, `upgrade-${w.e}-1`]);
   const status = spawnSync(process.execPath, [path.join(SKILL, "evidence.mjs"), "status"], { cwd: w.root, env, encoding: "utf8" });
   assert.match(status.stdout, new RegExp(`^pending  upgrade-${w.e}-1 `, "m"));
@@ -958,7 +966,7 @@ test("a resumed preview plans from the journal's frozen intended ledger and equa
     return previewFor({ repoRoot: w.repo, state: w.state, scope: c.scope, after: ledger, now: NOW });
   };
   direct(w, { after: { schema: 1, entries: {} }, preview: spy });
-  assert.equal(stableJson(seen), stableJson(JSON.parse(readJournal(w.state).intended)));
+  assert.equal(stableJson(seen), stableJson(JSON.parse(journalStateOf(w.state).journal.intended)));
 });
 
 test("a preview row naming a file the preview does not list is dropped with preview_row_unmapped, never attached by number", (t) => {
@@ -1000,7 +1008,7 @@ test("a preview naming an absolute location is withheld: no snapshot, preview fa
   assert.equal(facts.runs[0].preview_status, "failed");
   assert.ok(codes(facts).includes("preview_failed"));
 
-  const forged = { ...readJournal(w.state), preview: evil };
+  const forged = { ...journalStateOf(w.state).journal, preview: evil };
   const out = publishEvidence({ state: w.state, home: w.amHome, journal: forged });
   assert.equal(out.status, "failed");
   assert.equal(fs.existsSync(previewFile(w)), false);
@@ -1151,7 +1159,7 @@ test("record.mjs prints the verification line after the ledger line on a settled
   assert.match(ledger, /^ledger: /);
   assert.equal(verify, `verify: node "${path.join(fs.realpathSync(SKILL), "verify-preview.mjs")}" . --evidence ${w.e}`);
   assert.deepEqual(rest, []);
-  assert.ok(!JSON.stringify(readJournal(w.state)).includes("verify-preview"), "never stored");
+  assert.ok(!JSON.stringify(journalStateOf(w.state).journal).includes("verify-preview"), "never stored");
   assert.ok(!readText(path.join(w.amHome, "coverage", "pending", `run-${w.e}`, "facts.json")).includes("verify-preview"), "never in a package");
 
   const f = world(t, { name: "run-failed" });
@@ -1191,5 +1199,5 @@ test("a repo holding a root ~notes.md still publishes: the package is pending, i
   assert.equal(r.code, 0, r.err);
   assert.deepEqual(pendingNames(w), [`run-${w.e}`]);
   assert.deepEqual(runFacts(w).files.map((f) => f.path), ["package.json", "src/a.js", "src/b.js", "src/c.js"]);
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
 });

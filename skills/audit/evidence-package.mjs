@@ -13,8 +13,8 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
+import { amHome } from "./am-home.mjs";
 import { HEX64, PACKAGE_KINDS, PACKAGE_SCHEMA, absoluteLocations, digestInput, parsePackageName, roundProblem, upgradeProblem, validateBatch } from "./evidence-schema.mjs";
-import { registryFile } from "./register.mjs";
 
 /** Every failure this module raises: `code` is EVIDENCE_INVALID, EVIDENCE_CONFLICT or EVIDENCE_PATH. */
 export class EvidenceError extends Error {
@@ -44,8 +44,8 @@ export function projectKey(canonicalRepo, scope) {
   return sha256(JSON.stringify([canonicalRepo, scope]));
 }
 
-/** `<home>/coverage`, home defaulting to the registry's folder (AM_HOME or ~/.audit-manager). */
-export const coverageDir = (home) => path.join(home ?? path.dirname(registryFile()), "coverage");
+/** `<home>/coverage`; an absent or empty `home` is the default one (am-home.mjs). */
+export const coverageDir = (home) => path.join(home || amHome(), "coverage");
 
 /** lstat, or null when absent. */
 function lstatOrNull(p) {

@@ -4,16 +4,19 @@ import type { Box, RunView } from '../../../shared/types';
 /** One run the board knows of: a launch record with its loop, or a loop with no record (typed by hand) under a record made up for it. */
 export type RunEntry = { launch: LaunchRec; loop: LoopRec | null; file: string | null; liveness: Liveness };
 
+export type BoxClaim = { dims: string[] | null; summary: boolean };
+
 export type RunViewInput = {
   launches: { file: string; record: LaunchRec }[];
   loops: LoopRec[];
-  /** Every dimension name, and those the row's state does not call not-applicable. */
-  dimensions: readonly string[];
+  /** The dimensions the row's state does not call not-applicable: what a Measure claims until its own list is known. */
   applicable: readonly string[];
   now: Date;
   liveness: (a: { launch: LaunchRec; loop: LoopRec | null; now: Date }) => Liveness;
   /** The one launch↔loop pairing rule, `pairLoop` in skills/audit/launch-record.mjs: the one-run gate uses it too, so the two never disagree. */
   pair: (record: LaunchRec, loops: LoopRec[]) => LoopRec | null;
+  /** The one rule for the boxes a run claims, `boxClaim` in the same file: `/improve prune` keeps each box's winner by it. `dims` null: not known yet. */
+  claim: (launch: LaunchRec, loop: LoopRec | null) => BoxClaim;
   agentsPublicUrl: string;
 };
 
@@ -53,33 +56,22 @@ export function collectRuns(input: Pick<RunViewInput, 'launches' | 'loops' | 'no
   return out.sort((a, b) => stamp(a).localeCompare(stamp(b)));
 }
 
-/** The dimensions a run claims on the board: an Improve's one, a Measure's list (every applicable one until it is known), a typed audit's none. */
-function touched(e: RunEntry, input: RunViewInput): string[] {
-  if (e.launch.kind === 'audit') return [];
-  const measure = e.launch.kind === 'measure' || e.loop?.kind === 'measure';
-  if (!measure) {
-    const dim = e.loop?.dimension ?? e.launch.dim;
-    return dim ? [dim] : [];
-  }
-  const list = e.loop?.dims ?? e.launch.dims ?? input.applicable;
-  return list.filter((d) => input.dimensions.includes(d));
-}
-
-const isSummary = (e: RunEntry, dims: string[]) => e.launch.kind !== 'audit' && (e.launch.kind === 'measure' || e.loop?.kind === 'measure') && (dims.length > 1 || e.launch.dims === null);
-
 /** The run view without `live` and `busy`, which `LaunchesService.live` adds from the busy gate. */
 export function buildRunView(input: RunViewInput): Omit<RunView, 'live' | 'busy'> {
-  const runs = collectRuns(input);
+  const runs = collectRuns(input).map((e) => {
+    const { dims: claimed, summary } = input.claim(e.launch, e.loop);
+    return { ...e, claimed: claimed ?? input.applicable, summary };
+  });
   const boxOf = (e: RunEntry, summary?: number): Box => toBox({ launch: e.launch, loop: e.loop, liveness: e.liveness, agentsPublicUrl: input.agentsPublicUrl, summary });
 
   // Oldest first, so a later run on a dimension takes its box over; a dismissed run still takes it, and then draws nothing.
-  const winner = new Map<string, RunEntry>();
-  for (const e of runs) for (const d of touched(e, input)) winner.set(d, e);
+  const winner = new Map<string, (typeof runs)[number]>();
+  for (const e of runs) for (const d of e.claimed) winner.set(d, e);
 
   // A whole-repo or several-dimension Measure is one session and one PR: its box sits under the summary only. Drawing it on every card it measures
   // read as one session per dimension, a copy of one refusal each. It still wins those cards, so an older run's box on them does not come back.
   const dims: Record<string, Box> = {};
-  for (const [d, e] of winner) if (!e.launch.dismissedAt && !isSummary(e, touched(e, input))) dims[d] = boxOf(e);
+  for (const [d, e] of winner) if (!e.launch.dismissedAt && !e.summary) dims[d] = boxOf(e);
 
   let repo: Box | null = null;
   const newest = runs.at(-1);
@@ -87,9 +79,8 @@ export function buildRunView(input: RunViewInput): Omit<RunView, 'live' | 'busy'
   else {
     const holders = new Set(winner.values());
     for (const e of [...runs].reverse()) {
-      const list = touched(e, input);
-      if (!holders.has(e) || e.launch.dismissedAt || !isSummary(e, list)) continue;
-      repo = boxOf(e, list.length);
+      if (!holders.has(e) || e.launch.dismissedAt || !e.summary) continue;
+      repo = boxOf(e, e.claimed.length);
       break;
     }
   }

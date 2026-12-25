@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { writeAtomic } from "./atomic-write.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { withFileLock, withFileLockAsync } from "./file-lock.mjs";
 
@@ -43,15 +44,7 @@ export function readLaunch(file) {
 
 /** Writes `file` atomically (temp file in the same directory, then rename), creating the directory. */
 export function writeLaunch(file, record) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    fs.writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
-    fs.renameSync(tmp, file);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
+  writeAtomic(file, `${JSON.stringify(record, null, 2)}\n`);
 }
 
 /**
@@ -252,6 +245,26 @@ const loopWhat = (loop) => (typeof loop.dimension === "string" && loop.dimension
 export function pairLoop(record, loops) {
   const byId = typeof record.loopId === "string" && record.loopId !== "" ? loops.find((l) => l.loopId === record.loopId) : undefined;
   return byId ?? loops.find((l) => typeof l.launch === "string" && l.launch === record.launchId) ?? null;
+}
+
+/**
+ * What a run claims on the board, the one rule for its boxes: the run view (server/src/launches/run-view.ts, through the Skill bridge) draws them by it and
+ * the prune (skills/improve/prune.mjs) keeps their winners by it, so a prune cannot take a box's run away. `dims` are the dimension boxes it claims, null for
+ * a Measure whose list is not known (it claims every applicable one); `summary` is a Measure drawn as the repo box instead of on its dimensions' cards.
+ * Not `claimOf`, the one-run gate's reading: there a run that names nothing blocks everything.
+ * @param {object} launch the launch record; `{}` for a loop no record names
+ * @param {object | null | undefined} loop the paired loop.json
+ * @returns {{ dims: string[] | null, summary: boolean }}
+ */
+export function boxClaim(launch, loop) {
+  if (launch.kind === "audit") return { dims: [], summary: false };
+  if (launch.kind === "measure" || loop?.kind === "measure") {
+    const named = loop?.dims ?? launch.dims;
+    if (!Array.isArray(named)) return { dims: null, summary: true };
+    return { dims: named.filter((d) => DIMENSIONS.includes(d)), summary: launch.dims === null || named.length > 1 };
+  }
+  const dim = loop?.dimension ?? launch.dim;
+  return { dims: typeof dim === "string" && dim !== "" ? [dim] : [], summary: false };
 }
 
 const nonEmpty = (a) => (Array.isArray(a) && a.length > 0 ? a : null);

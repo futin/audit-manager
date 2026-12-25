@@ -17,10 +17,11 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { amHome } from "./am-home.mjs";
+import { writeAtomic } from "./atomic-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { withFileLock } from "./file-lock.mjs";
 
@@ -134,9 +135,7 @@ function readJson(file) {
 }
 
 function writeJson(file, value) {
-  const tmp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeAtomic(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, dirMode: 0o700 });
 }
 
 /** Runs `fn` holding the one short claims lock. Throws when another process holds it past the wait. */
@@ -179,11 +178,8 @@ export function evidenceIdOf(state) {
   } catch {
     // absent: made below
   }
-  fs.mkdirSync(state, { recursive: true, mode: 0o700 });
   const id = randomUUID();
-  const temp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(temp, `${id}\n`, { mode: 0o600 });
-  fs.renameSync(temp, file);
+  writeAtomic(file, `${id}\n`, { mode: 0o600, dirMode: 0o700 });
   return id;
 }
 // ---- operations --------------------------------------------------------------------------------------------------------------------------------------
@@ -292,11 +288,6 @@ export function stateClaimCheck({ home, state, token }) {
   } catch (e) {
     return { held: false, error: e.message };
   }
-}
-
-/** True when `token` is the current state claim's for `state`; false on any doubt (see stateClaimCheck for why it failed). */
-export function holdsStateClaim({ home, state, token }) {
-  return stateClaimCheck({ home, state, token }).held;
 }
 
 /**
@@ -428,16 +419,13 @@ export function sweepStates({ home, readProc, now = new Date(), dryRun = false }
   return out;
 }
 
-/** AM_HOME, else `~/.audit-manager`: where claims, states and the evidence queue live. */
-export const defaultHome = () => process.env.AM_HOME || path.join(os.homedir(), ".audit-manager");
-
 /**
  * Claims the destination `<package>/audits` for an explicit ledger recovery of evidence id `e` (`evidence.mjs recover-ledger`), with no state claim: the
  * recovering run's state may be gone. A live or unverifiable holder blocks, as for any destination claim; a dead one is taken over.
  * @returns {{ ok: true, token: string } | { ok: false, reason: "live" | "unverifiable", claim: object }}
  */
 export function claimRecovery({
-  home = defaultHome(), destination, e, ppid, readProc, startedAt = processStartedAt(), newToken = () => randomBytes(16).toString("hex"),
+  home = amHome(), destination, e, ppid, readProc, startedAt = processStartedAt(), newToken = () => randomBytes(16).toString("hex"),
 }) {
   const dest = destinationOf(destination);
   const owner = findOwner({ ppid, readProc, startedAt });
@@ -455,7 +443,7 @@ export function claimRecovery({
 }
 
 /** Drops a recovery's destination claim, only while it is still the one `token` names. */
-export function releaseRecovery({ home = defaultHome(), destination, token }) {
+export function releaseRecovery({ home = amHome(), destination, token }) {
   const file = destFile(home, destinationOf(destination));
   locked(home, () => {
     if (readJson(file)?.token === token) fs.rmSync(file, { force: true });
@@ -592,7 +580,7 @@ if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const err = (s) => process.stderr.write(s);
   process.exitCode = main(argv, {
-    home: defaultHome(),
+    home: amHome(),
     ppid: process.ppid,
     readProc: readProcess,
     out: (s) => process.stdout.write(s),
@@ -602,6 +590,6 @@ if (isMain(import.meta.url)) {
   // with a top-level await, which would wait on this module's own evaluation.
   if (argv[0] === "cleanup" && process.exitCode === 0) {
     const report = (line) => err(`state-owner.mjs: ${line}\n`);
-    import("./sweep.mjs").then(({ trySweep }) => trySweep({ home: defaultHome() }, report), (e) => report(`sweep: ${e.message}`));
+    import("./sweep.mjs").then(({ trySweep }) => trySweep({ home: amHome() }, report), (e) => report(`sweep: ${e.message}`));
   }
 }

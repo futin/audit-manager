@@ -1,5 +1,5 @@
 // The one markdown-link parser for both skills: docs-sync's provenance.mjs (checkLinks, dead links and anchors) and the audit's census.mjs (docs dead
-// links and staleness) and scope.mjs (doc → file dependency edges) all read link targets through it, so the three agree on what a link names. It lives
+// links and staleness) and scope-plan.mjs (doc → file dependency edges) all read link targets through it, so the three agree on what a link names. It lives
 // in docs-sync because docs-sync also ships standalone and must stay self-contained, while the audit already depends on docs-sync. A leaf module:
 // `node:path` only, no other skill module.
 import path from "node:path";

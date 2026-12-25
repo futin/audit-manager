@@ -16,6 +16,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { DISPATCHED_BUCKETS } from "./budget.mjs";
 import { dimOfKey } from "./census-findings.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS, isFullRun, isScriptDim } from "./dimensions.mjs";
@@ -25,7 +26,7 @@ import { isDocPath } from "./source-paths.mjs";
 /** A prior is routed while it is an open defect; resolved and refuted priors are history. A record from before statuses has none, and counts as open. */
 const isOpenPrior = (status) => status === undefined || OPEN_STATUSES.has(status);
 
-const inBuckets = (d, rel) => ["changed", "dependents", "unread", "stale", "sample"].some((key) => d[key]?.includes(rel));
+const inBuckets = (d, rel) => DISPATCHED_BUCKETS.some((key) => d[key]?.includes(rel));
 
 function shardOf(d, rels) {
   if (!d.shards) return undefined;

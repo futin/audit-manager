@@ -22,6 +22,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { writeAtomic } from "./atomic-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { gitSafe } from "./git.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
@@ -1766,9 +1767,7 @@ export function runCensus(repoPath, { trusted = false, docsSync, testsSync, test
 
 /** Writes the private inventory beside the run's state, owner-only, whole or not at all. */
 function writeInventory(file, inventory) {
-  const temp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(temp, `${JSON.stringify(inventory)}\n`, { mode: 0o600 });
-  fs.renameSync(temp, file);
+  writeAtomic(file, `${JSON.stringify(inventory)}\n`, { mode: 0o600, dirMode: 0o700 });
 }
 
 function main() {

@@ -17,16 +17,16 @@
 //                  verificationLine } from "./evidence.mjs"
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { amHome } from "./am-home.mjs";
+import { writeAtomic } from "./atomic-write.mjs";
 import { loadAttempts } from "./attempt.mjs";
 import { isMain, parseCli } from "./cli.mjs";
-import { writeWhole } from "./dispatch-facts.mjs";
 import { baseBatch, versionCheck, withOutcome } from "./evidence-batch.mjs";
 import {
-  attemptDigestOf, digestOf, dispatchDigestOfState, ledgerAction, journalStateOf, readJournal, readLedgerBytes, readRecovery, recoveryDir, retireRecovery, saveJournal,
+  attemptDigestOf, digestOf, dispatchDigestOfState, ledgerAction, journalStateOf, readLedgerBytes, readRecovery, recoveryDir, retireRecovery, saveJournal,
   transcriptDigestOf, writeRecovery,
 } from "./evidence-journal.mjs";
 import { coverageDir, listPackages, projectKey, stagePackage } from "./evidence-package.mjs";
@@ -43,9 +43,6 @@ const SELF = fileURLToPath(import.meta.url);
 const RECOVER_HINT = (e) => `node "${SELF}" recover-ledger ${e} --repo .`;
 const ABANDON_HINT = (state) => `node "${SELF}" abandon --state "${state}" --token "$TOKEN"`;
 
-/** AM_HOME, else `~/.audit-manager`: the same default as state-owner.mjs's CLI, whose claims a recovery takes. */
-const defaultHome = () => process.env.AM_HOME || path.join(os.homedir(), ".audit-manager");
-
 /**
  * Stages an /improve round's link to the evidence of the audit it used, as `round-<loopId>-<n>` under `<home>/coverage/pending/` (spec §3.3 step 5). The
  * driver calls it with the evidence id read from the round's selected audit record and its own loop id, never by date or file name, so a reused report
@@ -56,7 +53,7 @@ const defaultHome = () => process.env.AM_HOME || path.join(os.homedir(), ".audit
  * @param {{ repo: string, scope: string, e: string, loopId: string, n: number, reused: boolean, final: boolean, sessionId?: string | null, home?: string }} a
  * @returns {void}
  */
-export function linkRound({ repo, scope, e, loopId, n, reused, final, sessionId = null, home = defaultHome() }) {
+export function linkRound({ repo, scope, e, loopId, n, reused, final, sessionId = null, home = amHome() }) {
   stagePackage(home, {
     kind: "round",
     name: `round-${loopId}-${n}`,
@@ -154,8 +151,8 @@ export function publishEvidence({ state, home, journal: j, hooks = {} }) {
       const absolute = absoluteLocations(snapshot);
       if (absolute.length > 0) throw new Error(`the preview snapshot names an absolute location at ${absolute[0]}`);
       const text = `${JSON.stringify(snapshot)}\n`;
-      writeWhole(path.join(state, "preview.json"), text);
-      writeWhole(path.join(coverageDir(home), "previews", `${e}.json`), text);
+      writeAtomic(path.join(state, "preview.json"), text, { mode: 0o600, dirMode: 0o700 });
+      writeAtomic(path.join(coverageDir(home), "previews", `${e}.json`), text, { mode: 0o600, dirMode: 0o700 });
     }
     hooks.beforeStage?.();
     const status = stagePackage(home, { kind: "run", name: `run-${e}`, projectKey: j.projectKey, scope: j.scopePath, facts: batch });
@@ -360,7 +357,7 @@ function recordsOf(repoRoot, e) {
  * is confirmed, `upgrade-<e>-<attempt>` staged and the journal retired. Every refusal keeps the journal and the ledger as they were.
  * @returns {{ ok: boolean, message: string }}
  */
-export function recoverLedger({ home = defaultHome(), e, repo, ppid = process.ppid, readProc = readProcess, startedAt, hooks = {} }) {
+export function recoverLedger({ home = amHome(), e, repo, ppid = process.ppid, readProc = readProcess, startedAt, hooks = {} }) {
   if (!UUID.test(e ?? "")) return { ok: false, message: "not an evidence id" };
   const r = readRecovery(home, e);
   if (!r) return { ok: false, message: `no recovery journal for ${e} (nothing to recover, or it was retired after a recovery)` };
@@ -425,7 +422,7 @@ export function recoverLedger({ home = defaultHome(), e, repo, ppid = process.pp
  * Nothing is staged; a failed write keeps the state unsettled.
  * @returns {{ ok: boolean, message: string }}
  */
-export function abandonPublication({ state, home = defaultHome(), token }) {
+export function abandonPublication({ state, home = amHome(), token }) {
   const claim = stateClaimCheck({ home, state, token });
   if (claim.error) return { ok: false, message: `could not check the state claim (${claim.error}); nothing was changed` };
   if (!claim.held) return { ok: false, message: "this session does not hold the state claim (pass the token from state-owner.mjs claim)" };
@@ -490,7 +487,7 @@ const USAGE = "usage: evidence.mjs status [<evidenceId>]\n       evidence.mjs re
   + "       evidence.mjs abandon --state <dir> --token <t>\n";
 
 /** The CLI body; returns the exit code. */
-export function main(argv, { home = defaultHome(), out = (s) => process.stdout.write(s), err = (s) => process.stderr.write(s), readProc = readProcess } = {}) {
+export function main(argv, { home = amHome(), out = (s) => process.stdout.write(s), err = (s) => process.stderr.write(s), readProc = readProcess } = {}) {
   const [cmd, ...rest] = argv;
   const parsed = parseCli(rest, { repo: { type: "string" }, state: { type: "string" }, token: { type: "string" } });
   if (!parsed) {

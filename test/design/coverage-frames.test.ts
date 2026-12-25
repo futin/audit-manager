@@ -92,7 +92,7 @@ describe('coverage frames', () => {
     }
   });
 
-  it('names plan reasons and modes only as the planner does (skills/audit/scope.mjs)', () => {
+  it('names plan reasons and modes only as the planner does (skills/audit/scope-plan.mjs)', () => {
     const REASONS = [
       'docs_freshness', 'listed', 'first_review', 'content_change', 'rubric_or_tier', 'changed_dependency', 'unknown_baseline_edge', 'sample', 'valid_skip',
     ];

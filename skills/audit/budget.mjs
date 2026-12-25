@@ -4,6 +4,11 @@ export const CEILING_LINES = MAX_SHARDS * SHARD_TARGET_LINES;
 export const BACKFILL_RESERVE_LINES = 6000;
 export const SAMPLE_FRACTION = 0.15;
 
+/** The buckets an auditor is handed, in the order a file is looked up in them. */
+export const DISPATCHED_BUCKETS = Object.freeze(["changed", "dependents", "unread", "stale", "sample"]);
+/** Every bucket of a deep dimension: the dispatched ones, then what is left for a later run. `PLAN_BUCKETS` in shared/coverage.ts is the board's copy. */
+export const PLAN_BUCKETS = Object.freeze([...DISPATCHED_BUCKETS, "deferred", "skipped"]);
+
 const nonHit = (rel, { grep, hits }) => grep && !hits.has(rel);
 
 export function fileCost(rel, scope) {
@@ -34,7 +39,7 @@ export function buildShards(scope) {
 }
 
 export function pickReadSet(scope) {
-  const out = { changed: [], dependents: [], unread: [], stale: [], sample: [], deferred: [], skipped: [] };
+  const out = Object.fromEntries(PLAN_BUCKETS.map((bucket) => [bucket, []]));
   const picks = [];
   const extras = [];
   let used = 0;
