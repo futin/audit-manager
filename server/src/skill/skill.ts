@@ -117,6 +117,7 @@ export type Skill = {
   parseReportName(name: string): ReportName | null;
   DIMENSIONS: readonly string[];
   SCRIPT_DIMENSIONS: readonly string[];
+  GREP_DIMENSIONS: readonly string[];
   register: RegisterModule;
   grade: GradeModule;
   state: StateModule;
@@ -154,6 +155,7 @@ export function loadSkill(): Promise<Skill> {
       parseReportName: reportName.parseReportName as Skill['parseReportName'],
       DIMENSIONS: dimensions.DIMENSIONS as readonly string[],
       SCRIPT_DIMENSIONS: dimensions.SCRIPT_DIMENSIONS as readonly string[],
+      GREP_DIMENSIONS: dimensions.GREP_DIMENSIONS as readonly string[],
       register: register as RegisterModule,
       grade: { gradeDimension: grade.gradeDimension, overallOf: grade.overallOf, BANDS: grade.BANDS } as GradeModule,
       state: state as StateModule,

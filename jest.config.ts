@@ -15,6 +15,9 @@ const config: Config = {
   moduleNameMapper: { '\\.css$': '<rootDir>/test/style-stub.cjs' },
   // Nest's DI reads decorator metadata at class-definition time.
   setupFiles: ['reflect-metadata'],
+  // One temp folder per run, deleted at the end with whatever the suites left in it.
+  globalSetup: '<rootDir>/test/tmp-setup.ts',
+  globalTeardown: '<rootDir>/test/tmp-teardown.ts',
   // Raises Testing Library's 1 s wait limit. After the env, because importing Testing Library registers its afterEach cleanup.
   setupFilesAfterEnv: ['<rootDir>/test/async-wait.ts'],
   testTimeout: 30_000,

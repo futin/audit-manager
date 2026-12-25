@@ -1,5 +1,5 @@
 import { inputTokensOf, modeOf, openCounts, openCountsFor, tierMode } from '../../../shared/derive';
-import type { DimCell, LastMeasured, Measurement, RepoState, Run, RunDetail, RunRecord, StateEntry, StateSummary, StateView } from '../../../shared/types';
+import type { Buckets, DimCell, LastMeasured, Measurement, RepoState, Run, RunDetail, RunRecord, StateCard, StateEntry, StateSummary, StateView } from '../../../shared/types';
 import type { Skill } from '../skill/skill';
 
 /**
@@ -75,6 +75,40 @@ export class RepoStateReader {
     return this.skill.DIMENSIONS.filter((d) => run.dims.run.includes(d) && typeof run.dimensions[d]?.score === 'number');
   }
 
+  /**
+   * `StateCard.buckets`, all of it from one record: the one that measured the dimension or, when that was a quick run, the newest deep one before it that kept
+   * coverage, because a quick run leaves valid deep coverage in place and its own importer and sample counts are always 0. With no such record a deep run
+   * reads the whole scope. Null when the measuring record is gone or has no buckets for the dimension.
+   */
+  deepBuckets(dim: string, entry: MeasuredEntry): StateCard['buckets'] {
+    const at = this.records.findIndex((r) => r.run.runId === entry.runId);
+    if (at === -1) return null;
+    const bucketsOf = (run: Run) => run.dimensions[dim]?.buckets;
+    let basis = bucketsOf(this.records[at].run);
+    if (this.records[at].run.tier === 'quick') {
+      const keptCoverage = ({ run }: RunRecord) => run.tier !== 'quick' && typeof bucketsOf(run)?.readShare === 'number';
+      const deep = this.records.slice(0, at).reverse().find(keptCoverage);
+      if (!deep) return entry.inScope === null ? null : { dependents: 0, sample: 0, backfill: entry.inScope };
+      basis = bucketsOf(deep.run);
+    }
+    return basis ? { dependents: basis.dependents, sample: basis.sample, backfill: this.backfill(dim, basis) } : null;
+  }
+
+  /**
+   * How many files a deep run after this record would read for lacking valid coverage. In a grep dimension a file its grep did not match counts as reviewed,
+   * so only the never covered ones are left; elsewhere it is every file without `read` coverage. A deferred file may still hold an outdated `read` entry that
+   * `readShare` counts, or have none and be in both numbers, hence the larger of the two and not the sum.
+   *
+   * An estimate with known limits. The planner stops at a budget of lines per dimension (`CEILING_LINES`, skills/audit/budget.mjs) and the record holds no line
+   * counts, so a large `deferred` makes this too high. Too low: files a later rubric change makes stale, listed files the grep did match, and files edited
+   * between a deep run and a later quick one.
+   */
+  private backfill(dim: string, b: Buckets): number {
+    if (typeof b.readShare !== 'number') return 0;
+    const uncovered = this.skill.GREP_DIMENSIONS.includes(dim) ? (b.neverCovered ?? 0) : Math.round(b.inScope * (1 - b.readShare));
+    return Math.max(uncovered, b.deferred ?? 0);
+  }
+
   modeLabel(run: Run): string {
     return tierMode(modeOf(run, this.skill.DIMENSIONS));
   }
@@ -113,9 +147,8 @@ export function stateView(runs: RunRecord[], skill: Skill): StateView['state'] {
     if (!e) dims[d] = null;
     else if (e.status === 'not-applicable') dims[d] = { status: 'not-applicable', reason: e.reason };
     else {
-      const b = newest.run.dimensions[d]?.buckets;
-      const buckets = b ? { dependents: b.dependents, sample: b.sample } : null;
-      dims[d] = { ...r.measuredCell(e), runId: e.runId, tier: e.tier, inScope: e.inScope, readShare: e.readShare, open: openCountsFor(findings, d), buckets };
+      const open = openCountsFor(findings, d);
+      dims[d] = { ...r.measuredCell(e), runId: e.runId, tier: e.tier, inScope: e.inScope, readShare: e.readShare, open, buckets: r.deepBuckets(d, e) };
     }
   }
   const measurements: Measurement[] = [];

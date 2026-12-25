@@ -1092,6 +1092,19 @@ test('kindViolations rejects a nested child of the kind directory', () => {
   assert.match(v[0], /direct child/)
 })
 
+test('kindViolations flags a lone overview or readme outside its fixed location', () => {
+  const cases = [
+    ['overview', 'docs/intro.md', 'docs/overview.md'],
+    ['readme', 'docs/README.md', 'README.md'],
+  ]
+  for (const [kind, wrong, home] of cases) {
+    assert.deepEqual(kindViolations([seamDoc(home, kind, ['src/'])], null), [], kind)
+    assert.deepEqual(kindViolations([seamDoc(wrong, kind, ['src/'])], null), [
+      `kind-mismatch: ${wrong} declares ${kind} but the ${kind} lives at ${home}`,
+    ])
+  }
+})
+
 test('kindViolations flags two overviews', () => {
   const v = kindViolations(
     [seamDoc('docs/overview.md', 'overview', ['src/']), seamDoc('docs/other.md', 'overview', ['src/'])],

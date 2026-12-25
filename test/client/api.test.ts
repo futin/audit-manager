@@ -222,6 +222,26 @@ describe('api client timeout and cancellation', () => {
   });
 });
 
+describe('getSource', () => {
+  /** One 200 whose body and content type are given. */
+  const answer = (body: string, contentType: string) => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(() =>
+      Promise.resolve({ ok: true, status: 200, headers: { get: (name: string) => (name === 'content-type' ? contentType : null) }, text: () => Promise.resolve(body) })
+    );
+  };
+  // The same body both times, and one that would pass for a typed state: only the content type may tell them apart.
+  const body = '{"state":"missing"}';
+
+  it('a text/plain source file that is itself JSON stays text', async () => {
+    answer(body, 'text/plain; charset=utf-8');
+    await expect(getSource('/api/x/file/source')).resolves.toEqual({ text: body });
+  });
+  it('the same body sent as application/json is the typed state', async () => {
+    answer(body, 'application/json; charset=utf-8');
+    await expect(getSource('/api/x/file/source')).resolves.toEqual({ state: 'missing' });
+  });
+});
+
 describe('api client response headers', () => {
   it('onHeaders gets the headers of a 200', async () => {
     reply({ status: 200, body: '{}' });
