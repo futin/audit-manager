@@ -246,6 +246,23 @@ test("upward: lower ranked layers importing higher ones, unranked ends never", (
   assert.ok(edge(m, "hooks", "lib") && edge(m, "lib", "views"));
 });
 
+test("upward: utils, shared and types rank with lib, below hooks and components", () => {
+  for (const layer of ["utils", "shared", "types"]) {
+    const m = scan(
+      tree({
+        [`${layer}/up.ts`]: "import P from '../components/ui/Pill'\nimport a from '../hooks/useA'\n",
+        [`${layer}/level.ts`]: "import l from '../lib/l'\n",
+        "lib/l.ts": "",
+        "lib/level.ts": `import u from '../${layer}/up'\n`,
+        "hooks/useA.ts": "",
+        "components/ui/Pill.tsx": "",
+      }),
+    );
+    assert.deepEqual(pairs(m.upward).sort(), [`${layer}>components/ui`, `${layer}>hooks`]);
+    assert.ok(edge(m, layer, "lib") && edge(m, "lib", layer), layer);
+  }
+});
+
 test("cross-feature: two different feature layers; ui and (root) are shared", () => {
   const m = scan(
     tree({
