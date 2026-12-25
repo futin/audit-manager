@@ -68,7 +68,8 @@ dimension that keeps one run full, with reason `no coverage ledger`, `coverage l
 Every write goes through `writeLedgerFile` (`record.mjs`, `seed-ledger.mjs`), which refuses an `audits` folder or `coverage.json` that is a symlink: the
 audited checkout is untrusted, git stores symlinks, and following one would overwrite a file outside the repo. It is built on `writeAuditsFile`
 (`audits-write.mjs`), the rule every write under `audits/` shares; `merge-ledger.mjs` writes its merged ledger through that too, and only after both
-sides parse as JSON, share a `scope` and no run id is carried by two different records (each refuses with nothing written).
+sides parse as JSON, share a `scope`, no run id is carried by two different records and no report was changed on both sides beyond a rebuilt `state` (each
+refuses with nothing written).
 
 ## Writing
 
