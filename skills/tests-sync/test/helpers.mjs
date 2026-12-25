@@ -5,6 +5,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+// Deletes this process's temp folder at the end, for what the suites make beside `makeRepo`.
+import "../../audit/test/tmp-cleanup.mjs";
+
 const made = [];
 process.on("exit", () => {
   for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });

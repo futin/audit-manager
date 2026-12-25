@@ -193,8 +193,454 @@ test("Bash: head and tail byte reads (-c, --bytes) cover nothing, and the byte c
   }
 });
 
+/** `[rel, spans]` of every file `command` credits lines in, over `lineMap`, run at the repo root. */
+const credits = (command, lineMap, opts = {}) =>
+  Object.fromEntries([...spansOf(jsonl(bash(command, { cwd: ROOT })), lineMap, opts)].filter(([, e]) => e.spans.length).map(([rel, e]) => [rel, e.spans]));
+
+test("Bash: a multi-file sed -n numbers lines across its files, so each file is credited only its own part of the stream", () => {
+  const cases = [
+    ["sed -n '1,200p' src/a.ts src/b.ts", { "src/a.ts": 300, "src/b.ts": 100 }, { "src/a.ts": [[1, 200]] }],
+    ["sed -n '250,350p' src/a.ts src/b.ts", { "src/a.ts": 300, "src/b.ts": 100 }, { "src/a.ts": [[250, 300]], "src/b.ts": [[1, 50]] }],
+    ["sed -n '95,$p' src/a.ts src/b.ts", { "src/a.ts": 100, "src/b.ts": 20 }, { "src/a.ts": [[95, 100]], "src/b.ts": [[1, 20]] }],
+    ["sed -n '125p' src/a.ts src/b.ts src/c.ts", { "src/a.ts": 100, "src/b.ts": 20, "src/c.ts": 10 }, { "src/c.ts": [[5, 5]] }],
+  ];
+  for (const [command, lineMap, expected] of cases) assert.deepEqual(credits(command, lineMap), expected, command);
+});
+
+test("Bash: sed -s numbers each file on its own", () => {
+  const both = { "src/a.ts": [[1, 10]], "src/b.ts": [[1, 10]] };
+  for (const flags of ["-s -n", "-ns", "-sn", "--separate -n"]) {
+    assert.deepEqual(credits(`sed ${flags} '1,10p' src/a.ts src/b.ts`, { "src/a.ts": 100, "src/b.ts": 20 }), both, flags);
+  }
+});
+
+test("Bash: a sed over a glob numbers lines across the matches", () => {
+  const files = ["src/a.ts", "src/b.ts", "src/c.js", "src/sub/d.ts"];
+  const lineMap = { "src/a.ts": 100, "src/b.ts": 20 };
+  assert.deepEqual(credits("sed -n '1,120p' src/*.ts", lineMap, { files }), { "src/a.ts": [[1, 100]], "src/b.ts": [[1, 20]] });
+  assert.deepEqual(credits("sed -n '1,50p' src/*.ts", lineMap, { files }), { "src/a.ts": [[1, 50]] });
+});
+
+/** A git repo of `{ rel: line count }` files plus `ignored` ones, and what a command run at its root credits, through git's own file list. */
+function globRepo(tracked, ignored = {}) {
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-reads-glob-")));
+  const all = { ...tracked, ...ignored };
+  for (const [rel, n] of Object.entries(all)) {
+    fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+    fs.writeFileSync(path.join(repo, rel), "x\n".repeat(n));
+  }
+  fs.writeFileSync(path.join(repo, ".gitignore"), Object.keys(ignored).join("\n"));
+  execFileSync("git", ["init", "-q"], { cwd: repo });
+  execFileSync("git", ["add", "-A"], { cwd: repo });
+  const creditsIn = (...calls) => {
+    const m = readSpans(jsonl(...calls), { repoRoot: repo, aliases: [], lineCount: (rel) => all[rel] ?? 0 });
+    return Object.fromEntries([...m].filter(([, e]) => e.spans.length).map(([rel, e]) => [rel, e.spans]));
+  };
+  return { repo, creditsIn, run: (command) => creditsIn(bash(command, { cwd: repo })) };
+}
+
+test("Bash: a sed over a glob that also matches an ignored file credits nothing from the glob on", () => {
+  const { run } = globRepo({ "src/a.ts": 30, "src/b.ts": 20, "src/c.js": 10, "lib/c.ts": 10 }, { "src/aa.local.ts": 40 });
+  // Prints a.ts 1–30 and aa.local.ts 1–15, nothing of b.ts.
+  assert.deepEqual(run("sed -n '1,45p' src/*.ts"), {});
+  assert.deepEqual(run("sed -n '1,45p' s*/*.ts"), {});
+  assert.deepEqual(run("sed -n '1,45p' lib/c.ts src/*.ts src/c.js"), { "lib/c.ts": [[1, 10]] });
+  // Files numbered on their own, or a glob the ignored file is not in, are not in doubt.
+  assert.deepEqual(run("sed -ns '1,45p' src/*.ts"), { "src/a.ts": [[1, 30]], "src/b.ts": [[1, 20]] });
+  assert.deepEqual(run("sed -n '1,45p' src/?.ts"), { "src/a.ts": [[1, 30]], "src/b.ts": [[1, 15]] });
+  assert.deepEqual(run("for f in src/*.ts; do sed -n '1,5p' $f; done"), { "src/a.ts": [[1, 5]], "src/b.ts": [[1, 5]] });
+});
+
+test("Bash: a sed over a glob credits its files when the matches on disk are git's, directories aside", () => {
+  const { repo, run } = globRepo({ "src/a.ts": 30, "src/b.ts": 20, "src/dir.ts/x.js": 5 });
+  assert.deepEqual(run("sed -n '1,45p' src/*.ts"), { "src/a.ts": [[1, 30]], "src/b.ts": [[1, 15]] });
+  fs.rmSync(path.join(repo, "src/a.ts")); // still in git's index, no longer matched by bash
+  assert.deepEqual(run("sed -n '1,45p' src/*.ts"), {});
+});
+
+test("Bash: a sed over a glob whose order depends on the shell's locale credits nothing from the glob on", () => {
+  const cases = [
+    [["src/audit.md", "src/CHANGELOG.md"], false],
+    [["src/a.md", "src/A.md"], false],
+    [["src/a.md", "src/ab.md"], false], // en_US.UTF-8 puts ab.md first
+    [["src/a-b.md", "src/a.md"], false],
+    [["src/a.md", "src/\u00e9.md"], false],
+    [["src/App.md", "src/bar.md"], true],
+    [["src/a1.md", "src/ab.md"], true],
+    [["src/x.md", "src/x.mdx"], true],
+  ];
+  for (const [files, certain] of cases) {
+    const got = credits("sed -n '1,15p' src/*.m* z.ts", { [files[0]]: 10, [files[1]]: 10, "z.ts": 10 }, { files });
+    assert.deepEqual(got, certain ? { [files[0]]: [[1, 10]], [files[1]]: [[1, 5]] } : {}, files.join(" "));
+  }
+});
+
+test("a persisted sed whose printed lines are in doubt ends the layout: nothing after it is credited", () => {
+  const { creditsIn, repo } = globRepo({ "src/a.ts": 30, "src/b.ts": 20, "lib/c.ts": 10 }, { "src/aa.local.ts": 40 });
+  const persisted = bash("cat lib/c.ts; sed -n '1,45p' src/*.ts; cat src/b.ts", { cwd: repo, result: persistedTo(SAVED) });
+  assert.deepEqual(creditsIn(persisted, read(SAVED, { offset: 1, limit: 40 })), { "lib/c.ts": [[1, 10]] });
+});
+
+/** What a Read of output lines `[1, limit]` credits after `command`'s output was persisted. */
+const creditsSaved = ({ repo, creditsIn }, command, limit) =>
+  creditsIn(bash(command, { cwd: repo, result: persistedTo(SAVED) }), read(SAVED, { offset: 1, limit }));
+
+test("a persisted read over a glob git's list has no match for ends the layout: nothing after it is credited", () => {
+  const r = globRepo({ "b.ts": 100, "lib/c.ts": 10 }, { "gen/x.ts": 500 });
+  const glob = "gen/*.ts";
+  for (const reader of ["sed -n 1,500p", "sed -ns 1,500p", "cat", "nl", "head -n 500", "tail -n 500"]) {
+    assert.deepEqual(creditsSaved(r, `cat lib/c.ts; ${reader} ${glob}; cat b.ts`, 100), { "lib/c.ts": [[1, 10]] }, reader);
+    assert.deepEqual(creditsSaved(r, `${reader} ${glob} b.ts`, 100), {}, `${reader}, same command`);
+  }
+  for (const loop of ["cat $f", "sed -n 1,500p $f", "echo $f", "cat $f | head -n 500"]) {
+    assert.deepEqual(creditsSaved(r, `for f in ${glob}; do ${loop}; done; cat b.ts`, 100), {}, loop);
+  }
+  assert.deepEqual(creditsSaved(r, `for d in gen; do for f in $d/*.ts; do cat $f; done; done; cat b.ts`, 100), {});
+  // Output nobody sees takes no lines, whatever the glob matches.
+  assert.deepEqual(creditsSaved(r, `cat ${glob} > /dev/null; cat b.ts`, 100), { "b.ts": [[1, 100]] });
+  assert.deepEqual(creditsSaved(r, `for f in ${glob}; do cat $f; done > /dev/null; cat b.ts`, 100), { "b.ts": [[1, 100]] });
+});
+
+test("a persisted read over a glob whose matches or order are in doubt ends the layout", () => {
+  const ignored = globRepo({ "src/a.ts": 30, "src/b.ts": 20, "lib/c.ts": 10 }, { "src/aa.local.ts": 40 });
+  for (const command of ["cat src/*.ts", "sed -ns '1,45p' src/*.ts", "head -n 50 src/*.ts", "for f in src/*.ts; do cat $f; done", "for f in src/*.ts; do echo; done; cat src/b.ts"]) {
+    assert.deepEqual(creditsSaved(ignored, `cat lib/c.ts; ${command}`, 60), { "lib/c.ts": [[1, 10]] }, command);
+  }
+  // The files themselves were printed, so a direct read still credits them.
+  assert.deepEqual(ignored.run("cat src/*.ts"), { "src/a.ts": [[1, 30]], "src/b.ts": [[1, 20]] });
+  const order = globRepo({ "src/audit.md": 30, "src/CHANGELOG.md": 20 });
+  assert.deepEqual(creditsSaved(order, "cat src/*.md", 20), {});
+  const sure = globRepo({ "src/a.ts": 30, "src/b.ts": 20 });
+  assert.deepEqual(creditsSaved(sure, "cat src/*.ts", 40), { "src/a.ts": [[1, 30]], "src/b.ts": [[1, 10]] });
+});
+
+test("a persisted read of a file whose length is unknown (outside the repo, no lines counted) ends the layout", () => {
+  const r = globRepo({ "b.ts": 100 }, { "gen/x.ts": 500 });
+  fs.rmSync(path.join(r.repo, "gen"), { recursive: true });
+  for (const file of ["/etc/hosts", "/etc/[gh]osts", "gen/x-none.ts", "$f"]) assert.deepEqual(creditsSaved(r, `cat ${file}; cat b.ts`, 100), {}, file);
+});
+
+test("a later read of a persisted output whose layout ends in doubt trusts no position counted from its end", () => {
+  const { repo, creditsIn } = globRepo({ "b.ts": 100, "lib/c.ts": 10 }, { "gen/x.ts": 500 });
+  const persisted = bash("cat lib/c.ts gen/*.ts", { cwd: repo, result: persistedTo(SAVED) });
+  const then = (command) => creditsIn(persisted, bash(command, { cwd: repo }));
+  assert.deepEqual(then(`sed -n '11,60p' ${SAVED} b.ts`), {});
+  assert.deepEqual(then(`tail -n 5 ${SAVED}`), {});
+  for (const whole of [`cat ${SAVED}`, `head -n 50 ${SAVED}`, `tail -n +1 ${SAVED}`, `sed -n '1,$p' ${SAVED}`]) assert.deepEqual(then(whole), { "lib/c.ts": [[1, 10]] }, whole);
+});
+
+test("Bash: a [..] word is its literal file only when nothing on disk matches it as a class", () => {
+  const literal = { "src/[id].ts": 100, "b.ts": 100 };
+  const plain = globRepo(literal);
+  assert.deepEqual(plain.run("sed -n 101,150p src/[id].ts b.ts"), { "b.ts": [[1, 50]] });
+  assert.deepEqual(plain.run("cat src/[id].ts"), { "src/[id].ts": [[1, 100]] });
+  assert.deepEqual(creditsSaved(plain, "cat src/[id].ts b.ts", 150), { "src/[id].ts": [[1, 100]], "b.ts": [[1, 50]] });
+  // Bash expands it to d.ts, or keeps the literal when zsh meets it as the value of an unquoted `$f`: no position after it is trusted.
+  const ignored = globRepo(literal, { "src/d.ts": 500 });
+  assert.deepEqual(ignored.run("cat src/[id].ts"), {});
+  for (const r of [ignored, globRepo({ ...literal, "src/d.ts": 500 })]) {
+    assert.deepEqual(r.run("sed -n 101,150p src/[id].ts b.ts"), {});
+    assert.deepEqual(creditsSaved(r, "cat src/[id].ts; cat b.ts", 150), {});
+    assert.deepEqual(creditsSaved(r, "for f in src/[id].ts; do cat $f; done; cat b.ts", 150), {});
+  }
+});
+
+test("Bash: a [..] directory is entered literally only when nothing on disk matches it as a class, and is no glob for the words after the cd", () => {
+  const tracked = { "app/[id]/a.ts": 100, "app/[id]/c.ts": 10, "b.ts": 100 };
+  const plain = globRepo(tracked);
+  assert.deepEqual(plain.run("cd app/[id]; sed -n 101,150p a.ts ../../b.ts"), { "b.ts": [[1, 50]] });
+  assert.deepEqual(plain.run("cd app/[id] && cat *.ts"), { "app/[id]/a.ts": [[1, 100]], "app/[id]/c.ts": [[1, 10]] });
+  const both = globRepo(tracked, { "app/d/a.ts": 500 });
+  assert.deepEqual(both.run("cd app/[id]; sed -n 101,150p a.ts ../../b.ts"), {});
+  assert.deepEqual(both.run("cd app/[id]; cat a.ts"), {});
+  // The session already stands in the literal directory: its name is no pattern.
+  const inside = globRepo({ ...tracked, "app/d/a.ts": 5 });
+  const m = inside.creditsIn(bash("cat *.ts", { cwd: `${inside.repo}/app/[id]` }));
+  assert.deepEqual(m, { "app/[id]/a.ts": [[1, 100]], "app/[id]/c.ts": [[1, 10]] });
+});
+
+test("Bash: a sed over a glob shells expand differently (** and letter ranges) credits nothing from the glob on", () => {
+  const { run } = globRepo({ "src/x/a.ts": 10, "src/x/y/b.ts": 10, "src/x/C.ts": 10, "z.ts": 50 });
+  assert.deepEqual(run("sed -n '1,40p' src/**/*.ts z.ts"), {}); // bash with globstar, and zsh, go deeper
+  assert.deepEqual(run("sed -n '1,40p' src/x/[a-d].ts z.ts"), {}); // some locales' a-d holds C
+  assert.deepEqual(run("sed -n '1,40p' src/x/[a].ts z.ts"), { "src/x/a.ts": [[1, 10]], "z.ts": [[1, 30]] });
+});
+
+test("onEvent: a piped read over a glob in doubt names its matches and nothing else", () => {
+  const { repo } = globRepo({ "src/a.ts": 30, "src/b.ts": 20 }, { "src/aa.local.ts": 40 });
+  const events = [];
+  readSpans(jsonl(bash("cat src/*.ts | grep x", { cwd: repo })), { repoRoot: repo, aliases: [], lineCount: () => 1, onEvent: (e) => events.push(e) });
+  assert.deepEqual(events[0].files, [{ rel: "src/a.ts", kind: "filtered" }, { rel: "src/b.ts", kind: "filtered" }]);
+});
+
+test("Bash: a sed operand of unknown length (outside the repo, an unmatched glob, no lines counted) leaves the files after it uncredited", () => {
+  const lineMap = { "src/a.ts": 100, "src/b.ts": 20, "src/gone.ts": 0 };
+  for (const unknown of ["/etc/hosts", "dist/*.js", "src/gone.ts", "<(echo hi)"]) {
+    assert.deepEqual(credits(`sed -n '1,110p' src/a.ts ${unknown} src/b.ts`, lineMap, { files: [] }), { "src/a.ts": [[1, 100]] }, unknown);
+  }
+});
+
+test("Bash: a sed that starts with stdin or a process substitution leaves the files after it uncredited", () => {
+  for (const command of ["sed -n '4,5p' - src/b.ts < src/a.ts", "sed -n '4,5p' <(echo hi) src/b.ts", "echo x; sed -n -e 4p - src/b.ts <<< hi"]) {
+    assert.deepEqual(credits(command, { "src/a.ts": 100, "src/b.ts": 20 }), {}, command);
+  }
+  assert.deepEqual(credits("sed -ns '4,5p' - src/b.ts < src/a.ts", { "src/b.ts": 20 }), { "src/b.ts": [[4, 5]] });
+});
+
+test("Bash: sed credits every -e script, in any spelling, and takes every other word for a file", () => {
+  const cases = [
+    ["sed -n -e '1,300p' -e '400,450p' src/a.ts", [[1, 300], [400, 450]]],
+    ["sed -n --expression=5p -e7p src/a.ts", [[5, 5], [7, 7]]],
+    ["sed -n --expression 5p src/a.ts", [[5, 5]]],
+    ["sed -ne 5p -e 7p src/a.ts", [[5, 5], [7, 7]]],
+    ["sed -n src/a.ts -e 5p", [[5, 5]]],
+    ["sed -n '5p\n7p' src/a.ts", [[5, 5], [7, 7]]],
+  ];
+  for (const [command, spans] of cases) assert.deepEqual(credits(command, { "src/a.ts": 450 }), { "src/a.ts": spans }, command);
+});
+
+test("Bash: a sed with one script that is no line range, a script file or an in-place edit covers nothing", () => {
+  for (const command of ["sed -n -e 5p -e '/x/p' src/a.ts", "sed -n -f s.sed -e 5p src/a.ts", "sed -n -i 5p src/a.ts", "sed -n --in-place=.bak 5p src/a.ts", "sed -n -e"]) {
+    assert.deepEqual(credits(command, { "src/a.ts": 100 }), {}, command);
+  }
+});
+
+test("Bash: a read whose stdout is redirected away covers nothing, and the target is never taken for a file", () => {
+  for (const command of [
+    "cat src/a.ts > /tmp/x",
+    "cat src/a.ts >/tmp/x",
+    "cat src/a.ts>/tmp/x",
+    "cat src/a.ts >> out",
+    "cat src/a.ts 1> out",
+    "cat src/a.ts 1>>out",
+    "cat src/a.ts >| out",
+    "cat src/a.ts >& out",
+    "> out cat src/a.ts",
+    "sed -n '1,400p' src/a.ts >/dev/null",
+    "head -n 20 src/a.ts &> out",
+    "cat src/a.ts &>/dev/null",
+    "cat src/a.ts &>> out",
+    "cat src/a.ts > out 2>&1",
+    "cat src/a.ts 2>/dev/null >&2",
+    "cat src/a.ts 1<>out",
+    "cat src/a.ts 1<> out",
+    "cat src/a.ts 1<&-",
+    "cat src/a.ts 2<>out 1<&2",
+    "{ echo x; cat src/a.ts; } 1<>out",
+    "for f in src/a.ts; do cat $f; done > out",
+    "{ echo x; cat src/a.ts; } > out",
+    "while true; do\n cat src/a.ts\ndone > out",
+    "(echo hi; cat src/a.ts; echo bye) > /tmp/x",
+    "(\ncat src/a.ts\n) > /tmp/x",
+    "(echo $(date); cat src/a.ts; echo bye) &> out",
+    "(echo x; (echo hi; cat src/a.ts; echo bye)) > out",
+    "((echo x; cat src/a.ts; echo y) > out; echo z)",
+    "((echo x; cat src/a.ts; echo y) > out)",
+    "(echo x; cat src/a.ts > out)",
+    "(echo x; cat src/a.ts; echo y) | grep x > out",
+    "(echo x; cat src/a.ts; echo y) | grep x",
+    "{ echo x; cat src/a.ts; } | grep x",
+    "ls | while read x; do echo $x; cat src/a.ts; done > /tmp/x",
+    "echo a | while read x; do\ncat src/a.ts\ndone | grep x",
+    "echo a | {\ncat src/a.ts\n} > out",
+    "time {\ncat src/a.ts\n} > out",
+    "! {\ncat src/a.ts\n} > out",
+    "f() {\ncat src/a.ts\n}  > out",
+    "function f {\ncat src/a.ts\n} > out",
+    "ls | while read x; do cat src/a.ts; done | while read y; do echo $y; done",
+    "if true; then echo x | while read x; do cat src/a.ts; done; fi > out",
+    "if false; then :; elif {\ncat src/a.ts\n} > out; then :; fi",
+    "(for x in 1; do echo $x; cat src/a.ts; done) > out",
+    "(echo x; case $x in a) echo;; esac; cat src/a.ts; echo y) > out",
+    "(\ncase $x in\na)\ncat src/a.ts\n;;\nesac\n) > out",
+    "(\ncase $x in\n(a|b)\necho x;;\ndone)\ncat src/a.ts\n;;\nesac\n) | grep x",
+    "(echo x; case $(uname) in a) (echo y);; b) echo;; esac; cat src/a.ts; echo y) > out",
+    "case $x in\n(a|b)\n{\ncat src/a.ts\n} > out\n;;\nesac",
+    "(y=$(case $x in a) echo;; esac); cat src/a.ts; echo z) > out",
+    "(diff <(case $x in a) echo;; esac) b; cat src/a.ts; echo z) > out",
+    "(case $x in esac; cat src/a.ts; echo z) > out",
+    "(cat src/b.ts; case $x in a) echo;; esac; cat src/a.ts; case $x in a) echo; esac) > out",
+    "(cat src/a.ts >&2) 2>/dev/null",
+    "(cat src/a.ts 1>&2) 2>&-",
+    "(cat src/a.ts > /dev/stderr) &> out",
+    "(echo x; (cat src/a.ts >&2; echo hi) 2>/dev/null)",
+    "(echo x; (cat src/a.ts >&2; echo hi)) 2>/dev/null",
+    "{ echo x; cat src/a.ts >&2; } 2>/dev/null",
+    "for f in src/a.ts; do cat $f >&2; done 2>/dev/null",
+    "((cat src/a.ts >&2; echo x) 2>&1) > out",
+    "(cat src/a.ts >&2; echo x) 2>&1 | grep x",
+    "(cat src/a.ts >&2; echo x) |& grep x",
+    "x=$(\ncat src/a.ts\n)",
+    "x=$(true; cat src/a.ts )",
+    "x=$(true; cat src/a.ts ; true)",
+    "x=$(\n(cat src/a.ts; true)\n)",
+    "x=$(\n{ echo x\ncat src/a.ts >&2\n} 2>&1\n)",
+    "x=$(for f in src/a.ts; do\ncat src/a.ts\ndone)",
+    "x=$(true; y=$(\ncat src/a.ts\n); echo)",
+    "x=`\ncat src/a.ts\n`",
+    "x=`true; cat src/a.ts `",
+    "cat src/a.ts $(true; echo) > out",
+  ]) {
+    assert.deepEqual([...spansOf(jsonl(bash(command, { cwd: ROOT })), { "src/a.ts": 100 }).keys()], [], command);
+  }
+});
+
+test("Bash: a read that still prints to the agent is credited whatever else is redirected", () => {
+  for (const command of [
+    "cat src/a.ts >&2",
+    "cat src/a.ts 1>&2",
+    "cat src/a.ts 2>&1",
+    "cat src/a.ts 2>&-",
+    "cat src/a.ts 2>err.log",
+    "cat src/a.ts 2>> err.log",
+    "cat src/a.ts 1<&2",
+    "(echo x; cat src/a.ts)",
+    "( echo x; cat src/a.ts )",
+    "(echo x; cat src/a.ts >&2)",
+    "(echo x; cat src/a.ts 1>&2)",
+    "(echo x; cat src/a.ts 2>&1)",
+    "(echo x; cat src/a.ts > /dev/stderr)",
+    "(echo q; (echo x; cat src/a.ts >&2))",
+    "(echo x; cat src/a.ts >&2) > out",
+    "{ echo x\ncat src/a.ts >&2\n} > /dev/null",
+    "(cat src/a.ts >&2; echo x) | grep x",
+    "(cat src/a.ts >&2) 2>&1",
+    "(cat src/a.ts >&2; echo x) 2>&1 >/dev/null",
+    "x=$(\ncat src/a.ts >&2\n)",
+    "x=$(true; echo); cat src/a.ts",
+    "x=$(true; echo) && cat src/a.ts",
+    "x=`true; echo`; cat src/a.ts",
+    "x=$(\necho\n)\ncat src/a.ts",
+    "for f in src/a.ts; do (echo $f; cat $f >&2); done",
+    "cat src/a.ts 2<>err.log",
+    "cat src/a.ts <> in.txt",
+    "cat src/a.ts < in.txt",
+    "cat src/a.ts <&-",
+    "echo hi > out; cat src/a.ts",
+    "echo hi > out && cat src/a.ts",
+    "cd src > /dev/null && cat a.ts",
+    "for f in src/a.ts; do cat $f; done 2>/dev/null",
+    "{ echo x; } > out; cat src/a.ts",
+    "cat src/a.ts > /dev/stdout",
+    "cat src/a.ts >> /dev/stderr",
+    "cat src/a.ts &> /dev/fd/2",
+    "(echo x; cat src/a.ts; echo y > out)",
+    "(echo x; cat src/a.ts; echo y | grep y)",
+    "(echo x; cat src/a.ts; echo y) 2>/dev/null",
+    "(echo x; echo y) > out; cat src/a.ts",
+    "echo $(date) > out; cat src/a.ts",
+    "echo done; echo }; cat src/a.ts; echo done > out; echo } | grep x",
+    "cat src/a.ts; echo $(for x in 1; do echo; done) > out",
+    "cat src/a.ts; function f { echo x; }",
+    "case $x in\na)\ncat src/a.ts\n;;\nesac",
+    "cat src/a.ts; case $x in a) echo;; esac > out",
+    "echo a | while read x; do\ncat src/a.ts\ndone",
+    "echo a | while read x; do echo $x; done > out; cat src/a.ts",
+    "for x in 1; do case $x in done) echo;; esac; done; cat src/a.ts",
+    "cat src/a.ts; echo a | while read x; do echo $x; done > out",
+    "cat src/a.ts; ! { echo x; } > out",
+    "cat src/a.ts; time { echo x; } > out",
+    "cat src/a.ts; if false; then :; elif { echo x; } > out; then :; fi",
+    "cat src/a.ts; f() { echo x; } > out",
+    "cat src/a.ts; f () { echo x; } > out",
+    "cat src/a.ts; (function f { echo x; } > out; f)",
+    "cat src/a.ts; case $x in a) { echo x; } > out;; esac",
+    "cat src/a.ts; (case $x in a) echo;; b) echo;; esac; echo y) > out",
+    "cat src/a.ts; (echo $(case $x in a) echo;; esac); echo z) > out",
+    "cat src/a.ts; (diff <(case $x in a) echo;; esac) b; echo z) > out",
+    "cat src/a.ts\nfor x in 1; do\ncase $x in\ndone) echo;;\nesac\ndone > out",
+    "(# it's here\ncat src/a.ts\n)",
+    "echo '>' && cat src/a.ts",
+  ]) {
+    const m = spansOf(jsonl(bash(command, { cwd: ROOT })), { "src/a.ts": 100 });
+    assert.deepEqual([...m].map(([rel, e]) => [rel, e.spans]), [["src/a.ts", [[1, 100]]]], command);
+  }
+});
+
+test("Bash: a multi-command $(…) among a read's operands leaves the read itself credited", () => {
+  assert.deepEqual(credits("cat src/a.ts $(true; echo)", { "src/a.ts": 100, "$(true": 0 }), { "src/a.ts": [[1, 100]] });
+});
+
+test("Bash: a cd inside a subshell moves the reads after it only up to the subshell's )", () => {
+  const lineMap = { "package.json": 64, "bin/package.json": 5, "src/a.ts": 100, "src/package.json": 7 };
+  const root = { "package.json": [[1, 64]] };
+  const bin = { "bin/package.json": [[1, 5]] };
+  const src = { "src/package.json": [[1, 7]] };
+  const cases = [
+    ["(cd bin && cat package.json)", bin],
+    ["( cd bin && cat package.json )", bin],
+    ["(cd bin; sed -n '1,3p' package.json)", { "bin/package.json": [[1, 3]] }],
+    ["(cd bin && cat package.json; ls)", bin],
+    ["(cd bin && ls); cat package.json", root],
+    ["(cd bin && cat package.json) && cat package.json", { ...bin, ...root }],
+    ["(cat package.json)", root],
+    ["((cd bin; ls); cat package.json)", root],
+    ["(cd bin; (cd ../src; cat package.json); cat package.json)", { ...src, ...bin }],
+    ["cd bin; (cd ../src; ls); cat package.json", bin],
+    ["(cd bin && cat package.json) > out; cat src/a.ts", { "src/a.ts": [[1, 100]] }],
+    ["for d in bin; do (cd $d && cat package.json); done", bin],
+    ["for d in bin src; do (cd $d && cat package.json); done; cat package.json", { ...bin, ...src, ...root }],
+    ["(for d in bin; do cd $d; cat package.json; done); cat src/a.ts", { ...bin, "src/a.ts": [[1, 100]] }],
+    ["(cd bin; for f in package.json; do cat $f; done)", bin],
+    ["x=$(cd bin && pwd); cat package.json", root],
+    ["x=$(true; cd bin; pwd); cat package.json", root],
+    ["x=`true; cd bin; pwd`; cat package.json", root],
+  ];
+  for (const [command, expected] of cases) assert.deepEqual(credits(command, lineMap, { files: [] }), expected, command);
+});
+
+test("Bash: after a cd whose effect the parse cannot tell, only absolute paths and a new absolute cd are credited, up to the subshell's )", () => {
+  const lineMap = { "package.json": 64, "bin/package.json": 5, "src/a.ts": 100 };
+  const files = ["package.json", "bin/package.json", "src/a.ts"];
+  for (const command of [
+    "(true; { cd bin; cat package.json; })",
+    "(if true; then cd bin; fi; cat package.json)",
+    "(if true; then cd bin; fi; cat *.json)",
+    "if true; then (cd bin && ls | head; true) | (cd bin; cat package.json); fi",
+    "echo a | (cd bin; cat package.json)",
+    "echo a | while read x; do cd bin; cat package.json; done",
+    "x=$(cd bin; cat package.json; ls)",
+    "{ cd bin; cat package.json; }",
+    "(! cd bin; cat package.json)",
+  ]) {
+    assert.deepEqual(credits(command, lineMap, { files }), {}, command);
+  }
+  assert.deepEqual(credits(`{ cd bin; cat ${ROOT}/src/a.ts; }`, lineMap), { "src/a.ts": [[1, 100]] });
+  assert.deepEqual(credits(`{ cd bin; cd ${ROOT}/src; cat a.ts; }`, lineMap), { "src/a.ts": [[1, 100]] });
+  assert.deepEqual(credits("(true; { cd bin; ls; }); cat package.json", lineMap), { "package.json": [[1, 64]] });
+});
+
+test("Bash: a # comment is skipped up to its newline, and a # inside a word is text", () => {
+  const lineMap = { "src/a.ts": 100, "src/b.ts": 20, "a#b": 5 };
+  const a = { "src/a.ts": [[1, 100]] };
+  const cases = [
+    ["# what's in the parser\ncat src/a.ts", a],
+    ["cat src/a.ts # it's here\ncat src/b.ts", { ...a, "src/b.ts": [[1, 20]] }],
+    ["true;# it's here\ncat src/a.ts", a],
+    ["cat src/a.ts # src/b.ts", a],
+    ["echo a#b; cat src/a.ts", a],
+    ["echo ${#x}; cat src/a.ts", a],
+    ["echo '# not a comment'; cat src/a.ts", a],
+    ["cat a#b", { "a#b": [[1, 5]] }],
+    ["cat \\#x", { "#x": [[1, 100]] }],
+  ];
+  for (const [command, expected] of cases) assert.deepEqual(credits(command, lineMap), expected, command);
+});
+
+test("Bash: a backslash-newline joins two lines and is no operand", () => {
+  const lineMap = { "src/a.ts": 100, "src/b.ts": 20 };
+  assert.deepEqual(credits("sed -n '1,110p' \\\n  src/a.ts \\\n  src/b.ts", lineMap), { "src/a.ts": [[1, 100]], "src/b.ts": [[1, 10]] });
+  assert.deepEqual([...spansOf(jsonl(bash("cat \\\n src/a.ts \\\n src/b\\\n.ts", { cwd: ROOT })), lineMap).keys()], ["src/a.ts", "src/b.ts"]);
+});
+
+test("Bash: & ends a command, and |& pipes it", () => {
+  const lineMap = { "src/a.ts": 100, "src/b.ts": 20 };
+  assert.deepEqual(credits("sed -n '1,5p' src/a.ts & sed -n '1,5p' src/b.ts", lineMap), { "src/a.ts": [[1, 5]], "src/b.ts": [[1, 5]] });
+  for (const pipe of ["|", "|&"]) assert.deepEqual(credits(`cat src/a.ts ${pipe} cat src/b.ts`, lineMap), {}, pipe);
+});
+
 test("Bash: piped reads, grep and rg cover nothing", () => {
-  for (const command of ["cat src/a.ts | grep x", "cat src/a.ts | head -5", "grep -n foo src/a.ts", "rg foo", "grep -r foo ."]) {
+  for (const command of ["cat src/a.ts | grep x", "cat src/a.ts | head -5", "grep -n foo src/a.ts", "rg foo", "grep -r foo .", "case $x in cat) grep foo src/a.ts;; esac"]) {
     const m = spansOf(jsonl(bash(command, { cwd: ROOT })), { "src/a.ts": 100 });
     assert.equal(m.get("src/a.ts")?.spans?.length ?? 0, 0, command);
   }
@@ -454,6 +900,37 @@ test("a later Bash sed -n or cat of a persisted output file credits the source l
   assert.deepEqual(whole.get("src/b.ts")?.spans, [[1, 20]]);
 });
 
+test("a persisted multi-file sed the agent then Reads credits the same spans as the direct sed", () => {
+  const cmd = "sed -n '250,350p' src/a.ts src/b.ts";
+  const lineMap = { "src/a.ts": 300, "src/b.ts": 100 };
+  const m = spansOf(jsonl(bash(cmd, { cwd: ROOT, result: persistedTo(SAVED) }), read(SAVED)), lineMap, { files: FILES });
+  assert.deepEqual(m.get("src/a.ts").spans, [[250, 300]]);
+  assert.deepEqual(m.get("src/b.ts").spans, [[1, 50]]);
+  // Output layout: a.ts 250–300 at lines 1–51, b.ts 1–50 at lines 52–101.
+  const part = spansOf(jsonl(bash(cmd, { cwd: ROOT, result: persistedTo(SAVED) }), read(SAVED, { offset: 50, limit: 4 })), lineMap, { files: FILES });
+  assert.deepEqual(part.get("src/a.ts").spans, [[299, 300]]);
+  assert.deepEqual(part.get("src/b.ts").spans, [[1, 2]]);
+});
+
+test("a persisted sed lays its ranges out in line order, whatever order the scripts came in", () => {
+  const persisted = bash("sed -n -e '50,59p' -e '1,10p' src/a.ts", { cwd: ROOT, result: persistedTo(SAVED) });
+  const m = spansOf(jsonl(persisted, read(SAVED, { offset: 1, limit: 10 })), LOOP_LINES, { files: FILES });
+  assert.deepEqual(m.get("src/a.ts").spans, [[1, 10]]);
+});
+
+test("a sed over a persisted output file and another file numbers lines across both", () => {
+  const persisted = bash("cat src/a.ts", { cwd: ROOT, result: persistedTo(SAVED) });
+  const m = spansOf(jsonl(persisted, bash(`sed -n '91,110p' ${SAVED} src/b.ts`, { cwd: ROOT })), LOOP_LINES, { files: FILES });
+  assert.deepEqual(m.get("src/a.ts").spans, [[91, 100]]);
+  assert.deepEqual(m.get("src/b.ts").spans, [[1, 10]]);
+});
+
+test("output redirected away takes no lines in a persisted layout", () => {
+  const persisted = bash("echo x > out; cat src/b.ts > out; cat src/a.ts", { cwd: ROOT, result: persistedTo(SAVED) });
+  const m = spansOf(jsonl(persisted, read(SAVED, { offset: 1, limit: 10 })), LOOP_LINES, { files: FILES });
+  assert.deepEqual([...m].map(([rel, e]) => [rel, e.spans]), [["src/a.ts", [[1, 10]]]]);
+});
+
 test("a failed Bash read of a persisted output file credits nothing", () => {
   const cmd = `for f in src/a.ts src/b.ts; do echo "=== $f"; cat -n $f; done`;
   const failed = bash(`cat ${SAVED}`, { cwd: ROOT, isError: true, result: "cat: no such file" });
@@ -515,6 +992,62 @@ test("Bash glob: * and ? never match a leading dot", () => {
   assert.deepEqual(globbed("cat -n src/?x.ts"), []);
 });
 
+test("Bash glob: a class never matches a leading dot, nor a slash; without another match the word stays literal", () => {
+  const files = [".gitignore", "agitignore", "src/.a.ts", "src/b.ts"];
+  assert.deepEqual(globbed("cat -n [!z]gitignore; true", files), ["agitignore"]);
+  assert.deepEqual(globbed("cat -n src/[!z]a.ts", files), ["src/[!z]a.ts"]);
+  assert.deepEqual(globbed("cat -n [.]gitignore", files), ["[.]gitignore"]);
+  assert.deepEqual(globbed("cat -n src[!z]b.ts", files), ["src[!z]b.ts"]);
+});
+
+test("Bash glob: a slash ends the segment before a class can close, so its [ is literal", () => {
+  const files = ["src/a.ts", "src/b.ts", "src/s.ts"];
+  for (const word of ["src/[^/]*.ts", "src/[!/]*.ts", "src/[a/b].ts"]) {
+    assert.deepEqual(globbed(`for f in ${word}; do cat $f; done; echo`, files).filter((f) => files.includes(f)), [], word);
+  }
+});
+
+test("Bash glob: a ] right after [! or [^ is a member of the class and does not close it", () => {
+  const files = ["src/a.ts", "src/b.ts", "src/].ts", "src/xa].ts"];
+  for (const word of ["src/[!].ts", "src/[^].ts", "src/[!]*.ts"]) {
+    assert.deepEqual(globbed(`cat ${word}; echo`, files).filter((f) => files.includes(f)), [], word);
+  }
+  assert.deepEqual(globbed("cat src/[!]a].ts; true", files), ["src/b.ts"]);
+  assert.deepEqual(globbed("cat src/[^]a].ts; true", files), ["src/b.ts"]);
+  assert.deepEqual(globbed("cat src/[]a].ts; true", files), ["src/].ts", "src/a.ts"]);
+});
+
+test("Bash glob: a quoted or escaped glob character is itself, in a word and in a loop's variable", () => {
+  const files = ["app/[id]/page.ts", "app/d/page.ts"];
+  for (const word of ['"app/[id]/page.ts"', "'app/[id]/page.ts'", "app/\\[id\\]/page.ts", 'app/"[id]"/page.ts', `"${ROOT}/app/[id]/page.ts"`]) {
+    assert.deepEqual(globbed(`cat ${word}`, files), ["app/[id]/page.ts"], word);
+    assert.deepEqual(globbed(`for f in ${word}; do cat "$f"; done`, files), ["app/[id]/page.ts"], word);
+    assert.deepEqual(globbed(`for f in ${word}; do cat "\${f}"; done`, files), ["app/[id]/page.ts"], word);
+  }
+  // Unquoted, the variable's value is a glob again.
+  assert.deepEqual(globbed('for f in "app/[id]/page.ts"; do cat $f; done', files), ["app/d/page.ts"]);
+  assert.deepEqual(globbed('cat "app/*/page.ts" 2>/dev/null; echo', files), []);
+  assert.deepEqual(globbed('cat "app/[id]"/*.ts', files), ["app/[id]/page.ts"]);
+  assert.deepEqual(globbed('cd "app/[id]" && cat page.ts', files), ["app/[id]/page.ts"]);
+  // Nor does a quoted bracket close an open class.
+  assert.deepEqual(globbed("cat src/[b\\[; true", ["src/b"]).filter((f) => f === "src/b"), []);
+  assert.deepEqual(globbed("cat src/[!\\]x].ts; true", ["src/a.ts", "src/x.ts", "src/].ts"]), ["src/a.ts"]);
+});
+
+test("a quoted glob character reaches a search's operands as itself", () => {
+  const events = [];
+  spansOf(jsonl(bash('grep -n "x[0-9]*" "app/[id]/page.ts"', { cwd: ROOT })), {}, { files: ["app/[id]/page.ts"], onEvent: (e) => events.push(e) });
+  assert.deepEqual(events[0].files, [{ rel: "app/[id]/page.ts", kind: "search" }]);
+});
+
+test("Bash: head with a negative count prints all but the last lines", () => {
+  const spans = (cmd) => spansOf(jsonl(bash(cmd, { cwd: ROOT })), { "src/a.ts": 30 }).get("src/a.ts")?.spans ?? [];
+  for (const flag of ["-n -25", "-n-25", "--lines=-25", "--lines -25"]) assert.deepEqual(spans(`head ${flag} src/a.ts`), [[1, 5]], flag);
+  assert.deepEqual(spans("head -n -30 src/a.ts"), []);
+  assert.deepEqual(spans("head -n -0 src/a.ts"), [[1, 30]]);
+  assert.deepEqual(spans("tail -n -5 src/a.ts"), [[26, 30]]);
+});
+
 test("Bash glob: [id].tsx with no i.tsx or d.tsx stays literal and reads the bracketed file; a match wins over the literal", () => {
   assert.deepEqual(globbed("cat -n src/[id].tsx"), ["src/[id].tsx"]);
   assert.deepEqual(globbed("cat -n src/[id].tsx", [...GLOB_FILES, "src/d.tsx"]), ["src/d.tsx"]);
@@ -545,4 +1078,20 @@ test("onEvent hands over numbered gaps as separate fragments before the union me
   const e = spansOf(jsonl(call("Read", { file_path: `${ROOT}/src/a.ts` }, { result: text })), {}, { onEvent: (x) => events.push(x) });
   assert.deepEqual(e.get("src/a.ts").spans, [[1, 9]]);
   assert.deepEqual(events[0].fragments.map((f) => [f.rel, f.lo, f.hi, f.confidence]), [["src/a.ts", 1, 2, "observed"], ["src/a.ts", 9, 9, "observed"]]);
+});
+
+test("onEvent: a comment-led command names and credits its read; a redirected read, piped, unpaired or plain, names nothing", () => {
+  const eventsOf = (j) => {
+    const events = [];
+    spansOf(j, { "src/a.ts": 100 }, { onEvent: (x) => events.push(x) });
+    return events.map((e) => ({ files: e.files, fragments: e.fragments }));
+  };
+  assert.deepEqual(eventsOf(jsonl(bash("# what's in the parser\ncat src/a.ts", { cwd: ROOT }))), [
+    { files: [{ rel: "src/a.ts", kind: "read" }], fragments: [{ rel: "src/a.ts", lo: 1, hi: 100, confidence: "inferred" }] },
+  ]);
+  const nothing = [{ files: [], fragments: [] }];
+  assert.deepEqual(eventsOf(jsonl(bash("cat src/a.ts > /tmp/x", { cwd: ROOT }))), nothing);
+  assert.deepEqual(eventsOf(jsonl(bash("cat src/a.ts | sort > /tmp/x", { cwd: ROOT }))), nothing);
+  assert.deepEqual(eventsOf(bash("cat src/a.ts > /tmp/x", { cwd: ROOT })[0]), nothing);
+  assert.deepEqual(eventsOf(jsonl(bash("cat src/a.ts 2>/dev/null | sort", { cwd: ROOT }))), [{ files: [{ rel: "src/a.ts", kind: "filtered" }], fragments: [] }]);
 });

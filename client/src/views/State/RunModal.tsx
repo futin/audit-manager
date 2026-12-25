@@ -378,7 +378,7 @@ export function RunModal({ rowId, repoName, state, dims, scriptDims, bands, from
                     Deep
                   </button>
                 </div>
-                <span className="xs muted">{deep ? 'changed files, what imports them, and a 15% sample' : 'a sample of the scope · does not read the ledger'}</span>
+                <span className="xs muted">{deep ? 'changed files, what imports them, files not yet read, and a 15% sample' : 'a sample of the scope · does not read the ledger'}</span>
               </Field>
               <Field label="Options" tight>
                 <button type="button" className={`lt tk${serial ? ' on' : ''}`} aria-pressed={serial} title="serial: auditors are dispatched one at a time. Slower, lighter on rate limits" onClick={() => setSerial(!serial)}>

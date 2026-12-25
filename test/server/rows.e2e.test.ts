@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
-import type { Finding, Grade, RepoState, Run } from '../../shared/types';
+import type { Buckets, Finding, Grade, RepoState, Run } from '../../shared/types';
 import { rowId } from '../../server/src/registry/row-id';
 import { loadSkill } from '../../server/src/skill/skill';
 import { baseRun, bootApp, makeHome, makeRepo, measuredRun, runAt, strippedRun, writeRegistry } from '../fixtures';
@@ -301,13 +301,65 @@ describe('rows API', () => {
       expect(state.dims.db).toEqual({ status: 'not-applicable', reason: 'no datastore in scope' });
     });
 
-    it('a measured card carries the newest record\'s dependents and sample counts, null when that record has no buckets for it', async () => {
-      const run = measuredRun('20261203T090000-aaaaaaa', { architecture: 80, tests: 84 }, NOT_HERE);
-      run.dimensions.architecture.buckets = { inScope: 212, changed: 34, dependents: 5, sample: 6, skipped: 0, dispatched: null, read: null, listed: null } as never;
-      const p = makeRepo(root, 'bk', [{ file: '2026-12-03-audit.json', run }]);
-      const { state } = await stateOf(p);
-      expect(state.dims.architecture.buckets).toEqual({ dependents: 5, sample: 6 });
-      expect(state.dims.tests.buckets).toBeNull();
+    describe('a measured card\'s buckets, the counts behind the Deep estimate', () => {
+      const [t1, t2, t3, t4] = ['20261201T090000-aaaaaaa', '20261202T090000-bbbbbbb', '20261203T090000-ccccccc', '20261204T090000-ddddddd'];
+      type Recorded = Record<string, Partial<Buckets> | undefined>;
+      /** A record measuring the dimensions `buckets` names, each with those buckets (undefined: none). */
+      const recorded = (runId: string, tier: Run['tier'], buckets: Recorded): { file: string; run: Run } => {
+        const run = measuredRun(runId, Object.fromEntries(Object.keys(buckets).map((d) => [d, 80])), NOT_HERE, { tier });
+        for (const [d, b] of Object.entries(buckets)) if (b) run.dimensions[d].buckets = { dependents: 0, sample: 0, ...b } as Buckets;
+        return { file: `2026-12-${runId.slice(6, 8)}-audit.json`, run };
+      };
+      let n = 0;
+      const bucketsOf = async (...records: { file: string; run: Run }[]) => {
+        const { state } = await stateOf(makeRepo(root, `bk${(n += 1)}`, records));
+        return Object.fromEntries(Object.entries(state.dims as Record<string, { buckets?: unknown } | null>).map(([d, c]) => [d, c?.buckets]));
+      };
+
+      it('dependents and sample come from the record, null when it has no buckets for the dimension', async () => {
+        const got = await bucketsOf(recorded(t1, 'deep', { architecture: { inScope: 212, dependents: 5, sample: 6, readShare: 1 }, tests: undefined }));
+        expect(got.architecture).toEqual({ dependents: 5, sample: 6, backfill: 0 });
+        expect(got.tests).toBeNull();
+      });
+
+      it.each<[string, string, Partial<Buckets>, number]>([
+        ['the share of the scope without read coverage', 'architecture', { inScope: 168, readShare: 0.565 }, 73],
+        ['a grep dimension: only the files never covered, a listed non-hit being reviewed', 'security', { inScope: 160, neverCovered: 7, readShare: 0.166 }, 7],
+        ['deferred files that still hold an old read entry', 'architecture', { inScope: 200, readShare: 1, deferred: 83 }, 83],
+        ['the larger of the two, not their sum', 'tests', { inScope: 267, readShare: 0.667, deferred: 146 }, 146],
+        ['a record older than the deferred count', 'tests', { inScope: 267, readShare: 0.667 }, 89],
+        ['a grep dimension with more deferred than never covered', 'security', { inScope: 160, neverCovered: 7, readShare: 0.166, deferred: 20 }, 20],
+        ['no ledger', 'architecture', { inScope: 90, readShare: null }, 0]
+      ])('backfill: %s', async (_, dim, buckets, backfill) => {
+        expect((await bucketsOf(recorded(t1, 'deep', { [dim]: buckets })))[dim]).toEqual({ dependents: 0, sample: 0, backfill });
+      });
+
+      it('a dimension the newest record did not measure takes all three from the record that did', async () => {
+        const got = await bucketsOf(
+          recorded(t1, 'deep', { architecture: { inScope: 100, dependents: 4, sample: 9, readShare: 0.7 } }),
+          recorded(t2, 'deep', { docs: { inScope: 10, dependents: 1, sample: 2, readShare: 1 } })
+        );
+        expect(got.architecture).toEqual({ dependents: 4, sample: 9, backfill: 30 });
+        expect(got.docs).toEqual({ dependents: 1, sample: 2, backfill: 0 });
+      });
+
+      it('measured on the quick tier with no deep record before it: the whole scope', async () => {
+        const quick = { inScope: 173, readShare: 0.4 };
+        expect((await bucketsOf(recorded(t1, 'quick', { bugs: quick }))).bugs).toEqual({ dependents: 0, sample: 0, backfill: 173 });
+        // A deep record that kept no ledger for the dimension left no coverage to skip.
+        const got = await bucketsOf(recorded(t1, 'deep', { bugs: { inScope: 170, dependents: 3, sample: 4, readShare: null } }), recorded(t2, 'quick', { bugs: quick }));
+        expect(got.bugs).toEqual({ dependents: 0, sample: 0, backfill: 173 });
+      });
+
+      it('deep, then quick: the newest deep record before it, whose coverage the quick run kept', async () => {
+        const got = await bucketsOf(
+          recorded(t1, 'deep', { bugs: { inScope: 100, dependents: 1, sample: 2, readShare: 0.1 } }),
+          recorded(t2, 'deep', { bugs: { inScope: 100, dependents: 7, sample: 8, readShare: 0.75 } }),
+          recorded(t3, 'deep', { docs: { inScope: 10, dependents: 50, sample: 60, readShare: 0 } }),
+          recorded(t4, 'quick', { bugs: { inScope: 100, readShare: 0.8 } })
+        );
+        expect(got.bugs).toEqual({ dependents: 7, sample: 8, backfill: 25 });
+      });
     });
 
     it('a newest docs-only record: lastMeasured names docs, delta is the state change, the file day wins over the runId digits', async () => {

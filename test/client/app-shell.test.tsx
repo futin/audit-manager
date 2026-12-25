@@ -712,7 +712,7 @@ describe('App shell Run dialog', () => {
       dims: {
         architecture: {
           status: 'measured', grade: 'B', score: 80, runDay: '2026-12-01', depth: 'audit', changedSince: 2, runId: 'r1', tier: 'deep', inScope: 64, readShare: 1,
-          open: { C: 0, I: 0, M: 0 }, buckets: { dependents: 1, sample: 2 }
+          open: { C: 0, I: 0, M: 0 }, buckets: { dependents: 1, sample: 2, backfill: 0 }
         }
       },
       measurements: []
