@@ -3,10 +3,11 @@
 //
 // readSpans pairs every Read / Bash tool_use with its tool_result and turns the successful ones into 1-based inclusive line spans per repo-relative file. A
 // successful Read earns the numbered lines its result shows, clamped to the call's offset/limit and the file's line count (a size refusal, or a result with no
-// numbered line, earns none). Only reads count: a Grep hit, a `grep -r` or a read piped into a filter is search, not review, and covers nothing. A Bash glob
-// expands against the repo's files, a `for v in …; do …; done` body runs once per item, and a Bash output Claude Code persisted to a tool-results file is
-// credited only for the lines of that file the agent later reads. transcriptUsage sums token usage once per API message (`message.id`): Claude Code writes one
-// record per content block, each repeating the message's usage.
+// numbered line, earns none). Only reads count: a Grep hit, a `grep -r` or a read piped into a filter is search, not review, and covers nothing; nor
+// does a read whose stdout is redirected to a file or captured by a `$(…)`. A Bash glob expands against the repo's files, a `for v in …; do …; done` body runs
+// once per item, a `sed -n` over several files numbers its lines across them (from a glob whose matches or their order are in doubt on, it covers nothing), and
+// a Bash output Claude Code persisted to a tool-results file is credited only for the lines of that file the agent later reads. transcriptUsage sums token
+// usage once per API message (`message.id`): Claude Code writes one record per content block, each repeating the message's usage.
 //
 // Two optional hooks on readSpans (onEvent, onIssue) tap the parse per tool call before the union (audit-observability spec §3.2);
 // the Map it returns is unchanged.
@@ -117,7 +118,33 @@ function makeMapper(repoRoot, aliases) {
 
 // --- Bash command parsing -----------------------------------------------------------------------------------------------------------------------------
 
-/** Splits a shell command into segments of word tokens on unquoted `&&`, `;`, `||` and newlines; a segment with an unquoted `|` is marked piped, and `first` counts the words of its first pipe stage. */
+/** A redirection operator, without its file descriptor. */
+const REDIRECT = /&>>?|<<<|<<-?|<>|<&|<|>>|>\||>&|>/y;
+
+/** The word that closes each shell group, by the word that opens it. */
+const GROUP_CLOSER = { for: "done", while: "done", until: "done", select: "done", "{": "}", if: "fi", case: "esac" };
+const CLOSERS = new Set(Object.values(GROUP_CLOSER));
+
+/** Words after which the next word still starts a command. */
+const COMMAND_FOLLOWS = new Set(["while", "until", "do", "if", "then", "elif", "else", "{", "!", "time"]);
+
+/**
+ * What `shellSegments` puts in a word for a quoted or escaped glob character, which is only itself, and for a `$` in double quotes, whose variable's value is
+ * no glob either. `plain` gives the word as the command sees it.
+ */
+const QUOTED = { "*": "\uE000", "?": "\uE001", "[": "\uE002", "]": "\uE003" };
+const QUOTED_DOLLAR = "\uE004";
+const UNQUOTED = { "\uE000": "*", "\uE001": "?", "\uE002": "[", "\uE003": "]", "\uE004": "$" };
+const quoteGlobs = (text) => text.replace(/[*?[\]]/g, (ch) => QUOTED[ch]);
+const plain = (word) => word.replace(/[\uE000-\uE004]/g, (mark) => UNQUOTED[mark]);
+
+/**
+ * Splits a shell command into segments of word tokens on unquoted `&&`, `;`, `||`, `&` and newlines; a segment with an unquoted `|` is marked piped, and
+ * `first` counts the words of its first pipe stage. Comments, backslash-newlines and redirections with their targets are no words. `to` is the descriptor
+ * (1 or 2, both shown in a tool result) its stdout ends on, or null where the agent does not see it: redirected away, by itself or by a group around it, in a
+ * piped group, or captured by a `$(…)`. `scope` lists the parentheses open around its command, outermost first, one object each, and `cd` says that a `cd`
+ * stands anywhere in it where a command starts. Words keep their `QUOTED` marks until `plain`.
+ */
 function shellSegments(command) {
   const segments = [];
   let words = [];
@@ -125,22 +152,109 @@ function shellSegments(command) {
   let piped = false;
   let firstStage = 0;
   let quote = null;
+  let to = 1;
+  let redirect = null; // the redirection whose target is the next word
+  let fds = { 1: 1, 2: 2 }; // the stage's descriptors → the one of the group around it each writes to, null when nobody sees it
+  // Open groups and parentheses, innermost last: what closes each and its first segment. `literal` is a `(` that starts no subshell (`tick`: a backquote),
+  // `pattern` a `case` whose next `)` ends a pattern.
+  const open = [];
+  // The group this segment has closed, whose redirection or pipe is still to come: its first segment, where its last command's stdout went, its descriptors.
+  let closed = null; // { from, own, fds, piped }
+  let atCommand = true; // whether the next word starts a command, the only place a shell reads `done` or `{` as more than text
+  let scope = null; // the parentheses around this segment's `cd`, or around its first word when it has none
+  let cd = false;
+  const parens = () => open.filter((g) => g.closer === ")");
   const endWord = () => {
-    if (word !== null) words.push(word);
+    if (word === null) return;
+    const ended = redirect && !/^[<>]\(/.test(word) ? null : word;
+    if (!redirect) words.push(word);
+    else {
+      // Whatever the operator, it says where its descriptor now points: `1<>out` takes stdout away too, and `1<&2` is `1>&2`. A target other than a
+      // descriptor counts as unseen, a `>(…)` included: what its command prints is unknown.
+      const [, fd] = word.match(/^[<>]&$/.test(redirect.op) ? /^(\d+)$/ : /^\/dev\/(?:fd\/)?(\d+|stdout|stderr)$/) ?? [];
+      const target = fds[{ stdout: 1, stderr: 2 }[fd] ?? fd] ?? null;
+      if (redirect.op.startsWith("&>") || (redirect.op === ">&" && redirect.fd === 1 && !fd)) fds = { 1: target, 2: target };
+      else fds[redirect.fd] = target;
+    }
+    redirect = null;
     word = null;
+    if (ended !== null && (atCommand || (ended === "esac" && open.at(-1)?.pattern))) startCommand(ended.replace(/^.*[(`]/s, "")); // `$(case` starts a case
+  };
+  /** Opens or closes a group when `w`, the word at a command's start, is a reserved one. */
+  const startCommand = (w) => {
+    if (w === "cd" && !cd) {
+      cd = true;
+      scope = parens();
+    } else scope ??= parens();
+    if (open.at(-1)?.pattern && w !== "esac") atCommand = false;
+    else if (CLOSERS.has(w)) {
+      // A closer whose opener we missed (`function f { …; }`) closes everything since the innermost `(`: too much hidden is the safe side.
+      const at = open.findLastIndex((g) => g.closer === w || g.closer === ")");
+      const from = open[at]?.from ?? 0;
+      if (open[at]?.closer === w) open.length = at;
+      closeGroup(from);
+    } else {
+      if (Object.hasOwn(GROUP_CLOSER, w)) open.push({ closer: GROUP_CLOSER[w], from: segments.length, pattern: w === "case" });
+      atCommand = COMMAND_FOLLOWS.has(w) || w === ")"; // `f()` is followed by the function's body
+    }
+  };
+  const endStage = () => {
+    endWord();
+    if (closed && !closed.fds) closed.fds = fds; // redirections right after a group are the group's
+    else if (to !== null) to = fds[1];
+    redirect = null;
+    fds = { 1: 1, 2: 2 };
+  };
+  /** Takes the closed group's segments through the group's own redirections and pipe. One with a pipe of its own is credited nothing anyway. */
+  const endGroup = () => {
+    if (!closed) return;
+    const via = (fd) => (fd === null ? null : closed.fds[fd]);
+    for (const seg of segments.slice(closed.from)) {
+      seg.to = via(seg.to);
+      if (seg.to === 1 && closed.piped && (!seg.piped || to === null)) seg.to = null;
+    }
+    const own = via(closed.own);
+    if (own === null || !closed.piped) to = own;
+    closed = null;
+  };
+  const closeGroup = (from) => {
+    endStage();
+    endGroup();
+    closed = { from, own: to, fds: null, piped: false };
+    to = 1;
+    atCommand = true;
+  };
+  /**
+   * Closes a `$(…)`, a backquote or another literal `(` that held several commands: all but the first, which stands in the outer command's segment, wrote
+   * their stdout into the outer command and not to the agent. What follows is the outer command's again, its redirections included.
+   */
+  const closeCapture = (from) => {
+    closeGroup(from);
+    for (const seg of segments.slice(from + 1)) if (seg.to === 1) seg.to = null;
+    if (closed.own === 1) closed.own = null;
+    atCommand = false;
   };
   const endSegment = () => {
-    endWord();
-    if (words.length) segments.push({ words, piped, first: piped ? firstStage : words.length });
+    endStage();
+    endGroup();
+    if (words.length) segments.push({ words, piped, to, first: piped ? firstStage : words.length, scope: scope ?? parens(), cd });
     words = [];
     piped = false;
+    to = 1;
+    scope = null;
+    cd = false;
+    atCommand = true;
   };
   for (let i = 0; i < command.length; i++) {
     const ch = command[i];
+    if (ch === "\\" && command[i + 1] === "\n" && quote !== "'") {
+      i++;
+      continue;
+    }
     if (quote) {
       if (ch === quote) quote = null;
-      else if (ch === "\\" && quote === '"' && i + 1 < command.length) word += command[++i];
-      else word += ch;
+      else if (ch === "\\" && quote === '"' && i + 1 < command.length) word += quoteGlobs(command[++i]);
+      else word += ch === "$" && quote === '"' ? QUOTED_DOLLAR : quoteGlobs(ch);
       continue;
     }
     if (ch === "'" || ch === '"') {
@@ -149,12 +263,83 @@ function shellSegments(command) {
       continue;
     }
     if (ch === "\\" && i + 1 < command.length) {
-      word = (word ?? "") + command[++i];
+      word = (word ?? "") + quoteGlobs(command[++i]);
       continue;
     }
-    if (ch === "&" && command[i + 1] === "&") {
+    const atStart = word === null || /^\(+$/.test(word);
+    if (ch === "#" && atStart) {
+      while (i + 1 < command.length && command[i + 1] !== "\n") i++;
+      continue;
+    }
+    REDIRECT.lastIndex = i;
+    const op = REDIRECT.exec(command)?.[0];
+    if (op) {
+      if ((op === "<" || op === ">") && command[i + 1] === "(") {
+        // Process substitution: an operand of unknown content, so it counts as stdin's `-`. Its first word is dropped like a redirection's target.
+        endWord();
+        if (!redirect) words.push("-");
+        redirect ??= { op: "<", fd: 0 };
+        word = `${op}(`;
+        open.push({ closer: ")", from: segments.length, literal: true });
+        atCommand = true;
+        i++;
+        continue;
+      }
+      let fd = op.startsWith("<") ? 0 : 1;
+      if (word !== null && !op.startsWith("&") && /^\d+$/.test(word) && command.slice(i - word.length, i) === word) {
+        fd = Number(word);
+        word = null;
+      } else endWord();
+      redirect = { op, fd };
+      i += op.length - 1;
+      continue;
+    }
+    if (ch === "(" && !(atStart && open.at(-1)?.pattern)) { // the optional `(` before a case pattern opens nothing
+      open.push({ closer: ")", from: segments.length, literal: !atStart });
+      if (atStart) continue; // a subshell's `(` is no part of its first word, so `(cd` is a `cd`
+      if (word.endsWith("$")) atCommand = true;
+    } else if (ch === ")") {
+      if (atCommand && CLOSERS.has(word)) endWord(); // `esac)`, `done)`
+      const at = open.findLastIndex((g) => g.pattern || g.closer === ")");
+      const { from = 0, literal = false, pattern = false } = open[at] ?? {};
+      if (at !== -1) open.length = pattern ? at + 1 : at;
+      // A subshell's `)` ends the word before it, a redirection's target included. A `case` pattern keeps its own, so `cat)` is never taken for a command.
+      if (pattern) word = (word ?? "") + ch;
+      else if (!literal) endWord();
+      if (pattern) {
+        open[at].pattern = false;
+        endWord();
+        atCommand = true;
+        continue;
+      }
+      if (!literal) {
+        closeGroup(from);
+        continue;
+      }
+      if (segments.length > from) {
+        closeCapture(from);
+        word = ch;
+        continue;
+      }
+    }
+    if (ch === "`") {
+      const at = open.findLastIndex((g) => g.tick);
+      if (at === -1) {
+        open.push({ closer: ")", from: segments.length, literal: true, tick: true });
+        atCommand = true;
+      } else {
+        const { from } = open[at];
+        open.length = at;
+        if (segments.length > from) {
+          closeCapture(from);
+          word = ch;
+          continue;
+        }
+      }
+    }
+    if (ch === ";" && /[;&]/.test(command[i + 1] ?? "") && open.at(-1)?.closer === "esac") open.at(-1).pattern = true;
+    if (ch === ";" || ch === "\n" || ch === "&") {
       endSegment();
-      i++;
       continue;
     }
     if (ch === "|" && command[i + 1] === "|") {
@@ -162,14 +347,17 @@ function shellSegments(command) {
       i++;
       continue;
     }
-    if (ch === ";" || ch === "\n") {
-      endSegment();
-      continue;
-    }
     if (ch === "|") {
       endWord();
+      if (command[i + 1] === "&") {
+        fds[2] = fds[1]; // `|&` is `2>&1 |`
+        i++;
+      }
+      endStage();
       if (!piped) firstStage = words.length;
       piped = true;
+      if (closed) closed.piped = true;
+      atCommand = true;
       continue;
     }
     if (ch === " " || ch === "\t") {
@@ -182,24 +370,12 @@ function shellSegments(command) {
   return segments;
 }
 
-/** Drops redirections (`2>/dev/null`, `> out`, `2>&1`) from a word list. */
-function withoutRedirects(words) {
-  const out = [];
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i];
-    if (/^\d*>>?$/.test(w) || w === "<") {
-      i++;
-      continue;
-    }
-    if (/^\d*>>?/.test(w) || /^\d*>&/.test(w) || w.startsWith("<")) continue;
-    out.push(w);
-  }
-  return out;
-}
-
-/** `[{ file, spanFor(lineCount) }]` for one non-piped segment, or [] when the segment is not a read command we parse. */
+/**
+ * `[{ file, spanFor(lineCount, before) }]` for one non-piped segment, or [] when the segment is not a read command we parse. An entry with `earlier` (a sed
+ * over several files) numbers its lines across them: `before` is the line count of those earlier operands together.
+ */
 function readsInSegment(words) {
-  const [cmd, ...args] = withoutRedirects(words);
+  const [cmd, ...args] = words;
   const whole = (n) => (n > 0 ? [[1, n]] : []);
   if (cmd === "cat" || cmd === "nl") {
     return args.filter((a) => !a.startsWith("-")).map((file) => ({ file, spanFor: whole }));
@@ -208,6 +384,7 @@ function readsInSegment(words) {
     // A byte read shows an unknown number of lines, possibly a fraction of one, so it credits nothing (an under-credit is the safe side).
     if (args.some((a) => a === "-c" || a === "--bytes" || a.startsWith("--bytes=") || /^-c.+/.test(a))) return [];
     let n = HEAD_TAIL_DEFAULT;
+    let allBut = false; // `head -n -5`: all but the last 5
     let fromStart = null;
     const files = [];
     for (let i = 0; i < args.length; i++) {
@@ -224,14 +401,17 @@ function readsInSegment(words) {
       }
       if (value === undefined || value === null) continue;
       if (cmd === "tail" && value.startsWith("+")) fromStart = Number(value.slice(1));
-      else n = Number(value.replace(/^[-+]/, ""));
+      else {
+        n = Number(value.replace(/^[-+]/, ""));
+        allBut = cmd === "head" && value.startsWith("-");
+      }
     }
     if (!Number.isFinite(n) || (fromStart !== null && !Number.isFinite(fromStart))) return [];
     return files.map((file) => ({
       file,
       spanFor: (lc) => {
         if (lc <= 0) return [];
-        if (cmd === "head") return n > 0 ? [[1, Math.min(n, lc)]] : [];
+        if (cmd === "head") return whole(allBut ? lc - n : Math.min(n, lc));
         if (fromStart !== null) return fromStart <= lc ? [[Math.max(1, fromStart), lc]] : [];
         return n > 0 ? [[Math.max(1, lc - n + 1), lc]] : [];
       },
@@ -239,31 +419,47 @@ function readsInSegment(words) {
   }
   if (cmd === "sed") {
     let quiet = false;
-    let script = null;
+    let separate = false;
+    const scripts = [];
     const files = [];
     for (let i = 0; i < args.length; i++) {
       const a = args[i];
-      if (a === "-n") quiet = true;
-      else if (a === "-e") script = args[++i];
-      else if (a.startsWith("-")) {
-        if (a.includes("n") && !a.startsWith("--")) quiet = true;
-      } else if (script === null) script = a;
-      else files.push(a);
+      if (a === "--separate") separate = true;
+      else if (a === "--expression") scripts.push(args[++i]);
+      else if (a.startsWith("--expression=")) scripts.push(a.slice("--expression=".length));
+      // A script file's ranges are unknown, and an in-place edit prints into the file.
+      else if (/^--(file|in-place)(=|$)/.test(a)) return [];
+      else if (a.startsWith("--")) continue;
+      else if (a.startsWith("-") && a !== "-") {
+        // Short flags cluster (`-ne`), and `-e` takes the rest of the word or the next one.
+        const [, flags, script] = a.match(/^-([^e]*)(?:e(.*))?$/s);
+        if (/[fi]/.test(flags)) return [];
+        if (flags.includes("n")) quiet = true;
+        if (flags.includes("s")) separate = true;
+        if (script !== undefined) scripts.push(script || args[++i]);
+      } else files.push(a);
     }
-    if (!quiet || script === null) return [];
+    if (!scripts.length) scripts.push(files.shift());
+    if (!quiet || scripts.includes(undefined)) return [];
     const ranges = [];
-    for (const part of script.split(";")) {
+    for (const part of scripts.join("\n").split(/[;\n]/)) {
+      if (!part.trim()) continue;
       const m = part.trim().match(/^(\d+)(?:,(\d+|\$))?p$/);
       if (!m) return [];
-      ranges.push([Number(m[1]), m[2] === undefined ? Number(m[1]) : m[2]]);
+      ranges.push([Number(m[1]), m[2] === "$" ? Infinity : Number(m[2] ?? m[1])]);
     }
-    return files.map((file) => ({
+    if (!ranges.length) return [];
+    ranges.sort((x, y) => x[0] - y[0]); // sed prints in line order, whatever order the script names the lines in
+    const reads = files.map((file, k) => ({
       file,
-      spanFor: (lc) =>
+      earlier: separate ? [] : files.slice(0, k),
+      spanFor: (lc, before = 0) =>
         ranges
-          .map(([a, b]) => [a, Math.min(b === "$" ? lc : b, lc)])
-          .filter(([a, b]) => a >= 1 && a <= b),
+          .filter(([a, b]) => a >= 1 && a <= b)
+          .map(([a, b]) => [Math.max(a - before, 1), Math.min(b - before, lc)])
+          .filter(([a, b]) => a <= b),
     }));
+    return reads.filter((r) => r.file !== "-"); // stdin is no file, but its lines count for the files after it
   }
   return [];
 }
@@ -304,7 +500,10 @@ function persistedPath(result) {
   return m ? m[1].trim() : null;
 }
 
-/** Anchored regex for a repo-relative glob: `*` and `?` stay inside one path segment and skip a leading dot, `[…]` is a class (no globstar). */
+/**
+ * Anchored regex for a repo-relative glob: `*`, `?` and a `[…]` class stay inside one path segment and never match its leading dot (no globstar). A character
+ * with a `QUOTED` mark is itself.
+ */
 function globRegex(pattern) {
   let re = "";
   for (let i = 0; i < pattern.length; i++) {
@@ -315,15 +514,16 @@ function globRegex(pattern) {
       re += (segStart ? "(?!\\.)" : "") + "[^/]*";
     } else if (ch === "?") re += (segStart ? "(?!\\.)" : "") + "[^/]";
     else if (ch === "[") {
-      const close = pattern.indexOf("]", i + 2);
-      if (close === -1) re += "\\[";
+      // Bash takes a `]` first in the class (after an optional `!` or `^`) as a member; JS would read `[]` as an empty class. Bash also splits the path before
+      // it looks for classes, so a `/` before the `]` leaves the `[` literal.
+      const close = pattern.indexOf("]", i + (/[!^]/.test(pattern[i + 1] ?? "") ? 3 : 2));
+      if (close === -1 || pattern.slice(i, close).includes("/")) re += "\\[";
       else {
-        // Bash takes a `]` first in the class (after an optional `!`) as a member; JS would read `[]` as an empty class.
-        const body = pattern.slice(i + 1, close).replace(/\\/g, "\\\\").replace(/^!/, "^").replace(/^(\^?)\]/, "$1\\]").replace(/\[/g, "\\[");
-        re += `[${body}]`;
+        const body = plain(pattern.slice(i + 1, close).replace(/^!/, "^")).replace(/[\\[\]]/g, "\\$&");
+        re += `${segStart ? "(?![./])" : "(?!/)"}[${body}]`;
         i = close;
       }
-    } else re += ch.replace(/[.+^${}()|\\\]]/g, "\\$&");
+    } else re += plain(ch).replace(/[.+^${}()|\\*?[\]]/g, "\\$&");
   }
   try {
     return new RegExp(`^${re}$`);
@@ -332,41 +532,104 @@ function globRegex(pattern) {
   }
 }
 
-/** Substitutes `$name` and `${name}` with `value` in one word. */
-function substitute(word, name, value) {
-  return word.split(`\${${name}}`).join(value).replace(new RegExp(`\\$${name}(?![A-Za-z0-9_])`, "g"), () => value);
+/** The repo-relative files (only with `dirs`: files and directories) a glob matches on disk, ignored ones included: what bash expands it to. */
+function diskMatches(root, pattern, dirs = false) {
+  let found = [""];
+  for (const part of pattern.split("/")) {
+    const re = /[*?[]/.test(part) ? globRegex(part) : null;
+    found = found.flatMap((dir) => {
+      if (!re) return [path.posix.join(dir, plain(part))];
+      try {
+        return fs.readdirSync(path.join(root, dir)).filter((name) => re.test(name)).map((name) => path.posix.join(dir, name));
+      } catch {
+        return []; // not a directory, or not readable
+      }
+    });
+  }
+  return found.filter((rel) => {
+    try {
+      return !fs.statSync(path.join(root, rel)).isDirectory() || dirs;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /**
- * What one Bash command printed, in order, as far as reads go: `{ file, cwd, spanFor }` per read and `{ lines: 1 }` per unpiped `echo`. `expand(words,
- * cwd)` expands globs. A `for v in …; do …; done` loop runs its body once per (expanded) item; a loop piped after `done`, or nested, prints nothing we
- * credit. Other commands' output is not counted, so a persisted-output layout can drift by those lines.
+ * True when every shell locale sorts path `a` before path `b`, given that code units do. Locales disagree on case and punctuation (en_US.UTF-8 puts `ab.ts`
+ * before `a.ts` and `audit.md` before `CHANGELOG.md`), so the first difference must be between two ASCII letters or digits that compare the same without case.
+ */
+function sortsBefore(a, b) {
+  if (b.startsWith(a)) return true;
+  let i = 0;
+  while (a[i] === b[i]) i++;
+  return /^[a-z\d]{2}$/i.test(a[i] + (b[i] ?? "")) && a[i].toLowerCase() < b[i].toLowerCase();
+}
+
+/** What `expand` puts where a glob's matches, their order or their number are in doubt. It reads as a glob without a match, so it is never taken for a file. */
+const DOUBT = "*";
+
+/** Globs shells do not agree on: `**` (deep in zsh, and in bash with globstar) and letter ranges (some locales put `B` in `[a-c]`). */
+const SHELL_DEPENDENT = /\*\*|\[[^\]]*[a-z]-[a-z]/i;
+
+/** The commands whose words `expand` works on: those `readsInSegment` parses, `for` and `cd`. */
+const EXPANDED = new Set(["cat", "nl", "head", "tail", "sed", "for", "cd"]);
+
+/** Output of unknown length in a layout: where anything printed after it stands is unknown, so nothing after it is credited. */
+const UNKNOWN_OUTPUT = { lines: Infinity };
+
+/** Substitutes `$name` and `${name}` with `value` in one word; between double quotes the value is no glob. */
+function substitute(word, name, value) {
+  const variable = new RegExp(`([$${QUOTED_DOLLAR}])(?:\\{${name}\\}|${name}(?![A-Za-z0-9_]))`, "g");
+  return word.replace(variable, (_, dollar) => (dollar === "$" ? value : quoteGlobs(value)));
+}
+
+/** The working directory after a `cd` whose effect the parse cannot tell: no repo holds it, so no relative path under it is credited. */
+const NOWHERE = "/dev/null";
+
+/**
+ * What one Bash command printed, in order, as far as reads go: `{ file, cwd, earlier, spanFor }` per read, `{ lines: 1 }` per `echo` and `UNKNOWN_OUTPUT` for a
+ * glob without a sure match, piped and redirected ones left out. `expand(words, cwd)` expands globs. A `for v in …; do …; done` loop runs its body once per
+ * (expanded) item; a loop piped after `done`, or nested, prints nothing we credit. A `cd` holds up to the `)` of its subshell. Other commands' output is not
+ * counted, so a persisted-output layout can drift by those lines.
  */
 function bashOutput(command, startCwd, expand) {
   const out = [];
   let cwd = startCwd;
-  const run = (rawWords, piped) => {
-    const words = withoutRedirects(rawWords);
+  const subshells = []; // the parentheses we are in, outermost first, each with the directory to return to at its `)`
+  const enter = (scope) => {
+    while (subshells.length && subshells.at(-1).paren !== scope[subshells.length - 1]) cwd = subshells.pop().cwd;
+    for (const paren of scope.slice(subshells.length)) subshells.push({ paren, cwd });
+  };
+  const run = ({ words, piped, to, scope, cd }) => {
+    enter(scope);
     if (words[0] === "cd") {
-      if (words[1]) cwd = path.resolve(cwd, words[1]);
+      const dir = expand(words, cwd)[1];
+      if (dir) cwd = dir === DOUBT ? NOWHERE : path.resolve(cwd, dir);
       return;
     }
-    if (piped) return;
+    if (cd) {
+      // Behind an `if`, a `{` or a pipe: whether and for how long it moves the reads after it is not worth working out.
+      cwd = NOWHERE;
+      return;
+    }
+    if (piped || to === null) return;
     if (words[0] === "echo") {
       out.push({ lines: 1 });
       return;
     }
-    // A path still holding `*` or `?` is a glob that matched nothing (bash then errors on it); a literal `[` stays, as in Next.js's `[id].tsx`.
-    for (const r of readsInSegment(expand(rawWords, cwd))) if (!/[*?]/.test(r.file)) out.push({ ...r, cwd });
+    // A path still holding `*` or `?` is a quoted one, or a glob without a match we know of; bash may know one. A literal `[` stays, as in Next.js's `[id].tsx`.
+    for (const r of readsInSegment(expand(words, cwd))) out.push(/[*?]/.test(r.file) ? UNKNOWN_OUTPUT : { ...r, cwd });
   };
   const segs = shellSegments(command);
   for (let i = 0; i < segs.length; i++) {
-    const words = withoutRedirects(segs[i].words);
+    const { words, scope } = segs[i];
     if (!(words[0] === "for" && words[2] === "in" && /^[A-Za-z_]\w*$/.test(words[1] ?? ""))) {
-      run(segs[i].words, segs[i].piped);
+      run(segs[i]);
       continue;
     }
     const [, name] = words;
+    enter(scope);
     const items = expand(["for", ...words.slice(3)], cwd).slice(1);
     const body = [];
     let done = null;
@@ -381,11 +644,21 @@ function bashOutput(command, startCwd, expand) {
         break;
       }
       if (w[0] === "for" || w[0] === "while") nested = true;
-      body.push({ words: w, piped: segs[j].piped });
+      body.push({ ...segs[j], words: w });
     }
     i = j;
-    if (!done || done.piped || nested) continue;
-    for (const item of items) for (const b of body) run(b.words.map((w) => substitute(w, name, item)), b.piped);
+    if (done?.piped) continue;
+    const prints = body.some((b) => b.to !== null);
+    if (!done || nested) {
+      if (prints) out.push(UNKNOWN_OUTPUT);
+      continue;
+    }
+    for (const item of items) {
+      if (prints && /[*?]/.test(item)) out.push(UNKNOWN_OUTPUT); // how often the body runs is unknown
+      if (item === DOUBT) continue;
+      enter(scope); // the item before may have ended inside the body's subshell
+      for (const b of body) run({ ...b, words: b.words.map((w) => substitute(w, name, item)) });
+    }
   }
   return out;
 }
@@ -469,15 +742,37 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
     }
     return fileList;
   };
-  /** Words with every glob (from index 1 on) replaced by its sorted absolute matches; an unmatched or out-of-repo glob stays literal, as in bash. */
+  /**
+   * Words with every glob (from index 1 on) replaced by its sorted absolute matches; an unmatched or out-of-repo glob stays literal, as in bash. The matches
+   * come from the repo's file list, and the order from code units. Where the shell may have seen others, or another order, a `DOUBT` goes in front: the files
+   * may still have been printed, but where in the output is unknown. A literal `[…]` that matches only files git does not list becomes `DOUBT` alone.
+   */
   const expand = (words, cwd) => {
+    if (!EXPANDED.has(words[0])) return words.map(plain);
     const outWords = [words[0]];
     for (const w of words.slice(1)) {
       const rel = /[*?[]/.test(w) ? mapPath(w, cwd) : null;
-      const re = rel ? globRegex(rel) : null;
-      const hits = re ? repoFiles().filter((f) => re.test(f)).sort() : [];
-      if (hits.length) outWords.push(...hits.map((f) => path.join(repoRoot, ...f.split("/"))));
-      else outWords.push(w);
+      // The directory we stand in is no part of the pattern, even when it is called `[id]`.
+      const base = path.isAbsolute(w) ? null : mapPath(cwd, cwd);
+      const glob = rel === null || base === null ? rel : path.posix.join(quoteGlobs(base), w);
+      const re = glob ? globRegex(glob) : null;
+      if (!re) {
+        outWords.push(plain(w));
+        continue;
+      }
+      const hits = repoFiles().filter((f) => re.test(f)).sort();
+      // A list the caller passed is taken as complete; git's leaves out ignored files and keeps deleted ones.
+      const onDisk = files ? hits : diskMatches(repoRoot, glob, words[0] === "cd").sort();
+      if (!hits.length) outWords.push(onDisk.length && !/[*?]/.test(w) ? DOUBT : plain(w));
+      else {
+        const sameList = onDisk.length === hits.length && hits.every((f, i) => f === onDisk[i]);
+        const sameOrder = hits.every((f, i) => i === 0 || sortsBefore(hits[i - 1], f));
+        // `[id].ts` next to a `d.ts` is the match, or the literal file when it is the value of an unquoted `$f`, which zsh does not expand.
+        const named = plain(rel);
+        const literal = repoFiles().includes(named) || (!files && fs.existsSync(path.join(repoRoot, named)));
+        if (!sameList || !sameOrder || literal || SHELL_DEPENDENT.test(w)) outWords.push(DOUBT);
+        outWords.push(...hits.map((f) => path.join(repoRoot, ...f.split("/"))));
+      }
     }
     return outWords;
   };
@@ -504,7 +799,8 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
   };
   const fragment = (ev, rel, lo, hi, confidence) => ev?.fragments.push({ rel, lo, hi, confidence });
 
-  // Persisted outputs: absolute tool-results path → the output's layout, `{ rel, spans }` blocks and `{ lines }` filler in print order.
+  // Persisted outputs: absolute tool-results path → the output's layout, `{ rel, spans }` blocks and `{ lines }` filler in print order. With an
+  // `UNKNOWN_OUTPUT` in it, its length is Infinity.
   const saved = new Map();
   const layoutLength = (layout) => layout.reduce((n, b) => n + (b.lines ?? b.spans.reduce((m, [a, z]) => m + z - a + 1, 0)), 0);
   /** Credits the files behind a persisted output for the output lines in `[from, to]`. */
@@ -514,6 +810,7 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
     for (const b of layout) {
       if (b.lines) {
         pos += b.lines;
+        if (pos === Infinity) break;
         continue;
       }
       for (const [a, z] of b.spans) {
@@ -531,20 +828,35 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
     for (const rel of hit) entry(rel).okReads += 1;
   };
 
+  /**
+   * The spans of a printed read, of a file (or saved output) of `lc` lines. A read numbered across files needs the length of every earlier operand: one we
+   * cannot tell (stdin, outside the repo, an unmatched glob, a path no lines were counted for) gives null: this one is not credited, the safe side.
+   */
+  const spansOfRead = (p, lc) => {
+    let before = 0;
+    for (const file of p.earlier ?? []) {
+      const layout = saved.get(path.resolve(p.cwd, file));
+      const rel = layout || file === "-" || /[*?]/.test(file) ? null : mapPath(file, p.cwd);
+      const n = layout ? layoutLength(layout) : rel === null ? 0 : safeCount(rel);
+      if (n === 0 || n === Infinity) return null;
+      before += n;
+    }
+    return p.spanFor(lc, before);
+  };
+
   /** What the search and filter parts of a Bash command touched: grep-like operands are search, a read piped into a filter is filtered. */
   const shellTouches = (ev, command, cwd) => {
     for (const seg of shellSegments(command)) {
       // Only the first pipe stage names files: later stages' words (`head`, `-5`, a grep pattern) are not operands of it.
-      const stage = seg.words.slice(0, seg.first);
-      const words = withoutRedirects(stage);
+      const words = seg.words.slice(0, seg.first);
       if (SEARCH_COMMANDS.has(words[0])) {
-        for (const operand of searchOperands(words.slice(1))) {
+        for (const operand of searchOperands(words.slice(1).map(plain))) {
           const rel = mapPath(operand, cwd);
           if (rel !== null) touch(ev, rel, "search");
         }
-      } else if (seg.piped) {
-        for (const r of readsInSegment(expand(stage, cwd))) {
-          const rel = mapPath(r.file, cwd);
+      } else if (seg.piped && seg.to !== null) {
+        for (const r of readsInSegment(expand(words, cwd))) {
+          const rel = r.file === DOUBT ? null : mapPath(r.file, cwd);
           if (rel !== null) touch(ev, rel, "filtered");
         }
       }
@@ -615,13 +927,14 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
         const layout = [];
         for (const p of printed) {
           if (p.lines) {
-            layout.push({ lines: p.lines });
+            layout.push(p);
             continue;
           }
           const rel = mapPath(p.file, p.cwd);
-          if (rel === null) continue;
-          layout.push({ rel, spans: p.spanFor(safeCount(rel)) });
-          touch(ev, rel, "saved");
+          const lc = rel === null ? 0 : safeCount(rel);
+          const spans = lc ? spansOfRead(p, lc) : null; // no count: outside the repo, ignored, gone or empty
+          layout.push(spans ? { rel, spans } : UNKNOWN_OUTPUT);
+          if (rel !== null) touch(ev, rel, "saved");
         }
         saved.set(path.resolve(where), layout);
         return;
@@ -632,7 +945,7 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
         if (layout) {
           if (failed) continue;
           const total = layoutLength(layout);
-          for (const [a, z] of p.spanFor(total)) creditSaved(layout, a, z, ev);
+          for (const [a, z] of spansOfRead(p, total) ?? []) creditSaved(layout, a, z, ev);
           continue;
         }
         const rel = mapPath(p.file, p.cwd);
@@ -644,7 +957,7 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
           continue;
         }
         e.okReads += 1;
-        const spans = p.spanFor(safeCount(rel));
+        const spans = spansOfRead(p, safeCount(rel)) ?? [];
         e.spans.push(...spans);
         for (const [lo, hi] of spans) fragment(ev, rel, lo, hi, "inferred");
       }
