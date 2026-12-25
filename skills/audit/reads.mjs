@@ -514,8 +514,8 @@ function globRegex(pattern) {
   }
 }
 
-/** The repo-relative files (directories aside) a glob matches on disk, ignored ones included: what bash expands it to. */
-function diskMatches(root, pattern) {
+/** The repo-relative files (only with `dirs`: files and directories) a glob matches on disk, ignored ones included: what bash expands it to. */
+function diskMatches(root, pattern, dirs = false) {
   let found = [""];
   for (const part of pattern.split("/")) {
     const re = /[*?[]/.test(part) ? globRegex(part) : null;
@@ -530,7 +530,7 @@ function diskMatches(root, pattern) {
   }
   return found.filter((rel) => {
     try {
-      return !fs.statSync(path.join(root, rel)).isDirectory();
+      return !fs.statSync(path.join(root, rel)).isDirectory() || dirs;
     } catch {
       return false;
     }
@@ -548,6 +548,18 @@ function sortsBefore(a, b) {
   return /^[a-z\d]{2}$/i.test(a[i] + (b[i] ?? "")) && a[i].toLowerCase() < b[i].toLowerCase();
 }
 
+/** What `expand` puts where a glob's matches, their order or their number are in doubt. It reads as a glob without a match, so it is never taken for a file. */
+const DOUBT = "*";
+
+/** Globs shells do not agree on: `**` (deep in zsh, and in bash with globstar) and letter ranges (some locales put `B` in `[a-c]`). */
+const SHELL_DEPENDENT = /\*\*|\[[^\]]*[a-z]-[a-z]/i;
+
+/** The commands whose words `expand` works on: those `readsInSegment` parses, `for` and `cd`. */
+const EXPANDED = new Set(["cat", "nl", "head", "tail", "sed", "for", "cd"]);
+
+/** Output of unknown length in a layout: where anything printed after it stands is unknown, so nothing after it is credited. */
+const UNKNOWN_OUTPUT = { lines: Infinity };
+
 /** Substitutes `$name` and `${name}` with `value` in one word. */
 function substitute(word, name, value) {
   return word.split(`\${${name}}`).join(value).replace(new RegExp(`\\$${name}(?![A-Za-z0-9_])`, "g"), () => value);
@@ -557,10 +569,10 @@ function substitute(word, name, value) {
 const NOWHERE = "/dev/null";
 
 /**
- * What one Bash command printed, in order, as far as reads go: `{ file, cwd, earlier, spanFor }` per read and `{ lines: 1 }` per `echo`, piped and redirected
- * ones left out. `expand(words, cwd)` expands globs. A `for v in …; do …; done` loop runs its body once per (expanded) item; a loop piped after `done`, or
- * nested, prints nothing we credit. A `cd` holds up to the `)` of its subshell. Other commands' output is not counted, so a persisted-output layout can drift
- * by those lines.
+ * What one Bash command printed, in order, as far as reads go: `{ file, cwd, earlier, spanFor }` per read, `{ lines: 1 }` per `echo` and `UNKNOWN_OUTPUT` for a
+ * glob without a sure match, piped and redirected ones left out. `expand(words, cwd)` expands globs. A `for v in …; do …; done` loop runs its body once per
+ * (expanded) item; a loop piped after `done`, or nested, prints nothing we credit. A `cd` holds up to the `)` of its subshell. Other commands' output is not
+ * counted, so a persisted-output layout can drift by those lines.
  */
 function bashOutput(command, startCwd, expand) {
   const out = [];
@@ -573,7 +585,8 @@ function bashOutput(command, startCwd, expand) {
   const run = ({ words, piped, to, scope, cd }) => {
     enter(scope);
     if (words[0] === "cd") {
-      if (words[1]) cwd = path.resolve(cwd, words[1]);
+      const dir = expand(words, cwd)[1];
+      if (dir) cwd = dir === DOUBT ? NOWHERE : path.resolve(cwd, dir);
       return;
     }
     if (cd) {
@@ -586,8 +599,8 @@ function bashOutput(command, startCwd, expand) {
       out.push({ lines: 1 });
       return;
     }
-    // A path still holding `*` or `?` is a glob that matched nothing (bash then errors on it); a literal `[` stays, as in Next.js's `[id].tsx`.
-    for (const r of readsInSegment(expand(words, cwd))) if (!/[*?]/.test(r.file)) out.push({ ...r, cwd });
+    // A path still holding `*` or `?` is a glob without a match we know of; bash may know one. A literal `[` stays, as in Next.js's `[id].tsx`.
+    for (const r of readsInSegment(expand(words, cwd))) out.push(/[*?]/.test(r.file) ? UNKNOWN_OUTPUT : { ...r, cwd });
   };
   const segs = shellSegments(command);
   for (let i = 0; i < segs.length; i++) {
@@ -615,8 +628,15 @@ function bashOutput(command, startCwd, expand) {
       body.push({ ...segs[j], words: w });
     }
     i = j;
-    if (!done || done.piped || nested) continue;
+    if (done?.piped) continue;
+    const prints = body.some((b) => b.to !== null);
+    if (!done || nested) {
+      if (prints) out.push(UNKNOWN_OUTPUT);
+      continue;
+    }
     for (const item of items) {
+      if (prints && /[*?]/.test(item)) out.push(UNKNOWN_OUTPUT); // how often the body runs is unknown
+      if (item === DOUBT) continue;
       enter(scope); // the item before may have ended inside the body's subshell
       for (const b of body) run({ ...b, words: b.words.map((w) => substitute(w, name, item)) });
     }
@@ -703,27 +723,36 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
     }
     return fileList;
   };
-  /** Whether bash surely expanded `glob` to exactly `hits`, in that order. A list the caller passed is taken as complete; git's leaves out ignored files. */
-  const surely = (glob, hits) => {
-    if (!hits.every((f, i) => i === 0 || sortsBefore(hits[i - 1], f))) return false;
-    if (files) return true;
-    const onDisk = diskMatches(repoRoot, glob).sort();
-    return onDisk.length === hits.length && onDisk.every((f, i) => f === hits[i]);
-  };
   /**
-   * Words with every glob (from index 1 on) replaced by its sorted absolute matches; an unmatched or out-of-repo glob stays literal, as in bash. A sed may
-   * number its lines across the matches, so there a list we are not sure of gets a `-` in front, an operand of unknown length: neither it nor what follows is
-   * credited.
+   * Words with every glob (from index 1 on) replaced by its sorted absolute matches; an unmatched or out-of-repo glob stays literal, as in bash. The matches
+   * come from the repo's file list, and the order from code units. Where the shell may have seen others, or another order, a `DOUBT` goes in front: the files
+   * may still have been printed, but where in the output is unknown. A literal `[…]` that matches only files git does not list becomes `DOUBT` alone.
    */
   const expand = (words, cwd) => {
+    if (!EXPANDED.has(words[0])) return words;
     const outWords = [words[0]];
     for (const w of words.slice(1)) {
       const rel = /[*?[]/.test(w) ? mapPath(w, cwd) : null;
-      const re = rel ? globRegex(rel) : null;
-      const hits = re ? repoFiles().filter((f) => re.test(f)).sort() : [];
-      if (hits.length && words[0] === "sed" && !surely(rel, hits)) outWords.push("-");
-      if (hits.length) outWords.push(...hits.map((f) => path.join(repoRoot, ...f.split("/"))));
-      else outWords.push(w);
+      // The directory we stand in is no part of the pattern, even when it is called `[id]`.
+      const base = path.isAbsolute(w) ? null : mapPath(cwd, cwd);
+      const glob = rel === null || base === null ? rel : path.posix.join(base.replace(/[*?[]/g, "[$&]"), w);
+      const re = glob ? globRegex(glob) : null;
+      if (!re) {
+        outWords.push(w);
+        continue;
+      }
+      const hits = repoFiles().filter((f) => re.test(f)).sort();
+      // A list the caller passed is taken as complete; git's leaves out ignored files and keeps deleted ones.
+      const onDisk = files ? hits : diskMatches(repoRoot, glob, words[0] === "cd").sort();
+      if (!hits.length) outWords.push(onDisk.length && !/[*?]/.test(w) ? DOUBT : w);
+      else {
+        const sameList = onDisk.length === hits.length && hits.every((f, i) => f === onDisk[i]);
+        const sameOrder = hits.every((f, i) => i === 0 || sortsBefore(hits[i - 1], f));
+        // `[id].ts` next to a `d.ts` is the match, or the literal file when it was quoted, which the words no longer say.
+        const literal = repoFiles().includes(rel) || (!files && fs.existsSync(path.join(repoRoot, rel)));
+        if (!sameList || !sameOrder || literal || SHELL_DEPENDENT.test(w)) outWords.push(DOUBT);
+        outWords.push(...hits.map((f) => path.join(repoRoot, ...f.split("/"))));
+      }
     }
     return outWords;
   };
@@ -750,7 +779,8 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
   };
   const fragment = (ev, rel, lo, hi, confidence) => ev?.fragments.push({ rel, lo, hi, confidence });
 
-  // Persisted outputs: absolute tool-results path → the output's layout, `{ rel, spans }` blocks and `{ lines }` filler in print order.
+  // Persisted outputs: absolute tool-results path → the output's layout, `{ rel, spans }` blocks and `{ lines }` filler in print order. With an
+  // `UNKNOWN_OUTPUT` in it, its length is Infinity.
   const saved = new Map();
   const layoutLength = (layout) => layout.reduce((n, b) => n + (b.lines ?? b.spans.reduce((m, [a, z]) => m + z - a + 1, 0)), 0);
   /** Credits the files behind a persisted output for the output lines in `[from, to]`. */
@@ -760,6 +790,7 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
     for (const b of layout) {
       if (b.lines) {
         pos += b.lines;
+        if (pos === Infinity) break;
         continue;
       }
       for (const [a, z] of b.spans) {
@@ -787,7 +818,7 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
       const layout = saved.get(path.resolve(p.cwd, file));
       const rel = layout || file === "-" || /[*?]/.test(file) ? null : mapPath(file, p.cwd);
       const n = layout ? layoutLength(layout) : rel === null ? 0 : safeCount(rel);
-      if (n === 0) return null;
+      if (n === 0 || n === Infinity) return null;
       before += n;
     }
     return p.spanFor(lc, before);
@@ -805,7 +836,7 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
         }
       } else if (seg.piped && seg.to !== null) {
         for (const r of readsInSegment(expand(words, cwd))) {
-          const rel = mapPath(r.file, cwd);
+          const rel = r.file === DOUBT ? null : mapPath(r.file, cwd);
           if (rel !== null) touch(ev, rel, "filtered");
         }
       }
@@ -874,18 +905,16 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
           return;
         }
         const layout = [];
-        let certain = true; // false from the first read whose printed lines we cannot tell: where the output after it stands is unknown too
         for (const p of printed) {
           if (p.lines) {
-            if (certain) layout.push({ lines: p.lines });
+            layout.push(p);
             continue;
           }
           const rel = mapPath(p.file, p.cwd);
-          if (rel === null) continue;
-          const spans = spansOfRead(p, safeCount(rel));
-          certain &&= spans !== null;
-          if (certain) layout.push({ rel, spans });
-          touch(ev, rel, "saved");
+          const lc = rel === null ? 0 : safeCount(rel);
+          const spans = lc ? spansOfRead(p, lc) : null; // no count: outside the repo, ignored, gone or empty
+          layout.push(spans ? { rel, spans } : UNKNOWN_OUTPUT);
+          if (rel !== null) touch(ev, rel, "saved");
         }
         saved.set(path.resolve(where), layout);
         return;

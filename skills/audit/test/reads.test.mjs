@@ -281,6 +281,98 @@ test("a persisted sed whose printed lines are in doubt ends the layout: nothing 
   assert.deepEqual(creditsIn(persisted, read(SAVED, { offset: 1, limit: 40 })), { "lib/c.ts": [[1, 10]] });
 });
 
+/** What a Read of output lines `[1, limit]` credits after `command`'s output was persisted. */
+const creditsSaved = ({ repo, creditsIn }, command, limit) =>
+  creditsIn(bash(command, { cwd: repo, result: persistedTo(SAVED) }), read(SAVED, { offset: 1, limit }));
+
+test("a persisted read over a glob git's list has no match for ends the layout: nothing after it is credited", () => {
+  const r = globRepo({ "b.ts": 100, "lib/c.ts": 10 }, { "gen/x.ts": 500 });
+  const glob = "gen/*.ts";
+  for (const reader of ["sed -n 1,500p", "sed -ns 1,500p", "cat", "nl", "head -n 500", "tail -n 500"]) {
+    assert.deepEqual(creditsSaved(r, `cat lib/c.ts; ${reader} ${glob}; cat b.ts`, 100), { "lib/c.ts": [[1, 10]] }, reader);
+    assert.deepEqual(creditsSaved(r, `${reader} ${glob} b.ts`, 100), {}, `${reader}, same command`);
+  }
+  for (const loop of ["cat $f", "sed -n 1,500p $f", "echo $f", "cat $f | head -n 500"]) {
+    assert.deepEqual(creditsSaved(r, `for f in ${glob}; do ${loop}; done; cat b.ts`, 100), {}, loop);
+  }
+  assert.deepEqual(creditsSaved(r, `for d in gen; do for f in $d/*.ts; do cat $f; done; done; cat b.ts`, 100), {});
+  // Output nobody sees takes no lines, whatever the glob matches.
+  assert.deepEqual(creditsSaved(r, `cat ${glob} > /dev/null; cat b.ts`, 100), { "b.ts": [[1, 100]] });
+  assert.deepEqual(creditsSaved(r, `for f in ${glob}; do cat $f; done > /dev/null; cat b.ts`, 100), { "b.ts": [[1, 100]] });
+});
+
+test("a persisted read over a glob whose matches or order are in doubt ends the layout", () => {
+  const ignored = globRepo({ "src/a.ts": 30, "src/b.ts": 20, "lib/c.ts": 10 }, { "src/aa.local.ts": 40 });
+  for (const command of ["cat src/*.ts", "sed -ns '1,45p' src/*.ts", "head -n 50 src/*.ts", "for f in src/*.ts; do cat $f; done", "for f in src/*.ts; do echo; done; cat src/b.ts"]) {
+    assert.deepEqual(creditsSaved(ignored, `cat lib/c.ts; ${command}`, 60), { "lib/c.ts": [[1, 10]] }, command);
+  }
+  // The files themselves were printed, so a direct read still credits them.
+  assert.deepEqual(ignored.run("cat src/*.ts"), { "src/a.ts": [[1, 30]], "src/b.ts": [[1, 20]] });
+  const order = globRepo({ "src/audit.md": 30, "src/CHANGELOG.md": 20 });
+  assert.deepEqual(creditsSaved(order, "cat src/*.md", 20), {});
+  const sure = globRepo({ "src/a.ts": 30, "src/b.ts": 20 });
+  assert.deepEqual(creditsSaved(sure, "cat src/*.ts", 40), { "src/a.ts": [[1, 30]], "src/b.ts": [[1, 10]] });
+});
+
+test("a persisted read of a file whose length is unknown (outside the repo, no lines counted) ends the layout", () => {
+  const r = globRepo({ "b.ts": 100 }, { "gen/x.ts": 500 });
+  fs.rmSync(path.join(r.repo, "gen"), { recursive: true });
+  for (const file of ["/etc/hosts", "/etc/[gh]osts", "gen/x-none.ts", "$f"]) assert.deepEqual(creditsSaved(r, `cat ${file}; cat b.ts`, 100), {}, file);
+});
+
+test("a later read of a persisted output whose layout ends in doubt trusts no position counted from its end", () => {
+  const { repo, creditsIn } = globRepo({ "b.ts": 100, "lib/c.ts": 10 }, { "gen/x.ts": 500 });
+  const persisted = bash("cat lib/c.ts gen/*.ts", { cwd: repo, result: persistedTo(SAVED) });
+  const then = (command) => creditsIn(persisted, bash(command, { cwd: repo }));
+  assert.deepEqual(then(`sed -n '11,60p' ${SAVED} b.ts`), {});
+  assert.deepEqual(then(`tail -n 5 ${SAVED}`), {});
+  for (const whole of [`cat ${SAVED}`, `head -n 50 ${SAVED}`, `tail -n +1 ${SAVED}`, `sed -n '1,$p' ${SAVED}`]) assert.deepEqual(then(whole), { "lib/c.ts": [[1, 10]] }, whole);
+});
+
+test("Bash: a [..] word is its literal file only when nothing on disk matches it as a class", () => {
+  const literal = { "src/[id].ts": 100, "b.ts": 100 };
+  const plain = globRepo(literal);
+  assert.deepEqual(plain.run("sed -n 101,150p src/[id].ts b.ts"), { "b.ts": [[1, 50]] });
+  assert.deepEqual(plain.run("cat src/[id].ts"), { "src/[id].ts": [[1, 100]] });
+  assert.deepEqual(creditsSaved(plain, "cat src/[id].ts b.ts", 150), { "src/[id].ts": [[1, 100]], "b.ts": [[1, 50]] });
+  // Bash expands it to d.ts, or keeps the literal when the word was quoted, which the parse does not keep: no position after it is trusted.
+  const ignored = globRepo(literal, { "src/d.ts": 500 });
+  assert.deepEqual(ignored.run("cat src/[id].ts"), {});
+  for (const r of [ignored, globRepo({ ...literal, "src/d.ts": 500 })]) {
+    assert.deepEqual(r.run("sed -n 101,150p src/[id].ts b.ts"), {});
+    assert.deepEqual(creditsSaved(r, "cat src/[id].ts; cat b.ts", 150), {});
+    assert.deepEqual(creditsSaved(r, "for f in src/[id].ts; do cat $f; done; cat b.ts", 150), {});
+  }
+});
+
+test("Bash: a [..] directory is entered literally only when nothing on disk matches it as a class, and is no glob for the words after the cd", () => {
+  const tracked = { "app/[id]/a.ts": 100, "app/[id]/c.ts": 10, "b.ts": 100 };
+  const plain = globRepo(tracked);
+  assert.deepEqual(plain.run("cd app/[id]; sed -n 101,150p a.ts ../../b.ts"), { "b.ts": [[1, 50]] });
+  assert.deepEqual(plain.run("cd app/[id] && cat *.ts"), { "app/[id]/a.ts": [[1, 100]], "app/[id]/c.ts": [[1, 10]] });
+  const both = globRepo(tracked, { "app/d/a.ts": 500 });
+  assert.deepEqual(both.run("cd app/[id]; sed -n 101,150p a.ts ../../b.ts"), {});
+  assert.deepEqual(both.run("cd app/[id]; cat a.ts"), {});
+  // The session already stands in the literal directory: its name is no pattern.
+  const inside = globRepo({ ...tracked, "app/d/a.ts": 5 });
+  const m = inside.creditsIn(bash("cat *.ts", { cwd: `${inside.repo}/app/[id]` }));
+  assert.deepEqual(m, { "app/[id]/a.ts": [[1, 100]], "app/[id]/c.ts": [[1, 10]] });
+});
+
+test("Bash: a sed over a glob shells expand differently (** and letter ranges) credits nothing from the glob on", () => {
+  const { run } = globRepo({ "src/x/a.ts": 10, "src/x/y/b.ts": 10, "src/x/C.ts": 10, "z.ts": 50 });
+  assert.deepEqual(run("sed -n '1,40p' src/**/*.ts z.ts"), {}); // bash with globstar, and zsh, go deeper
+  assert.deepEqual(run("sed -n '1,40p' src/x/[a-d].ts z.ts"), {}); // some locales' a-d holds C
+  assert.deepEqual(run("sed -n '1,40p' src/x/[a].ts z.ts"), { "src/x/a.ts": [[1, 10]], "z.ts": [[1, 30]] });
+});
+
+test("onEvent: a piped read over a glob in doubt names its matches and nothing else", () => {
+  const { repo } = globRepo({ "src/a.ts": 30, "src/b.ts": 20 }, { "src/aa.local.ts": 40 });
+  const events = [];
+  readSpans(jsonl(bash("cat src/*.ts | grep x", { cwd: repo })), { repoRoot: repo, aliases: [], lineCount: () => 1, onEvent: (e) => events.push(e) });
+  assert.deepEqual(events[0].files, [{ rel: "src/a.ts", kind: "filtered" }, { rel: "src/b.ts", kind: "filtered" }]);
+});
+
 test("Bash: a sed operand of unknown length (outside the repo, an unmatched glob, no lines counted) leaves the files after it uncredited", () => {
   const lineMap = { "src/a.ts": 100, "src/b.ts": 20, "src/gone.ts": 0 };
   for (const unknown of ["/etc/hosts", "dist/*.js", "src/gone.ts", "<(echo hi)"]) {
