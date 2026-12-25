@@ -6,6 +6,9 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+// For this suite's own folders when it is run on its own.
+import "./tmp-cleanup.mjs";
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const url = (name) => pathToFileURL(path.join(HERE, name)).href;
 
