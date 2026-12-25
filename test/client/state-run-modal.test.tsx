@@ -14,17 +14,17 @@ type Dims = Data['dims'];
 
 const card = (grade: string, score: number, over: Partial<StateCard> = {}): StateCard => ({
   status: 'measured', grade, score, runDay: '2026-12-01', depth: 'audit', changedSince: 2, runId: '20261201T100000Z', tier: 'deep', inScope: 64, readShare: 1,
-  open: { C: 0, I: 0, M: 0 }, buckets: { dependents: 1, sample: 2 }, ...over
+  open: { C: 0, I: 0, M: 0 }, buckets: { dependents: 1, sample: 2, backfill: 0 }, ...over
 });
 const na = (reason: string) => ({ status: 'not-applicable' as const, reason });
 
 function stateWith(over: Dims = {}): Data {
   const dims: Dims = {
-    architecture: card('B', 80, { changedSince: 34, inScope: 212, buckets: { dependents: 10, sample: 20 } }),
+    architecture: card('B', 80, { changedSince: 34, inScope: 212, buckets: { dependents: 10, sample: 20, backfill: 40 } }),
     'fe-be': card('C', 71),
     db: na('no datastore in scope'),
     runtime: card('A', 97),
-    tests: card('B', 84, { changedSince: 12, inScope: 96, buckets: { dependents: 5, sample: 6 } }),
+    tests: card('B', 84, { changedSince: 12, inScope: 96, buckets: { dependents: 5, sample: 6, backfill: 0 } }),
     docs: card('A', 92),
     bugs: card('B', 83),
     security: card('A', 100),
@@ -420,13 +420,34 @@ describe('RunModal: estimate tiles', () => {
     expect(tileValue('files to read')).toBe('37');
   });
 
-  it('Deep: changedSince + dependents + sample (12 + 5 + 6 = 23), summed over the selected dimensions', async () => {
+  it('Deep: changedSince + dependents + sample + backfill (12 + 5 + 6 + 0 = 23), summed over the selected dimensions', async () => {
     await open({ from: 'tests' });
     expect(tileValue('files to read')).toBe('23');
     expect(tileValue('changed')).toBe('12');
     fireEvent.click(chip('architecture'));
-    expect(tileValue('files to read')).toBe(String(23 + 34 + 10 + 20));
+    expect(tileValue('files to read')).toBe(String(23 + 34 + 10 + 20 + 40));
     expect(tileValue('changed')).toBe(String(12 + 34));
+  });
+
+  it('Deep counts the files not read yet though nothing changed; Quick still shows the scope', async () => {
+    const tests = card('B', 84, { changedSince: 0, inScope: 168, buckets: { dependents: 0, sample: 0, backfill: 80 } });
+    await open({ from: 'tests', state: stateWith({ tests }) });
+    expect(tileValue('files to read')).toBe('80');
+    expect(tileValue('est. tokens')).toBe('~9.6M');
+    expect(dlg().getByText('changed files, what imports them, files not yet read, and a 15% sample')).toBeInTheDocument();
+    fireEvent.click(chip('Quick'));
+    expect(tileValue('files to read')).toBe('168');
+  });
+
+  it('Deep caps each dimension at its own scope, not the total, and not at all when the scope is unknown', async () => {
+    const over = { changedSince: 30, buckets: { dependents: 10, sample: 5, backfill: 60 } };
+    await open({ from: 'tests', state: stateWith({ tests: card('B', 84, { ...over, inScope: 90 }), docs: card('A', 92, { ...over, inScope: null }) }) });
+    expect(tileValue('files to read')).toBe('90');
+    fireEvent.click(chip('architecture'));
+    expect(tileValue('files to read')).toBe(String(90 + 34 + 10 + 20 + 40));
+    fireEvent.click(chip('architecture'));
+    fireEvent.click(chip('docs'));
+    expect(tileValue('files to read')).toBe(String(90 + 105));
   });
 
   it('est. tokens is 120k per file to read: 23 files (Deep) is ~2.8M, 96 files (Quick) is ~11.5M', async () => {
@@ -438,7 +459,7 @@ describe('RunModal: estimate tiles', () => {
   });
 
   it('a script dimension has no files to read, since no agent reads any: 0 alone, nothing added to another pick, on Quick and on Deep', async () => {
-    const dependencies = card('C', 66, { changedSince: 3, inScope: 5, buckets: { dependents: 0, sample: 0 } });
+    const dependencies = card('C', 66, { changedSince: 3, inScope: 5, buckets: { dependents: 0, sample: 0, backfill: 5 } });
     await open({ from: 'dependencies', dims: [...DIMS, 'dependencies'], state: stateWith({ dependencies }) });
     for (const depth of ['Deep', 'Quick']) {
       fireEvent.click(chip(depth));
