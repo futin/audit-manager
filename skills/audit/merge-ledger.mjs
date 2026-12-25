@@ -100,9 +100,9 @@ const hasRef = (repo, ref) => {
  * markers): every report `.json` directly in audits/ of either side and of the merge base, a name both sides hold being one record, except that
  * theirs' clashing records (`clashing`) count as moved to a name of their own. Only a record a side added since the merge base is checked, against
  * every other record. The same run id with a record that is the same run (`sameRun`) is one run under a moved name, not a duplicate: ours stays and
- * theirs' added copy is listed in `drop` (as its rel on theirs). The same run id with any other record is a duplicate (`dup`).
- * Files that are not JSON or carry no run id are not records.
- * @returns {{ dup: string|null, drop: Set<string> }}
+ * theirs' added copy is listed in `drop` (its rel on theirs -> the run it holds there, which says nothing about what the tree holds at that path now).
+ * The same run id with any other record is a duplicate (`dup`). Files that are not JSON or carry no run id are not records.
+ * @returns {{ dup: string|null, drop: Map<string, object> }}
  */
 function judgeRunIds(repo, [oursRef, theirsRef], clashing) {
   let base = null;
@@ -133,11 +133,41 @@ function judgeRunIds(repo, [oursRef, theirsRef], clashing) {
   const dropped = new Set(); // keys
   for (const r of [...entries.values()].filter((x) => added.has(x.key))) {
     const same = [...entries.values()].filter((o) => o.key !== r.key && o.id === r.id && !dropped.has(o.key));
-    if (same.some((o) => !sameRun(r.run, o.run))) return { dup: r.id, drop: new Set() };
+    if (same.some((o) => !sameRun(r.run, o.run))) return { dup: r.id, drop: new Map() };
     if (same.length > 0 && r.side === "theirs") dropped.add(r.key);
   }
-  const drop = new Set([...dropped].map((key) => entries.get(key).rel));
+  const drop = new Map([...dropped].map((key) => [entries.get(key).rel, entries.get(key).run]));
   return { dup: null, drop };
+}
+
+/** The record the index holds at `rel` (`stage` 0: a merged entry, 2: ours of a conflict), or null: absent at that stage, or not JSON. */
+function indexed(repo, stage, rel) {
+  try {
+    return JSON.parse(git(repo, ["show", `:${stage}:./${rel}`], { stdio: ["ignore", "pipe", "ignore"] }));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The paths of `judged` (`judgeRunIds`' `drop`, read from the sides' commits) that may be dropped from the tree as it is now. An earlier run of this CLI, or
+ * a hand resolution, may since have put another run on a copy's name or taken ours' copy away, so a path is dropped only while it still holds that copy (a
+ * clashing path is still unmerged: nothing can have moved onto it) and the run stays under another name: a report in the index, ours of a clashing path or
+ * of one both sides changed (each restored below), or a copy already kept here.
+ */
+function droppable(repo, judged, conflicts, clashing) {
+  const copies = [...judged].filter(([rel, run]) => clashing.has(rel) || sameRun(indexed(repo, 0, rel), run));
+  if (copies.length === 0) return new Set();
+  const names = new Set(git(repo, ["ls-files", "-z", "--", "audits"]).split("\0").filter((rel) => reportOf(rel)?.ext === "json"));
+  for (const [rel] of copies) if (!clashing.has(rel)) names.delete(rel);
+  const oursKept = (rel) => clashing.has(rel) || (conflicts.has(rel) && isBothChanged(conflicts.get(rel)));
+  const staying = [...names].map((rel) => indexed(repo, oursKept(rel) ? 2 : 0, rel));
+  const drop = new Set();
+  for (const [rel, run] of copies) {
+    if (staying.some((held) => sameRun(held, run))) drop.add(rel);
+    else staying.push(run);
+  }
+  return drop;
 }
 
 /** The ledger of the two sides, merged; a message for the caller to print and exit 1 on, or `{ merged }` (null when neither side has one). */
@@ -191,7 +221,7 @@ function main(argv) {
     return 1;
   }
   const clashing = new Set([...conflicts].filter(([, stages]) => isAddAdd(stages)).map(([rel]) => rel));
-  const { dup, drop } = judgeRunIds(repo, sides, clashing);
+  const { dup, drop: judged } = judgeRunIds(repo, sides, clashing);
   if (dup) {
     process.stderr.write(`duplicate run id ${dup} — resolve it by hand\n`);
     return 1;
@@ -205,6 +235,7 @@ function main(argv) {
       return 1;
     }
   }
+  const drop = droppable(repo, judged, conflicts, clashing);
   let rebuilt = null;
   if (commit) {
     try {

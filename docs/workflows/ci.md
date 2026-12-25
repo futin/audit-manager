@@ -25,8 +25,9 @@ gates on numbers measured on the PR, not on the committed stamp.
 PR has to re-stamp. `.tests-sync/snapshot.json` stays as a record that `/tests-sync` (`measure --stamp`) refreshes when wanted; a stale one does not affect
 the gate, and a conflict on it is resolved by re-stamping, never by hand. The plan's suites mirror `package.json`, and CI now runs them: the `skill`
 suite's globs must match `test:skill`, and the `app` suite's env must match `test:app`. JSON takes no comment, so the rule lives here and in the skill;
-change the script and the suite in the same commit. The one difference is `test:skill`'s `--import ./skills/audit/test/tmp-cleanup.mjs`, which deletes the
-temp folders the suites leave: the plan goes without it, because any edit to the plan makes every source read `unmeasured` until the next stamp. Each suite
+change the script and the suite in the same commit. Two flags of `test:skill` are the only differences: `--import ./skills/audit/test/tmp-cleanup.mjs`,
+which deletes the temp folders the suites leave, and `--test-concurrency=4`, which runs at most four test files at once where Node's default is one per core
+minus one. The plan goes without both, because any edit to the plan makes every source read `unmeasured` until the next stamp. Each suite
 (and the plan's `setup`) is bounded by the plan's `timeoutMinutes`, 30 when unset as it is here: a suite that runs past it is killed with its whole
 process tree and fails the check with `timed out after <N> min`.
 

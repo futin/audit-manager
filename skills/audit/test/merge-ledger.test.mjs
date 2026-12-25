@@ -563,7 +563,7 @@ const SHARED_MD = `audits/${SHARED}.md`;
 /** The smallest state `validateState` accepts, so the record still counts as one when the next run looks for the newest. */
 const asOf = (hex) => ({ state: { basis: [ID_A], asOf: hex.repeat(40), overall: { grade: "B", score: 80, heldBy: null }, dims: {} } });
 /** The files of one report pair in audits/: the ID_A record with `over` on top, and `# <who>` as its report. */
-const pair = (who, over = {}, name = SHARED) => ({
+const sharedPair = (who, over = {}, name = SHARED) => ({
   [`${name}.json`]: json({ ...mkRun(ID_A, "docs", `audits/${name}.json`, null), ...over }),
   [`${name}.md`]: `# ${who}\n`,
 });
@@ -590,7 +590,7 @@ function assertRefused(dir, stderr) {
 }
 
 test("CLI: a shared record whose state both sides rebuilt stays one record: ours is kept for both files, and the next run rebuilds its state", () => {
-  const dir = addedRecords(pair("base", asOf("a")), pair("ours", asOf("b")), pair("theirs", asOf("c")));
+  const dir = addedRecords(sharedPair("base", asOf("a")), sharedPair("ours", asOf("b")), sharedPair("theirs", asOf("c")));
   assert.equal(stagesOf(dir, SHARED_JSON), "1 2 3", "fixture: both sides modified the record");
   assert.equal(stagesOf(dir, SHARED_MD), "1 2 3", "fixture: and its report");
   const r = run(dir);
@@ -611,7 +611,7 @@ test("CLI: a shared record whose state both sides rebuilt stays one record: ours
 });
 
 test("CLI: a shared record whose .json alone conflicts keeps ours for it and leaves the merged report as git merged it", () => {
-  const dir = addedRecords(pair("same", asOf("a")), pair("same", asOf("b")), pair("same", asOf("c")));
+  const dir = addedRecords(sharedPair("same", asOf("a")), sharedPair("same", asOf("b")), sharedPair("same", asOf("c")));
   assert.equal(stagesOf(dir, SHARED_MD), "", "fixture: the report is not conflicted");
   const r = run(dir);
   assert.equal(r.status, 0, r.stderr);
@@ -622,26 +622,26 @@ test("CLI: a shared record whose .json alone conflicts keeps ours for it and lea
 
 test("CLI: a shared record both sides changed outside state exits 1, nothing written — the conflicted ledger included", () => {
   const dir = addedRecords(
-    pair("base"),
-    { ...pair("ours", { notCovered: ["ours"] }), "coverage.json": ledgerOf("docs", ID_A) },
-    { ...pair("theirs", { notCovered: ["theirs"] }), "coverage.json": ledgerOf("tests", ID_B) },
+    sharedPair("base"),
+    { ...sharedPair("ours", { notCovered: ["ours"] }), "coverage.json": ledgerOf("docs", ID_A) },
+    { ...sharedPair("theirs", { notCovered: ["theirs"] }), "coverage.json": ledgerOf("tests", ID_B) },
   );
   assert.equal(stagesOf(dir, "audits/coverage.json"), "2 3", "fixture: a ledger the tool would merge");
   assertRefused(dir, byHand(SHARED_JSON));
 });
 
 test("CLI: a shared record with a side that is not JSON exits 1, nothing written", () => {
-  assertRefused(addedRecords(pair("base"), pair("ours", asOf("b")), { ...pair("theirs"), [`${SHARED}.json`]: "{not json\n" }), byHand(SHARED_JSON));
+  assertRefused(addedRecords(sharedPair("base"), sharedPair("ours", asOf("b")), { ...sharedPair("theirs"), [`${SHARED}.json`]: "{not json\n" }), byHand(SHARED_JSON));
 });
 
 test("CLI: a shared record whose .md alone conflicts exits 1 naming the report, no stray -audit-2.md", () => {
-  const dir = addedRecords(pair("base"), pair("ours"), pair("theirs"));
+  const dir = addedRecords(sharedPair("base"), sharedPair("ours"), sharedPair("theirs"));
   assert.equal(stagesOf(dir, SHARED_JSON), "", "fixture: the record is not conflicted");
   assertRefused(dir, byHand(SHARED_MD));
 });
 
 test("CLI: a report both sides changed beside a record both sides added is not a name clash either: exit 1 naming the report", () => {
-  const dir = addedRecords({ [`${SHARED}.md`]: "# base\n" }, pair("ours"), pair("theirs", { runId: ID_B }));
+  const dir = addedRecords({ [`${SHARED}.md`]: "# base\n" }, sharedPair("ours"), sharedPair("theirs", { runId: ID_B }));
   assert.equal(stagesOf(dir, SHARED_JSON), "2 3");
   assert.equal(stagesOf(dir, SHARED_MD), "1 2 3");
   assertRefused(dir, byHand(SHARED_MD));
@@ -653,9 +653,9 @@ test("CLI: a shared record whose report is a committed symlink on both sides exi
     fs.symlinkSync(path.join(dir, `${who}.outside`), path.join(dir, SHARED_MD));
   };
   const dir = addedRecords(
-    pair("base", asOf("a")),
-    { ...pair("ours", asOf("b")), "coverage.json": ledgerOf("docs", ID_A) },
-    { ...pair("theirs", asOf("c")), "coverage.json": ledgerOf("tests", ID_B) },
+    sharedPair("base", asOf("a")),
+    { ...sharedPair("ours", asOf("b")), "coverage.json": ledgerOf("docs", ID_A) },
+    { ...sharedPair("theirs", asOf("c")), "coverage.json": ledgerOf("tests", ID_B) },
     { base: link("base"), main: link("ours"), other: link("theirs") },
   );
   assert.equal(stagesOf(dir, SHARED_JSON), "1 2 3");
@@ -665,12 +665,12 @@ test("CLI: a shared record whose report is a committed symlink on both sides exi
 
 /** Guard: whatever stages a report path is left with, the CLI never leaves one run in two records. */
 for (const { stages, what, sides, status } of [
-  { stages: "2 3", what: "two runs under one name", sides: [{}, pair("ours"), pair("theirs", { runId: ID_B })], status: 0 },
-  { stages: "2 3", what: "one run added on both sides", sides: [{}, pair("ours", asOf("b")), pair("theirs", asOf("c"))], status: 0 },
-  { stages: "1 2 3", what: "the same run", sides: [pair("base", asOf("a")), pair("ours", asOf("b")), pair("theirs", asOf("c"))], status: 0 },
-  { stages: "1 2 3", what: "other content", sides: [pair("base"), pair("ours", { notCovered: ["o"] }), pair("theirs", { notCovered: ["t"] })], status: 1 },
-  { stages: "1 2", what: "theirs deleted it", sides: [pair("base", asOf("a")), pair("ours", asOf("b")), { [`${SHARED}.json`]: null, [`${SHARED}.md`]: null }], status: 0 },
-  { stages: "1 3", what: "ours deleted it", sides: [pair("base", asOf("a")), { [`${SHARED}.json`]: null, [`${SHARED}.md`]: null }, pair("theirs", asOf("c"))], status: 0 },
+  { stages: "2 3", what: "two runs under one name", sides: [{}, sharedPair("ours"), sharedPair("theirs", { runId: ID_B })], status: 0 },
+  { stages: "2 3", what: "one run added on both sides", sides: [{}, sharedPair("ours", asOf("b")), sharedPair("theirs", asOf("c"))], status: 0 },
+  { stages: "1 2 3", what: "the same run", sides: [sharedPair("base", asOf("a")), sharedPair("ours", asOf("b")), sharedPair("theirs", asOf("c"))], status: 0 },
+  { stages: "1 2 3", what: "other content", sides: [sharedPair("base"), sharedPair("ours", { notCovered: ["o"] }), sharedPair("theirs", { notCovered: ["t"] })], status: 1 },
+  { stages: "1 2", what: "theirs deleted it", sides: [sharedPair("base", asOf("a")), sharedPair("ours", asOf("b")), { [`${SHARED}.json`]: null, [`${SHARED}.md`]: null }], status: 0 },
+  { stages: "1 3", what: "ours deleted it", sides: [sharedPair("base", asOf("a")), { [`${SHARED}.json`]: null, [`${SHARED}.md`]: null }, sharedPair("theirs", asOf("c"))], status: 0 },
 ]) {
   test(`CLI, guard: a report with stages ${stages} (${what}) never ends as two records of one run`, () => {
     const dir = addedRecords(...sides);
@@ -691,3 +691,116 @@ for (const { stages, what, sides, status } of [
     }
   });
 }
+
+// ---- a second run judges theirs' copy by the run the path holds now, not by its name (#293) ----
+
+const DROPPED = /dropped theirs' copy/;
+const NAME_1 = "2026-12-09-audit";
+const NAME_2 = "2026-12-09-audit-2";
+const NAME_3 = "2026-12-09-audit-3";
+const RUN_S = { id: ID_A, dim: "docs" };
+const RUN_T = { id: ID_B, dim: "tests" }; // the newest run
+const pair = (name, { id, dim }) => ({ [`${name}.json`]: json(mkRun(id, dim, `audits/${name}.json`, null)), [`${name}.md`]: `# ${id}\n` });
+
+/** Ours holds run S as `audit`; theirs holds run T under that same name and S as `audit-2`. The merge is stopped on the `audit` pair. */
+const sharedUnderTwoNames = () => addedRecords({}, pair(NAME_1, RUN_S), { ...pair(NAME_1, RUN_T), ...pair(NAME_2, RUN_S) });
+
+/** S as `audit` and T as `audit-2`, each with its own report, on the tree and in the index. */
+function assertBothRunsHeld(dir) {
+  const tracked = git(dir, "ls-files", "--", "audits").trim().split("\n");
+  assert.deepEqual(tracked, [NAME_2, NAME_1].flatMap((n) => [`audits/${n}.json`, `audits/${n}.md`]).sort());
+  assert.equal(readJson(dir, `audits/${NAME_1}.json`).runId, ID_A);
+  assert.equal(readJson(dir, `audits/${NAME_2}.json`).runId, ID_B);
+  assert.equal(fs.readFileSync(path.join(dir, "audits", `${NAME_1}.md`), "utf8"), `# ${ID_A}\n`);
+  assert.ok(fs.existsSync(path.join(dir, "audits", `${NAME_2}.md`)));
+}
+
+test("CLI: the run on the merge commit keeps theirs' report that the first run moved onto the name of theirs' dropped copy", () => {
+  const dir = sharedUnderTwoNames();
+  const first = run(dir);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, DROPPED, "fixture: the first run drops theirs' copy of S");
+  assert.match(first.stdout, /audits\/2026-12-09-audit\.json → audits\/2026-12-09-audit-2\.json/, "fixture: and moves T onto its name");
+  git(dir, "commit", "-q", "-m", "merge");
+  const second = run(dir);
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(second.stderr, "");
+  assertBothRunsHeld(dir);
+  assert.doesNotMatch(second.stdout, DROPPED);
+  assert.match(second.stdout, /^rebuilt state of audits\/2026-12-09-audit-2\.json$/m);
+  assert.deepEqual(readJson(dir, `audits/${NAME_2}.json`).state.basis, [ID_A, ID_B], "the rebuilt state is T's");
+});
+
+test("CLI: a second run on the still-stopped merge keeps theirs' report that the first run moved onto the name of theirs' dropped copy", () => {
+  const dir = sharedUnderTwoNames();
+  assert.equal(run(dir).status, 0);
+  const second = run(dir);
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(second.stderr, "");
+  assertBothRunsHeld(dir);
+  assert.equal(fs.readFileSync(path.join(dir, "audits", `${NAME_2}.md`), "utf8"), `# ${ID_B}\n`);
+  assert.doesNotMatch(second.stdout, DROPPED);
+});
+
+test("CLI: a merge committed without the first run drops theirs' copy that is still there, and only that one", () => {
+  // Theirs holds S under two names. The merge is resolved by hand: ours stays, T goes onto one copy's name, the other copy is left.
+  const dir = addedRecords({}, pair(NAME_1, RUN_S), { ...pair(NAME_1, RUN_T), ...pair(NAME_2, RUN_S), ...pair(NAME_3, RUN_S) });
+  writeAudits(dir, { ...pair(NAME_1, RUN_S), ...pair(NAME_2, RUN_T) });
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "merge");
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.stdout.split("\n").filter((line) => DROPPED.test(line)), [`dropped theirs' copy of a run already held: audits/${NAME_3}.json`]);
+  assertBothRunsHeld(dir);
+});
+
+/** Resolves theirs' version of the `name` pair by hand and stages it. */
+function takeTheirs(dir, name) {
+  const files = [`audits/${name}.json`, `audits/${name}.md`];
+  git(dir, "checkout", "--theirs", "--", ...files);
+  git(dir, "add", "--", ...files);
+}
+
+for (const committed of [false, true]) {
+  test(`CLI: a clash resolved by hand to theirs leaves theirs' copy as the only one of the shared run, so it is kept (${committed ? "merge commit" : "stopped merge"})`, () => {
+    const dir = sharedUnderTwoNames();
+    takeTheirs(dir, NAME_1);
+    if (committed) git(dir, "commit", "-q", "-m", "merge");
+    const r = run(dir);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout, DROPPED);
+    assert.equal(readJson(dir, `audits/${NAME_1}.json`).runId, ID_B);
+    assert.equal(readJson(dir, `audits/${NAME_2}.json`).runId, ID_A);
+    assert.equal(fs.readFileSync(path.join(dir, "audits", `${NAME_2}.md`), "utf8"), `# ${ID_A}\n`);
+    if (committed) assert.deepEqual(readJson(dir, `audits/${NAME_1}.json`).state.basis, [ID_A, ID_B], "the rebuilt state still counts the shared run");
+  });
+}
+
+test("CLI: theirs' clashing copy moves to a free name, not dropped, when ours' copy was resolved away by hand", () => {
+  const other = { id: "20261209T095500-ccccccc", dim: "bugs" };
+  const dir = addedRecords({}, { ...pair(NAME_1, RUN_T), ...pair(NAME_3, RUN_S) }, { ...pair(NAME_1, RUN_S), ...pair(NAME_3, other) });
+  takeTheirs(dir, NAME_3);
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, DROPPED);
+  assert.deepEqual([NAME_1, NAME_2, NAME_3].map((n) => readJson(dir, `audits/${n}.json`).runId), [ID_B, ID_A, other.id]);
+});
+
+test("CLI: of two copies of a shared run that ours no longer holds, one is kept", () => {
+  const dir = addedRecords({}, pair(NAME_1, RUN_S), { ...pair(NAME_1, RUN_T), ...pair(NAME_2, RUN_S), ...pair(NAME_3, RUN_S) });
+  takeTheirs(dir, NAME_1);
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readJson(dir, `audits/${NAME_2}.json`).runId, ID_A);
+  assert.equal(git(dir, "ls-files", "--", `audits/${NAME_3}.json`, `audits/${NAME_3}.md`).trim(), "");
+});
+
+test("CLI: a shared record both sides rebuilt, with a second copy of its run added by theirs: ours stays, the copy is dropped", () => {
+  const copy = `${SHARED}-2`;
+  const dir = addedRecords(sharedPair("base", asOf("a")), sharedPair("ours", asOf("b")), { ...sharedPair("theirs", asOf("c")), ...sharedPair("copy", asOf("c"), copy) });
+  assert.equal(stagesOf(dir, SHARED_JSON), "1 2 3", "fixture");
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(fs.readdirSync(path.join(dir, "audits")).sort(), [`${SHARED}.json`, `${SHARED}.md`]);
+  assert.equal(readJson(dir, SHARED_JSON).state.asOf, "b".repeat(40));
+});
