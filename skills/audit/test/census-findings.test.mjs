@@ -760,3 +760,15 @@ test("CLI: both steps read <state>/dependencies.json when it is there", () => {
   assert.equal(cli("file", "--state", dir).status, 0);
   assert.deepEqual(readJson(path.join(dir, "census-findings.json")), { findings: [], notCovered: [] });
 });
+
+test("file: paths the evidence cannot hold give one bullet, whatever dimensions run: the count and the first ten", () => {
+  const bullet = (unrecordable, dims) => fileFindings({ census: { scope: {}, unrecordable }, scopePath: ".", dims }).notCovered;
+  const two = ["2 files not audited: their paths cannot be stored in the run's evidence: `a\\b.md`, `~notes.md`"];
+  for (const dims of [undefined, { bugs: {} }, { docs: {}, tests: {}, dependencies: {} }]) assert.deepEqual(bullet(["a\\b.md", "~notes.md"], dims), two);
+  assert.deepEqual(bullet(["~n.md"]), ["1 file not audited: its path cannot be stored in the run's evidence: `~n.md`"]);
+  const many = Array.from({ length: 12 }, (_, i) => `~${String(i).padStart(2, "0")}.md`);
+  assert.deepEqual(bullet(many), [
+    `12 files not audited: their paths cannot be stored in the run's evidence: ${many.slice(0, 10).map((p) => `\`${p}\``).join(", ")} (+2 more)`,
+  ]);
+  assert.deepEqual(bullet(undefined), []);
+});

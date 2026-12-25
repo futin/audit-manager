@@ -184,7 +184,9 @@ default Bash timeout.
 on a real repo: it goes to `$STATE` (step 0), never inside the audited repo. Pull fields from
 that file; never paste the whole census into a dispatch or into chat.
 
-Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the eight sections below, and `errors` only when something failed.
+Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the eight sections below, `errors` only when something failed, and `unrecordable`
+only when files were left out: the sorted paths the run's evidence cannot hold (such as a root name starting with `~`, or any path with a backslash).
+They are in no other list, the private inventory included.
 
 | Section | Fields |
 |---|---|
@@ -397,7 +399,7 @@ already exists — never delete it to "refresh" a resumed run.
 Dispatch every applicable dimension in a **single message** carrying one Agent call
 each. They are independent; running them in sequence wastes the whole design — except under `serial`, below.
 
-**Script findings first.** When `docs`, `tests` **or** `dependencies` is among the dimensions that run, before the fan-out:
+**Script findings first.** When `docs`, `tests` **or** `dependencies` is among the dimensions that run, or the census has `unrecordable`, before the fan-out:
 
     node "$CLAUDE_SKILL_DIR/census-findings.mjs" file --state "$STATE"
 
@@ -410,6 +412,7 @@ is not `covered` — `below`, `stale` or `unmeasured` — plus the tests coverag
 (`key` `deps-behind`) for the direct dependencies that are merely behind, and its *Not covered* bullets. Those findings are the script's: never append them
 to `findings-raw.md`, never hand them to an auditor or a skeptic, never re-word them. Step 4's
 merge command adds them to `findings.json`. Without a docs-sync or tests-sync plan the file holds no finding and nothing changes.
+Whatever runs, a census with `unrecordable` adds one *Not covered* bullet naming those files.
 
 **Batch in waves of at most 20.** The harness enforces a hard concurrent-subagent cap — 20
 unless `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` says otherwise — and every call past it is
@@ -1061,6 +1064,7 @@ The rendered report holds these sections in exactly this order, all nine `##` se
       - any section that failed (`errors.<section>`), and each dimension that ran without a ledger because of it
       - docs-sync: the docs-scope line and the layout notes `census-findings.mjs file` wrote, or why the plan was unusable
       - tests-sync: the coverage bullet `census-findings.mjs file` wrote, or why the plan or coverage file was unusable
+      - files left out by path (`unrecordable`): the bullet `census-findings.mjs file` wrote
       - dependencies: the bullets `census-findings.mjs file` wrote, or `dependencies not checked: <cause>`
       - deep tier by directory: whatever the auditors' own Glob enumeration left out
 
