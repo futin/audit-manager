@@ -20,6 +20,7 @@ import { transcriptUsage } from "./reads.mjs";
 import { dimUniverse } from "./record.mjs";
 import { parseReportName } from "./report-name.mjs";
 import { NOT_REQUESTED, SCHEMA, isNotRequested, validateRun } from "./run-schema.mjs";
+import { pathSpan } from "./source-paths.mjs";
 import { applyRun, regradeRun, stateOf, validateState } from "./state.mjs";
 
 const STAT_KEYS = ["dispatched", "read", "listed", "changedNotRead", "neverCovered", "oldestCoverage", "readShare"];
@@ -71,14 +72,6 @@ function runFinding(f, { versions, firstSeenOf, date }) {
     firstSeen: f.firstSeen ?? firstSeenOf.get(f.id) ?? date, cited, ...(f.fix !== undefined ? { fix: f.fix } : {}),
     ...(f.key !== undefined ? { key: f.key } : {}),
   };
-}
-
-// Keep each path in a single Markdown code span, even when it contains backticks or line breaks.
-function pathSpan(rel) {
-  const text = rel.replaceAll("\n", "\\n").replaceAll("\r", "\\r");
-  const fence = "`".repeat(1 + Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length)));
-  const pad = /^[` ]|[` ]$/.test(text) ? " " : "";
-  return fence + pad + text + pad + fence;
 }
 
 /** The run.json object from the $STATE pieces (see the CLI header). */

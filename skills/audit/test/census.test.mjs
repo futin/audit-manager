@@ -2144,3 +2144,40 @@ test("SCRIPT_DIMENSIONS are dimensions no auditor covers: in DIMENSIONS, without
   for (const dim of DIMENSIONS) assert.equal(isScriptDim(dim), !md.includes(`\n## ${dim}\n`), dim);
   assert.equal(isScriptDim("nope"), false);
 });
+
+// ---- paths the evidence cannot hold: left out of every list, named once in `unrecordable` ----------------------------------------------------------
+
+/** One name per clause of the path rule in evidence-schema.mjs, and `src/~x.md`, `docs/a..b`, which it allows. */
+const REFUSED = ["\\x", "a\\b.md", "c:/x", "file:x", "~$budget.xlsx", "~notes.md", "~old/a.md"];
+const ALLOWED = ["docs/a..b", "ok.md", "src/~x.md"];
+
+const pathRepo = (files, git = true) => writeRepo(Object.fromEntries(files.map((rel) => [rel, "1\n"])), { git });
+
+for (const kind of ["git repo", "plain folder"]) {
+  test(`unrecordable: a ${kind} lists only ok.md in the inventory and in every scope, and names the dropped paths`, () => {
+    const { census, found } = inventoryOf(pathRepo(["~notes.md", "~$budget.xlsx", "a\\b.md", "ok.md"], kind === "git repo"));
+    assert.deepEqual(found, { paths: ["ok.md"], status: "complete" });
+    assert.equal(census.inventory.fileCount, 1);
+    for (const [dim, { files, hits = [] }] of Object.entries(census.scope)) {
+      for (const rel of [...files, ...hits]) assert.equal(rel, "ok.md", `${dim} lists ${rel}`);
+    }
+    assert.deepEqual(census.unrecordable, ["a\\b.md", "~$budget.xlsx", "~notes.md"]);
+  });
+}
+
+test("unrecordable: every refused form is dropped and every allowed look-alike stays", () => {
+  const { census, found } = inventoryOf(pathRepo([...REFUSED, ...ALLOWED]));
+  assert.deepEqual(found.paths, ALLOWED);
+  assert.deepEqual(census.unrecordable, REFUSED);
+});
+
+test("unrecordable: a manifest entry point is read from disk, past the listing, and is held to the same rule", () => {
+  const manifest = JSON.stringify({ main: "~main.js", bin: { ok: "ok.js" } });
+  const census = runCensus(writeRepo({ "package.json": manifest, "~main.js": "1\n", "ok.js": "1\n" }));
+  assert.deepEqual(census.meta.entryPoints, ["ok.js"]);
+  assert.deepEqual(census.scope.runtime.files, ["ok.js"]);
+});
+
+test("unrecordable: a repo with no such name gives a census without the key", () => {
+  for (const git of [true, false]) assert.equal("unrecordable" in runCensus(pathRepo(ALLOWED, git)), false);
+});

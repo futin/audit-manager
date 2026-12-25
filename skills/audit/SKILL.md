@@ -184,7 +184,9 @@ default Bash timeout.
 on a real repo: it goes to `$STATE` (step 0), never inside the audited repo. Pull fields from
 that file; never paste the whole census into a dispatch or into chat.
 
-Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the eight sections below, and `errors` only when something failed.
+Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the eight sections below, `errors` only when something failed, and `unrecordable`
+only when files were left out: the sorted paths the run's evidence cannot hold (such as a root name starting with `~`, or any path with a backslash).
+They are in no other list, the private inventory included.
 
 | Section | Fields |
 |---|---|
@@ -316,7 +318,8 @@ never per dimension. The re-run is the same Bash call as step 1, with the same e
 one was given); its `--inventory-out "$STATE/inventory.json"` replaces step 1's. On "all", keep step 1's census of the root.
 
 **Too little to audit** — `inventory.fileCount` under 10, or `inventory.locByLang` summing
-under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless asked.
+under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless asked. When the census has `unrecordable`, also say how many files it left
+out because the run's evidence cannot hold their paths, and name the first ten: neither number counts them.
 
 **The dependency check.** Only when `dependencies` was picked, after `manifest.json` is written and before `scope.mjs`:
 
@@ -397,7 +400,7 @@ already exists — never delete it to "refresh" a resumed run.
 Dispatch every applicable dimension in a **single message** carrying one Agent call
 each. They are independent; running them in sequence wastes the whole design — except under `serial`, below.
 
-**Script findings first.** When `docs`, `tests` **or** `dependencies` is among the dimensions that run, before the fan-out:
+**Script findings first.** When `docs`, `tests` **or** `dependencies` is among the dimensions that run, or the census has `unrecordable`, before the fan-out:
 
     node "$CLAUDE_SKILL_DIR/census-findings.mjs" file --state "$STATE"
 
@@ -410,6 +413,7 @@ is not `covered` — `below`, `stale` or `unmeasured` — plus the tests coverag
 (`key` `deps-behind`) for the direct dependencies that are merely behind, and its *Not covered* bullets. Those findings are the script's: never append them
 to `findings-raw.md`, never hand them to an auditor or a skeptic, never re-word them. Step 4's
 merge command adds them to `findings.json`. Without a docs-sync or tests-sync plan the file holds no finding and nothing changes.
+Whatever runs, a census with `unrecordable` adds one *Not covered* bullet naming those files.
 
 **Batch in waves of at most 20.** The harness enforces a hard concurrent-subagent cap — 20
 unless `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` says otherwise — and every call past it is
@@ -832,7 +836,8 @@ them you wrote, adds the filed entries (`census-verified`, status `new`, or `sti
 each such prior's outcome at its rank, and rewrites `findings.json` only when that changes it — with nothing of its own to add, it leaves the file
 untouched. So never write, dedupe or re-word a keyed finding or a `census` / `left-scope` prior yourself. A keyed prior comes back
 `carried-not-run` when `docs` did not run; `carried-unchanged` with `not re-checked — docs-sync unavailable` when the census could not re-check it (the
-plan is unusable, or the docs section failed); `resolved` when its doc is verified current, missing, or no longer planned, or with
+plan is unusable, or the docs section failed); `resolved` when its doc is verified current, missing, left out of the audit by its path
+(`docs-sync: path left out of the audit`, for a doc in `unrecordable`), or no longer planned, or with
 `docs-sync plan removed` once the plan file is gone. A `docs-budget:` prior settles the same way, except `resolved` with `docs-sync: within budget` when its
 doc is back under its cap (`docs-sync: doc missing` and `docs-sync: no longer planned` as above). A `left-scope` prior comes back `resolved` with `left docs
 scope (docs-sync plan)`.
@@ -1061,6 +1066,7 @@ The rendered report holds these sections in exactly this order, all nine `##` se
       - any section that failed (`errors.<section>`), and each dimension that ran without a ledger because of it
       - docs-sync: the docs-scope line and the layout notes `census-findings.mjs file` wrote, or why the plan was unusable
       - tests-sync: the coverage bullet `census-findings.mjs file` wrote, or why the plan or coverage file was unusable
+      - files left out by path (`unrecordable`): the bullet `census-findings.mjs file` wrote
       - dependencies: the bullets `census-findings.mjs file` wrote, or `dependencies not checked: <cause>`
       - deep tier by directory: whatever the auditors' own Glob enumeration left out
 

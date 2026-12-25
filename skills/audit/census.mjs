@@ -25,6 +25,7 @@ import path from "node:path";
 import { isMain, parseCli } from "./cli.mjs";
 import { gitSafe } from "./git.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
+import { isRecordablePath } from "./evidence-schema.mjs";
 import { findTool } from "./find-tool.mjs";
 import { countLines } from "./lines.mjs";
 // Static, unlike the docs-sync checker loaded below: a missing docs-sync folder breaks the audit loudly, where a missing checker costs only the docs plan.
@@ -1094,10 +1095,11 @@ function scanEntryPointFiles(ctx, roots) {
 }
 
 /** Manifest main/module/bin values that exist on disk, unioned with
- * conventionally-named entry files under the FE/BE roots, deduped. */
+ * conventionally-named entry files under the FE/BE roots, deduped. A manifest
+ * value never went through the listing, so the path rule applies here too. */
 function buildEntryPoints(ctx) {
   const fromManifests = manifestEntryPointCandidates(ctx).filter((rel) =>
-    fs.existsSync(path.join(ctx.repoPath, ...rel.split("/"))),
+    isRecordablePath(rel) && fs.existsSync(path.join(ctx.repoPath, ...rel.split("/"))),
   );
 
   const { feDirs, beDirs } = detectFeBeDirs(ctx);
@@ -1693,7 +1695,8 @@ function buildLoc(ctx) {
  *   a function → called instead of `snapshot` with `(gitRoot, { git })`, git being the hardened runner over gitSafe (a one-argument fake still works).
  *   testsSync: the same seam for the tests-sync checker: omitted → the loaded `{ snapshot, freshSnapshot }`; null → as if the load had failed; an object
  *   → its two functions are called instead. testsCoverage: a `tests-sync measure --json` file the tests section reads instead of the committed stamp.
- *   onInventory: called once with `{ paths, status }`, the sorted paths of the walk and "complete" | "partial" | "unavailable"; it changes nothing in the census.
+ *   onInventory: called once with `{ paths, status }`, the sorted paths of the walk without the `unrecordable` ones, and "complete" | "partial" |
+ *   "unavailable"; it changes nothing in the census.
  * @returns {object} census
  */
 export function runCensus(repoPath, { trusted = false, docsSync, testsSync, testsCoverage, onInventory } = {}) {
@@ -1716,6 +1719,10 @@ export function runCensus(repoPath, { trusted = false, docsSync, testsSync, test
     errors.walk = err && err.message ? err.message : String(err);
   }
 
+  // One path the evidence schema refuses would cost a deep run its whole package, so such files leave the census here, before anything lists them.
+  const unrecordable = files.filter((rel) => !isRecordablePath(rel)).sort();
+  if (unrecordable.length > 0) files = files.filter(isRecordablePath);
+
   // The private inventory: the same sorted paths the census works from, with how completely the walk saw them. Never part of the census itself.
   if (onInventory) onInventory({ paths: [...files].sort(), status: walkOutcome.status });
 
@@ -1733,6 +1740,7 @@ export function runCensus(repoPath, { trusted = false, docsSync, testsSync, test
     repo: absRepoPath,
     generatedAt: new Date().toISOString(),
     git,
+    ...(unrecordable.length > 0 ? { unrecordable } : {}),
   };
 
   for (const [name, run] of Object.entries(SECTIONS)) {

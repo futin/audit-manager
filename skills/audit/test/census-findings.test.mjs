@@ -347,6 +347,15 @@ test("merge 7: a keyed prior whose doc left the plan resolves as no longer plann
   assert.deepEqual([f.status, f.verification], ["resolved", "docs-sync: no longer planned"]);
 });
 
+test("merge 7b: a keyed prior whose planned doc the census left out by its path resolves as left out, never as no longer planned", () => {
+  const census = { ...planned(["docs/overview.md"]), unrecordable: ["~notes.md"] };
+  for (const p of [prior("F-1", "~notes.md"), prior("F-1", "~notes.md", { key: "docs-budget:~notes.md" })]) {
+    const f = priorOut(merge({ priors: [p], census }), "F-1");
+    assert.deepEqual([f.status, f.verification], ["resolved", "docs-sync: path left out of the audit"], p.key);
+  }
+  assert.equal(priorOut(merge({ priors: [prior("F-1", "docs/a.md")], census }), "F-1").verification, "docs-sync: no longer planned");
+});
+
 for (const [scopePath, line] of [[".", "docs/a.md"], ["apps/web", "apps/web/docs/a.md"]]) {
   test(`merge 8: a keyed prior whose planned doc is missing on disk resolves as doc missing (scopePath ${scopePath})`, () => {
     const census = planned(["docs/overview.md"], { violations: [`planned-missing: ${line} is planned but missing on disk`] });
@@ -759,4 +768,16 @@ test("CLI: both steps read <state>/dependencies.json when it is there", () => {
   fs.rmSync(path.join(dir, "dependencies.json"));
   assert.equal(cli("file", "--state", dir).status, 0);
   assert.deepEqual(readJson(path.join(dir, "census-findings.json")), { findings: [], notCovered: [] });
+});
+
+test("file: paths the evidence cannot hold give one bullet, whatever dimensions run: the count and the first ten", () => {
+  const bullet = (unrecordable, dims) => fileFindings({ census: { scope: {}, unrecordable }, scopePath: ".", dims }).notCovered;
+  const two = ["2 files not audited: their paths cannot be stored in the run's evidence: `a\\b.md`, `~notes.md`"];
+  for (const dims of [undefined, { bugs: {} }, { docs: {}, tests: {}, dependencies: {} }]) assert.deepEqual(bullet(["a\\b.md", "~notes.md"], dims), two);
+  assert.deepEqual(bullet(["~n.md"]), ["1 file not audited: its path cannot be stored in the run's evidence: `~n.md`"]);
+  const many = Array.from({ length: 12 }, (_, i) => `~${String(i).padStart(2, "0")}.md`);
+  assert.deepEqual(bullet(many), [
+    `12 files not audited: their paths cannot be stored in the run's evidence: ${many.slice(0, 10).map((p) => `\`${p}\``).join(", ")} (+2 more)`,
+  ]);
+  assert.deepEqual(bullet(undefined), []);
 });

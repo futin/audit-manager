@@ -74,7 +74,12 @@ export function looksAbsolute(s) {
   return /^[/\\~]/.test(s) || /^[A-Za-z]:([\\/]|$)/.test(s) || /^file:/i.test(s);
 }
 
-function isRelativePosix(p) {
+/**
+ * True for a path the evidence can hold: the `relpath` columns' rule, its SQL CHECK below included. The census leaves every other path out, so a repo's
+ * own file names never cost a run its evidence. Widening it takes a migration.
+ * @param {string} p
+ */
+export function isRecordablePath(p) {
   if (p === "" || looksAbsolute(p) || p.includes("\\") || p.includes("\0")) return false;
   return !p.split("/").includes("..");
 }
@@ -100,7 +105,7 @@ const KINDS = {
   relpath: {
     sql: "text",
     info: "text",
-    ok: (v) => typeof v === "string" && isRelativePosix(v),
+    ok: (v) => typeof v === "string" && isRecordablePath(v),
     check: "@ <> '' AND @ !~ '^[/~]' AND position(chr(92) in @) = 0 AND @ !~ '^[A-Za-z]:(/|$)' AND @ !~* '^file:' AND @ !~ '(^|/)\\.\\.(/|$)'",
   },
   phase: { sql: "text", info: "text", ok: (v) => PHASES.includes(v), check: `@ IN (${PHASES.map((p) => `'${p}'`).join(", ")})` },

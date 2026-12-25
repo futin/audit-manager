@@ -71,7 +71,7 @@ function world(t, { tier = "deep", reads = READS, name = "run-a", dims = ["bugs"
   const claim = claimState({ home: amHome, state, invokedAt: repo, ppid: 101, readProc, startedAt: STARTED });
   assert.ok(claim.ok, "fixture: the state is claimed");
   fs.writeFileSync(path.join(state, "manifest.json"), JSON.stringify({ repo, tier, dimensions: dims }));
-  fs.writeFileSync(path.join(state, "census.json"), node("census.mjs", [repo]));
+  fs.writeFileSync(path.join(state, "census.json"), node("census.mjs", [repo, "--inventory-out", path.join(state, "inventory.json")]));
   if (dims.includes("dependencies")) fs.writeFileSync(path.join(state, "dependencies.json"), JSON.stringify({ status: "ran", findings: [], notCovered: [] }));
   node("scope.mjs", [repo, "--state", state, "--tier", tier, "--dims", dims.join(",")]);
   node("reconcile.mjs", ["--state", state]);
@@ -1183,4 +1183,13 @@ test("a script dimension: its row is census-only and census-filed with no decisi
   assert.deepEqual(facts.decisions.filter((d) => d.dim === "dependencies"), []);
   assert.deepEqual(facts.issues.filter((i) => i.dim === "dependencies"), []);
   assert.deepEqual([facts.runs[0].ledger_status, facts.runs[0].preview_status], ["written", "available"]);
+});
+
+test("a repo holding a root ~notes.md still publishes: the package is pending, its files leave that one out, and the journal settles", (t) => {
+  const w = world(t, { extra: { "~notes.md": "# scratch\n" } });
+  const r = finalize(w);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(pendingNames(w), [`run-${w.e}`]);
+  assert.deepEqual(runFacts(w).files.map((f) => f.path), ["package.json", "src/a.js", "src/b.js", "src/c.js"]);
+  assert.equal(readJournal(w.state).stage, "settled");
 });
