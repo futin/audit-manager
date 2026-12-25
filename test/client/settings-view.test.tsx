@@ -27,13 +27,18 @@ const json = (body: unknown, status = 200, source: string | null = null) =>
 const noContent = () => Promise.resolve({ ok: true, status: 204, headers: { get: () => null }, json: () => Promise.reject(new Error('empty')), text: () => Promise.resolve('') });
 
 type Over = { settings?: BoardSettings; source?: string | null; settingsGet?: () => Promise<unknown>; registry?: RegistryView; registryGet?: () => Promise<unknown>; put?: () => Promise<unknown>; del?: () => Promise<unknown> };
+/** A PUT is stored and answered merged, as the server does, unless `put` answers it. */
 function mockApi(over: Over = {}) {
-  const settings = over.settings ?? { staleDays: 14, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' };
+  let settings = over.settings ?? { staleDays: 14, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' };
   const registry = over.registry ?? { readable: true, entries: [entry('a1', 'ixray', ''), entry('b2', 'brick', 'apps/web')] };
-  const fetchMock = jest.fn((url: string, init?: { method?: string }) => {
+  const fetchMock = jest.fn((url: string, init?: { method?: string; body?: string }) => {
     const method = init?.method ?? 'GET';
     if (url === '/api/settings' && method === 'GET') return over.settingsGet ? over.settingsGet() : json(settings, 200, over.source === undefined ? 'database' : over.source);
-    if (url === '/api/settings' && method === 'PUT') return over.put ? over.put() : json(settings, 200, 'database');
+    if (url === '/api/settings' && method === 'PUT') {
+      if (over.put) return over.put();
+      settings = { ...settings, ...JSON.parse(init!.body!) };
+      return json(settings, 200, 'database');
+    }
     if (url === '/api/registry') return over.registryGet ? over.registryGet() : json(registry);
     if (url.startsWith('/api/registry/') && method === 'DELETE') return over.del ? over.del() : noContent();
     return json({ message: 'nope' }, 404);
@@ -54,6 +59,9 @@ function Harness({ onChanged }: { onChanged: () => void }) {
   );
 }
 const renderSettings = (onChanged: () => void = jest.fn()) => render(<Harness onChanged={onChanged} />);
+/** The labels of the options a segmented control shows as selected. */
+const pressedIn = (name: string) =>
+  within(screen.getByRole('group', { name })).getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent);
 const calls = (fetchMock: jest.Mock, method: string) => fetchMock.mock.calls.filter(([, init]) => (init?.method ?? 'GET') === method);
 
 afterEach(() => {
@@ -72,12 +80,16 @@ describe('Settings › Display', () => {
     expect(screen.getByRole('button', { name: 'Graphite' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('offers density, text size and content width', async () => {
+  it('offers density, text size and content width, each showing the option in use as selected', async () => {
     mockApi();
     renderSettings();
-    fireEvent.click(await screen.findByRole('button', { name: 'Compact' }));
+    const compact = await screen.findByRole('button', { name: 'Compact' });
+    const selected = () => ['Density', 'Text size', 'Content width'].map(pressedIn);
+    expect(selected()).toEqual([['Comfortable'], ['100%'], ['Fixed']]);
+    fireEvent.click(compact);
     fireEvent.click(screen.getByRole('button', { name: '110%' }));
     fireEvent.click(screen.getByRole('button', { name: 'Full' }));
+    expect(selected()).toEqual([['Compact'], ['110%'], ['Full']]);
     const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}');
     expect(saved).toMatchObject({ density: 'compact', fontScale: 110, contentWidth: 'full' });
     expect(['90%', '100%', '110%', '120%'].every((n) => screen.getByRole('button', { name: n }))).toBe(true);
@@ -127,19 +139,24 @@ describe('Settings › Board', () => {
     expect(screen.queryByText(/older latest run/)).not.toBeInTheDocument();
   });
 
-  it('sends overview sort and trends range as single-field patches', async () => {
+  it('sends overview sort and trends range as single-field patches, and shows the saved option as selected', async () => {
     const fetchMock = mockApi();
     renderSettings();
     const sorts = within(await screen.findByRole('group', { name: 'Overview sort' })).getAllByRole('button');
     expect(sorts.map((b) => b.textContent)).toEqual(['Worst first', 'Newest measurement', 'Name']);
+    expect(pressedIn('Overview sort')).toEqual(['Worst first']);
     fireEvent.click(screen.getByRole('button', { name: 'Name' }));
     await waitFor(() => expect(calls(fetchMock, 'PUT')).toHaveLength(1));
     expect(calls(fetchMock, 'PUT')[0][1].body).toBe('{"overviewSort":"name"}');
+    await waitFor(() => expect(pressedIn('Overview sort')).toEqual(['Name']));
     const range = screen.getByRole('combobox', { name: 'Trends range' });
     expect(within(range).getAllByRole('option').map((o) => o.textContent)).toEqual(['Last 5 runs', 'Last 10 runs', 'Last 30 days', 'All runs']);
+    expect(range).toHaveValue('last5');
     fireEvent.change(range, { target: { value: 'all' } });
     await waitFor(() => expect(calls(fetchMock, 'PUT')).toHaveLength(2));
     expect(calls(fetchMock, 'PUT')[1][1].body).toBe('{"trendsRange":"all"}');
+    await waitFor(() => expect(range).toHaveValue('all'));
+    expect(pressedIn('Overview sort')).toEqual(['Name']);
   });
 
   it.each([

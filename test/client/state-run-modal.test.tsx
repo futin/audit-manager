@@ -168,7 +168,7 @@ describe('RunModal: where it opens', () => {
 
   it('the header says when the dimension was measured and how long ago, as the mock draws it', async () => {
     await open({ from: 'tests' });
-    expect(screen.getByText(/84 now · measured 1 Dec, \d+ days? ago|84 now · measured 1 Dec, today/)).toBeInTheDocument();
+    expect(screen.getByText(/84 now · measured 1 Dec, 2 days ago/)).toBeInTheDocument();
   });
 
   // #246: the header names the selection, not the measured part of it; a never-measured pick gets the empty chip and its own sub line.

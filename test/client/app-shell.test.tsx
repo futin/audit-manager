@@ -7,7 +7,7 @@ import { BANDS } from '../bands';
 import type { BoardSettings, Meta, RowSummary, RowsResponse, RunDetail, StateView as StateViewData } from '../../shared/types';
 import { SETTINGS_SOURCE_HEADER } from '../../shared/settings';
 import { modeOf } from '../../shared/derive';
-import { baseRun } from '../fixtures';
+import { baseRun, measuredRun } from '../fixtures';
 
 const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: ['architecture'], scriptDimensions: ['dependencies'], bands: BANDS };
 const settings: BoardSettings = { staleDays: 14, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' };
@@ -215,8 +215,9 @@ describe('App shell', () => {
   });
 
   it('uses the saved board settings, not the fallbacks: Overview sort, stale days and the Trends range', async () => {
-    // Every value differs from App's fallback (worst, 14, last5), so a dropped `board.settings?.…` turns this red.
-    const saved: BoardSettings = { staleDays: 30, firmReadPct: 80, overviewSort: 'name', trendsRange: 'all' };
+    // Every value differs from App's fallback (worst, 14, last5), so a dropped `board.settings?.…` turns this red. The firm-read
+    // percentage has its own test below.
+    const saved: BoardSettings = { staleDays: 30, firmReadPct: 70, overviewSort: 'name', trendsRange: 'all' };
     const d = new Date();
     d.setDate(d.getDate() - 20);
     const twentyDaysAgo = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -234,6 +235,38 @@ describe('App shell', () => {
     expect(within(screen.getByRole('row', { name: /alpha/ })).queryByText(/stale/)).not.toBeInTheDocument();
     window.location.hash = '#/r/a/trends';
     await waitFor(() => expect(fetchMock.mock.calls.map((c) => c[0])).toContain('/api/rows/a/trends?last=all'));
+  });
+
+  it('hands the saved firm-read percentage, not the fallback, to the State view and to the Run view', async () => {
+    const run = measuredRun('r1', { architecture: 80 });
+    run.dimensions.architecture = { ...run.dimensions.architecture, buckets: { inScope: 100, readShare: 0.5 } as never };
+    run.overall = { grade: 'B', bump: false, score: 80 };
+    const detail: RunDetail = { run, runDay: '2026-11-29', file: '2026-11-29-audit.json', prior: null, open: { C: 0, I: 0, M: 0 }, mode: modeOf(run, ['architecture']), regraded: null, hasReport: true, stateAfter: null };
+    const state: StateViewData['state'] = {
+      overall: { grade: 'B', score: 80, heldBy: null, mean: 80 },
+      basis: { size: 1, first: '2026-11-29', last: '2026-11-29' },
+      newest: { runDay: '2026-11-29', modeLabel: 'deep · full', dims: null },
+      open: { C: 0, I: 0, M: 0 },
+      dims: {},
+      measurements: []
+    };
+    const fetchMock = mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0)] }, meta, NO_RELEASES, { ...settings, firmReadPct: 70 });
+    const rest = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/rows/a/state') return json({ rowState: 'ok', state });
+      if (url === '/api/rows/a/runs/r1') return json(detail);
+      if (url === '/api/rows/a/runs') return json([]);
+      return rest(url);
+    });
+    window.location.hash = '#/r/a';
+    render(<App />);
+    expect(await screen.findByText('files read · tick: score firm at 70%')).toBeInTheDocument();
+    act(() => {
+      window.location.hash = '#/r/a/run/r1';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    const summary = within(await screen.findByRole('region', { name: 'Run summary' }));
+    expect(summary.getByText('overall · this run', { selector: '.st > span' }).closest('.st')).toHaveAccessibleDescription(/Provisional: architecture is under 70% read\.$/);
   });
 
   it('applies the stored display settings to the root element', async () => {
@@ -386,13 +419,19 @@ describe('App shell row refresh', () => {
   const hashSettled = () => new Promise((r) => setTimeout(r, 0));
   const setVisibility = (state: DocumentVisibilityState) => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
 
-  it('refetches the rows when the tab becomes visible again', async () => {
-    mockRows([list(row('a', 'alpha', 0)), list(row('a', 'alpha', 0), row('b', 'beta', 0))]);
+  it('refetches the rows when the tab becomes visible again, and nothing when it is hidden', async () => {
+    const fetchMock = mockRows([list(row('a', 'alpha', 0)), list(row('a', 'alpha', 0), row('b', 'beta', 0))]);
     render(<App />);
     expect(await rail().findByText('alpha')).toBeInTheDocument();
     expect(rail().queryByText('beta')).not.toBeInTheDocument();
+    const asked = fetchMock.mock.calls.length;
     setVisibility('hidden');
-    fireEvent(document, new Event('visibilitychange'));
+    await act(async () => {
+      fireEvent(document, new Event('visibilitychange'));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(fetchMock.mock.calls.slice(asked)).toEqual([]);
+    expect(rail().queryByText('beta')).not.toBeInTheDocument();
     setVisibility('visible');
     fireEvent(document, new Event('visibilitychange'));
     expect(await rail().findByText('beta')).toBeInTheDocument();

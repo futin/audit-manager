@@ -107,6 +107,17 @@ describe('settings API', () => {
     expect(await row()).toEqual(DEFAULTS);
   });
 
+  // The valid key comes first, so a save made before every key is checked would store it.
+  it.each([
+    [{ staleDays: 60, colour: 'red' }, 'Unknown setting: colour'],
+    [{ staleDays: 60, firmReadPct: 75 }, 'Unknown value for firmReadPct: 75']
+  ])('PUT %j is 400 and stores none of it, the valid key included', async (body, message) => {
+    await boot();
+    expect((await put(body).expect(400)).body.message).toBe(message);
+    expect(await row()).toEqual(DEFAULTS);
+    expect((await get()).body).toEqual(DEFAULTS);
+  });
+
   it('PUT merges, returns and persists across a boot, writing no file', async () => {
     await boot();
     const res = await put({ staleDays: 60 }).expect(200);
