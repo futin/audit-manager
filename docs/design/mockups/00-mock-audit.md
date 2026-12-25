@@ -95,6 +95,7 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | BR | StateRunModal | Improve dimension never scored | not drawn | disabled with "measure it first" (BR §8) |
 | #246 | StateRunModal | header for one never-measured Measure pick | not drawn | `Run · <dim>`, the `–` chip and `never measured · <repo>`; a pick of two or more is `Run · N dimensions` with the overall line, measured or not |
 | #297 | StateRunModal | Cancel, ✕, Escape and the scrim while a launch is on its way | not drawn; all four always close | none closes the dialog, Cancel and ✕ greyed, until the launch answers: a 200 closes it, a refusal shows its message and frees them |
+| #290 | StateRunModal | hint under Depth on Deep | "changed files, what imports them, and a 15% sample" | "changed files, what imports them, files not yet read, and a 15% sample"; "files to read" counts the unread files too |
 | BR | StateRunModal | Improve with no dimension below 100 | not drawn | the tab reads "Nothing to improve: no scored dimension is below 100", Run disabled (BR §8) |
 | BR | State | "<k> PRs" button on reached, stopped and budget boxes | "3 PRs" with the external-link arrow | no arrow: it opens the list of the loop's PRs in the box, and each PR button in the list carries the arrow (BR §6) |
 | BR | StateRunModal | stat tiles' labels | "input tokens, estimated", "files since measured" | "est. tokens", "changed": the names BR §8 gives the tiles, the first still labelled an estimate |

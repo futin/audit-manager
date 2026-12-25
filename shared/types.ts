@@ -171,7 +171,10 @@ export type StateSummary = {
   delta: number | null;
 };
 
-/** `buckets` is the newest record's importer and 15% sample counts for the dimension (the Run modal's Deep estimate); null when that record has none. */
+/**
+ * `buckets` holds the counts behind the Run modal's Deep estimate, from the last record whose coverage a deep run would build on: the importers and the 15%
+ * sample that record read, and `backfill`, an estimate of the files a deep run would read for lacking valid coverage. Null when that record has none.
+ */
 export type StateCard = DimCell & {
   status: 'measured';
   runId: string;
@@ -179,7 +182,7 @@ export type StateCard = DimCell & {
   inScope: number | null;
   readShare: number | null;
   open: Counts;
-  buckets: { dependents: number; sample: number } | null;
+  buckets: { dependents: number; sample: number; backfill: number } | null;
 };
 
 /** One of the newest five records on the State view, with the state's overall after it and its change from the record before. */
