@@ -4,10 +4,10 @@
 // readSpans pairs every Read / Bash tool_use with its tool_result and turns the successful ones into 1-based inclusive line spans per repo-relative file. A
 // successful Read earns the numbered lines its result shows, clamped to the call's offset/limit and the file's line count (a size refusal, or a result with no
 // numbered line, earns none). Only reads count: a Grep hit, a `grep -r` or a read piped into a filter is search, not review, and covers nothing; nor
-// does a read whose stdout is redirected to a file. A Bash glob expands against the repo's files, a `for v in …; do …; done` body runs once per item, a
-// `sed -n` over several files numbers its lines across them, and a Bash output Claude Code persisted to a tool-results file is credited only for the lines of
-// that file the agent later reads. transcriptUsage sums token usage once per API message (`message.id`): Claude Code writes one
-// record per content block, each repeating the message's usage.
+// does a read whose stdout is redirected to a file or captured by a `$(…)`. A Bash glob expands against the repo's files, a `for v in …; do …; done` body runs
+// once per item, a `sed -n` over several files numbers its lines across them (from a glob whose matches or their order are in doubt on, it covers nothing), and
+// a Bash output Claude Code persisted to a tool-results file is credited only for the lines of that file the agent later reads. transcriptUsage sums token
+// usage once per API message (`message.id`): Claude Code writes one record per content block, each repeating the message's usage.
 //
 // Two optional hooks on readSpans (onEvent, onIssue) tap the parse per tool call before the union (audit-observability spec §3.2);
 // the Map it returns is unchanged.
@@ -130,9 +130,10 @@ const COMMAND_FOLLOWS = new Set(["while", "until", "do", "if", "then", "elif", "
 
 /**
  * Splits a shell command into segments of word tokens on unquoted `&&`, `;`, `||`, `&` and newlines; a segment with an unquoted `|` is marked piped, and
- * `first` counts the words of its first pipe stage. Comments, backslash-newlines and redirections with their targets are no words; `hidden` marks a segment
- * whose stdout a redirection, its own or that of the group around it, sent where the agent does not see it, or whose group is piped. `scope` lists the
- * parentheses open around its command, outermost first, one object each, and `cd` says that a `cd` stands anywhere in it where a command starts.
+ * `first` counts the words of its first pipe stage. Comments, backslash-newlines and redirections with their targets are no words. `to` is the descriptor
+ * (1 or 2, both shown in a tool result) its stdout ends on, or null where the agent does not see it: redirected away, by itself or by a group around it, in a
+ * piped group, or captured by a `$(…)`. `scope` lists the parentheses open around its command, outermost first, one object each, and `cd` says that a `cd`
+ * stands anywhere in it where a command starts.
  */
 function shellSegments(command) {
   const segments = [];
@@ -141,13 +142,14 @@ function shellSegments(command) {
   let piped = false;
   let firstStage = 0;
   let quote = null;
-  let hidden = false;
+  let to = 1;
   let redirect = null; // the redirection whose target is the next word
-  let shown = { 1: true, 2: true }; // file descriptor → whether the agent sees what is written to it (a tool result shows stdout and stderr)
-  // Open groups and parentheses, innermost last: what closes each and its first segment. `literal` is a `(` that starts no subshell, `pattern` a `case` whose
-  // next `)` ends a pattern.
+  let fds = { 1: 1, 2: 2 }; // the stage's descriptors → the one of the group around it each writes to, null when nobody sees it
+  // Open groups and parentheses, innermost last: what closes each and its first segment. `literal` is a `(` that starts no subshell (`tick`: a backquote),
+  // `pattern` a `case` whose next `)` ends a pattern.
   const open = [];
-  let closed = null; // the group this segment has closed, whose redirection or pipe is still to come: { from, own, piped }
+  // The group this segment has closed, whose redirection or pipe is still to come: its first segment, where its last command's stdout went, its descriptors.
+  let closed = null; // { from, own, fds, piped }
   let atCommand = true; // whether the next word starts a command, the only place a shell reads `done` or `{` as more than text
   let scope = null; // the parentheses around this segment's `cd`, or around its first word when it has none
   let cd = false;
@@ -160,13 +162,13 @@ function shellSegments(command) {
       // Whatever the operator, it says where its descriptor now points: `1<>out` takes stdout away too, and `1<&2` is `1>&2`. A target other than a
       // descriptor counts as unseen, a `>(…)` included: what its command prints is unknown.
       const [, fd] = word.match(/^[<>]&$/.test(redirect.op) ? /^(\d+)$/ : /^\/dev\/(?:fd\/)?(\d+|stdout|stderr)$/) ?? [];
-      const seen = shown[{ stdout: 1, stderr: 2 }[fd] ?? fd] ?? false;
-      if (redirect.op.startsWith("&>") || (redirect.op === ">&" && redirect.fd === 1 && !fd)) shown = { 1: seen, 2: seen };
-      else shown[redirect.fd] = seen;
+      const target = fds[{ stdout: 1, stderr: 2 }[fd] ?? fd] ?? null;
+      if (redirect.op.startsWith("&>") || (redirect.op === ">&" && redirect.fd === 1 && !fd)) fds = { 1: target, 2: target };
+      else fds[redirect.fd] = target;
     }
     redirect = null;
     word = null;
-    if (ended !== null && (atCommand || (ended === "esac" && open.at(-1)?.pattern))) startCommand(ended.replace(/^.*\(/s, "")); // `$(case` starts a case
+    if (ended !== null && (atCommand || (ended === "esac" && open.at(-1)?.pattern))) startCommand(ended.replace(/^.*[(`]/s, "")); // `$(case` starts a case
   };
   /** Opens or closes a group when `w`, the word at a command's start, is a reserved one. */
   const startCommand = (w) => {
@@ -188,31 +190,47 @@ function shellSegments(command) {
   };
   const endStage = () => {
     endWord();
-    if (!shown[1]) hidden = true;
+    if (closed && !closed.fds) closed.fds = fds; // redirections right after a group are the group's
+    else if (to !== null) to = fds[1];
     redirect = null;
-    shown = { 1: true, 2: true };
+    fds = { 1: 1, 2: 2 };
   };
-  /** Marks the closed group's segments hidden when what follows the group took their output. One with a pipe of its own is credited nothing anyway. */
+  /** Takes the closed group's segments through the group's own redirections and pipe. One with a pipe of its own is credited nothing anyway. */
   const endGroup = () => {
     if (!closed) return;
-    for (const seg of segments.slice(closed.from)) if (hidden || (closed.piped && !seg.piped)) seg.hidden = true;
-    hidden ||= closed.own;
+    const via = (fd) => (fd === null ? null : closed.fds[fd]);
+    for (const seg of segments.slice(closed.from)) {
+      seg.to = via(seg.to);
+      if (seg.to === 1 && closed.piped && (!seg.piped || to === null)) seg.to = null;
+    }
+    const own = via(closed.own);
+    if (own === null || !closed.piped) to = own;
     closed = null;
   };
   const closeGroup = (from) => {
     endStage();
     endGroup();
-    closed = { from, own: hidden, piped: false };
-    hidden = false;
+    closed = { from, own: to, fds: null, piped: false };
+    to = 1;
     atCommand = true;
+  };
+  /**
+   * Closes a `$(…)`, a backquote or another literal `(` that held several commands: all but the first, which stands in the outer command's segment, wrote
+   * their stdout into the outer command and not to the agent. What follows is the outer command's again, its redirections included.
+   */
+  const closeCapture = (from) => {
+    closeGroup(from);
+    for (const seg of segments.slice(from + 1)) if (seg.to === 1) seg.to = null;
+    if (closed.own === 1) closed.own = null;
+    atCommand = false;
   };
   const endSegment = () => {
     endStage();
     endGroup();
-    if (words.length) segments.push({ words, piped, hidden, first: piped ? firstStage : words.length, scope: scope ?? parens(), cd });
+    if (words.length) segments.push({ words, piped, to, first: piped ? firstStage : words.length, scope: scope ?? parens(), cd });
     words = [];
     piped = false;
-    hidden = false;
+    to = 1;
     scope = null;
     cd = false;
     atCommand = true;
@@ -288,6 +306,26 @@ function shellSegments(command) {
         closeGroup(from);
         continue;
       }
+      if (segments.length > from) {
+        closeCapture(from);
+        word = ch;
+        continue;
+      }
+    }
+    if (ch === "`") {
+      const at = open.findLastIndex((g) => g.tick);
+      if (at === -1) {
+        open.push({ closer: ")", from: segments.length, literal: true, tick: true });
+        atCommand = true;
+      } else {
+        const { from } = open[at];
+        open.length = at;
+        if (segments.length > from) {
+          closeCapture(from);
+          word = ch;
+          continue;
+        }
+      }
     }
     if (ch === ";" && /[;&]/.test(command[i + 1] ?? "") && open.at(-1)?.closer === "esac") open.at(-1).pattern = true;
     if (ch === ";" || ch === "\n" || ch === "&") {
@@ -300,8 +338,12 @@ function shellSegments(command) {
       continue;
     }
     if (ch === "|") {
+      endWord();
+      if (command[i + 1] === "&") {
+        fds[2] = fds[1]; // `|&` is `2>&1 |`
+        i++;
+      }
       endStage();
-      if (command[i + 1] === "&") i++;
       if (!piped) firstStage = words.length;
       piped = true;
       if (closed) closed.piped = true;
@@ -472,6 +514,40 @@ function globRegex(pattern) {
   }
 }
 
+/** The repo-relative files (directories aside) a glob matches on disk, ignored ones included: what bash expands it to. */
+function diskMatches(root, pattern) {
+  let found = [""];
+  for (const part of pattern.split("/")) {
+    const re = /[*?[]/.test(part) ? globRegex(part) : null;
+    found = found.flatMap((dir) => {
+      if (!re) return [path.posix.join(dir, part)];
+      try {
+        return fs.readdirSync(path.join(root, dir)).filter((name) => re.test(name)).map((name) => path.posix.join(dir, name));
+      } catch {
+        return []; // not a directory, or not readable
+      }
+    });
+  }
+  return found.filter((rel) => {
+    try {
+      return !fs.statSync(path.join(root, rel)).isDirectory();
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * True when every shell locale sorts path `a` before path `b`, given that code units do. Locales disagree on case and punctuation (en_US.UTF-8 puts `ab.ts`
+ * before `a.ts` and `audit.md` before `CHANGELOG.md`), so the first difference must be between two ASCII letters or digits that compare the same without case.
+ */
+function sortsBefore(a, b) {
+  if (b.startsWith(a)) return true;
+  let i = 0;
+  while (a[i] === b[i]) i++;
+  return /^[a-z\d]{2}$/i.test(a[i] + (b[i] ?? "")) && a[i].toLowerCase() < b[i].toLowerCase();
+}
+
 /** Substitutes `$name` and `${name}` with `value` in one word. */
 function substitute(word, name, value) {
   return word.split(`\${${name}}`).join(value).replace(new RegExp(`\\$${name}(?![A-Za-z0-9_])`, "g"), () => value);
@@ -494,7 +570,7 @@ function bashOutput(command, startCwd, expand) {
     while (subshells.length && subshells.at(-1).paren !== scope[subshells.length - 1]) cwd = subshells.pop().cwd;
     for (const paren of scope.slice(subshells.length)) subshells.push({ paren, cwd });
   };
-  const run = ({ words, piped, hidden, scope, cd }) => {
+  const run = ({ words, piped, to, scope, cd }) => {
     enter(scope);
     if (words[0] === "cd") {
       if (words[1]) cwd = path.resolve(cwd, words[1]);
@@ -505,7 +581,7 @@ function bashOutput(command, startCwd, expand) {
       cwd = NOWHERE;
       return;
     }
-    if (piped || hidden) return;
+    if (piped || to === null) return;
     if (words[0] === "echo") {
       out.push({ lines: 1 });
       return;
@@ -627,13 +703,25 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
     }
     return fileList;
   };
-  /** Words with every glob (from index 1 on) replaced by its sorted absolute matches; an unmatched or out-of-repo glob stays literal, as in bash. */
+  /** Whether bash surely expanded `glob` to exactly `hits`, in that order. A list the caller passed is taken as complete; git's leaves out ignored files. */
+  const surely = (glob, hits) => {
+    if (!hits.every((f, i) => i === 0 || sortsBefore(hits[i - 1], f))) return false;
+    if (files) return true;
+    const onDisk = diskMatches(repoRoot, glob).sort();
+    return onDisk.length === hits.length && onDisk.every((f, i) => f === hits[i]);
+  };
+  /**
+   * Words with every glob (from index 1 on) replaced by its sorted absolute matches; an unmatched or out-of-repo glob stays literal, as in bash. A sed may
+   * number its lines across the matches, so there a list we are not sure of gets a `-` in front, an operand of unknown length: neither it nor what follows is
+   * credited.
+   */
   const expand = (words, cwd) => {
     const outWords = [words[0]];
     for (const w of words.slice(1)) {
       const rel = /[*?[]/.test(w) ? mapPath(w, cwd) : null;
       const re = rel ? globRegex(rel) : null;
       const hits = re ? repoFiles().filter((f) => re.test(f)).sort() : [];
+      if (hits.length && words[0] === "sed" && !surely(rel, hits)) outWords.push("-");
       if (hits.length) outWords.push(...hits.map((f) => path.join(repoRoot, ...f.split("/"))));
       else outWords.push(w);
     }
@@ -691,15 +779,15 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
 
   /**
    * The spans of a printed read, of a file (or saved output) of `lc` lines. A read numbered across files needs the length of every earlier operand: one we
-   * cannot tell (stdin, outside the repo, an unmatched glob, a path no lines were counted for) leaves this one uncredited, since an under-credit is the safe side.
+   * cannot tell (stdin, outside the repo, an unmatched glob, a path no lines were counted for) gives null: this one is not credited, the safe side.
    */
   const spansOfRead = (p, lc) => {
     let before = 0;
     for (const file of p.earlier ?? []) {
       const layout = saved.get(path.resolve(p.cwd, file));
-      const rel = layout || /[*?]/.test(file) ? null : mapPath(file, p.cwd);
+      const rel = layout || file === "-" || /[*?]/.test(file) ? null : mapPath(file, p.cwd);
       const n = layout ? layoutLength(layout) : rel === null ? 0 : safeCount(rel);
-      if (n === 0) return [];
+      if (n === 0) return null;
       before += n;
     }
     return p.spanFor(lc, before);
@@ -715,7 +803,7 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
           const rel = mapPath(operand, cwd);
           if (rel !== null) touch(ev, rel, "search");
         }
-      } else if (seg.piped && !seg.hidden) {
+      } else if (seg.piped && seg.to !== null) {
         for (const r of readsInSegment(expand(words, cwd))) {
           const rel = mapPath(r.file, cwd);
           if (rel !== null) touch(ev, rel, "filtered");
@@ -786,14 +874,17 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
           return;
         }
         const layout = [];
+        let certain = true; // false from the first read whose printed lines we cannot tell: where the output after it stands is unknown too
         for (const p of printed) {
           if (p.lines) {
-            layout.push({ lines: p.lines });
+            if (certain) layout.push({ lines: p.lines });
             continue;
           }
           const rel = mapPath(p.file, p.cwd);
           if (rel === null) continue;
-          layout.push({ rel, spans: spansOfRead(p, safeCount(rel)) });
+          const spans = spansOfRead(p, safeCount(rel));
+          certain &&= spans !== null;
+          if (certain) layout.push({ rel, spans });
           touch(ev, rel, "saved");
         }
         saved.set(path.resolve(where), layout);
@@ -805,7 +896,7 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
         if (layout) {
           if (failed) continue;
           const total = layoutLength(layout);
-          for (const [a, z] of spansOfRead(p, total)) creditSaved(layout, a, z, ev);
+          for (const [a, z] of spansOfRead(p, total) ?? []) creditSaved(layout, a, z, ev);
           continue;
         }
         const rel = mapPath(p.file, p.cwd);
@@ -817,7 +908,7 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
           continue;
         }
         e.okReads += 1;
-        const spans = spansOfRead(p, safeCount(rel));
+        const spans = spansOfRead(p, safeCount(rel)) ?? [];
         e.spans.push(...spans);
         for (const [lo, hi] of spans) fragment(ev, rel, lo, hi, "inferred");
       }
