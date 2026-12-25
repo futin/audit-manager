@@ -795,6 +795,18 @@ describe('RunView findings', () => {
     }
   });
 
+  it("the report card's Found keeps a tab that still has rows under the filter", async () => {
+    await show(baseRun());
+    fireEvent.click(tabButton('Still open'));
+    const card = screen.getByRole('table', { name: 'Dimensions of this run' });
+    const feBe = within(card).getAllByRole('row').find((r) => r.querySelector('[role="cell"] b')?.textContent === 'fe-be') as HTMLElement;
+    fireEvent.click(within(feBe).getByTitle("Show this dimension's findings below"));
+    expect(pressed('Dimension')).toBe('fe-be');
+    // New has a row for fe-be too, and comes first: only the "tab is empty" rule keeps the reader here.
+    expect(labels('Status')).toEqual(['New 1', 'Still open 1', 'Resolved 1', 'Refuted 0']);
+    expect(pressed('Status')).toBe('Still open 1');
+  });
+
   it('a filter button keeps the tab, even an empty one', async () => {
     await show(baseRun());
     fireEvent.click(tabButton('Resolved'));
@@ -1008,6 +1020,23 @@ describe('RunView findings across shell re-renders', () => {
     navigate(`#/r/${ID}/run/${run.runId}`);
     await waitFor(() => expect(dialog()).toBeNull());
     expect(pressedIn('Status')).toBe('New');
+  });
+
+  it('a hashchange to a finding the run does not have changes nothing: the modal, the tab and the filter stay', async () => {
+    const run = baseRun();
+    window.location.hash = `#/r/${ID}/run/${run.runId}`;
+    mockApi({ detail: detailOf(run) });
+    render(<Routed run={run} />);
+    await loaded();
+    fireEvent.click(within(list()).getByRole('button', { name: 'fe-be' }));
+    fireEvent.click(within(list()).getByRole('button', { name: /^Resolved/ }));
+    fireEvent.click(within(list()).getAllByTitle('Open the finding')[0]);
+    const target = ids(run, 'resolved')[1]!;
+    expect(dialog()).toHaveTextContent(target);
+    navigate(`#/r/${ID}/run/${run.runId}/f/F-nope`);
+    expect(dialog()).toHaveTextContent(target);
+    expect(pressedIn('Dimension')).toBe('fe-be');
+    expect(pressedIn('Status')).toBe('Resolved');
   });
 
   it('the same finding URL again after closing the modal opens it again', async () => {
@@ -1486,6 +1515,16 @@ describe('the reads tile', () => {
     ['run-reads-rejected', 'Evidence rejected']
   ])('%s reads “–” and says why', async (id, why) => {
     openTile(id);
+    await waitFor(async () => expect(tipOf(await tile())).toBe(why));
+    expect((await tile()).textContent).toBe('–reads ›');
+  });
+
+  // No Run frame draws these two, so they are the missing frame's answer under another status.
+  it.each([
+    ['unsupported-schema', 'The evidence database has an unsupported schema'],
+    ['range-too-large', 'Too much evidence to read at once']
+  ] as const)('the status %s reads “–” and says why', async (status, why) => {
+    openTile('run-reads-missing', () => json({ ...loadFrame('run-reads-missing').responses.summary!, status }));
     await waitFor(async () => expect(tipOf(await tile())).toBe(why));
     expect((await tile()).textContent).toBe('–reads ›');
   });

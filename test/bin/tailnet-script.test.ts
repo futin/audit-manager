@@ -25,11 +25,14 @@ function envFile(body: string): string {
   return file;
 }
 
+/** What `tailscale status --json` answers on a machine with MagicDNS on. */
+const NAMED = { stdout: '{"Self":{"DNSName":"box.tail1.ts.net."}}', exit: 0 };
+
 /**
- * A stub tailscale CLI: it appends each argv to `log`, answers `status --json` with a MagicDNS name, and exits `serveExit` on everything else (the serve
- * and serve-off calls).
+ * A stub tailscale CLI: it appends each argv to `log`, answers `status --json` with `self` (a MagicDNS name unless the test says otherwise), prints a line
+ * for `serve status`, and exits `serveExit` on everything else (the serve and serve-off calls).
  */
-function stubCli(serveExit = 0, prefix = 'am-tailnet-stub-'): { cli: string; log: string } {
+function stubCli(serveExit = 0, prefix = 'am-tailnet-stub-', self = NAMED): { cli: string; log: string } {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   const cli = join(dir, 'tailscale');
   const log = join(dir, 'calls.log');
@@ -38,7 +41,8 @@ function stubCli(serveExit = 0, prefix = 'am-tailnet-stub-'): { cli: string; log
     [
       '#!/bin/sh',
       `echo "$*" >> '${log}'`,
-      'if [ "$1 $2" = "status --json" ]; then echo \'{"Self":{"DNSName":"box.tail1.ts.net."}}\'; exit 0; fi',
+      `if [ "$1 $2" = "status --json" ]; then echo '${self.stdout}'; exit ${self.exit}; fi`,
+      'if [ "$1 $2" = "serve status" ]; then echo "stub serve table"; exit 0; fi',
       `exit ${serveExit}`,
       ''
     ].join('\n')
@@ -241,6 +245,45 @@ describe('bin/tailnet.js', () => {
       expect(stderr).toContain('sudo tailscale set --operator=$USER');
       expect(stdout).not.toContain('serving http://');
       expect(calls(log)).toEqual([`serve --bg --http=${port} http://127.0.0.1:${port}`]);
+    });
+
+    it.each([
+      ['MagicDNS off: the tailnet IP', { stdout: '{"Self":{"DNSName":"","TailscaleIPs":["100.64.0.7","fd7a::7"]}}', exit: 0 }, '100.64.0.7'],
+      ['no name and no IP: the placeholder', { stdout: '{}', exit: 0 }, '<this-machine>.<your-tailnet>.ts.net'],
+      ['a status that is not JSON: the placeholder', { stdout: 'not json', exit: 0 }, '<this-machine>.<your-tailnet>.ts.net'],
+      // Its output names a machine, so only the exit status can rule it out.
+      ['a status that failed: the placeholder', { ...NAMED, exit: 1 }, '<this-machine>.<your-tailnet>.ts.net']
+    ])('the URL up prints, %s', async (_, self, host) => {
+      const { cli } = stubCli(0, undefined, self);
+      const port = await freePort();
+      const { status, stdout, stderr } = run(['up'], { AM_WEB_PORT: String(port), AM_TAILSCALE_CLI: cli });
+
+      expect(status).toBe(0);
+      expect(stderr).toBe('');
+      expect(stdout).toContain(`serving http://${host}:${port} to your tailnet`);
+    });
+
+    it('status shows what tailscaled serves, then that nothing is behind the port', async () => {
+      const { cli, log } = stubCli();
+      const port = await freePort();
+      const { status, stdout } = run(['status'], { AM_WEB_PORT: String(port), AM_TAILSCALE_CLI: cli });
+
+      expect(status).toBe(0);
+      expect(calls(log)).toEqual(['serve status']);
+      expect(stdout).toBe(`stub serve table\n\n127.0.0.1:${port}: nothing there\n`);
+    });
+
+    it('status says so when something is listening on the port', async () => {
+      const { cli } = stubCli();
+      const server = await listen();
+      try {
+        const { status, stdout } = run(['status'], { AM_WEB_PORT: String(portOf(server)), AM_TAILSCALE_CLI: cli });
+
+        expect(status).toBe(0);
+        expect(stdout).toBe(`stub serve table\n\n127.0.0.1:${portOf(server)}: listening\n`);
+      } finally {
+        await close(server);
+      }
     });
 
     it('down unregisters the port', () => {

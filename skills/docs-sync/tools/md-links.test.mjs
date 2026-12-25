@@ -84,6 +84,23 @@ test("stripCode: a fence closes only on the same char at least as long; an unclo
   assert.equal(stripCode(src).split("\n").length, src.split("\n").length);
 });
 
+// The blank line inside each block matters: without it a backtick fence that failed to open would still be hidden, as an inline code span.
+test("stripCode: a fence indented 1-3 spaces opens and closes a block", () => {
+  for (const fence of ["```", "~~~"]) {
+    for (const pad of [" ", "  ", "   "]) {
+      const src = `- item\n\n${pad}${fence}md\n${pad}[x](x.md)\n\n${pad}[y](y.md)\n${pad}${fence}\n[z](out.md)\n`;
+      assert.deepEqual(linkTargets(src), ["out.md"], JSON.stringify(pad + fence));
+    }
+  }
+});
+
+test("stripCode: a fence indented 4 spaces neither opens nor closes a block", () => {
+  for (const fence of ["```", "~~~"]) {
+    assert.deepEqual(linkTargets(`    ${fence}\n\n[x](x.md)\n`), ["x.md"], fence);
+    assert.deepEqual(linkTargets(`${fence}\n[x](in.md)\n    ${fence}\n[y](still-in.md)\n${fence}\n[z](out.md)\n`), ["out.md"], fence);
+  }
+});
+
 test("stripCode: a backtick fence whose info string holds a backtick does not open a fence", () => {
   assert.deepEqual(linkTargets("```a`b`\n[x](dead.md)\n"), ["dead.md"]);
   // the same info string on a tilde fence is legal, so that fence does open and hides the link

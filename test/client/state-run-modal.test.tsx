@@ -168,7 +168,7 @@ describe('RunModal: where it opens', () => {
 
   it('the header says when the dimension was measured and how long ago, as the mock draws it', async () => {
     await open({ from: 'tests' });
-    expect(screen.getByText(/84 now · measured 1 Dec, \d+ days? ago|84 now · measured 1 Dec, today/)).toBeInTheDocument();
+    expect(screen.getByText(/84 now · measured 1 Dec, 2 days ago/)).toBeInTheDocument();
   });
 
   // #246: the header names the selection, not the measured part of it; a never-measured pick gets the empty chip and its own sub line.
@@ -317,11 +317,11 @@ describe('RunModal: Improve', () => {
   it('target letters at or below the current band floor are disabled; the others set the score', async () => {
     await improve({ from: 'fe-be' });
     // fe-be is 71: A 90 and B 75 are above it, C 60 and D 45 are not.
-    expect(chip(/^A 90$/)).toBeEnabled();
-    expect(chip(/^B 75$/)).toBeEnabled();
-    expect(chip(/^C 60$/)).toBeDisabled();
-    expect(chip(/^D 45$/)).toBeDisabled();
-    fireEvent.click(chip(/^B 75$/));
+    expect(chip(/^A ?90$/)).toBeEnabled();
+    expect(chip(/^B ?75$/)).toBeEnabled();
+    expect(chip(/^C ?60$/)).toBeDisabled();
+    expect(chip(/^D ?45$/)).toBeDisabled();
+    fireEvent.click(chip(/^B ?75$/));
     expect(dlg().getByLabelText('Target')).toHaveValue(75);
     expect(commandText()).toBe('/improve fe-be to 75 max 3 read 80');
   });
@@ -651,7 +651,7 @@ describe('RunModal: command chip and Run', () => {
   it('an Improve Run posts dim, target and rounds', async () => {
     const { fetchMock, onClose } = await open({ from: 'fe-be' });
     fireEvent.click(tab('Improve'));
-    fireEvent.click(chip(/^B 75$/));
+    fireEvent.click(chip(/^B ?75$/));
     fireEvent.click(dlg().getByRole('button', { name: 'One round fewer' }));
     fireEvent.click(runBtn());
     await waitFor(() => expect(onClose).toHaveBeenCalled());

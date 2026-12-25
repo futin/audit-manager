@@ -2,7 +2,7 @@
 # so --watch stays useful, and there is nothing to rebuild for a code change.
 #
 # node_modules lives in the image rather than in the bind mount because the host's copy is built for macOS — mounting it over /app would hand the container
-# the wrong binaries for esbuild and friends. Compose masks /app/node_modules with a named volume, which Docker seeds from this layer.
+# the wrong binaries for rolldown and friends. Compose masks /app/node_modules with a named volume, which Docker seeds from this layer.
 # node:24 because pnpm declares an `engines.node` floor of 22.13 and genuinely means it: on 20 it dies during its own module init, before it reads the lockfile.
 FROM node:24-slim
 
@@ -28,7 +28,7 @@ RUN apt-get update \
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 
-# Copied on their own so editing source does not invalidate the install layer. pnpm-workspace.yaml belongs here too: it holds the allowBuilds list, and without
-# it esbuild installs with its postinstall skipped — which shows up much later as Vite failing to start rather than as an install error.
+# Copied on their own so editing source does not invalidate the install layer. pnpm-workspace.yaml belongs here too: it holds the allowBuilds list and the
+# overrides the lockfile was resolved with, and without it `pnpm install --frozen-lockfile` fails.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
