@@ -259,6 +259,10 @@ Each ends the loop `failed` with the PR left open (`<where>` is the round-and-PR
 - `<where>: the resolve session left the merge unfinished; nothing pushed, PR left open`
 - `<where>: the resolve session changed audits/ (<files>); nothing pushed, PR left open`
 
+The `no valid resolve-r<n>.json` reason goes on after `PR left open` with how the session ended: `; the session ended with an error: <text>`, or
+`; the session's last line: <line>` (its first 300 characters), or nothing when the session left no text. The driver adds the same ending when a round or
+CI-fix session leaves no valid report. A session stopped by the account's usage limit gets none of these: see `step.waitUntil` and `reason` above.
+
 The post-merge repair (the driver's last-window check, `repairLastWindow` in `skills/improve/loop-steps.mjs`) fails differently, because its PR is already merged:
 
 - `<where>: reconcile refused: <line>; the PR is already merged, nothing repaired` (reconcile-land exit 1, or the ledgers' scope differs)
@@ -275,5 +279,5 @@ The post-merge repair (the driver's last-window check, `repairLastWindow` in `sk
     - skills/improve/loop-round.mjs
     - skills/improve/loop-cli.mjs
   kind: subsystem
-  verified: 674fcdaea77e08a50db51724aa9822eddb097ac4
+  verified: 3ca4377645823c2743dbeb2536e461ad46199dba
 -->

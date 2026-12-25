@@ -60,7 +60,7 @@ versionless findings to an auditor only after checking census, left-scope, carri
 | `note` | `severity only: no denominator` when the density ladder had no denominator. |
 | `C`, `I`, `M` | Critical, Important and Minor counts over graded statuses (`new`, `still-open`, `carried-unchanged`, `carried-deferred`); a finding with several dimensions counts in each. |
 | `summary` | The orchestrator's one-line report-card note (`report-extras.json` `cardNotes[dim]`). |
-| `buckets.inScope` | Files in the dimension's scope this run: the seven buckets' union, or on the quick tier the dimension's census scope (scope.json `inScope`). |
+| `buckets.inScope` | Files in the dimension's scope this run: the seven buckets' union, or the dimension's census scope (scope.json `inScope`) on the quick tier and for the script-filed `dependencies`. |
 | `buckets.changed` | Dispatched files with changed content or unsynced or over-budget planned docs. Older records include all files without valid coverage here. |
 | `buckets.dependents`, `sample`, `skipped` | Files affected by dependencies, sampled for review or skipped with valid coverage, respectively. |
 | `buckets.unread`, `stale` | Dispatched backfill. Missing or listed reviews (all picks on full), then current content reviewed under another rubric or a shallower tier. Listed grep non-hits count as reviewed. |
@@ -73,11 +73,13 @@ versionless findings to an auditor only after checking census, left-scope, carri
 | `buckets.readShare` | Share of in-scope files holding `read` coverage, 0–1, three decimals. 1 for `dependencies`, whose script checks every manifest and keeps no ledger. |
 | `buckets.sampleOldest` | Oldest coverage date among this run's *sample* files, null with an empty sample. Feeds the Mode header. |
 
-The seven bucket counts are zero for quick and census-unavailable dimensions. Older records omit `unread`, `stale` and `deferred`.
-Coverage prints a dash for each absent count. The board adds unread and stale to Changed when present. A full dimension with deferrals shows
+The seven bucket counts are zero for quick, census-unavailable and script-filed (`dependencies`) dimensions. Older records omit `unread`, `stale` and
+`deferred`. Coverage prints a dash for each absent count. The board adds unread and stale to Changed when present. A full dimension with deferrals shows
 dispatched files out of all in scope. The report's Mode line sums deferrals across dimensions that ran, counting each file once per dimension.
 
-Every `buckets` field from `dispatched` on is null for a dimension that keeps no ledger (census unavailable).
+Every `buckets` field from `dispatched` on is null for a dimension whose census was unavailable. `dependencies` keeps no ledger either, but its script checks
+every file in scope: `read` equals `inScope`, `readShare` is 1, `listed`, `changedNotRead` and `neverCovered` are 0, and `dispatched`, `oldestCoverage` and
+`sampleOldest` are null.
 
 ## `state`
 
@@ -223,5 +225,5 @@ Five optional fields, absent on records written before them:
     - server/src/rows/
     - shared/types.ts
   kind: subsystem
-  verified: 674fcdaea77e08a50db51724aa9822eddb097ac4
+  verified: 3ca4377645823c2743dbeb2536e461ad46199dba
 -->

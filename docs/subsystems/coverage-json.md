@@ -62,8 +62,8 @@ Files edited mid-run and dimensions without a ledger (`dependencies` never keeps
 
 `readLedger` returns one of `{ ledger }`, `{ missing: true }` (no file), or `{ unusable: <cause> }` where the cause is exactly one of `merge-conflict
 markers`, `invalid JSON` (also any JSON that is not an object), `unknown schema version <n>`, `scope differs`. A missing or unusable ledger makes every
-dimension run full, with reason `no coverage ledger`, `coverage ledger unreadable: <cause>` or `coverage ledger scope differs` (run.json `mode`); the run
-then writes a fresh ledger over it. Never hand-repair a ledger.
+dimension that keeps one run full, with reason `no coverage ledger`, `coverage ledger unreadable: <cause>` or `coverage ledger scope differs` (run.json
+`mode`); the run then writes a fresh ledger over it. Never hand-repair a ledger.
 
 Every write goes through `writeLedgerFile` (`record.mjs`, `seed-ledger.mjs`), which refuses an `audits` folder or `coverage.json` that is a symlink: the
 audited checkout is untrusted, git stores symlinks, and following one would overwrite a file outside the repo. It is built on `writeAuditsFile`
@@ -88,5 +88,5 @@ sides parse as JSON, share a `scope` and no run id is carried by two different r
     - skills/audit/merge-ledger.mjs
     - skills/audit/merge-rules.mjs
   kind: subsystem
-  verified: 674fcdaea77e08a50db51724aa9822eddb097ac4
+  verified: 3ca4377645823c2743dbeb2536e461ad46199dba
 -->

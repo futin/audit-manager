@@ -18,8 +18,10 @@ concrete cost. `/improve` raises one dimension's grade unattended: a detached dr
 reached or a stop rule fires. `/recurring` reads closed issues and merged fixes on GitHub, names the problems that came back after a fix, checks which are
 still in the code, and offers to file one issue for each.
 
-Deep runs are incremental: a per-repo coverage ledger records which files each dimension's auditor actually read, so the next run audits only changed
-files, their dependents and a rotating ~15% sample of the rest. `/audit deep full` ignores the ledger.
+Deep runs are incremental: a per-repo coverage ledger records which files each dimension's auditor actually read. The next run takes the changed
+files and their dependents first, then files not read yet or last read under other audit instructions or by a quick run, then a rotating ~15% sample of the
+rest. Each dimension has a read budget of 36,000 lines a run; what does not fit is deferred to a later run and named in the report. `/audit deep full` puts
+every file up for reading again under the same budget, and the ledger keeps the still valid reads of the files it defers.
 
 The `dependencies` dimension covers pnpm repos only (a `pnpm-lock.yaml` at the audited root) and uses no agent: a script runs `pnpm audit` and `pnpm outdated`
 and files the vulnerable, deprecated and outdated packages. **Both commands send the repo's package names and versions to the registry it is configured for**,
@@ -92,7 +94,8 @@ and renames the file to `settings.json.imported`. Without `AM_PG_URL` the board 
 What the auditors of deep audits read, line by line. It fills from the first deep audit after the `db` service is up; earlier audits have no evidence.
 
 - **Coverage** (tab): how much of the code the last 10 deep audits read, counted at each file's current version, so a file changed since it was read counts as
-  unread again. When their evidence is too much to read at once, the oldest are left out and the page says how many. It names no date and has no run picker.
+  unread again. When their evidence is too much to read at once, the oldest are left out and the page says how many. It shows the days of
+  the first and the last of those audits, and has no run picker.
   Below the totals: each dimension's share, what the next deep audit would read, and the files, least read first, with filters for missing evidence, files stuck
   unread, and files given out again unchanged.
 - **Run › Reads** (from a run's reads tile): the same for one audit, with its plan per dimension and shard against what was read, repeats, tokens, retries and
@@ -273,5 +276,5 @@ check and the tests-sync coverage gate. Merged `feat` / `fix` /
     - server/src/db/
     - server/src/settings/
   kind: readme
-  verified: 38ecf62858381f8fae436179e5352075ac8ca4c4
+  verified: 72aaf4a7a0e614a54bb782a60feffb1ca681d4e9
 -->
