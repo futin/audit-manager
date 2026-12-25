@@ -65,9 +65,14 @@ test("mergeLedgers: a run that no entry refers to is dropped from the merged run
 function git(dir, ...args) {
   return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
+/** Write each file under audits/; a null text deletes it. */
 function writeAudits(dir, files) {
   fs.mkdirSync(path.join(dir, "audits"), { recursive: true });
-  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, "audits", name), text);
+  for (const [name, text] of Object.entries(files)) {
+    const abs = path.join(dir, "audits", name);
+    if (text === null) fs.rmSync(abs);
+    else fs.writeFileSync(abs, text);
+  }
 }
 
 /**
@@ -427,18 +432,23 @@ test("CLI, audited repo in a subfolder: a stopped merge with distinct run ids an
   assert.equal(git(dir, "ls-files", "-u").trim(), "");
 });
 
-/** `main` and `other` branch from a base holding `baseFiles`; each then adds its `files` (relative to audits/); `other` is merged into `main`, uncommitted. */
-function addedRecords(baseFiles, mainFiles, otherFiles) {
+/**
+ * `main` and `other` branch from a base holding `baseFiles`; each then writes its `files` (relative to audits/); `other` is merged into `main`, uncommitted.
+ * `after` holds a function per commit (`base`, `main`, `other`), called with the repo once that commit's files are written.
+ */
+function addedRecords(baseFiles, mainFiles, otherFiles, after = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-merge-")));
   git(dir, "init", "-q", "-b", "main");
   fs.writeFileSync(path.join(dir, "x.ts"), "x\n");
   writeAudits(dir, baseFiles);
+  after.base?.(dir);
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "base");
   git(dir, "branch", "other");
   for (const [who, files] of [["main", mainFiles], ["other", otherFiles]]) {
     git(dir, "checkout", "-q", who);
     writeAudits(dir, files);
+    after[who]?.(dir);
     git(dir, "add", "-A");
     git(dir, "commit", "-q", "-m", who);
   }
@@ -544,3 +554,140 @@ test("CLI: on a merge commit, a failure that is not a Refusal (the report is a c
   assert.equal(readJson(dir, "audits/2026-12-09-audit-2.json").state, undefined, "no record rewritten");
   assert.equal(git(dir, "status", "--porcelain").trim(), "");
 });
+
+// ---- a record both sides changed (stages 1, 2 and 3) is one record, never a name clash (#294) ----
+
+const SHARED = "2026-12-09-audit";
+const SHARED_JSON = `audits/${SHARED}.json`;
+const SHARED_MD = `audits/${SHARED}.md`;
+/** The smallest state `validateState` accepts, so the record still counts as one when the next run looks for the newest. */
+const asOf = (hex) => ({ state: { basis: [ID_A], asOf: hex.repeat(40), overall: { grade: "B", score: 80, heldBy: null }, dims: {} } });
+/** The files of one report pair in audits/: the ID_A record with `over` on top, and `# <who>` as its report. */
+const pair = (who, over = {}, name = SHARED) => ({
+  [`${name}.json`]: json({ ...mkRun(ID_A, "docs", `audits/${name}.json`, null), ...over }),
+  [`${name}.md`]: `# ${who}\n`,
+});
+/** The stages of an unmerged path, as "1 2 3"; "" when it is merged. */
+const stagesOf = (dir, rel) => git(dir, "ls-files", "-u", "--", rel).split("\n").filter(Boolean).map((l) => l.split("\t")[0].split(" ")[2]).join(" ");
+/** Everything a run of the CLI could change: the index with its unmerged stages, git's status, and the bytes of every file in audits/. */
+const snapshot = (dir) => ({
+  status: git(dir, "status", "--porcelain"),
+  index: git(dir, "ls-files", "-s"),
+  files: Object.fromEntries(fs.readdirSync(path.join(dir, "audits")).sort().map((f) => {
+    const abs = path.join(dir, "audits", f);
+    return [f, fs.lstatSync(abs).isSymbolicLink() ? `-> ${fs.readlinkSync(abs)}` : fs.readFileSync(abs, "utf8")];
+  })),
+});
+const byHand = (rel) => `${rel}: both sides changed this record — resolve it by hand\n`;
+/** The CLI exits 1 with `stderr` and leaves the index and the files exactly as they were. */
+function assertRefused(dir, stderr) {
+  const before = snapshot(dir);
+  const r = run(dir);
+  assert.equal(r.status, 1, r.stdout);
+  assert.equal(r.stderr, stderr);
+  assert.equal(r.stdout, "");
+  assert.deepEqual(snapshot(dir), before, "nothing written");
+}
+
+test("CLI: a shared record whose state both sides rebuilt stays one record: ours is kept for both files, and the next run rebuilds its state", () => {
+  const dir = addedRecords(pair("base", asOf("a")), pair("ours", asOf("b")), pair("theirs", asOf("c")));
+  assert.equal(stagesOf(dir, SHARED_JSON), "1 2 3", "fixture: both sides modified the record");
+  assert.equal(stagesOf(dir, SHARED_MD), "1 2 3", "fixture: and its report");
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, `kept ours: ${SHARED_JSON}, ${SHARED_MD} (one record, both sides rebuilt its state)\n${MSG_COMMIT}\n`);
+  assert.deepEqual(fs.readdirSync(path.join(dir, "audits")).sort(), [`${SHARED}.json`, `${SHARED}.md`]);
+  assert.equal(readJson(dir, SHARED_JSON).state.asOf, "b".repeat(40));
+  assert.equal(fs.readFileSync(path.join(dir, SHARED_MD), "utf8"), "# ours\n");
+  assert.equal(git(dir, "ls-files", "-u").trim(), "");
+
+  git(dir, "commit", "-q", "-m", "merge");
+  const head = git(dir, "rev-parse", "HEAD").trim();
+  const again = run(dir);
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(readJson(dir, SHARED_JSON).state.asOf, head);
+  assert.equal(fs.readFileSync(path.join(dir, SHARED_MD), "utf8"), renderReport(readJson(dir, SHARED_JSON)));
+  assert.deepEqual(fs.readdirSync(path.join(dir, "audits")).sort(), [`${SHARED}.json`, `${SHARED}.md`]);
+});
+
+test("CLI: a shared record whose .json alone conflicts keeps ours for it and leaves the merged report as git merged it", () => {
+  const dir = addedRecords(pair("same", asOf("a")), pair("same", asOf("b")), pair("same", asOf("c")));
+  assert.equal(stagesOf(dir, SHARED_MD), "", "fixture: the report is not conflicted");
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, `kept ours: ${SHARED_JSON} (one record, both sides rebuilt its state)\n${MSG_COMMIT}\n`);
+  assert.equal(readJson(dir, SHARED_JSON).state.asOf, "b".repeat(40));
+  assert.equal(fs.readFileSync(path.join(dir, SHARED_MD), "utf8"), "# same\n");
+});
+
+test("CLI: a shared record both sides changed outside state exits 1, nothing written — the conflicted ledger included", () => {
+  const dir = addedRecords(
+    pair("base"),
+    { ...pair("ours", { notCovered: ["ours"] }), "coverage.json": ledgerOf("docs", ID_A) },
+    { ...pair("theirs", { notCovered: ["theirs"] }), "coverage.json": ledgerOf("tests", ID_B) },
+  );
+  assert.equal(stagesOf(dir, "audits/coverage.json"), "2 3", "fixture: a ledger the tool would merge");
+  assertRefused(dir, byHand(SHARED_JSON));
+});
+
+test("CLI: a shared record with a side that is not JSON exits 1, nothing written", () => {
+  assertRefused(addedRecords(pair("base"), pair("ours", asOf("b")), { ...pair("theirs"), [`${SHARED}.json`]: "{not json\n" }), byHand(SHARED_JSON));
+});
+
+test("CLI: a shared record whose .md alone conflicts exits 1 naming the report, no stray -audit-2.md", () => {
+  const dir = addedRecords(pair("base"), pair("ours"), pair("theirs"));
+  assert.equal(stagesOf(dir, SHARED_JSON), "", "fixture: the record is not conflicted");
+  assertRefused(dir, byHand(SHARED_MD));
+});
+
+test("CLI: a report both sides changed beside a record both sides added is not a name clash either: exit 1 naming the report", () => {
+  const dir = addedRecords({ [`${SHARED}.md`]: "# base\n" }, pair("ours"), pair("theirs", { runId: ID_B }));
+  assert.equal(stagesOf(dir, SHARED_JSON), "2 3");
+  assert.equal(stagesOf(dir, SHARED_MD), "1 2 3");
+  assertRefused(dir, byHand(SHARED_MD));
+});
+
+test("CLI: a shared record whose report is a committed symlink on both sides exits 1 before the record or the ledger is written", () => {
+  const link = (who) => (dir) => {
+    fs.rmSync(path.join(dir, SHARED_MD));
+    fs.symlinkSync(path.join(dir, `${who}.outside`), path.join(dir, SHARED_MD));
+  };
+  const dir = addedRecords(
+    pair("base", asOf("a")),
+    { ...pair("ours", asOf("b")), "coverage.json": ledgerOf("docs", ID_A) },
+    { ...pair("theirs", asOf("c")), "coverage.json": ledgerOf("tests", ID_B) },
+    { base: link("base"), main: link("ours"), other: link("theirs") },
+  );
+  assert.equal(stagesOf(dir, SHARED_JSON), "1 2 3");
+  assert.equal(stagesOf(dir, SHARED_MD), "1 2 3");
+  assertRefused(dir, `${SHARED_MD} is a symlink — refusing to write through it — resolve it by hand\n`);
+});
+
+/** Guard: whatever stages a report path is left with, the CLI never leaves one run in two records. */
+for (const { stages, what, sides, status } of [
+  { stages: "2 3", what: "two runs under one name", sides: [{}, pair("ours"), pair("theirs", { runId: ID_B })], status: 0 },
+  { stages: "2 3", what: "one run added on both sides", sides: [{}, pair("ours", asOf("b")), pair("theirs", asOf("c"))], status: 0 },
+  { stages: "1 2 3", what: "the same run", sides: [pair("base", asOf("a")), pair("ours", asOf("b")), pair("theirs", asOf("c"))], status: 0 },
+  { stages: "1 2 3", what: "other content", sides: [pair("base"), pair("ours", { notCovered: ["o"] }), pair("theirs", { notCovered: ["t"] })], status: 1 },
+  { stages: "1 2", what: "theirs deleted it", sides: [pair("base", asOf("a")), pair("ours", asOf("b")), { [`${SHARED}.json`]: null, [`${SHARED}.md`]: null }], status: 0 },
+  { stages: "1 3", what: "ours deleted it", sides: [pair("base", asOf("a")), { [`${SHARED}.json`]: null, [`${SHARED}.md`]: null }, pair("theirs", asOf("c"))], status: 0 },
+]) {
+  test(`CLI, guard: a report with stages ${stages} (${what}) never ends as two records of one run`, () => {
+    const dir = addedRecords(...sides);
+    assert.equal(stagesOf(dir, SHARED_JSON), stages, "fixture");
+    const r = run(dir);
+    assert.equal(r.status, status, r.stderr);
+    const ids = fs.readdirSync(path.join(dir, "audits")).filter((f) => f.endsWith(".json")).flatMap((f) => {
+      try {
+        return [readJson(dir, `audits/${f}`).runId];
+      } catch {
+        return []; // conflict markers: a path left for the user
+      }
+    });
+    assert.deepEqual(ids, [...new Set(ids)]);
+    if (stages === "1 2" || stages === "1 3") {
+      assert.equal(stagesOf(dir, SHARED_JSON), stages, "left for the user");
+      assert.equal(r.stdout, "", "no commit line");
+    }
+  });
+}

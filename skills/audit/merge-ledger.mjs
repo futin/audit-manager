@@ -6,7 +6,11 @@
 // - audits/coverage.json: a per-(file, dimension) merge of the two sides' ledgers (HEAD and MERGE_HEAD / HEAD^1 and HEAD^2), staged with `git add`;
 // - an add/add conflict on audits/<date>-audit[-N].md/.json: ours keeps the name, theirs moves to the next free canonical <date>-audit-N (both files),
 //   and theirs' run.json `reportPath` follows it. The legacy <date>-N-audit spelling is still read, and a number it holds counts as taken, but nothing
-//   writes it any more.
+//   writes it any more;
+// - a report both sides changed (in the merge base too, so one record and no name clash): when its .json conflicts and the two sides are the same run
+//   (`sameRun`), ours is kept for each conflicted file of the pair, and the run on the merge commit rebuilds the newest record's state as above. Any other
+//   both-changed report is a hand edit: exit 1, nothing written;
+// - a report one side changed and the other deleted is left conflicted for the user.
 // CLI: node merge-ledger.mjs <repo>   (run from a merge stopped on conflicts, or on a merge commit)
 import path from "node:path";
 
@@ -36,6 +40,51 @@ function unmerged(repo) {
 const showStage = (repo, stage, rel) => git(repo, ["show", `:${stage}:./${rel}`]);
 /** A conflicted path's report name, or null: only a name directly in audits/ that the grammar accepts is a report. */
 const reportOf = (rel) => (path.posix.dirname(rel) === "audits" ? parseReportName(path.posix.basename(rel)) : null);
+
+/** A name clash: both sides added the path, so the merge base (stage 1) has none. With stage 1 it is one file that both sides changed. */
+const isAddAdd = (stages) => stages.has(2) && stages.has(3) && !stages.has(1);
+const isBothChanged = (stages) => stages.size === 3;
+
+/**
+ * The conflicted reports that both sides still hold, one group per report: a pair's .md and .json together. Keyed by spelling too: a legacy -2-audit pair
+ * and a canonical -audit-2 pair are two reports, each moved to its own free number.
+ * @returns {{ date: string, files: { rel: string, ext: string, stages: Set<number> }[] }[]}
+ */
+function conflictedReports(conflicts) {
+  const groups = new Map();
+  for (const [rel, stages] of conflicts) {
+    const report = reportOf(rel);
+    if (!report || !(isAddAdd(stages) || isBothChanged(stages))) continue;
+    const key = `${report.date}#${report.n}#${report.spelling}`;
+    if (!groups.has(key)) groups.set(key, { date: report.date, files: [] });
+    groups.get(key).files.push({ rel, ext: report.ext, stages });
+  }
+  return [...groups.values()];
+}
+
+/** Whether ours and theirs of a conflicted record are the same run; false when a side is not JSON. */
+function sidesAreSameRun(repo, rel) {
+  try {
+    return sameRun(JSON.parse(showStage(repo, 2, rel)), JSON.parse(showStage(repo, 3, rel)));
+  } catch (err) {
+    if (err instanceof SyntaxError) return false;
+    throw err;
+  }
+}
+
+/** Why a report both sides changed cannot be resolved by keeping ours, or null when it can. Nothing is written. */
+function refuseBothChanged(repo, files) {
+  const json = files.find((f) => f.ext === "json" && isBothChanged(f.stages));
+  if (!json || !sidesAreSameRun(repo, json.rel)) {
+    return `${(json ?? files.find((f) => isBothChanged(f.stages))).rel}: both sides changed this record — resolve it by hand`;
+  }
+  try {
+    for (const { rel } of files) assertWritable(path.join(repo, rel));
+  } catch (err) {
+    return `${err.message} — resolve it by hand`;
+  }
+  return null;
+}
 
 const hasRef = (repo, ref) => {
   try {
@@ -141,11 +190,20 @@ function main(argv) {
     process.stderr.write(`${ledger.error}\n`);
     return 1;
   }
-  const clashing = new Set([...conflicts].filter(([, stages]) => stages.has(2) && stages.has(3)).map(([rel]) => rel));
+  const clashing = new Set([...conflicts].filter(([, stages]) => isAddAdd(stages)).map(([rel]) => rel));
   const { dup, drop } = judgeRunIds(repo, sides, clashing);
   if (dup) {
     process.stderr.write(`duplicate run id ${dup} — resolve it by hand\n`);
     return 1;
+  }
+  const reports = conflictedReports(conflicts);
+  const bothChanged = reports.filter(({ files }) => files.some((f) => isBothChanged(f.stages)));
+  for (const { files } of bothChanged) {
+    const refusal = refuseBothChanged(repo, files);
+    if (refusal) {
+      process.stderr.write(`${refusal}\n`);
+      return 1;
+    }
   }
   let rebuilt = null;
   if (commit) {
@@ -184,23 +242,20 @@ function main(argv) {
     return 0;
   }
 
-  // Group add/add report conflicts by (date, N) so the .md and .json of theirs move to the same free number.
-  const groups = new Map();
-  for (const [rel, stages] of conflicts) {
-    const report = reportOf(rel);
-    if (!report || !stages.has(2) || !stages.has(3)) continue;
-    // Keyed by spelling too: a legacy -2-audit pair and a canonical -audit-2 pair are two reports, each moved to its own free number.
-    const key = `${report.date}#${report.n}#${report.spelling}`;
-    if (!groups.has(key)) groups.set(key, { date: report.date, files: [] });
-    groups.get(key).files.push({ rel, ext: report.ext });
-  }
-  for (const { date, files } of [...groups.values()].sort((x, y) => (x.date < y.date ? -1 : 1))) {
+  const keepOurs = (files) => {
+    for (const { rel } of files) {
+      writeAuditsFile(path.join(repo, rel), showStage(repo, 2, rel));
+      git(repo, ["add", "--", rel]);
+    }
+    return files.map((f) => f.rel).join(", ");
+  };
+  for (const { files } of bothChanged) process.stdout.write(`kept ours: ${keepOurs(files)} (one record, both sides rebuilt its state)\n`);
+
+  // The rest are name clashes: the .md and .json of theirs move to the same free number.
+  const clashes = reports.filter((report) => !bothChanged.includes(report));
+  for (const { date, files } of clashes.sort((x, y) => (x.date < y.date ? -1 : 1))) {
     if (files.some((f) => f.ext === "json" && drop.has(f.rel))) {
-      for (const { rel } of files) {
-        writeAuditsFile(path.join(repo, rel), showStage(repo, 2, rel));
-        git(repo, ["add", "--", rel]);
-      }
-      process.stdout.write(`dropped theirs' copy of a run already held: ${files.map((f) => f.rel).join(", ")}\n`);
+      process.stdout.write(`dropped theirs' copy of a run already held: ${keepOurs(files)}\n`);
       continue;
     }
     const n = firstFreeNumber(repo, date);
