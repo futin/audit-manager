@@ -318,7 +318,8 @@ never per dimension. The re-run is the same Bash call as step 1, with the same e
 one was given); its `--inventory-out "$STATE/inventory.json"` replaces step 1's. On "all", keep step 1's census of the root.
 
 **Too little to audit** — `inventory.fileCount` under 10, or `inventory.locByLang` summing
-under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless asked.
+under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless asked. When the census has `unrecordable`, also say how many files it left
+out because the run's evidence cannot hold their paths, and name the first ten: neither number counts them.
 
 **The dependency check.** Only when `dependencies` was picked, after `manifest.json` is written and before `scope.mjs`:
 
