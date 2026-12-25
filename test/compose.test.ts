@@ -42,6 +42,12 @@ describe('docker-compose.yml', () => {
     }
   });
 
+  it('passes the tailnet login through to the server, empty by default', () => {
+    // Empty keeps the board read-only over the tailnet for everyone (`tailnetWriteGuard`).
+    const server = code.slice(code.indexOf('  server:'), code.indexOf('  db:'));
+    expect(server.some((line) => line.trim() === 'AM_TAILNET_LOGIN: ${AM_TAILNET_LOGIN:-}')).toBe(true);
+  });
+
   it('runs the evidence database as a db service with no published port, and hands the server its URL', () => {
     const db = code.slice(code.indexOf('  db:'), code.indexOf('  client:'));
     expect(db.some((line) => line.trim() === 'image: postgres:17')).toBe(true);

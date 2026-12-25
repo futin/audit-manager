@@ -1,4 +1,4 @@
-import { isAllowedHost, isRemoteWrite } from '../../server/src/host-guard';
+import { isAllowedHost, isOwnerWrite, isRemoteWrite } from '../../server/src/host-guard';
 
 describe('isAllowedHost', () => {
   it.each([
@@ -45,5 +45,37 @@ describe('isRemoteWrite', () => {
 
   it('lets a POST with no forwarding header through as a local write', () => {
     expect(isRemoteWrite('POST', { host: 'localhost:4323', 'content-type': 'application/json' })).toBe(false);
+  });
+});
+
+describe('isOwnerWrite', () => {
+  const host = 'box.tail1.ts.net:5179';
+  const origin = `http://${host}`;
+  const LOGIN = 'owner@example.com';
+
+  it.each<[string, Record<string, string>, string]>([
+    ['the configured login on the board page', { host, origin, 'tailscale-user-login': LOGIN }, LOGIN],
+    ['a login that differs only in case and padding', { host, origin, 'tailscale-user-login': 'Owner@Example.com' }, ` ${LOGIN} `],
+    ['an https origin under the same host', { host, origin: `https://${host}`, 'tailscale-user-login': LOGIN }, LOGIN]
+  ])('accepts %s', (_name, headers, login) => {
+    expect(isOwnerWrite(headers, login)).toBe(true);
+  });
+
+  it.each<[string, Record<string, string>, string | undefined]>([
+    ['another login', { host, origin, 'tailscale-user-login': 'peer@example.com' }, LOGIN],
+    // Node joins a repeated header with `, `: two identities are no identity.
+    ['two logins', { host, origin, 'tailscale-user-login': `${LOGIN}, peer@example.com` }, LOGIN],
+    ['no login header (a tagged device, or another proxy)', { host, origin, 'x-forwarded-for': '100.64.0.2' }, LOGIN],
+    ['any login while none is configured', { host, origin, 'tailscale-user-login': LOGIN }, undefined],
+    ['an empty login while the setting is empty', { host, origin, 'tailscale-user-login': '' }, ''],
+    ['an empty login while the setting is blank', { host, origin, 'tailscale-user-login': ' ' }, ' '],
+    // Tailscale names the device's user on every request, one a foreign page in that user's browser sends included.
+    ['a foreign origin', { host, origin: 'https://evil.example', 'tailscale-user-login': LOGIN }, LOGIN],
+    ['another port on the same machine', { host, origin: 'http://box.tail1.ts.net:9999', 'tailscale-user-login': LOGIN }, LOGIN],
+    ['an opaque origin', { host, origin: 'null', 'tailscale-user-login': LOGIN }, LOGIN],
+    ['no origin', { host, 'tailscale-user-login': LOGIN }, LOGIN],
+    ['no origin and no host', { 'tailscale-user-login': LOGIN }, LOGIN]
+  ])('refuses %s', (_name, headers, login) => {
+    expect(isOwnerWrite(headers, login)).toBe(false);
   });
 });

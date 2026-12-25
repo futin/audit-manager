@@ -39,6 +39,8 @@ services:
       AM_AGENTS_URL: ${AM_AGENTS_URL:-http://host.docker.internal:4173}
       AM_AGENTS_PUBLIC_URL: ${AM_AGENTS_PUBLIC_URL:-http://localhost:4173}
       AM_AGENTS_TOKEN: ${AM_AGENTS_TOKEN:-}
+      # The one Tailscale login whose writes (Run, Settings, repo removal) are accepted over `pnpm run tailnet`. Empty: read-only there for everyone.
+      AM_TAILNET_LOGIN: ${AM_TAILNET_LOGIN:-}
       # The server's connection to its database, by service name. The password is a local development default unless AM_PG_PASSWORD is set; it travels
       # in PGPASSWORD (pg's fallback when the URL carries none), never in the URL, where a `/`, `#` or `?` in it would make the URL unparseable. `db`
       # publishes no port, so only this network reaches it. The server never waits on it to boot: until it answers, it retries every 5 s, packages wait in
