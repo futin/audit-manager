@@ -76,6 +76,7 @@ Optional settings go in `.env` (copy `.env.example`; every key is commented with
 | `AM_AGENTS_URL` | claude-agents-dashboard's API as the server reaches it (default `http://host.docker.internal:4173`) |
 | `AM_AGENTS_PUBLIC_URL` | The dashboard as your browser reaches it, for the Session links (default `http://localhost:4173`) |
 | `AM_AGENTS_TOKEN` | The dashboard's token, sent as a bearer token on every call; from Docker the dashboard refuses writes without it |
+| `AM_TAILNET_LOGIN` | The one Tailscale login (`you@example.com`) that may Run, change Settings and remove repos over the tailnet (default: nobody) |
 | `AM_PG_PASSWORD` | Password of the database that holds the audit evidence and the board settings (default: a fixed development one); set it before the first `docker compose up`, because PostgreSQL keeps the password it was created with in its volume |
 
 A `db` service (PostgreSQL, volume `audit-manager-pg`, no published port) holds the server's database, one schema for each use: `evidence` for the audit
@@ -195,7 +196,8 @@ themselves go to the database. The board never writes into an audited repo.
 
 Both ports are published on `127.0.0.1` only. To reach the board from a phone on your tailnet, run `pnpm run tailnet` (`status` and `down` are the other
 subcommands); it serves the same port number over Tailscale. Over the tailnet the board is read-only — Run, Settings changes and repo removal answer 403
-there and work only on this machine.
+there and work only on this machine. To allow them for yourself, set `AM_TAILNET_LOGIN` to your Tailscale login in `.env` and run `docker compose up -d server`;
+everyone else on the tailnet stays read-only. Any device signed in to Tailscale as you can then start agent sessions on this machine.
 
 A repo appears on the board once it is registered. `/audit` registers the repo it audits (a linked git worktree registers as its main checkout); to do it
 by hand (a folder under the OS temp dir is refused while `AM_HOME` is unset):
