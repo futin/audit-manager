@@ -25,7 +25,7 @@ const ok = (stdout = "") => ({ status: 0, stdout, stderr: "" });
  * A loop dir whose loop.json holds `step`, and a ctx over it. `script` entries `{ match, result, times }` answer the first matching call (`result` may
  * be a function of the call line); anything unmatched exits 0 with no output. `sessions` are handlers run in order, each returning extra spawn fields.
  */
-function harness({ step = {}, script = [], sessions = [] } = {}) {
+function harness({ step = {}, script = [], sessions = [], sleep = async () => {} } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "loopsteps-"));
   const repo = path.join(root, "repo");
   fs.mkdirSync(repo);
@@ -62,7 +62,7 @@ function harness({ step = {}, script = [], sessions = [] } = {}) {
     if (!h) throw new Error(`unexpected session: ${o.prompt}`);
     return { status: 0, ...((await h(o)) ?? {}) };
   };
-  const ctx = makeContext({ dir, loop, runner, spawnSession, install: async () => ok(), now: () => START, sleep: async () => {} });
+  const ctx = makeContext({ dir, loop, runner, spawnSession, install: async () => ok(), now: () => START, sleep });
   ctx.def = "main";
   const wt = ctx.wtOf(1);
   return { ctx, dir, loop, step: loop.step, calls, spawned, wt, onDisk: () => readLoop(dir).loop };
@@ -272,6 +272,57 @@ test("land: a merged PR takes its update count with it, so the round's next PR s
   assert.equal(await landFix(h), "merged");
   assert.ok(h.calls.some((c) => c.startsWith("gh pr merge 12 ")));
   assert.equal(h.onDisk().step.updates, undefined);
+});
+
+/** A fix PR whose check is red while its workflow run 777 reads `statuses` in turn; the log is refused, as gh does, until the run has completed. */
+const redRun = (statuses) => {
+  const link = "https://github.com/acme/widgets/actions/runs/777/job/9";
+  const checks = [{ name: "ci", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: link }];
+  const red = ok(JSON.stringify({ state: "OPEN", mergeStateStatus: "BLOCKED", statusCheckRollup: checks, headRefOid: "aaa", isCrossRepository: false }));
+  const left = [...statuses];
+  const refused = { status: 1, stderr: "run 777 is still in progress; logs will be available when it is complete" };
+  return [
+    { match: /^gh run view 777 --json status$/, result: () => ok(JSON.stringify({ status: left.length > 1 ? left.shift() : left[0] })), times: 99 },
+    { match: /^gh run view 777 --log-failed$/, result: () => (left[0] === "completed" ? ok("TypeError in server/app.ts") : refused), times: 99 },
+    { match: /^gh pr view 12 /, result: red, times: 2 },
+  ];
+};
+const CI_FIX_STEP = () => ({ at: "ci-fix", ciFix: true, prs: { audit: null, fix: { number: 12, url: "u" } } });
+
+test("land resumed at ci-fix: a run still going is waited for before the CI-fix session starts, with the step kept at ci-fix on disk", async () => {
+  const slept = [];
+  let head = "aaa";
+  const h = harness({
+    step: CI_FIX_STEP(),
+    script: [
+      ...MERGED,
+      ...redRun(["in_progress", "in_progress", "completed"]),
+      { match: /^gh pr view 12 /, result: () => ok(view("CLEAN").stdout.replace("aaa", head)), times: 9 },
+      { match: new RegExp(`rev-parse ${FIX_B}$`), result: () => ok(`${head}\n`), times: 9 },
+    ],
+    sessions: [
+      () => {
+        head = "bbb";
+        report(h.dir, "ci-fix-r1.json", 1);
+      },
+    ],
+    sleep: async (ms) => void slept.push([ms, readLoop(h.dir).loop.step.at]),
+  });
+  assert.equal(await land(h.ctx, { n: 1, wt: h.wt, step: h.step, kind: "fix", text: { title: "t", body: "b" }, resumedAt: "ci-fix" }), "merged");
+  assert.deepEqual(slept.slice(0, 2), [[h.ctx.t.pollMs, "ci-fix"], [h.ctx.t.pollMs, "ci-fix"]]);
+  assert.equal(h.spawned.length, 1);
+  assert.equal(h.calls.filter((c) => c.endsWith("run view 777 --log-failed")).length, 1);
+  assert.ok(at(h.calls, /^session /) > at(h.calls, /--log-failed$/));
+  assert.match(fs.readFileSync(path.join(h.dir, "logs", "r1-ci.log"), "utf8"), /TypeError in server\/app\.ts/);
+});
+
+test("abandon stops the wait for a run still going: no log is asked for and no session starts", async () => {
+  const h = harness({ step: CI_FIX_STEP(), script: [...MERGED, ...redRun(["in_progress"])], sleep: async () => void (h.ctx.stopping = true) });
+  const e = await thrown(land(h.ctx, { n: 1, wt: h.wt, step: h.step, kind: "fix", text: { title: "t", body: "b" }, resumedAt: "ci-fix" }));
+  assert.ok(e instanceof Halt);
+  assert.equal(e.outcome, "stopped");
+  assert.equal(at(h.calls, /--log-failed$/), -1);
+  assert.equal(h.spawned.length, 0);
 });
 
 // ---- the context ----

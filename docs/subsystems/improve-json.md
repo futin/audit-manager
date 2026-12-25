@@ -164,6 +164,9 @@ pushes only when the file is valid and `checks.result` is `pass`; a missing or i
 session that found nothing in the repo to fix commits nothing: with no new commit on the branch the driver ends the loop `failed`, `note` as the reason. A
 CI-fix commit that changes anything under `audits/` also ends it `failed` with nothing pushed.
 
+The session starts only once every GitHub Actions run with a red check has finished, because GitHub gives no log before that; `step.at` is already `ci-fix`
+during that wait. A run still going after 45 minutes ends the loop `failed`: `<where>: run <id> still going after 45 min; PR left open`.
+
 | Field | Type | Meaning |
 |---|---|---|
 | `schema` | `1` | *checked.* Schema version. |
