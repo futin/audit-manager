@@ -90,6 +90,37 @@ describe('Host guard', () => {
       await request(app.getHttpServer()).get('/api/rows').set('Host', 'box.tail1234.ts.net:5179').set('X-Forwarded-For', '100.64.0.2').expect(200);
     });
 
+    describe('with AM_TAILNET_LOGIN set', () => {
+      const HOST = 'box.tail1234.ts.net:5179';
+      const saved = process.env.AM_TAILNET_LOGIN;
+      beforeEach(() => {
+        process.env.AM_TAILNET_LOGIN = 'owner@example.com';
+      });
+      afterEach(() => {
+        if (saved === undefined) delete process.env.AM_TAILNET_LOGIN;
+        else process.env.AM_TAILNET_LOGIN = saved;
+      });
+      const putSettings = (login: string, origin: string) =>
+        request(app.getHttpServer())
+          .put('/api/settings')
+          .set({ Host: HOST, Origin: origin, 'X-Forwarded-For': '100.64.0.2', 'Tailscale-User-Login': login })
+          .send({ staleDays: 60 });
+
+      it('accepts a write from that login on the board page', async () => {
+        await putSettings('owner@example.com', `http://${HOST}`).expect(200);
+        expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body.staleDays).toBe(60);
+      });
+
+      it.each([
+        ['another login', 'peer@example.com', `http://${HOST}`],
+        ['that login on a foreign page', 'owner@example.com', 'https://evil.example']
+      ])('refuses a write from %s, leaving the settings untouched', async (_name, login, origin) => {
+        const before = await snapshot();
+        expect((await putSettings(login, origin).expect(403)).body).toEqual(REMOTE_WRITE);
+        expect(await snapshot()).toEqual(before);
+      });
+    });
+
     it('still accepts a local PUT /api/settings with no forwarding header', async () => {
       await request(app.getHttpServer()).put('/api/settings').send({ staleDays: 60 }).expect(200);
       expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body.staleDays).toBe(60);
