@@ -13,6 +13,10 @@
     "skipLibCheck": true,
     "outDir": "./dist",
     "baseUrl": "./",
+    "paths": {
+      "vite": ["node_modules/vite/dist/node/index.d.ts"],
+      "@vitejs/plugin-react": ["node_modules/@vitejs/plugin-react/dist/index.d.ts"]
+    },
     "incremental": true,
     "jsx": "react-jsx"
   },
