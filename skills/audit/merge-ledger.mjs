@@ -91,13 +91,33 @@ function judgeRunIds(repo, [oursRef, theirsRef], clashing) {
   return { dup: null, drop };
 }
 
-/** Whether the index holds `run` at `rel` as a merged entry: false when the path is absent, unmerged, not JSON or another run's. */
-function indexHolds(repo, rel, run) {
+/** The record the index holds at `rel` (`stage` 0: a merged entry, 2: ours of a conflict), or null: absent at that stage, or not JSON. */
+function indexed(repo, stage, rel) {
   try {
-    return sameRun(JSON.parse(git(repo, ["show", `:./${rel}`], { stdio: ["ignore", "pipe", "ignore"] })), run);
+    return JSON.parse(git(repo, ["show", `:${stage}:./${rel}`], { stdio: ["ignore", "pipe", "ignore"] }));
   } catch {
-    return false;
+    return null;
   }
+}
+
+/**
+ * The paths of `judged` (`judgeRunIds`' `drop`, read from the sides' commits) that may be dropped from the tree as it is now. An earlier run of this CLI, or
+ * a hand resolution, may since have put another run on a copy's name or taken ours' copy away, so a path is dropped only while it still holds that copy (a
+ * clashing path is still unmerged: nothing can have moved onto it) and the run stays under another name: a report in the index, ours of a clashing path
+ * (restored below), or a copy already kept here.
+ */
+function droppable(repo, judged, clashing) {
+  const copies = [...judged].filter(([rel, run]) => clashing.has(rel) || sameRun(indexed(repo, 0, rel), run));
+  if (copies.length === 0) return new Set();
+  const names = new Set(git(repo, ["ls-files", "-z", "--", "audits"]).split("\0").filter((rel) => reportOf(rel)?.ext === "json"));
+  for (const [rel] of copies) if (!clashing.has(rel)) names.delete(rel);
+  const staying = [...names].map((rel) => indexed(repo, clashing.has(rel) ? 2 : 0, rel));
+  const drop = new Set();
+  for (const [rel, run] of copies) {
+    if (staying.some((held) => sameRun(held, run))) drop.add(rel);
+    else staying.push(run);
+  }
+  return drop;
 }
 
 /** The ledger of the two sides, merged; a message for the caller to print and exit 1 on, or `{ merged }` (null when neither side has one). */
@@ -156,9 +176,7 @@ function main(argv) {
     process.stderr.write(`duplicate run id ${dup} — resolve it by hand\n`);
     return 1;
   }
-  // `judged` comes from the sides' commits. An earlier run of this CLI, or a hand resolution, may have put another run on a dropped copy's name since, so
-  // a path is dropped only while the index still holds that copy there. A clashing path is still unmerged: nothing can have moved onto it.
-  const drop = new Set([...judged].filter(([rel, run]) => clashing.has(rel) || indexHolds(repo, rel, run)).map(([rel]) => rel));
+  const drop = droppable(repo, judged, clashing);
   let rebuilt = null;
   if (commit) {
     try {

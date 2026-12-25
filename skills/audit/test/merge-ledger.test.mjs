@@ -606,3 +606,44 @@ test("CLI: a merge committed without the first run drops theirs' copy that is st
   assert.deepEqual(r.stdout.split("\n").filter((line) => DROPPED.test(line)), [`dropped theirs' copy of a run already held: audits/${NAME_3}.json`]);
   assertBothRunsHeld(dir);
 });
+
+/** Resolves theirs' version of the `name` pair by hand and stages it. */
+function takeTheirs(dir, name) {
+  const files = [`audits/${name}.json`, `audits/${name}.md`];
+  git(dir, "checkout", "--theirs", "--", ...files);
+  git(dir, "add", "--", ...files);
+}
+
+for (const committed of [false, true]) {
+  test(`CLI: a clash resolved by hand to theirs leaves theirs' copy as the only one of the shared run, so it is kept (${committed ? "merge commit" : "stopped merge"})`, () => {
+    const dir = sharedUnderTwoNames();
+    takeTheirs(dir, NAME_1);
+    if (committed) git(dir, "commit", "-q", "-m", "merge");
+    const r = run(dir);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout, DROPPED);
+    assert.equal(readJson(dir, `audits/${NAME_1}.json`).runId, ID_B);
+    assert.equal(readJson(dir, `audits/${NAME_2}.json`).runId, ID_A);
+    assert.equal(fs.readFileSync(path.join(dir, "audits", `${NAME_2}.md`), "utf8"), `# ${ID_A}\n`);
+    if (committed) assert.deepEqual(readJson(dir, `audits/${NAME_1}.json`).state.basis, [ID_A, ID_B], "the rebuilt state still counts the shared run");
+  });
+}
+
+test("CLI: theirs' clashing copy moves to a free name, not dropped, when ours' copy was resolved away by hand", () => {
+  const other = { id: "20261209T095500-ccccccc", dim: "bugs" };
+  const dir = addedRecords({}, { ...pair(NAME_1, RUN_T), ...pair(NAME_3, RUN_S) }, { ...pair(NAME_1, RUN_S), ...pair(NAME_3, other) });
+  takeTheirs(dir, NAME_3);
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, DROPPED);
+  assert.deepEqual([NAME_1, NAME_2, NAME_3].map((n) => readJson(dir, `audits/${n}.json`).runId), [ID_B, ID_A, other.id]);
+});
+
+test("CLI: of two copies of a shared run that ours no longer holds, one is kept", () => {
+  const dir = addedRecords({}, pair(NAME_1, RUN_S), { ...pair(NAME_1, RUN_T), ...pair(NAME_2, RUN_S), ...pair(NAME_3, RUN_S) });
+  takeTheirs(dir, NAME_1);
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readJson(dir, `audits/${NAME_2}.json`).runId, ID_A);
+  assert.equal(git(dir, "ls-files", "--", `audits/${NAME_3}.json`, `audits/${NAME_3}.md`).trim(), "");
+});
