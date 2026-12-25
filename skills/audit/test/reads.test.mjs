@@ -335,7 +335,7 @@ test("Bash: a [..] word is its literal file only when nothing on disk matches it
   assert.deepEqual(plain.run("sed -n 101,150p src/[id].ts b.ts"), { "b.ts": [[1, 50]] });
   assert.deepEqual(plain.run("cat src/[id].ts"), { "src/[id].ts": [[1, 100]] });
   assert.deepEqual(creditsSaved(plain, "cat src/[id].ts b.ts", 150), { "src/[id].ts": [[1, 100]], "b.ts": [[1, 50]] });
-  // Bash expands it to d.ts, or keeps the literal when the word was quoted, which the parse does not keep: no position after it is trusted.
+  // Bash expands it to d.ts, or keeps the literal when zsh meets it as the value of an unquoted `$f`: no position after it is trusted.
   const ignored = globRepo(literal, { "src/d.ts": 500 });
   assert.deepEqual(ignored.run("cat src/[id].ts"), {});
   for (const r of [ignored, globRepo({ ...literal, "src/d.ts": 500 })]) {
@@ -990,6 +990,62 @@ test("Bash glob: [ab] is a class and [!a] negates it", () => {
 test("Bash glob: * and ? never match a leading dot", () => {
   assert.deepEqual(globbed("cat -n src/*.ts"), ["src/[xy.ts", "src/a.ts", "src/ab.ts", "src/abc.ts", "src/b.ts", "src/c.ts"]);
   assert.deepEqual(globbed("cat -n src/?x.ts"), []);
+});
+
+test("Bash glob: a class never matches a leading dot, nor a slash; without another match the word stays literal", () => {
+  const files = [".gitignore", "agitignore", "src/.a.ts", "src/b.ts"];
+  assert.deepEqual(globbed("cat -n [!z]gitignore; true", files), ["agitignore"]);
+  assert.deepEqual(globbed("cat -n src/[!z]a.ts", files), ["src/[!z]a.ts"]);
+  assert.deepEqual(globbed("cat -n [.]gitignore", files), ["[.]gitignore"]);
+  assert.deepEqual(globbed("cat -n src[!z]b.ts", files), ["src[!z]b.ts"]);
+});
+
+test("Bash glob: a slash ends the segment before a class can close, so its [ is literal", () => {
+  const files = ["src/a.ts", "src/b.ts", "src/s.ts"];
+  for (const word of ["src/[^/]*.ts", "src/[!/]*.ts", "src/[a/b].ts"]) {
+    assert.deepEqual(globbed(`for f in ${word}; do cat $f; done; echo`, files).filter((f) => files.includes(f)), [], word);
+  }
+});
+
+test("Bash glob: a ] right after [! or [^ is a member of the class and does not close it", () => {
+  const files = ["src/a.ts", "src/b.ts", "src/].ts", "src/xa].ts"];
+  for (const word of ["src/[!].ts", "src/[^].ts", "src/[!]*.ts"]) {
+    assert.deepEqual(globbed(`cat ${word}; echo`, files).filter((f) => files.includes(f)), [], word);
+  }
+  assert.deepEqual(globbed("cat src/[!]a].ts; true", files), ["src/b.ts"]);
+  assert.deepEqual(globbed("cat src/[^]a].ts; true", files), ["src/b.ts"]);
+  assert.deepEqual(globbed("cat src/[]a].ts; true", files), ["src/].ts", "src/a.ts"]);
+});
+
+test("Bash glob: a quoted or escaped glob character is itself, in a word and in a loop's variable", () => {
+  const files = ["app/[id]/page.ts", "app/d/page.ts"];
+  for (const word of ['"app/[id]/page.ts"', "'app/[id]/page.ts'", "app/\\[id\\]/page.ts", 'app/"[id]"/page.ts', `"${ROOT}/app/[id]/page.ts"`]) {
+    assert.deepEqual(globbed(`cat ${word}`, files), ["app/[id]/page.ts"], word);
+    assert.deepEqual(globbed(`for f in ${word}; do cat "$f"; done`, files), ["app/[id]/page.ts"], word);
+    assert.deepEqual(globbed(`for f in ${word}; do cat "\${f}"; done`, files), ["app/[id]/page.ts"], word);
+  }
+  // Unquoted, the variable's value is a glob again.
+  assert.deepEqual(globbed('for f in "app/[id]/page.ts"; do cat $f; done', files), ["app/d/page.ts"]);
+  assert.deepEqual(globbed('cat "app/*/page.ts" 2>/dev/null; echo', files), []);
+  assert.deepEqual(globbed('cat "app/[id]"/*.ts', files), ["app/[id]/page.ts"]);
+  assert.deepEqual(globbed('cd "app/[id]" && cat page.ts', files), ["app/[id]/page.ts"]);
+  // Nor does a quoted bracket close an open class.
+  assert.deepEqual(globbed("cat src/[b\\[; true", ["src/b"]).filter((f) => f === "src/b"), []);
+  assert.deepEqual(globbed("cat src/[!\\]x].ts; true", ["src/a.ts", "src/x.ts", "src/].ts"]), ["src/a.ts"]);
+});
+
+test("a quoted glob character reaches a search's operands as itself", () => {
+  const events = [];
+  spansOf(jsonl(bash('grep -n "x[0-9]*" "app/[id]/page.ts"', { cwd: ROOT })), {}, { files: ["app/[id]/page.ts"], onEvent: (e) => events.push(e) });
+  assert.deepEqual(events[0].files, [{ rel: "app/[id]/page.ts", kind: "search" }]);
+});
+
+test("Bash: head with a negative count prints all but the last lines", () => {
+  const spans = (cmd) => spansOf(jsonl(bash(cmd, { cwd: ROOT })), { "src/a.ts": 30 }).get("src/a.ts")?.spans ?? [];
+  for (const flag of ["-n -25", "-n-25", "--lines=-25", "--lines -25"]) assert.deepEqual(spans(`head ${flag} src/a.ts`), [[1, 5]], flag);
+  assert.deepEqual(spans("head -n -30 src/a.ts"), []);
+  assert.deepEqual(spans("head -n -0 src/a.ts"), [[1, 30]]);
+  assert.deepEqual(spans("tail -n -5 src/a.ts"), [[26, 30]]);
 });
 
 test("Bash glob: [id].tsx with no i.tsx or d.tsx stays literal and reads the bracketed file; a match wins over the literal", () => {

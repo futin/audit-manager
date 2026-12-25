@@ -129,11 +129,21 @@ const CLOSERS = new Set(Object.values(GROUP_CLOSER));
 const COMMAND_FOLLOWS = new Set(["while", "until", "do", "if", "then", "elif", "else", "{", "!", "time"]);
 
 /**
+ * What `shellSegments` puts in a word for a quoted or escaped glob character, which is only itself, and for a `$` in double quotes, whose variable's value is
+ * no glob either. `plain` gives the word as the command sees it.
+ */
+const QUOTED = { "*": "\uE000", "?": "\uE001", "[": "\uE002", "]": "\uE003" };
+const QUOTED_DOLLAR = "\uE004";
+const UNQUOTED = { "\uE000": "*", "\uE001": "?", "\uE002": "[", "\uE003": "]", "\uE004": "$" };
+const quoteGlobs = (text) => text.replace(/[*?[\]]/g, (ch) => QUOTED[ch]);
+const plain = (word) => word.replace(/[\uE000-\uE004]/g, (mark) => UNQUOTED[mark]);
+
+/**
  * Splits a shell command into segments of word tokens on unquoted `&&`, `;`, `||`, `&` and newlines; a segment with an unquoted `|` is marked piped, and
  * `first` counts the words of its first pipe stage. Comments, backslash-newlines and redirections with their targets are no words. `to` is the descriptor
  * (1 or 2, both shown in a tool result) its stdout ends on, or null where the agent does not see it: redirected away, by itself or by a group around it, in a
  * piped group, or captured by a `$(…)`. `scope` lists the parentheses open around its command, outermost first, one object each, and `cd` says that a `cd`
- * stands anywhere in it where a command starts.
+ * stands anywhere in it where a command starts. Words keep their `QUOTED` marks until `plain`.
  */
 function shellSegments(command) {
   const segments = [];
@@ -243,8 +253,8 @@ function shellSegments(command) {
     }
     if (quote) {
       if (ch === quote) quote = null;
-      else if (ch === "\\" && quote === '"' && i + 1 < command.length) word += command[++i];
-      else word += ch;
+      else if (ch === "\\" && quote === '"' && i + 1 < command.length) word += quoteGlobs(command[++i]);
+      else word += ch === "$" && quote === '"' ? QUOTED_DOLLAR : quoteGlobs(ch);
       continue;
     }
     if (ch === "'" || ch === '"') {
@@ -253,7 +263,7 @@ function shellSegments(command) {
       continue;
     }
     if (ch === "\\" && i + 1 < command.length) {
-      word = (word ?? "") + command[++i];
+      word = (word ?? "") + quoteGlobs(command[++i]);
       continue;
     }
     const atStart = word === null || /^\(+$/.test(word);
@@ -374,6 +384,7 @@ function readsInSegment(words) {
     // A byte read shows an unknown number of lines, possibly a fraction of one, so it credits nothing (an under-credit is the safe side).
     if (args.some((a) => a === "-c" || a === "--bytes" || a.startsWith("--bytes=") || /^-c.+/.test(a))) return [];
     let n = HEAD_TAIL_DEFAULT;
+    let allBut = false; // `head -n -5`: all but the last 5
     let fromStart = null;
     const files = [];
     for (let i = 0; i < args.length; i++) {
@@ -390,14 +401,17 @@ function readsInSegment(words) {
       }
       if (value === undefined || value === null) continue;
       if (cmd === "tail" && value.startsWith("+")) fromStart = Number(value.slice(1));
-      else n = Number(value.replace(/^[-+]/, ""));
+      else {
+        n = Number(value.replace(/^[-+]/, ""));
+        allBut = cmd === "head" && value.startsWith("-");
+      }
     }
     if (!Number.isFinite(n) || (fromStart !== null && !Number.isFinite(fromStart))) return [];
     return files.map((file) => ({
       file,
       spanFor: (lc) => {
         if (lc <= 0) return [];
-        if (cmd === "head") return n > 0 ? [[1, Math.min(n, lc)]] : [];
+        if (cmd === "head") return whole(allBut ? lc - n : Math.min(n, lc));
         if (fromStart !== null) return fromStart <= lc ? [[Math.max(1, fromStart), lc]] : [];
         return n > 0 ? [[Math.max(1, lc - n + 1), lc]] : [];
       },
@@ -486,7 +500,10 @@ function persistedPath(result) {
   return m ? m[1].trim() : null;
 }
 
-/** Anchored regex for a repo-relative glob: `*` and `?` stay inside one path segment and skip a leading dot, `[…]` is a class (no globstar). */
+/**
+ * Anchored regex for a repo-relative glob: `*`, `?` and a `[…]` class stay inside one path segment and never match its leading dot (no globstar). A character
+ * with a `QUOTED` mark is itself.
+ */
 function globRegex(pattern) {
   let re = "";
   for (let i = 0; i < pattern.length; i++) {
@@ -497,15 +514,16 @@ function globRegex(pattern) {
       re += (segStart ? "(?!\\.)" : "") + "[^/]*";
     } else if (ch === "?") re += (segStart ? "(?!\\.)" : "") + "[^/]";
     else if (ch === "[") {
-      const close = pattern.indexOf("]", i + 2);
-      if (close === -1) re += "\\[";
+      // Bash takes a `]` first in the class (after an optional `!` or `^`) as a member; JS would read `[]` as an empty class. Bash also splits the path before
+      // it looks for classes, so a `/` before the `]` leaves the `[` literal.
+      const close = pattern.indexOf("]", i + (/[!^]/.test(pattern[i + 1] ?? "") ? 3 : 2));
+      if (close === -1 || pattern.slice(i, close).includes("/")) re += "\\[";
       else {
-        // Bash takes a `]` first in the class (after an optional `!`) as a member; JS would read `[]` as an empty class.
-        const body = pattern.slice(i + 1, close).replace(/\\/g, "\\\\").replace(/^!/, "^").replace(/^(\^?)\]/, "$1\\]").replace(/\[/g, "\\[");
-        re += `[${body}]`;
+        const body = plain(pattern.slice(i + 1, close).replace(/^!/, "^")).replace(/[\\[\]]/g, "\\$&");
+        re += `${segStart ? "(?![./])" : "(?!/)"}[${body}]`;
         i = close;
       }
-    } else re += ch.replace(/[.+^${}()|\\\]]/g, "\\$&");
+    } else re += plain(ch).replace(/[.+^${}()|\\*?[\]]/g, "\\$&");
   }
   try {
     return new RegExp(`^${re}$`);
@@ -520,7 +538,7 @@ function diskMatches(root, pattern, dirs = false) {
   for (const part of pattern.split("/")) {
     const re = /[*?[]/.test(part) ? globRegex(part) : null;
     found = found.flatMap((dir) => {
-      if (!re) return [path.posix.join(dir, part)];
+      if (!re) return [path.posix.join(dir, plain(part))];
       try {
         return fs.readdirSync(path.join(root, dir)).filter((name) => re.test(name)).map((name) => path.posix.join(dir, name));
       } catch {
@@ -560,9 +578,10 @@ const EXPANDED = new Set(["cat", "nl", "head", "tail", "sed", "for", "cd"]);
 /** Output of unknown length in a layout: where anything printed after it stands is unknown, so nothing after it is credited. */
 const UNKNOWN_OUTPUT = { lines: Infinity };
 
-/** Substitutes `$name` and `${name}` with `value` in one word. */
+/** Substitutes `$name` and `${name}` with `value` in one word; between double quotes the value is no glob. */
 function substitute(word, name, value) {
-  return word.split(`\${${name}}`).join(value).replace(new RegExp(`\\$${name}(?![A-Za-z0-9_])`, "g"), () => value);
+  const variable = new RegExp(`([$${QUOTED_DOLLAR}])(?:\\{${name}\\}|${name}(?![A-Za-z0-9_]))`, "g");
+  return word.replace(variable, (_, dollar) => (dollar === "$" ? value : quoteGlobs(value)));
 }
 
 /** The working directory after a `cd` whose effect the parse cannot tell: no repo holds it, so no relative path under it is credited. */
@@ -599,7 +618,7 @@ function bashOutput(command, startCwd, expand) {
       out.push({ lines: 1 });
       return;
     }
-    // A path still holding `*` or `?` is a glob without a match we know of; bash may know one. A literal `[` stays, as in Next.js's `[id].tsx`.
+    // A path still holding `*` or `?` is a quoted one, or a glob without a match we know of; bash may know one. A literal `[` stays, as in Next.js's `[id].tsx`.
     for (const r of readsInSegment(expand(words, cwd))) out.push(/[*?]/.test(r.file) ? UNKNOWN_OUTPUT : { ...r, cwd });
   };
   const segs = shellSegments(command);
@@ -729,27 +748,28 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
    * may still have been printed, but where in the output is unknown. A literal `[…]` that matches only files git does not list becomes `DOUBT` alone.
    */
   const expand = (words, cwd) => {
-    if (!EXPANDED.has(words[0])) return words;
+    if (!EXPANDED.has(words[0])) return words.map(plain);
     const outWords = [words[0]];
     for (const w of words.slice(1)) {
       const rel = /[*?[]/.test(w) ? mapPath(w, cwd) : null;
       // The directory we stand in is no part of the pattern, even when it is called `[id]`.
       const base = path.isAbsolute(w) ? null : mapPath(cwd, cwd);
-      const glob = rel === null || base === null ? rel : path.posix.join(base.replace(/[*?[]/g, "[$&]"), w);
+      const glob = rel === null || base === null ? rel : path.posix.join(quoteGlobs(base), w);
       const re = glob ? globRegex(glob) : null;
       if (!re) {
-        outWords.push(w);
+        outWords.push(plain(w));
         continue;
       }
       const hits = repoFiles().filter((f) => re.test(f)).sort();
       // A list the caller passed is taken as complete; git's leaves out ignored files and keeps deleted ones.
       const onDisk = files ? hits : diskMatches(repoRoot, glob, words[0] === "cd").sort();
-      if (!hits.length) outWords.push(onDisk.length && !/[*?]/.test(w) ? DOUBT : w);
+      if (!hits.length) outWords.push(onDisk.length && !/[*?]/.test(w) ? DOUBT : plain(w));
       else {
         const sameList = onDisk.length === hits.length && hits.every((f, i) => f === onDisk[i]);
         const sameOrder = hits.every((f, i) => i === 0 || sortsBefore(hits[i - 1], f));
-        // `[id].ts` next to a `d.ts` is the match, or the literal file when it was quoted, which the words no longer say.
-        const literal = repoFiles().includes(rel) || (!files && fs.existsSync(path.join(repoRoot, rel)));
+        // `[id].ts` next to a `d.ts` is the match, or the literal file when it is the value of an unquoted `$f`, which zsh does not expand.
+        const named = plain(rel);
+        const literal = repoFiles().includes(named) || (!files && fs.existsSync(path.join(repoRoot, named)));
         if (!sameList || !sameOrder || literal || SHELL_DEPENDENT.test(w)) outWords.push(DOUBT);
         outWords.push(...hits.map((f) => path.join(repoRoot, ...f.split("/"))));
       }
@@ -830,7 +850,7 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
       // Only the first pipe stage names files: later stages' words (`head`, `-5`, a grep pattern) are not operands of it.
       const words = seg.words.slice(0, seg.first);
       if (SEARCH_COMMANDS.has(words[0])) {
-        for (const operand of searchOperands(words.slice(1))) {
+        for (const operand of searchOperands(words.slice(1).map(plain))) {
           const rel = mapPath(operand, cwd);
           if (rel !== null) touch(ev, rel, "search");
         }
