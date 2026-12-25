@@ -39,7 +39,10 @@ export function hostGuard(req: Request, res: Response, next: NextFunction): void
   res.status(403).type('text/plain').send('Blocked request: Host not allowed');
 }
 
-/** Methods that only read. Every other method changes something — a launch, a dismiss, settings, a registry removal — and is local-only. */
+/**
+ * Methods that only read. Every other method changes something — a launch, a dismiss, settings, a registry removal — and is refused over the tailnet,
+ * `isOwnerWrite` aside.
+ */
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /**
@@ -60,11 +63,28 @@ export function isRemoteWrite(method: string | undefined, headers: IncomingHttpH
 }
 
 /**
- * Express middleware: over the tailnet the board is read-only. A write `isRemoteWrite` flags gets 403 and never reaches a route or the body parser; every
- * read, and every write made on this machine, passes. The body is JSON, like every refusal of the API: the board shows its `message`.
+ * Whether a remote write comes from the owner, `login` (`AM_TAILNET_LOGIN`), using the board itself. Two checks, and both must hold:
+ * - `Tailscale-User-Login` is that login. `tailscale serve` drops any value the peer sent and writes the one tailscaled knows, so a peer cannot claim it; the
+ *   ports are published on loopback only, so nothing off this machine gets here around the serve. An unset or blank `login` matches nobody.
+ * - `Origin` names the same host and port as `Host`. The login names the device's user, not the page: without this, any web page open in the owner's browser
+ *   could post here under the owner's name. Browsers send `Origin` on every write and a page cannot forge it; a missing one is refused.
+ */
+export function isOwnerWrite(headers: IncomingHttpHeaders, login: string | undefined): boolean {
+  const owner = login?.trim().toLowerCase();
+  const caller = headers['tailscale-user-login'];
+  if (!owner || typeof caller !== 'string' || caller.trim().toLowerCase() !== owner) return false;
+  const host = headers.host?.toLowerCase();
+  const origin = headers.origin?.toLowerCase();
+  return !!host && (origin === `http://${host}` || origin === `https://${host}`);
+}
+
+/**
+ * Express middleware: over the tailnet the board is read-only, except for the login in `AM_TAILNET_LOGIN`. A write `isRemoteWrite` flags and `isOwnerWrite`
+ * does not clear gets 403 and never reaches a route or the body parser; every read, and every write made on this machine, passes. The body is JSON, like
+ * every refusal of the API: the board shows its `message`.
  */
 export function tailnetWriteGuard(req: Request, res: Response, next: NextFunction): void {
-  if (!isRemoteWrite(req.method, req.headers)) {
+  if (!isRemoteWrite(req.method, req.headers) || isOwnerWrite(req.headers, process.env.AM_TAILNET_LOGIN)) {
     next();
     return;
   }
