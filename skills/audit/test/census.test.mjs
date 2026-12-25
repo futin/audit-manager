@@ -1193,11 +1193,11 @@ test("knip non-zero exit is failed with stderr tail", () => {
 
 test("knip timeout is timed-out", () => {
   const started = Date.now();
-  const deadCode = censusWithFakeKnip({ SLEEP_MS: "5000" }, { extraEnv: { AUDIT_TOOL_TIMEOUT_MS: "500" } });
+  const deadCode = censusWithFakeKnip({ SLEEP_MS: "60000" }, { extraEnv: { AUDIT_TOOL_TIMEOUT_MS: "500" } });
   assert.equal(deadCode.tools.knip.status, "timed-out");
   assert.equal(typeof deadCode.tools.knip.secs, "number");
   assert.deepEqual(knipLists(deadCode), {});
-  assert.ok(Date.now() - started < 5000, "the timeout must cut the run short");
+  assert.ok(Date.now() - started < 30_000, "the timeout must cut the run short");
 });
 
 test("knip valid JSON missing a key is unrecognised", () => {
@@ -1666,6 +1666,7 @@ test("docs staleAgainst in git compares last-commit dates, not mtimes", () => {
 // The docs pass's `git log -1` calls share one wall-clock budget per run (AUDIT_GIT_BUDGET_MS in tests). Fixture: README → docs/a.md, and docs/a|b|c.md
 // each → ../lib/d.ts, all in one commit (so git dates say "not stale") while mtimes make lib/d.ts newer than every doc (so mtimes say "stale").
 // The docs pass would query 5 distinct paths: README.md, docs/a.md, docs/b.md, docs/c.md, lib/d.ts.
+// A budget that must run out is 3 s, not less: the first fake git has to start and log its call before it is killed, and a loaded machine needs over 500 ms.
 const BUDGET_LINE = /census: docs git log over its [\d.]+s budget — staleAgainst and manifestAgeDays fall back to mtimes for the rest of this run/g;
 
 function budgetRepo() {
@@ -1696,16 +1697,16 @@ function runWithFakeGit(dir, extra) {
 const staleOf = (result, rel) => JSON.parse(result.stdout).docs.docs.find((d) => d.path === rel).staleAgainst;
 
 test("docs git budget: one hung git log trips the breaker and the rest fall back to mtimes", () => {
-  const { result, ms, calls, budgetLines } = runWithFakeGit(budgetRepo(), { FAKE_GIT_SLEEP_MS: "5000", AUDIT_GIT_BUDGET_MS: "500" });
+  const { result, ms, calls, budgetLines } = runWithFakeGit(budgetRepo(), { FAKE_GIT_SLEEP_MS: "60000", AUDIT_GIT_BUDGET_MS: "3000" });
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(ms < 4000, `census took ${ms} ms`);
+  assert.ok(ms < 30_000, `census took ${ms} ms`);
   assert.equal(calls, 1);
   assert.equal(budgetLines, 1, result.stderr);
   for (const rel of ["docs/a.md", "docs/b.md", "docs/c.md"]) assert.deepEqual(staleOf(result, rel), ["lib/d.ts"], rel);
 });
 
 test("docs git budget: slow but finishing calls stop once the budget is spent", () => {
-  const { result, calls, budgetLines } = runWithFakeGit(budgetRepo(), { FAKE_GIT_SLEEP_MS: "300", AUDIT_GIT_BUDGET_MS: "700" });
+  const { result, calls, budgetLines } = runWithFakeGit(budgetRepo(), { FAKE_GIT_SLEEP_MS: "1300", AUDIT_GIT_BUDGET_MS: "3000" });
   assert.equal(result.status, 0, result.stderr);
   assert.ok(calls >= 1 && calls < 5, `git log -1 calls: ${calls}`);
   assert.equal(budgetLines, 1, result.stderr);
