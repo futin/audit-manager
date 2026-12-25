@@ -51,7 +51,7 @@ export function removeEntry(registry: Registry, p: string): {
     removed: boolean;
 };
 /**
- * Atomic write: temp file in the same directory, then rename. Throws on failure.
+ * Writes the registry whole or not at all. Throws on failure.
  * @param {string} file
  * @param {Registry} registry
  * @returns {void}

@@ -23,11 +23,11 @@ const view = (launches: LaunchRec[], loops: LoopRec[]) =>
   buildRunView({
     launches: launches.map((record) => ({ file: `/h/launches/${record.launchId}.json`, record })),
     loops,
-    dimensions: DIMS,
     applicable: DIMS,
     now: T,
     liveness: (a) => skill.launch.liveness(a),
     pair: (r, l) => skill.launch.pairLoop(r, l),
+    claim: (r, l) => skill.launch.boxClaim(r, l),
     agentsPublicUrl: 'http://localhost:4173'
   });
 
@@ -77,15 +77,15 @@ describe('buildRunView', () => {
 });
 
 describe('buildRunView: applicable dimensions and the auto-merge flag', () => {
-  const viewWith = (launches: LaunchRec[], loops: LoopRec[], applicable: readonly string[], dimensions: readonly string[]) =>
+  const viewWith = (launches: LaunchRec[], loops: LoopRec[], applicable: readonly string[]) =>
     buildRunView({
       launches: launches.map((record) => ({ file: `/h/launches/${record.launchId}.json`, record })),
       loops,
-      dimensions,
       applicable,
       now: T,
       liveness: (a) => skill.launch.liveness(a),
       pair: (r, l) => skill.launch.pairLoop(r, l),
+      claim: (r, l) => skill.launch.boxClaim(r, l),
       agentsPublicUrl: 'http://localhost:4173'
     });
 
@@ -94,11 +94,11 @@ describe('buildRunView: applicable dimensions and the auto-merge flag', () => {
     const olderLoop = loop({ loopId: 'lp-old', launch: 'L-old', dimension: 'docs', outcome: 'reached', startedAt: ago(90), endedAt: ago(70), beat: ago(70), rounds: [{ n: 1, score: 95 }] });
     const measure = rec({ launchId: 'L-m', kind: 'measure', dim: undefined, dims: null, loopId: 'lp-m', startedAt: ago(30), updatedAt: ago(10) });
     const measureLoop = loop({ loopId: 'lp-m', launch: 'L-m', kind: 'measure', dimension: undefined, startedAt: ago(30), beat: ago(1) });
-    const v = viewWith([older, measure], [olderLoop, measureLoop], ['tests'], ['tests', 'docs']);
+    const v = viewWith([older, measure], [olderLoop, measureLoop], ['tests']);
     expect(v.repo).toMatchObject({ head: expect.stringContaining('whole repo'), sub: '1 dimension \u00b7 one PR' });
     expect(v.dims.docs).toMatchObject({ launchId: 'L-old' });
     expect(v.dims.tests).toBeUndefined();
-    const full = viewWith([older, measure], [olderLoop, measureLoop], ['tests', 'docs'], ['tests', 'docs']);
+    const full = viewWith([older, measure], [olderLoop, measureLoop], ['tests', 'docs']);
     expect(full.repo).toMatchObject({ sub: '2 dimensions \u00b7 one PR' });
     expect(full.dims).toEqual({});
   });

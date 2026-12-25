@@ -16,6 +16,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+import { writeAtomic } from "./atomic-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { buildDepsFindings, isAuditShape, isOutdatedShape } from "./deps-findings.mjs";
 import { findTool } from "./find-tool.mjs";
@@ -177,13 +178,6 @@ function existing(file) {
   }
 }
 
-function write(file, result) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(temp, `${JSON.stringify(result, null, 2)}\n`);
-  fs.renameSync(temp, file);
-}
-
 const summary = (result) => `dependencies: ${result.status === "ran" ? `ran, ${result.findings.length} findings` : `not checked: ${result.reason}`}\n`;
 
 async function main() {
@@ -207,7 +201,7 @@ async function main() {
       if (e instanceof NotChecked) return { status: "not-checked", reason: e.message };
       throw e;
     });
-    write(file, result);
+    writeAtomic(file, `${JSON.stringify(result, null, 2)}\n`);
   }
   // One command can fail for good while the other still runs or waits for its second try: its answer no longer matters, so it ends here with this process.
   process.stdout.write(summary(result), () => {

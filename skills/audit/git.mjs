@@ -25,7 +25,7 @@
 //
 // Submodules: a command that checks a submodule's work tree (status, diff, `add` of a gitlink path) runs a child git inside it. That child inherits
 // these overrides, so the fixed ones hold there too, but it also reads the submodule's own config (.git/modules/<name>/config), and a driver named
-// only there gets no override. So no caller may let git look inside a submodule's work tree: scope.mjs passes `--ignore-submodules=dirty` to its
+// only there gets no override. So no caller may let git look inside a submodule's work tree: scope-plan.mjs passes `--ignore-submodules=dirty` to its
 // status and diff, and merge-ledger.mjs only ever `add`s a path it has just written a regular file to. ls-files, log, show, hash-object, rev-parse
 // and cat-file never recurse.
 import { execFileSync } from "node:child_process";

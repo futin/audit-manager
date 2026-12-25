@@ -1286,10 +1286,12 @@ test("beat: a heartbeat that cannot be written warns and the loop goes on to its
   let tick;
   const warnings = [];
   const blocked = async (o, w) => {
-    const tmp = path.join(s.dir, `loop.json.${process.pid}.tmp`); // writeLoop's temp file: a directory there makes the write throw
-    fs.mkdirSync(tmp);
+    const away = `${s.dir}.away`; // a file where the loop's directory should be makes the write throw
+    fs.renameSync(s.dir, away);
+    fs.writeFileSync(s.dir, "");
     tick();
-    fs.rmdirSync(tmp);
+    fs.rmSync(s.dir);
+    fs.renameSync(away, s.dir);
     await writes(roundJson(1, { stop: "reached" }))(o, w);
   };
   const w = world(s, { sessions: [blocked] });

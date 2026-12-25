@@ -12,13 +12,13 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
+import { PLAN_BUCKETS } from "./budget.mjs";
 import { stableJson } from "./evidence-schema.mjs";
 import { gitSafe } from "./git.mjs";
 import { contentVersions, readLedger, serializeLedger, templateHash } from "./ledger.mjs";
 import { capturePlan, gitTreeDigest } from "./plan-facts.mjs";
-import { gitStateOf, scopePathOf } from "./scope.mjs";
+import { gitStateOf, scopePathOf } from "./scope-plan.mjs";
 
-const BUCKETS = ["changed", "dependents", "unread", "stale", "sample", "deferred", "skipped"];
 const FILE_FIELDS = ["reason", "cause", "baseline", "grep_hit", "bucket", "units"];
 const ROW_TABLES = ["dimensions", "decisions", "shards", "assignments"];
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -46,7 +46,7 @@ export function normalizePlan(scope, facts) {
       charged += d.budget_units ?? 0;
     }
     const shards = Array.isArray(planned.shards) ? planned.shards.map((list) => [...list]) : null;
-    const buckets = Object.fromEntries(BUCKETS.map((b) => [b, [...(planned[b] ?? [])].sort()]));
+    const buckets = Object.fromEntries(PLAN_BUCKETS.map((b) => [b, [...(planned[b] ?? [])].sort()]));
     const effective = row.census_only === true ? { status: "suppressed", shards: [], charged: 0 }
       : row.census_only === null ? { status: "unavailable", shards: null, charged: null }
       : { status: "active", shards: shards && structuredClone(shards), charged };

@@ -14,7 +14,7 @@ import { gitSafe } from "./git.mjs";
 import { SCHEMA, makeRunId, serializeLedger, templateHash, writeLedgerFile } from "./ledger.mjs";
 import { countLines } from "./lines.mjs";
 import { READ_THRESHOLD, coveredFraction, readSpans } from "./reads.mjs";
-import { scopePathOf } from "./scope.mjs";
+import { scopePathOf } from "./scope-plan.mjs";
 
 const DIM_ALT = DIMENSIONS.map((d) => d.replace(/[-]/g, "\\-")).join("|");
 const DISPATCH_RE = new RegExp(`dispatch-(${DIM_ALT})(?:-(\\d+)of(\\d+))?\\.md`);

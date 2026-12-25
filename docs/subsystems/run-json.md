@@ -200,7 +200,7 @@ Five optional fields, absent on records written before them:
 
 | File | Written by | Used for |
 |---|---|---|
-| `scope.json` | `scope.mjs` (§2) | header ids, `mode`, buckets, cited versions |
+| `scope.json` | `scope.mjs` (§2) | header ids, `tier`, `mode`, buckets, cited versions |
 | `dependencies.json` | `dependencies.mjs` (§2), only when the dimension was picked | its findings and *Not covered* bullets, through `census-findings.mjs` |
 | `coverage-stats.json` | `record.mjs --dry-run` (§6) | buckets from `dispatched` on |
 | `priors-routed.json` | `reconcile.mjs` (§3b) | `firstSeen`; every routed id must appear in `findings` once: `runjson.mjs` refuses to write a run that drops one or repeats one |

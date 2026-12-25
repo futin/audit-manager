@@ -219,11 +219,13 @@ the loop directory it pairs with, or a loop no record names. Both go together. A
 
 - it is not live, and its loop, if it has one, has an `outcome` (an unfinished loop can still be resumed, so `resume` or `abandon` it first);
 - its last activity, the latest of the record's `updatedAt`, `startedAt`, `beat` and the loop's `endedAt`, `beat`, `startedAt`, is more than 30 days ago;
-- it is not the newest run on a box a kept run of the same repo also claims. The board gives each box to its newest run, dismissed or not, so removing
-  that run would bring back a box the user had moved past. A run's boxes are its dimension (an Improve), its `dims` (a Measure; one whose dims are unknown
-  claims every dimension the repo's runs claim) and, for every run, the repo box, which the board gives to the newest run when that is a typed audit and
-  otherwise to the newest summary Measure that still wins a dimension, so both are kept. A run kept this way keeps the newest run on its own boxes too, so at most
-  one run per box stays behind a kept one and every other newer run goes.
+- it cannot be the winner of a box a kept run of the same repo also claims. The board gives each box to its newest run, dismissed or not, so removing that run
+  would bring back a box the user had moved past. The board and the prune read a run's boxes by one rule, `boxClaim` in `skills/audit/launch-record.mjs`: its
+  dimension (an Improve), its `dims` (a Measure) and, for every run, the repo box. A Measure whose dims are unknown claims every dimension that applies to the
+  repo, which the prune cannot tell, so a dimension keeps the newest run that names it and every newer Measure of unknown dims. The board gives the repo box to
+  the newest run when that is a typed audit and otherwise to the newest summary Measure (launched for the whole repo, of unknown dims, or naming several) that
+  still wins a dimension, so the newest run stays, and each summary that may win one down to the first that certainly does. A run kept this way keeps the
+  possible winners of its own boxes too; every other run goes.
 
 A launch record or `loop.json` that cannot be read, or of another schema, is never touched, nor is a loop directory without a `loop.json`, with one exception. A
 Measure makes its worktree (`wt-r1`) before its audit and its `loop.json` after it, so one that stopped in between leaves a directory that holds a worktree and

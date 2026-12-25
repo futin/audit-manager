@@ -7,9 +7,9 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { runCensus } from "../census.mjs";
-import { DIMENSIONS, isScriptDim } from "../dimensions.mjs";
+import { DIMENSIONS, isScriptDim, tierOf } from "../dimensions.mjs";
 import { contentVersions, makeRunId, templateHash } from "../ledger.mjs";
-import { computeScope, sampleOrder } from "../scope.mjs";
+import { computeScope, sampleOrder } from "../scope-plan.mjs";
 import { makeTmpRepo } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -376,6 +376,25 @@ test("buckets are disjoint and their union is the dimension's scope; same inputs
   }
   const shuffled = Object.fromEntries(Object.entries(entries).reverse().map(([rel, byDim]) => [rel, Object.fromEntries(Object.entries(byDim).reverse())]));
   assert.deepEqual(scopeOf(dir, ledgerOf(runs, shuffled), { census }), s);
+});
+
+test("computeScope returns the tier it planned, and the CLI writes it", () => {
+  const { dir } = makeRepo(BASE);
+  for (const tier of ["quick", "deep"]) {
+    assert.equal(scopeOf(dir, { missing: true }, { tier }).tier, tier);
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-state-"));
+    const r = spawnSync(process.execPath, [SCOPE_CLI, dir, "--state", state, "--tier", tier, "--dims", "bugs"], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(state, "scope.json"), "utf8")).tier, tier);
+  }
+});
+
+test("tierOf: the recorded tier wins; a scope written without one is quick when a dimension carries the quick reason", () => {
+  const dims = (...reasons) => Object.fromEntries(reasons.map((reason, i) => [`d${i}`, { reason }]));
+  assert.equal(tierOf({ tier: "quick", dims: dims("script-filed") }), "quick");
+  assert.equal(tierOf({ tier: "deep", dims: dims("quick tier") }), "deep");
+  assert.equal(tierOf({ dims: dims("no coverage ledger", "quick tier") }), "quick");
+  assert.equal(tierOf({ dims: dims("script-filed") }), "deep");
 });
 
 test("CLI writes scope.json once; a rerun after coverage.json changes does not recompute", () => {

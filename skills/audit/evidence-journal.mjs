@@ -14,12 +14,13 @@
 // the write after the state is gone. It is retired only after the ledger is confirmed written and an upgrade package is staged
 // (an `abandoned` journal has no run package to upgrade, so it is retired as soon as the ledger is written).
 //
-// Library: import { readJournal, saveJournal, ledgerAction, readLedgerBytes, … } from "./evidence-journal.mjs"
+// Library: import { journalStateOf, saveJournal, ledgerAction, readLedgerBytes, … } from "./evidence-journal.mjs"
 
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
+import { writeAtomic } from "./atomic-write.mjs";
 import { coverageDir } from "./evidence-package.mjs";
 import { UUID, stableJson } from "./evidence-schema.mjs";
 
@@ -50,36 +51,8 @@ export function journalStateOf(state) {
   }
 }
 
-/** The publication journal of `state`, or null when there is none or it is unreadable (journalStateOf tells those apart). */
-export function readJournal(state) {
-  return journalStateOf(state).journal ?? null;
-}
-
-/** Writes `text` to `file` through a temp file that is fsynced, renamed over it, and the directory fsynced (0600): durable across a kernel crash. */
-function writeDurable(file, text) {
-  const dir = path.dirname(file);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const temp = `${file}.${process.pid}.tmp`;
-  try {
-    const fd = fs.openSync(temp, "w", 0o600);
-    try {
-      fs.writeFileSync(fd, text);
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
-    }
-    fs.renameSync(temp, file);
-  } catch (err) {
-    fs.rmSync(temp, { force: true }); // best effort: a failed write leaves no temp file behind
-    throw err;
-  }
-  const dfd = fs.openSync(dir, "r");
-  try {
-    fs.fsyncSync(dfd);
-  } finally {
-    fs.closeSync(dfd);
-  }
-}
+/** Writes `text` to `file`, owner-only and fsynced: durable across a kernel crash. */
+const writeDurable = (file, text) => writeAtomic(file, text, { mode: 0o600, dirMode: 0o700, fsync: true });
 
 /** Saves the journal whole or not at all (fsynced temp file + rename + directory fsync, 0600). */
 export function saveJournal(state, journal) {
