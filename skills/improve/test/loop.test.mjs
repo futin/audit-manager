@@ -1344,13 +1344,13 @@ test("beat: rewritten while a slow asynchronous install runs (the event loop is 
 });
 
 test("makeAsyncRunner: output, exit status, a spawn error and a timeout (naming it) without blocking the event loop", async () => {
-  const run = makeAsyncRunner(300);
+  const run = makeAsyncRunner(60_000);
   const r = await run(process.execPath, ["-e", "process.stdout.write('hi'); process.stderr.write('e'); process.exit(3)"]);
   assert.deepEqual(r, { status: 3, stdout: "hi", stderr: "e" });
   assert.equal((await run("/no/such/binary", [])).status, 1);
   let ticks = 0;
   const t = setInterval(() => ticks++, 20);
-  const slow = await run(process.execPath, ["-e", "setTimeout(() => {}, 20000)"]);
+  const slow = await makeAsyncRunner(300)(process.execPath, ["-e", "setTimeout(() => {}, 20000)"]);
   clearInterval(t);
   assert.notEqual(slow.status, 0);
   assert.match(slow.stderr, /timed out after 0\.3 s/);
@@ -1416,9 +1416,8 @@ test("SIGTERM during the install: outcome stopped (not failed), no session spawn
 });
 
 test("makeAsyncRunner: a child that ignores SIGTERM is sent SIGKILL after the grace", async () => {
-  const run = makeAsyncRunner(150, { graceMs: 100 });
   const started = Date.now();
-  const r = await run(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"]);
+  const r = await makeAsyncRunner(150, { graceMs: 100 })(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"]);
   assert.ok(Date.now() - started < 5000);
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /timed out after 0\.15 s/);
@@ -1903,13 +1902,12 @@ test("a diverged local main (--ff-only fails) is left unchanged: pulled false", 
 // ---- the real git/gh runner ----
 
 test("makeRunner kills a call past its timeout and reports a failed call naming it; realRunner's timeout is a few minutes", () => {
-  const run = makeRunner(200);
   const started = Date.now();
-  const r = run(process.execPath, ["-e", "setTimeout(() => {}, 20000)"]);
+  const r = makeRunner(200)(process.execPath, ["-e", "setTimeout(() => {}, 20000)"]);
   assert.ok(Date.now() - started < 10_000, "the hung call was killed");
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /timed out after 0\.2 s/);
-  assert.equal(run(process.execPath, ["-e", "process.stdout.write('hi')"]).stdout, "hi");
+  assert.equal(makeRunner(60_000)(process.execPath, ["-e", "process.stdout.write('hi')"]).stdout, "hi");
   assert.ok(RUNNER_TIMEOUT_MS >= 60_000 && RUNNER_TIMEOUT_MS <= 10 * 60_000, `RUNNER_TIMEOUT_MS ${RUNNER_TIMEOUT_MS}`);
 });
 
