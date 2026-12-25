@@ -544,3 +544,106 @@ test("CLI: on a merge commit, a failure that is not a Refusal (the report is a c
   assert.equal(readJson(dir, "audits/2026-12-09-audit-2.json").state, undefined, "no record rewritten");
   assert.equal(git(dir, "status", "--porcelain").trim(), "");
 });
+
+// ---- a second run judges theirs' copy by the run the path holds now, not by its name (#293) ----
+
+const DROPPED = /dropped theirs' copy/;
+const NAME_1 = "2026-12-09-audit";
+const NAME_2 = "2026-12-09-audit-2";
+const NAME_3 = "2026-12-09-audit-3";
+const RUN_S = { id: ID_A, dim: "docs" };
+const RUN_T = { id: ID_B, dim: "tests" }; // the newest run
+const pair = (name, { id, dim }) => ({ [`${name}.json`]: json(mkRun(id, dim, `audits/${name}.json`, null)), [`${name}.md`]: `# ${id}\n` });
+
+/** Ours holds run S as `audit`; theirs holds run T under that same name and S as `audit-2`. The merge is stopped on the `audit` pair. */
+const sharedUnderTwoNames = () => addedRecords({}, pair(NAME_1, RUN_S), { ...pair(NAME_1, RUN_T), ...pair(NAME_2, RUN_S) });
+
+/** S as `audit` and T as `audit-2`, each with its own report, on the tree and in the index. */
+function assertBothRunsHeld(dir) {
+  const tracked = git(dir, "ls-files", "--", "audits").trim().split("\n");
+  assert.deepEqual(tracked, [NAME_2, NAME_1].flatMap((n) => [`audits/${n}.json`, `audits/${n}.md`]).sort());
+  assert.equal(readJson(dir, `audits/${NAME_1}.json`).runId, ID_A);
+  assert.equal(readJson(dir, `audits/${NAME_2}.json`).runId, ID_B);
+  assert.equal(fs.readFileSync(path.join(dir, "audits", `${NAME_1}.md`), "utf8"), `# ${ID_A}\n`);
+  assert.ok(fs.existsSync(path.join(dir, "audits", `${NAME_2}.md`)));
+}
+
+test("CLI: the run on the merge commit keeps theirs' report that the first run moved onto the name of theirs' dropped copy", () => {
+  const dir = sharedUnderTwoNames();
+  const first = run(dir);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, DROPPED, "fixture: the first run drops theirs' copy of S");
+  assert.match(first.stdout, /audits\/2026-12-09-audit\.json → audits\/2026-12-09-audit-2\.json/, "fixture: and moves T onto its name");
+  git(dir, "commit", "-q", "-m", "merge");
+  const second = run(dir);
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(second.stderr, "");
+  assertBothRunsHeld(dir);
+  assert.doesNotMatch(second.stdout, DROPPED);
+  assert.match(second.stdout, /^rebuilt state of audits\/2026-12-09-audit-2\.json$/m);
+  assert.deepEqual(readJson(dir, `audits/${NAME_2}.json`).state.basis, [ID_A, ID_B], "the rebuilt state is T's");
+});
+
+test("CLI: a second run on the still-stopped merge keeps theirs' report that the first run moved onto the name of theirs' dropped copy", () => {
+  const dir = sharedUnderTwoNames();
+  assert.equal(run(dir).status, 0);
+  const second = run(dir);
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(second.stderr, "");
+  assertBothRunsHeld(dir);
+  assert.equal(fs.readFileSync(path.join(dir, "audits", `${NAME_2}.md`), "utf8"), `# ${ID_B}\n`);
+  assert.doesNotMatch(second.stdout, DROPPED);
+});
+
+test("CLI: a merge committed without the first run drops theirs' copy that is still there, and only that one", () => {
+  // Theirs holds S under two names. The merge is resolved by hand: ours stays, T goes onto one copy's name, the other copy is left.
+  const dir = addedRecords({}, pair(NAME_1, RUN_S), { ...pair(NAME_1, RUN_T), ...pair(NAME_2, RUN_S), ...pair(NAME_3, RUN_S) });
+  writeAudits(dir, { ...pair(NAME_1, RUN_S), ...pair(NAME_2, RUN_T) });
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "merge");
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.stdout.split("\n").filter((line) => DROPPED.test(line)), [`dropped theirs' copy of a run already held: audits/${NAME_3}.json`]);
+  assertBothRunsHeld(dir);
+});
+
+/** Resolves theirs' version of the `name` pair by hand and stages it. */
+function takeTheirs(dir, name) {
+  const files = [`audits/${name}.json`, `audits/${name}.md`];
+  git(dir, "checkout", "--theirs", "--", ...files);
+  git(dir, "add", "--", ...files);
+}
+
+for (const committed of [false, true]) {
+  test(`CLI: a clash resolved by hand to theirs leaves theirs' copy as the only one of the shared run, so it is kept (${committed ? "merge commit" : "stopped merge"})`, () => {
+    const dir = sharedUnderTwoNames();
+    takeTheirs(dir, NAME_1);
+    if (committed) git(dir, "commit", "-q", "-m", "merge");
+    const r = run(dir);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout, DROPPED);
+    assert.equal(readJson(dir, `audits/${NAME_1}.json`).runId, ID_B);
+    assert.equal(readJson(dir, `audits/${NAME_2}.json`).runId, ID_A);
+    assert.equal(fs.readFileSync(path.join(dir, "audits", `${NAME_2}.md`), "utf8"), `# ${ID_A}\n`);
+    if (committed) assert.deepEqual(readJson(dir, `audits/${NAME_1}.json`).state.basis, [ID_A, ID_B], "the rebuilt state still counts the shared run");
+  });
+}
+
+test("CLI: theirs' clashing copy moves to a free name, not dropped, when ours' copy was resolved away by hand", () => {
+  const other = { id: "20261209T095500-ccccccc", dim: "bugs" };
+  const dir = addedRecords({}, { ...pair(NAME_1, RUN_T), ...pair(NAME_3, RUN_S) }, { ...pair(NAME_1, RUN_S), ...pair(NAME_3, other) });
+  takeTheirs(dir, NAME_3);
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, DROPPED);
+  assert.deepEqual([NAME_1, NAME_2, NAME_3].map((n) => readJson(dir, `audits/${n}.json`).runId), [ID_B, ID_A, other.id]);
+});
+
+test("CLI: of two copies of a shared run that ours no longer holds, one is kept", () => {
+  const dir = addedRecords({}, pair(NAME_1, RUN_S), { ...pair(NAME_1, RUN_T), ...pair(NAME_2, RUN_S), ...pair(NAME_3, RUN_S) });
+  takeTheirs(dir, NAME_1);
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readJson(dir, `audits/${NAME_2}.json`).runId, ID_A);
+  assert.equal(git(dir, "ls-files", "--", `audits/${NAME_3}.json`, `audits/${NAME_3}.md`).trim(), "");
+});
