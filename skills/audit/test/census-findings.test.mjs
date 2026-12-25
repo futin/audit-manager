@@ -347,6 +347,15 @@ test("merge 7: a keyed prior whose doc left the plan resolves as no longer plann
   assert.deepEqual([f.status, f.verification], ["resolved", "docs-sync: no longer planned"]);
 });
 
+test("merge 7b: a keyed prior whose planned doc the census left out by its path resolves as left out, never as no longer planned", () => {
+  const census = { ...planned(["docs/overview.md"]), unrecordable: ["~notes.md"] };
+  for (const p of [prior("F-1", "~notes.md"), prior("F-1", "~notes.md", { key: "docs-budget:~notes.md" })]) {
+    const f = priorOut(merge({ priors: [p], census }), "F-1");
+    assert.deepEqual([f.status, f.verification], ["resolved", "docs-sync: path left out of the audit"], p.key);
+  }
+  assert.equal(priorOut(merge({ priors: [prior("F-1", "docs/a.md")], census }), "F-1").verification, "docs-sync: no longer planned");
+});
+
 for (const [scopePath, line] of [[".", "docs/a.md"], ["apps/web", "apps/web/docs/a.md"]]) {
   test(`merge 8: a keyed prior whose planned doc is missing on disk resolves as doc missing (scopePath ${scopePath})`, () => {
     const census = planned(["docs/overview.md"], { violations: [`planned-missing: ${line} is planned but missing on disk`] });

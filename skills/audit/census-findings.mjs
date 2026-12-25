@@ -221,7 +221,8 @@ function testsSettle(p, census) {
   return row?.state === "covered" ? "tests-sync: verified covered" : "tests-sync: no longer in scope";
 }
 
-/** The docs source's settle step: verified current (or within budget, for a `docs-budget:` key), missing on disk, out of the plan, or the plan gone. */
+/** The docs source's settle step: verified current (or within budget, for a `docs-budget:` key), missing on disk, left out by its path (`unrecordable`), out
+ * of the plan, or the plan gone. */
 function docsSettle(p, census, scopePath) {
   const plan = census?.docs?.plan;
   if (!plan) return "docs-sync plan removed";
@@ -232,6 +233,7 @@ function docsSettle(p, census, scopePath) {
   const missing = `planned-missing: ${rootPath(docPath)} `;
   return plannedPaths.has(docPath) ? (prefix === BUDGET_PREFIX ? "docs-sync: within budget" : "docs-sync: verified current")
     : (plan.violations ?? []).some((line) => line.startsWith(missing)) ? "docs-sync: doc missing"
+    : (census.unrecordable ?? []).includes(docPath) ? "docs-sync: path left out of the audit"
     : "docs-sync: no longer planned";
 }
 

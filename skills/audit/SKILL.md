@@ -835,7 +835,8 @@ them you wrote, adds the filed entries (`census-verified`, status `new`, or `sti
 each such prior's outcome at its rank, and rewrites `findings.json` only when that changes it — with nothing of its own to add, it leaves the file
 untouched. So never write, dedupe or re-word a keyed finding or a `census` / `left-scope` prior yourself. A keyed prior comes back
 `carried-not-run` when `docs` did not run; `carried-unchanged` with `not re-checked — docs-sync unavailable` when the census could not re-check it (the
-plan is unusable, or the docs section failed); `resolved` when its doc is verified current, missing, or no longer planned, or with
+plan is unusable, or the docs section failed); `resolved` when its doc is verified current, missing, left out of the audit by its path
+(`docs-sync: path left out of the audit`, for a doc in `unrecordable`), or no longer planned, or with
 `docs-sync plan removed` once the plan file is gone. A `docs-budget:` prior settles the same way, except `resolved` with `docs-sync: within budget` when its
 doc is back under its cap (`docs-sync: doc missing` and `docs-sync: no longer planned` as above). A `left-scope` prior comes back `resolved` with `left docs
 scope (docs-sync plan)`.
