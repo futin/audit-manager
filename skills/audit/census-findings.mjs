@@ -6,8 +6,8 @@
 // Script-filed dependency findings, the third keyed source: dependencies.mjs has already built them in <state>/dependencies.json, with their severities;
 // this script files that list as it is. No file, or one whose status is not `ran`, means the source is unavailable.
 //
-//   file   step 3, before the fan-out, for each source whose dimension runs: reads <state>/census.json, scope.json and dependencies.json, writes
-//          <state>/census-findings.json —
+//   file   step 3, before the fan-out, for each source whose dimension runs, and for a census that left paths out (`unrecordable`):
+//          reads <state>/census.json, scope.json and dependencies.json, writes <state>/census-findings.json —
 //          { findings: [{ key, severity, file, line, claim, evidence }], notCovered: [string] }. Its entries never reach an auditor or a skeptic.
 //   merge  step 4, after the orchestrator writes findings.json: the script owns every keyed object and every prior reconcile routed `census` or
 //          `left-scope`. It drops those from the array, adds its own at their rank, and rewrites findings.json only when the array changed.
@@ -20,6 +20,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
+import { pathSpan } from "./source-paths.mjs";
 import { fmtPct } from "../tests-sync/tools/tests-sync.mjs";
 
 const USAGE = "usage: census-findings.mjs file --state <dir>\n       census-findings.mjs merge --state <dir> [--prior <run.json>]\n";
@@ -33,6 +34,7 @@ const SEVERITY_ORDER = ["Critical", "Important", "Minor"];
 const CHANGED_SHOWN = 5;
 const DEAD_SHOWN = 3;
 const LAYOUT_SHOWN = 10;
+const UNRECORDABLE_SHOWN = 10;
 const LAYOUT_BULLET = "docs layout (info, not graded): ";
 
 const byFile = (a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0);
@@ -219,7 +221,8 @@ function testsSettle(p, census) {
   return row?.state === "covered" ? "tests-sync: verified covered" : "tests-sync: no longer in scope";
 }
 
-/** The docs source's settle step: verified current (or within budget, for a `docs-budget:` key), missing on disk, out of the plan, or the plan gone. */
+/** The docs source's settle step: verified current (or within budget, for a `docs-budget:` key), missing on disk, left out by its path (`unrecordable`), out
+ * of the plan, or the plan gone. */
 function docsSettle(p, census, scopePath) {
   const plan = census?.docs?.plan;
   if (!plan) return "docs-sync plan removed";
@@ -230,6 +233,7 @@ function docsSettle(p, census, scopePath) {
   const missing = `planned-missing: ${rootPath(docPath)} `;
   return plannedPaths.has(docPath) ? (prefix === BUDGET_PREFIX ? "docs-sync: within budget" : "docs-sync: verified current")
     : (plan.violations ?? []).some((line) => line.startsWith(missing)) ? "docs-sync: doc missing"
+    : (census.unrecordable ?? []).includes(docPath) ? "docs-sync: path left out of the audit"
     : "docs-sync: no longer planned";
 }
 
@@ -253,15 +257,25 @@ const SOURCES = [
 ];
 const sourceOf = (key) => SOURCES.find((s) => s.dim === dimOfKey(key));
 
+/** The *Not covered* bullet for the files the census left out because the evidence cannot hold their paths (`census.unrecordable`), or none. */
+function unrecordableBullets(paths = []) {
+  if (paths.length === 0) return [];
+  const [files, their] = paths.length === 1 ? ["file", "its path"] : ["files", "their paths"];
+  const more = paths.length > UNRECORDABLE_SHOWN ? ` (+${paths.length - UNRECORDABLE_SHOWN} more)` : "";
+  const shown = paths.slice(0, UNRECORDABLE_SHOWN).map(pathSpan).join(", ");
+  return [`${paths.length} ${files} not audited: ${their} cannot be stored in the run's evidence: ${shown}${more}`];
+}
+
 /**
- * The *file* step: keyed findings and the report's *Not covered* bullets from each source whose dimension runs — docs, tests, dependencies. Pure.
+ * The *file* step: keyed findings and the report's *Not covered* bullets from each source whose dimension runs — docs, tests, dependencies — after the
+ * census's own bullet for the paths it left out, whatever runs. Pure.
  * @param {{ census: object, scopePath?: string, dims?: object, deps?: object | null }} input  `scopePath` is scope.json's: the audited directory relative
  *   to the git root, "." at the top; `dims` is scope.json's `dims`, and when omitted every source runs; `deps` is dependencies.json, when there is one
  * @returns {{ findings: object[], notCovered: string[] }}
  */
 export function fileFindings({ census, scopePath = ".", dims, deps }) {
   const findings = [];
-  const notCovered = [];
+  const notCovered = unrecordableBullets(census?.unrecordable);
   for (const source of SOURCES) {
     if (dims && !dims[source.dim]) continue;
     const out = source.file(census, scopePath, deps);

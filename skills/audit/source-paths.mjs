@@ -1,6 +1,7 @@
-// source-paths.mjs — path and import predicates over repo-relative paths: what counts as source or as a doc, a file's stem, and where a relative import
-// lands. Shared by the census, scope and reconcile, so a census that fails to load leaves the other two working. Its one relative import is
-// test-paths.mjs (module-graph.test.mjs pins it); these are not in that file because tests-sync loads it and test-paths.test.mjs pins it to none.
+// source-paths.mjs — path and import predicates over repo-relative paths: what counts as source or as a doc, a file's stem, where a relative import
+// lands, and how the report prints a path. Shared by the census, scope and reconcile, so a census that fails to load leaves the other two
+// working. Its one relative import is test-paths.mjs (module-graph.test.mjs pins it); these are not in that file because tests-sync loads it and
+// test-paths.test.mjs pins it to none.
 
 import path from "node:path";
 
@@ -103,4 +104,12 @@ export function resolveRelativeImport(fromRelPath, specifier, fileSet) {
   for (const e of IMPORT_RESOLUTION_EXTS) candidates.push(path.posix.join(joined, "index" + e));
 
   return candidates.find((candidate) => fileSet.has(candidate)) || null;
+}
+
+// Keep each path in a single Markdown code span, even when it contains backticks or line breaks.
+export function pathSpan(rel) {
+  const text = rel.replaceAll("\n", "\\n").replaceAll("\r", "\\r");
+  const fence = "`".repeat(1 + Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length)));
+  const pad = /^[` ]|[` ]$/.test(text) ? " " : "";
+  return fence + pad + text + pad + fence;
 }

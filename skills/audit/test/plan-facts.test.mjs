@@ -293,6 +293,32 @@ test("model-facing census output is unchanged by the inventory callback and carr
   assert.ok(!JSON.stringify(loud).includes("inventory.json"));
 });
 
+test("guard: whatever a repo names its files, every path in a run's facts is one the evidence schema holds", () => {
+  const refused = ["~notes.md", "~$budget.xlsx", "~old/a.md", "a\\b.md", "\\x", "file:x", "c:/x", "~main.js"];
+  const { dir } = makeRepo({
+    ...BASE, ...Object.fromEntries(refused.map((rel) => [rel, "x\n"])), "src/~x.md": "x\n", "docs/a..b": "x\n",
+    "package.json": JSON.stringify({ main: "~main.js" }),
+    "docs/.docs-sync.yml": "docs-sync-plan: 1\nlayout: as-is\ndocs:\n  - path: ~notes.md\n  - path: docs/x.md\n",
+  });
+  let inventory = null;
+  const census = runCensus(dir, { onInventory: (found) => { inventory = found; } });
+  assert.equal(census.docs.planError, undefined, "the plan is usable, so the docs scope comes from it");
+  const { facts } = both(dir, { missing: true }, { census, inventory });
+  const e = "11111111-1111-4111-8111-111111111111";
+  // One file at a time, so a failure names every bad path.
+  const problems = facts.files.flatMap((file) => {
+    try {
+      validateBatch({ runs: [{ e, run_id: "r", scope: "." }], files: [file] });
+      return [];
+    } catch (err) {
+      return [`${file.path}: ${err.message}`];
+    }
+  });
+  assert.deepEqual(problems, []);
+  assert.ok(facts.files.some((f) => f.path === "src/~x.md"), "a ~ below the root is a normal name and stays");
+  assert.ok(facts.files.some((f) => f.path === "docs/x.md"), "the other planned doc stays");
+});
+
 // ---- planning digest ------------------------------------------------------------------------------------------------------------------------------
 
 function baseInputs() {
