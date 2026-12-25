@@ -172,13 +172,49 @@ export async function reconcileAudits(ctx, wt, branch, step, name) {
   return (await git(wt, "rev-parse", branch)).trim();
 }
 
-/** The failing checks' logs into `file`: `gh run view <id> --log-failed` per GitHub Actions run, a pointer for any other check. */
-export async function writeCiLog(ctx, wt, view, file) {
+/** The GitHub Actions run a failing check belongs to, from its link; undefined for any other check. */
+const runIdOf = (check) => /\/actions\/runs\/(\d+)/.exec(check.link ?? "")?.[1];
+
+/** Polls one GitHub Actions run until it has completed; past `deadline` the loop fails. Returns whether it had to wait. */
+async function waitForRun(ctx, wt, id, deadline) {
+  const { gh, parseJson, now, sleep, t } = ctx;
+  for (let waited = false; ; waited = true) {
+    const { status } = parseJson(await gh(wt, "run", "view", id, "--json", "status"), `gh run view ${id}`);
+    if (status === "completed") return waited;
+    if (now() >= deadline) fail(`${ctx.where}: run ${id} still going after ${minutes(t.checkMs)} min; PR left open`);
+    await sleep(t.pollMs);
+  }
+}
+
+/**
+ * The PR's failing checks once every GitHub Actions run among them has completed. A check is red as soon as its own job fails, but gh gives no log of any job
+ * until the whole run has finished, and the PR's checks cannot tell when that is: a job that waits on another has no check yet. After a wait the PR is read
+ * again, so a job that failed meanwhile counts too, unless its head moved or nothing on it is red any more: then the checks first seen red stand.
+ */
+async function finishedFailures(ctx, wt, pr, view) {
+  const deadline = ctx.now() + ctx.t.checkMs;
+  const finished = new Set();
+  let checks = failingChecks(view);
+  for (;;) {
+    let waited = false;
+    for (const id of new Set(checks.map(runIdOf).filter((id) => id && !finished.has(id)))) {
+      if (await waitForRun(ctx, wt, id, deadline)) waited = true;
+      finished.add(id);
+    }
+    if (!waited) return checks;
+    const again = await viewPr(ctx, wt, pr.number);
+    checks = failingChecks(again);
+    if (again.headRefOid !== view.headRefOid || !checks.length) return failingChecks(view);
+  }
+}
+
+/** The failing checks' logs into `file`: `gh run view <id> --log-failed` per GitHub Actions run, once it has finished, a pointer for any other check. */
+export async function writeCiLog(ctx, wt, pr, view, file) {
   const { gh } = ctx;
   const parts = [];
   const seen = new Set();
-  for (const c of failingChecks(view)) {
-    const id = /\/actions\/runs\/(\d+)/.exec(c.link ?? "")?.[1];
+  for (const c of await finishedFailures(ctx, wt, pr, view)) {
+    const id = runIdOf(c);
     if (!id) parts.push(`=== ${c.name}: not a GitHub Actions run, no log here; see ${c.link ?? "(no link)"}`);
     else if (!seen.has(id)) {
       seen.add(id);
@@ -196,7 +232,7 @@ export async function runCiFix(ctx, n, wt, step, branch, pr, view) {
   ctx.where = `round ${n} ci-fix (PR #${pr.number})`;
   save();
   const logFile = path.join(logs, `r${n}-ci.log`);
-  await writeCiLog(ctx, wt, view, logFile);
+  await writeCiLog(ctx, wt, pr, view, logFile);
   await git(wt, "reset", "--hard");
   await git(wt, "clean", "-fd");
   // Recorded once, before the session can commit: a resume after a killed CI-fix session then measures from where the fix began, so a commit the

@@ -150,7 +150,14 @@ function fakeGh(w, args) {
     if (w.githubDeletes) w.remote.delete(pr.head);
     return ok();
   }
-  if (a === "run" && b === "view") return ok(`log of run ${r[0]}: TypeError in server/app.ts`);
+  if (a === "run" && b === "view") {
+    // `w.runs[id]` scripts the statuses a run reads as, one per `--json status` read, the last one for good; a run it does not name has completed.
+    const statuses = (w.runs[r[0]] ??= ["completed"]);
+    if (r.includes("--json")) return ok(JSON.stringify({ status: statuses.length > 1 ? statuses.shift() : statuses[0] }));
+    // As real gh: no log of any job until the whole run has finished.
+    if (statuses[0] !== "completed") return { status: 1, stdout: "", stderr: `run ${r[0]} is still in progress; logs will be available when it is complete` };
+    return ok(`log of run ${r[0]}: TypeError in server/app.ts`);
+  }
   return { status: 1, stdout: "", stderr: `unexpected gh ${args.join(" ")}` };
 }
 
@@ -204,6 +211,7 @@ function world(s, o = {}) {
     auditFiles: o.auditFiles ?? [],
     rangeFiles: o.rangeFiles ?? {},
     conflicts: o.conflicts ?? [],
+    runs: { ...o.runs },
     head: "h0",
     queue: [...(o.sessions ?? [])],
   };
@@ -452,6 +460,85 @@ test("fix PR red with a non-Actions check and two checks of one run: a pointer f
   assert.equal(text.match(/=== ci \/ test \(run 777\)/g).length, 1);
   assert.doesNotMatch(text, /ci \/ lint/);
   assert.equal(count(w, /gh run view 777 --log-failed/), 1);
+});
+
+const LOG_777 = /gh run view 777 --log-failed/;
+const STATUS_777 = /gh run view 777 --json status/;
+/** A second red check, in another workflow run than `check`'s 777. */
+const OTHER_RUN = { ...check("FAILURE"), name: "docs / links", detailsUrl: "https://github.com/acme/widgets/actions/runs/778/job/1" };
+
+test("fix PR red while its run is still going: the driver waits for the run, then takes the log once and starts the one CI-fix session", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, {
+    views: { fix: ["red", "red", "green"] },
+    runs: { 777: ["in_progress", "in_progress", "completed"] },
+    sessions: [writes(roundJson(1)), ciFix(1), finalSession(2)],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "budget", loop.reason);
+  assert.equal(count(w, /^session .*ci-fix/), 1);
+  assert.equal(count(w, /gh pr merge 11 --squash/), 1);
+  assert.equal(count(w, STATUS_777), 3, "the run is waited for once");
+  assert.equal(count(w, LOG_777), 1);
+  assert.ok(index(w, LOG_777) > w.calls.findLastIndex((c) => STATUS_777.test(c)), "the log is asked for after the read that said completed");
+  assert.match(fs.readFileSync(path.join(s.dir, "logs", "r1-ci.log"), "utf8"), /=== ci \/ test \(run 777\)\nlog of run 777/);
+});
+
+test("a check that goes red during the wait is in the CI log too, once its own run has finished", async () => {
+  const s = setup({ maxRounds: 1 });
+  const both = { ...VIEW.red, statusCheckRollup: [check("FAILURE"), OTHER_RUN] };
+  const w = world(s, {
+    views: { fix: ["red", both, both, "green"] },
+    runs: { 777: ["in_progress", "completed"], 778: ["in_progress", "completed"] },
+    sessions: [writes(roundJson(1)), ciFix(1), finalSession(2)],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "budget", loop.reason);
+  const text = fs.readFileSync(path.join(s.dir, "logs", "r1-ci.log"), "utf8");
+  assert.match(text, /=== ci \/ test \(run 777\)\nlog of run 777/);
+  assert.match(text, /=== docs \/ links \(run 778\)\nlog of run 778/);
+  assert.equal(count(w, STATUS_777), 2, "a run already waited for is not read again");
+});
+
+for (const [what, after] of [
+  ["on another head", { ...VIEW.red, statusCheckRollup: [OTHER_RUN], headRefOid: "someone-else" }],
+  ["with no red check left", VIEW.green],
+]) {
+  test(`the PR reads back ${what} after the wait: the CI log is of the checks first seen red`, async () => {
+    const s = setup({ maxRounds: 1 });
+    const w = world(s, {
+      views: { fix: ["red", after, "green"] },
+      runs: { 777: ["in_progress", "completed"] },
+      sessions: [writes(roundJson(1)), ciFix(1), finalSession(2)],
+    });
+    await drive(s, w);
+    const text = fs.readFileSync(path.join(s.dir, "logs", "r1-ci.log"), "utf8");
+    assert.equal(text, "=== ci / test (run 777)\nlog of run 777: TypeError in server/app.ts\n");
+    assert.equal(count(w, /gh run view 778/), 0);
+  });
+}
+
+test("fix PR red and its run never finishes: failed after the check timeout, naming the run, no CI-fix session, the PR left open", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { views: { fix: ["red"] }, runs: { 777: ["in_progress"] }, sessions: [writes(roundJson(1))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /^round 1 ci-fix \(PR #11\): run 777 still going after 45 min; PR left open/);
+  assert.equal(w.sessions.length, 1);
+  assert.equal(count(w, LOG_777), 0);
+  assert.equal(count(w, /gh pr (merge|close) 11/), 0);
+});
+
+test("the check timeout covers every run waited for, not each one", async () => {
+  const s = setup({ maxRounds: 1 });
+  const both = { ...VIEW.red, statusCheckRollup: [check("FAILURE"), OTHER_RUN] };
+  const w = world(s, {
+    views: { fix: [both] },
+    runs: { 777: [...Array(60).fill("in_progress"), "completed"], 778: [...Array(60).fill("in_progress"), "completed"] },
+    sessions: [writes(roundJson(1))],
+  });
+  const loop = await drive(s, w);
+  assert.match(loop.reason, /^round 1 ci-fix \(PR #11\): run 778 still going after 45 min; PR left open/);
 });
 
 test("fix PR red twice: failed, the PR left open", async () => {
