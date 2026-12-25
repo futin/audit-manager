@@ -51,9 +51,9 @@ const hasRef = (repo, ref) => {
  * markers): every report `.json` directly in audits/ of either side and of the merge base, a name both sides hold being one record, except that
  * theirs' clashing records (`clashing`) count as moved to a name of their own. Only a record a side added since the merge base is checked, against
  * every other record. The same run id with a record that is the same run (`sameRun`) is one run under a moved name, not a duplicate: ours stays and
- * theirs' added copy is listed in `drop` (as its rel on theirs). The same run id with any other record is a duplicate (`dup`).
- * Files that are not JSON or carry no run id are not records.
- * @returns {{ dup: string|null, drop: Set<string> }}
+ * theirs' added copy is listed in `drop` (its rel on theirs -> the run it holds there, which says nothing about what the tree holds at that path now).
+ * The same run id with any other record is a duplicate (`dup`). Files that are not JSON or carry no run id are not records.
+ * @returns {{ dup: string|null, drop: Map<string, object> }}
  */
 function judgeRunIds(repo, [oursRef, theirsRef], clashing) {
   let base = null;
@@ -84,11 +84,20 @@ function judgeRunIds(repo, [oursRef, theirsRef], clashing) {
   const dropped = new Set(); // keys
   for (const r of [...entries.values()].filter((x) => added.has(x.key))) {
     const same = [...entries.values()].filter((o) => o.key !== r.key && o.id === r.id && !dropped.has(o.key));
-    if (same.some((o) => !sameRun(r.run, o.run))) return { dup: r.id, drop: new Set() };
+    if (same.some((o) => !sameRun(r.run, o.run))) return { dup: r.id, drop: new Map() };
     if (same.length > 0 && r.side === "theirs") dropped.add(r.key);
   }
-  const drop = new Set([...dropped].map((key) => entries.get(key).rel));
+  const drop = new Map([...dropped].map((key) => [entries.get(key).rel, entries.get(key).run]));
   return { dup: null, drop };
+}
+
+/** Whether the index holds `run` at `rel` as a merged entry: false when the path is absent, unmerged, not JSON or another run's. */
+function indexHolds(repo, rel, run) {
+  try {
+    return sameRun(JSON.parse(git(repo, ["show", `:./${rel}`], { stdio: ["ignore", "pipe", "ignore"] })), run);
+  } catch {
+    return false;
+  }
 }
 
 /** The ledger of the two sides, merged; a message for the caller to print and exit 1 on, or `{ merged }` (null when neither side has one). */
@@ -142,11 +151,14 @@ function main(argv) {
     return 1;
   }
   const clashing = new Set([...conflicts].filter(([, stages]) => stages.has(2) && stages.has(3)).map(([rel]) => rel));
-  const { dup, drop } = judgeRunIds(repo, sides, clashing);
+  const { dup, drop: judged } = judgeRunIds(repo, sides, clashing);
   if (dup) {
     process.stderr.write(`duplicate run id ${dup} — resolve it by hand\n`);
     return 1;
   }
+  // `judged` comes from the sides' commits. An earlier run of this CLI, or a hand resolution, may have put another run on a dropped copy's name since, so
+  // a path is dropped only while the index still holds that copy there. A clashing path is still unmerged: nothing can have moved onto it.
+  const drop = new Set([...judged].filter(([rel, run]) => clashing.has(rel) || indexHolds(repo, rel, run)).map(([rel]) => rel));
   let rebuilt = null;
   if (commit) {
     try {
