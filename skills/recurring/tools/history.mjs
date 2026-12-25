@@ -26,8 +26,20 @@ const DEFAULT_MAX_CHARS = 240_000;
 const FETCH_LIMIT = 1000;
 const FETCH_TIMEOUT_MS = 120_000;
 const FETCH_MAX_BUFFER = 256 * 1024 * 1024;
-const ISSUE_FIELDS = "number,title,body,state,stateReason,createdAt,closedAt";
-const PR_FIELDS = "number,title,body,createdAt,mergedAt,closingIssuesReferences";
+const PAGE_SIZE = 100; // GitHub's largest
+
+/**
+ * The two lists read from GitHub, newest first. They go through `gh api graphql` because `gh issue list` and `gh pr list` check `--json` against the field
+ * names compiled into gh, and gh 2.46.0, which Ubuntu packages, knows neither `stateReason` nor `closingIssuesReferences`.
+ */
+const LISTS = {
+  issues: { label: "issues", filter: "", fields: "number title body state stateReason createdAt closedAt" },
+  pullRequests: {
+    label: "merged PRs",
+    filter: "states: MERGED, ",
+    fields: "number title body createdAt mergedAt closingIssuesReferences(first: 100) { nodes { number url } }",
+  },
+};
 const USAGE = "usage: history.mjs --repo <path> --out <file> [--since <YYYY-MM-DD>] [--max-chars <n>]";
 
 /** The headings each text is read from, best first. Issues and PRs are written to different templates, so the lists are not shared. */
@@ -141,7 +153,7 @@ function stateOf(issue) {
 }
 
 /**
- * Folds the arrays `gh issue list` and `gh pr list` print into occurrences. A groomed copy (its body has a `_From #N._` line naming a lower, fetched
+ * Folds the issues and merged PRs `fetchHistory` returns into occurrences. A groomed copy (its body has a `_From #N._` line naming a lower, fetched
  * number) and its original are one entry: the copy's, opened when the original was. A PR belongs to the issues GitHub says it closed. A
  * mention counts only where GitHub is silent on both sides: the PR closed no issue, and the issue, closed as completed within a day of the merge, has no
  * closing PR. Otherwise a follow-up fix that names the first one would vanish into it. A `fix`, `perf` or `refactor` PR that belongs to none is an entry.
@@ -328,9 +340,19 @@ function backlogStore(root, slug) {
 /** A failure the user reads as one line. */
 class Refusal extends Error {}
 
-/** `gh <args>` parsed as a JSON list. It runs outside the reviewed repo, so nothing in that checkout can configure it. */
-function ghList(args, signal) {
-  const name = `gh ${args[0]} ${args[1]}`;
+const queryOf = (key) => `query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    ${key}(${LISTS[key].filter}first: ${PAGE_SIZE}, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) {
+      nodes { ${LISTS[key].fields} }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}`;
+
+/** One page of the list `key`, from one `gh` call. It runs outside the reviewed repo, so nothing in that checkout can configure it. */
+function ghPage(key, variables, signal) {
+  const name = `gh api graphql (${LISTS[key].label})`;
+  const args = ["api", "graphql", ...Object.entries({ query: queryOf(key), ...variables }).flatMap(([field, value]) => ["-f", `${field}=${value}`])];
   return new Promise((resolve, reject) => {
     execFile("gh", args, { cwd: os.tmpdir(), timeout: FETCH_TIMEOUT_MS, maxBuffer: FETCH_MAX_BUFFER, signal }, (err, stdout, stderr) => {
       if (err?.code === "ENOENT") return reject(new Refusal("gh was not found on PATH"));
@@ -338,27 +360,39 @@ function ghList(args, signal) {
         const reason = err.killed ? `timed out or was stopped (${err.code ?? err.signal})` : oneLine(stderr.trim().split("\n")[0]) || `exit ${err.code}`;
         return reject(new Refusal(`${name} failed: ${reason}`));
       }
-      let list;
+      let page;
       try {
-        list = JSON.parse(stdout);
+        page = JSON.parse(stdout)?.data?.repository?.[key];
       } catch {
         // Reported below, as an answer of the wrong shape is.
       }
-      return Array.isArray(list) ? resolve(list) : reject(new Refusal(`${name} did not answer with a JSON list`));
+      return Array.isArray(page?.nodes) && page.pageInfo ? resolve(page) : reject(new Refusal(`${name} did not answer with a list`));
     });
   });
 }
 
-/** Every issue and merged PR of `slug`, up to FETCH_LIMIT each. `gh issue list` shows open issues only unless told otherwise, hence `--state all`. */
+/** The list `key` of `slug`, page by page, in as many calls as FETCH_LIMIT items need at most. gh's own `--paginate` has no such limit. */
+async function ghList(key, slug, signal) {
+  const [owner, name] = slug.split("/");
+  const items = [];
+  let after = {};
+  for (let call = 0; call < FETCH_LIMIT / PAGE_SIZE; call += 1) {
+    const { nodes, pageInfo } = await ghPage(key, { owner, name, ...after }, signal);
+    items.push(...nodes);
+    if (!pageInfo.hasNextPage) break;
+    after = { after: pageInfo.endCursor };
+  }
+  return items;
+}
+
+/** Every issue, open or closed, and every merged PR of `slug`, up to FETCH_LIMIT each. */
 async function fetchHistory(slug) {
   const abort = new AbortController();
-  const list = (kind, state, fields) =>
-    ghList([kind, "list", "--state", state, "--repo", slug, "--limit", String(FETCH_LIMIT), "--json", fields], abort.signal);
   try {
-    const [issues, prs] = await Promise.all([list("issue", "all", ISSUE_FIELDS), list("pr", "merged", PR_FIELDS)]);
+    const [issues, prs] = await Promise.all([ghList("issues", slug, abort.signal), ghList("pullRequests", slug, abort.signal)]);
     // A PR can close an issue of another repo, whose number means something else here.
     const home = `/${slug}/issues/`.toLowerCase();
-    const ownRefs = (refs) => (refs ?? []).filter((ref) => !ref.url || ref.url.toLowerCase().includes(home));
+    const ownRefs = (refs) => (refs?.nodes ?? []).filter((ref) => !ref.url || ref.url.toLowerCase().includes(home));
     return { issues, prs: prs.map((pr) => ({ ...pr, closingIssuesReferences: ownRefs(pr.closingIssuesReferences) })) };
   } catch (err) {
     abort.abort();
