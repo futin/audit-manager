@@ -1171,12 +1171,17 @@ test("a Bash read that runs in the background credits nothing: its result only s
   const output = "/tmp/claude-1/tasks/b1.output";
   const started = `Command running in background with ID: b1. Output is being written to: ${output}`;
   const movedOn = `Command did not complete within its 120s timeout and was moved to the background (ID: b1). Output is being written to: ${output}`;
+  const movedByHand = `Command was moved to the background (ID: b1) after running for 40s. Output is being written to: ${output}`;
+  // The notice stands on its own line, behind whatever the command had printed by then, and more text can follow it.
+  const behind = (notice) => `TAP version 13\nok 1 - x\n${notice} You will be notified when it completes.\nSession cwd remains /abs/repo`;
   const cases = [
     ["asked for", { command: "cat a.mjs", run_in_background: true }, started],
     ["asked for, other result text", { command: "cat a.mjs", run_in_background: true }, "ok"],
     ["asked for, not in the input", { command: "cat a.mjs" }, started],
     ["after the timeout", { command: "cat a.mjs" }, movedOn],
     ["after the timeout, as text blocks", { command: "cat a.mjs" }, [{ type: "text", text: movedOn }]],
+    ["moved while running", { command: "cat a.mjs" }, movedByHand],
+    ...[started, movedOn, movedByHand].map((notice) => [`behind partial output: ${notice}`, { command: "pnpm test; cat a.mjs" }, behind(notice)]),
   ];
   for (const [name, input, result] of cases) {
     // Reading the output file later earns nothing either: that is the safe side.
@@ -1187,7 +1192,13 @@ test("a Bash read that runs in the background credits nothing: its result only s
     assert.deepEqual(r.events[0].files, [{ rel: "a.mjs", kind: "saved" }], name);
     assert.deepEqual(r.events[0].fragments, [], name);
   }
-  assert.deepEqual(ledger({ "a.mjs": 400 }, bash("cat a.mjs", { cwd: ROOT, result: "text" })).credits, { "a.mjs": [[1, 400]] });
+  // A file that talks about background commands is ordinary output: the notice quoted inside a line, or a line that only starts like it.
+  const ordinary = [
+    "text",
+    `const s = "${started}";\n  ${movedOn}\n     3\t${movedByHand}`,
+    "Command did not complete within the limit.\nCommand running in background with ID",
+  ];
+  for (const result of ordinary) assert.deepEqual(ledger({ "a.mjs": 400 }, bash("cat a.mjs", { cwd: ROOT, result })).credits, { "a.mjs": [[1, 400]] }, result);
   const failed = ledger({ "a.mjs": 400 }, call("Bash", { command: "cat a.mjs", run_in_background: true }, { cwd: ROOT, isError: true, result: "no" }));
   assert.deepEqual([failed.credits, failed.events[0].outcome], [{}, "failed"]);
 });

@@ -710,9 +710,19 @@ function shownLines(input, result, lc) {
   return { runs, outcome: cutShort ? "truncated" : "ok" };
 }
 
-/** Whether a Bash call ran in the background, from the start or moved there after its timeout: its result then only says where the output goes. */
+/**
+ * The notice Claude Code gives for a Bash call in the background, on a line of its own behind whatever the command had printed: `Command running in background
+ * with ID: …`, `Command did not complete within its … timeout and was moved to the background (ID: …)` or `Command was moved to the background (ID: …) after
+ * running for …`, each followed by `. Output is being written to: …`. No `m` flag, for the reason in `numberedRuns`.
+ */
+const BACKGROUND_NOTICE = /(?:^|\n)Command [^\n]{0,80}\bbackground [^\n]{0,20}\bID: \w+[^\n]{0,60}\. Output is being written to: /;
+
+/**
+ * Whether a Bash call ran in the background, from the start or moved there while it ran. Its result shows at most the output up to that moment, and not which
+ * reads that covers, so none of them counts.
+ */
 function ranInBackground(input, result) {
-  return input.run_in_background === true || /^Command (?:running in background with ID|did not complete within)/.test(resultText(result));
+  return input.run_in_background === true || BACKGROUND_NOTICE.test(resultText(result));
 }
 
 /** A tool_use worth an event: reads, shell calls and searches. Everything else (edits, web, the agent's own plumbing) is not file evidence. */
@@ -919,7 +929,7 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
       const printed = bashOutput(c.input.command, rec.cwd || repoRoot, expand);
       if (ev) shellTouches(ev, c.input.command, rec.cwd || repoRoot);
       if (!failed && ranInBackground(c.input, result)) {
-        // The agent saw no output, and no layout is kept: a later read of the output file earns nothing, so the files are read again.
+        // How much the agent saw is unknown, and no layout is kept: a later read of the output file earns nothing, so the files are read again.
         if (ev) ev.outcome = "saved";
         for (const p of printed) {
           const rel = p.lines ? null : mapPath(p.file, p.cwd);
