@@ -2,6 +2,7 @@ import type { DimCell, Meta, RowSummary } from '../../../../shared/types';
 import { gradeClass } from '../../lib/grades';
 import { formatDay, isStale } from '../../lib/dates';
 import { routeHref } from '../../lib/route';
+import { opensRow } from '../../lib/rowOpens';
 import { bareRowText, staleLabel, vsPrior } from '../../lib/rows';
 import { ageOf, ageText } from '../State/age';
 
@@ -60,8 +61,8 @@ function AuditedRow({ row, dims, staleDays, today }: { row: RowSummary; dims: st
       role="row"
       tabIndex={0}
       aria-label={display(row)}
-      onClick={() => open(row.id)}
-      onKeyDown={(e) => e.key === 'Enter' && open(row.id)}
+      onClick={(e) => opensRow(e) && open(row.id)}
+      onKeyDown={(e) => opensRow(e) && open(row.id)}
     >
       <div className="c g-name" role="cell">
         <a href={routeHref({ view: 'state', rowId: row.id })}>{display(row)}</a>

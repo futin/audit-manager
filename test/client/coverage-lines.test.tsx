@@ -1290,6 +1290,227 @@ describe('selection', () => {
   });
 });
 
+describe('a held arrow key', () => {
+  const REPEAT_MS = 33;
+  const box = () => (screen.getByRole('textbox', { name: 'Go to line' }) as HTMLInputElement).value;
+  // jsdom queues `hashchange` on Node's own timers, which the fake clock does not move: each step gives it a real task to arrive in.
+  const realTimeout = setTimeout;
+  const pass = (ms: number) =>
+    act(async () => {
+      jest.advanceTimersByTime(ms);
+      await new Promise((resolve) => realTimeout(resolve, 0));
+    });
+
+  /** The page on line 1 of a long file, with the clock in the test's hands. */
+  async function onLineOne() {
+    const api = fromReads(fileFrame([band(1, 4000, 1)], 4000), '&line=1');
+    await withSource();
+    jest.useFakeTimers();
+    return api;
+  }
+  /** Sends `times` repeats, and gives the active line and the address after each repeat and after each wait between two. */
+  async function hold(times: number, init: { key: string; shiftKey?: boolean }) {
+    const lines: number[] = [];
+    const addresses = new Set<string>();
+    const look = () => {
+      lines.push(Number(activeLine()));
+      addresses.add(window.location.hash);
+    };
+    for (let n = 0; n < times; n++) {
+      if (n > 0) {
+        await pass(REPEAT_MS);
+        look();
+      }
+      fireEvent.keyDown(scroller(), init);
+      look();
+    }
+    return { lines, addresses };
+  }
+  const neverBack = (lines: number[]) => expect(lines).toEqual([...lines].sort((a, b) => a - b));
+
+  afterEach(() => jest.useRealTimers());
+
+  it('moves the active line by every repeat of ArrowDown, and the address a few times a second', async () => {
+    await onLineOne();
+    const { lines, addresses } = await hold(60, { key: 'ArrowDown' });
+    expect(activeLine()).toBe('61');
+    neverBack(lines);
+    // 59 waits of 33 ms are just under 2 s, at 5 a second.
+    expect(addresses.size).toBeLessThanOrEqual(11);
+    await pass(200);
+    expect(hashParams().line).toBe('61');
+    expect(activeLine()).toBe('61');
+  });
+
+  it('grows the selection by every repeat of Shift+ArrowDown, before the address has caught up', async () => {
+    await onLineOne();
+    const { lines } = await hold(60, { key: 'ArrowDown', shiftKey: true });
+    expect(box()).toBe('1-61');
+    const rows = [...scroller().querySelectorAll('[data-line]')];
+    expect(rows.filter((r) => r.classList.contains('sel')).map((r) => r.getAttribute('data-line')))
+      .toEqual(rows.map((r) => r.getAttribute('data-line')).filter((n) => Number(n) <= 61));
+    expect(Number(hashParams().hi)).toBeLessThan(61);
+    neverBack(lines);
+    await pass(200);
+    expect(hashParams()).toMatchObject({ line: '61', lo: '1', hi: '61' });
+    expect(box()).toBe('1-61');
+    expect(activeLine()).toBe('61');
+  });
+
+  it('does not step back when the address tells of an earlier repeat', async () => {
+    await onLineOne();
+    // The first is written at once; the second is pressed before the page hears of it.
+    fireEvent.keyDown(scroller(), { key: 'ArrowDown', shiftKey: true });
+    fireEvent.keyDown(scroller(), { key: 'ArrowDown', shiftKey: true });
+    await pass(0);
+    expect(hashParams()).toMatchObject({ line: '2', lo: '1', hi: '2' });
+    expect(activeLine()).toBe('3');
+    expect(box()).toBe('1-3');
+  });
+
+  it('asks for the selection’s reads as often as the address moves, ending on the final selection', async () => {
+    const api = await onLineOne();
+    await hold(60, { key: 'ArrowDown', shiftKey: true });
+    await pass(200);
+    const asked = api.asked('/file').filter((u) => u.includes('&lo='));
+    expect(asked.length).toBeLessThanOrEqual(12);
+    expect(asked.at(-1)).toContain('&lo=1&hi=61');
+  });
+
+  it('goes to the line and selection of an address set from outside', async () => {
+    await onLineOne();
+    await hold(3, { key: 'ArrowDown' });
+    const outside = async (at: string) => {
+      window.location.hash = `#/r/${ID}/run/${RUN}/reads/file?v=${V}${at}`;
+      await pass(400);
+    };
+    await outside('&line=20&lo=18&hi=20');
+    expect(activeLine()).toBe('20');
+    expect(box()).toBe('18-20');
+    expect(hashParams().line).toBe('20');
+    await outside('&line=5');
+    expect(activeLine()).toBe('5');
+    expect(box()).toBe('');
+  });
+
+  it('stays on the files list when left within 200 ms of a key press', async () => {
+    await onLineOne();
+    await hold(3, { key: 'ArrowDown' });
+    const files = screen.getByRole('link', { name: '‹ Files' }).getAttribute('href')!;
+    act(() => {
+      window.location.hash = files;
+    });
+    await pass(400);
+    expect(window.location.hash).toBe(files);
+  });
+
+  describe('while something else rewrites the address of the same file', () => {
+    /** The highlighted line, the box, the selected rows and the reads pane say what the address says. */
+    const agree = (line: number, lo?: number, hi?: number) => {
+      const { line: l, lo: from, hi: to } = hashParams();
+      expect([l, from, to]).toEqual([line, lo, hi].map((n) => n?.toString()));
+      expect(activeLine()).toBe(`${line}`);
+      expect(box()).toBe(lo === undefined ? '' : `${lo}-${hi}`);
+      const sel = [...scroller().querySelectorAll('.lx-row.sel')].map((r) => Number(r.getAttribute('data-line')));
+      expect(sel).toEqual(lo === undefined ? [] : Array.from({ length: hi! - lo + 1 }, (_, i) => lo + i));
+      const pane = screen.queryByRole('region', { name: 'Reads of the selected lines' });
+      if (lo === undefined) expect(pane).toBeNull();
+      else expect(pane).toHaveTextContent(`Reads of lines ${lo}–${hi}`);
+    };
+    const choose = (name: string, value: string) => fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } });
+    const tick = (name: string) => fireEvent.click(screen.getByRole('checkbox', { name }));
+    /** What a link or the address bar does. */
+    const visit = (change: (hash: string) => string) => act(() => void (window.location.hash = change(window.location.hash)));
+
+    it.each<[string, () => void, Record<string, string>]>([
+      ['“+ retries”', () => tick('+ retries'), { attempts: '1' }],
+      ['“+ verification”', () => tick('+ verification'), { verification: '1' }],
+      ['“Dimension”', () => choose('Dimension', 'bugs'), { dim: 'bugs' }],
+      ['“Shard / agent”', () => choose('Shard / agent', 'shard:bugs:2'), { dim: 'bugs', shard: '2' }],
+      ['“Reads”', () => choose('Reads', 'both'), { confidence: 'both' }],
+      ['a link', () => visit((h) => `${h}&confidence=both`), { confidence: 'both' }]
+    ])('agrees with it after %s during a held Shift+ArrowDown', async (_, change, filter) => {
+      await onLineOne();
+      // The first repeat is written at once and the seventh 198 ms later, so all but the first are held.
+      await hold(7, { key: 'ArrowDown', shiftKey: true });
+      expect(hashParams()).toMatchObject({ line: '2', lo: '1', hi: '2' });
+      expect(box()).toBe('1-8');
+      change();
+      await pass(0);
+      expect(hashParams()).toMatchObject(filter);
+      agree(2, 1, 2);
+      await pass(400);
+      expect(hashParams()).toMatchObject(filter);
+      agree(2, 1, 2);
+      // The keys go on from there.
+      fireEvent.keyDown(scroller(), { key: 'ArrowDown', shiftKey: true });
+      await pass(0);
+      expect(hashParams()).toMatchObject(filter);
+      agree(3, 1, 3);
+    });
+
+    it('agrees with it after a filter during a held ArrowDown, and a selection starts from the line it says', async () => {
+      await onLineOne();
+      await hold(4, { key: 'ArrowDown' });
+      expect(activeLine()).toBe('5');
+      tick('+ retries');
+      await pass(400);
+      agree(2);
+      fireEvent.keyDown(scroller(), { key: 'ArrowDown', shiftKey: true });
+      await pass(0);
+      agree(3, 2, 3);
+    });
+
+    it('agrees with it after a filter in the same task as a written key press', async () => {
+      await onLineOne();
+      // Nothing is held: the write is out, but the page, and so the filter's address, does not know of it yet.
+      fireEvent.keyDown(scroller(), { key: 'ArrowDown', shiftKey: true });
+      expect(hashParams().line).toBe('2');
+      tick('+ retries');
+      await pass(400);
+      expect(hashParams()).toMatchObject({ line: '1', attempts: '1' });
+      agree(1);
+    });
+
+    it('agrees with it after a move away and back', async () => {
+      await onLineOne();
+      await hold(4, { key: 'ArrowDown', shiftKey: true });
+      const before = window.location.hash;
+      visit((h) => `${h}&confidence=both`);
+      await pass(0);
+      visit(() => before);
+      await pass(400);
+      expect(window.location.hash).toBe(before);
+      agree(2, 1, 2);
+    });
+
+    it('leaves a drag under way its own start', async () => {
+      await onLineOne();
+      fireEvent.mouseDown(gutter(4));
+      tick('+ retries');
+      await pass(0);
+      fireEvent.mouseOver(lineEl(6)!);
+      fireEvent.mouseUp(window);
+      await pass(0);
+      expect(hashParams().attempts).toBe('1');
+      agree(6, 4, 6);
+    });
+
+    it('agrees with it from Coverage too', async () => {
+      const frame = fileFrame([band(1, 4000, 1)], 4000);
+      fromCoverage({ ...frame, responses: { ...frame.responses, current: loadFrame('file-selection').responses.current } }, '&line=1');
+      await withSource();
+      jest.useFakeTimers();
+      await hold(4, { key: 'ArrowDown', shiftKey: true });
+      expect(box()).toBe('1-5');
+      visit((h) => `${h}&dim=bugs`);
+      await pass(400);
+      expect(hashParams().dim).toBe('bugs');
+      agree(2, 1, 2);
+    });
+  });
+});
+
 describe('“‹ Files” returns to the list as it was', () => {
   const main = () => document.querySelector<HTMLElement>('main')!;
   const scrollMain = (top: number) => {
