@@ -63,25 +63,33 @@ export function isRemoteWrite(method: string | undefined, headers: IncomingHttpH
 }
 
 /**
- * Whether a remote write comes from the owner, `login` (`AM_TAILNET_LOGIN`), using the board itself. Two checks, and both must hold:
- * - `Tailscale-User-Login` is that login. `tailscale serve` drops any value the peer sent and writes the one tailscaled knows, so a peer cannot claim it; the
- *   ports are published on loopback only, so nothing off this machine gets here around the serve. An unset or blank `login` matches nobody.
- * - `Origin` names the same host and port as `Host`. The login names the device's user, not the page: without this, any web page open in the owner's browser
- *   could post here under the owner's name. Browsers send `Origin` on every write and a page cannot forge it; a missing one is refused.
+ * Whether `Origin` names the same host and port as `Host`, over http or https and without regard to case: the request comes from a page this server itself
+ * served. A missing header on either side, `null` and anything that is not such an origin do not match.
  */
-export function isOwnerWrite(headers: IncomingHttpHeaders, login: string | undefined): boolean {
-  const owner = login?.trim().toLowerCase();
-  const caller = headers['tailscale-user-login'];
-  if (!owner || typeof caller !== 'string' || caller.trim().toLowerCase() !== owner) return false;
+export function isSameOrigin(headers: IncomingHttpHeaders): boolean {
   const host = headers.host?.toLowerCase();
   const origin = headers.origin?.toLowerCase();
   return !!host && (origin === `http://${host}` || origin === `https://${host}`);
 }
 
 /**
+ * Whether a remote write comes from the owner, `login` (`AM_TAILNET_LOGIN`), using the board itself. Two checks, and both must hold:
+ * - `Tailscale-User-Login` is that login. `tailscale serve` drops any value the peer sent and writes the one tailscaled knows, so a peer cannot claim it; the
+ *   ports are published on loopback only, so nothing off this machine gets here around the serve. An unset or blank `login` matches nobody.
+ * - `isSameOrigin`. The login names the device's user, not the page: without this, any web page open in the owner's browser could post here under the owner's
+ *   name. Browsers send `Origin` on every write and a page cannot forge it; a missing one is refused.
+ */
+export function isOwnerWrite(headers: IncomingHttpHeaders, login: string | undefined): boolean {
+  const owner = login?.trim().toLowerCase();
+  const caller = headers['tailscale-user-login'];
+  if (!owner || typeof caller !== 'string' || caller.trim().toLowerCase() !== owner) return false;
+  return isSameOrigin(headers);
+}
+
+/**
  * Express middleware: over the tailnet the board is read-only, except for the login in `AM_TAILNET_LOGIN`. A write `isRemoteWrite` flags and `isOwnerWrite`
- * does not clear gets 403 and never reaches a route or the body parser; every read, and every write made on this machine, passes. The body is JSON, like
- * every refusal of the API: the board shows its `message`.
+ * does not clear gets 403 and never reaches a route or the body parser; every read passes, and so does every write made on this machine, which
+ * `originGuard` checks next. The body is JSON, like every refusal of the API: the board shows its `message`.
  */
 export function tailnetWriteGuard(req: Request, res: Response, next: NextFunction): void {
   if (!isRemoteWrite(req.method, req.headers) || isOwnerWrite(req.headers, process.env.AM_TAILNET_LOGIN)) {
@@ -89,4 +97,18 @@ export function tailnetWriteGuard(req: Request, res: Response, next: NextFunctio
     return;
   }
   res.status(403).json({ message: 'The board is read-only over the tailnet. Make changes on the machine it runs on.' });
+}
+
+/**
+ * Express middleware: a write sent by a page that is not the board gets 403 and never reaches a route or the body parser. The API has no authentication and
+ * the board is open in a browser on this machine, so without this a page served from any other origin — another project's dev server on another localhost
+ * port included — could launch an agent session or remove a repo. `hostGuard` does not catch it: `localhost` is the right `Host` for such a request. A write
+ * with no `Origin` passes, because a browser sends one on every write: its absence means a script on this machine, not a page.
+ */
+export function originGuard(req: Request, res: Response, next: NextFunction): void {
+  if (READ_METHODS.has(req.method.toUpperCase()) || req.headers.origin === undefined || isSameOrigin(req.headers)) {
+    next();
+    return;
+  }
+  res.status(403).json({ message: 'This change was sent by a page that is not the board, so it was refused.' });
 }

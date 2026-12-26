@@ -28,6 +28,9 @@ export default defineConfig({
     // Vite rejects any request whose Host header it does not recognise, and a tailnet name is not one it recognises. The suffix form covers every
     // node on the tailnet and survives a machine rename; narrower than `true`, which would accept any Host at all.
     allowedHosts: ['.ts.net'],
+    // Vite's default answers every localhost origin on any port, so a page of another project's dev server could read the board. The board's page and its
+    // API share one origin, so nothing needs a cross-origin answer. Writes are refused by the API itself (`originGuard`, host-guard.ts).
+    cors: false,
     // Never `xfwd: true`: the API reads X-Forwarded-For as "came over the tailnet" and refuses writes carrying it (`tailnetWriteGuard`, host-guard.ts),
     // so a forwarding header added here would make every local write look remote.
     proxy: { '/api': { target: API_TARGET } },
