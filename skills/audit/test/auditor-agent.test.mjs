@@ -33,9 +33,12 @@ test("the body pins the reading numbers and the tags in order", () => {
   assert.ok(at[0] < at[1] && at[1] < at[2] && at[2] < at[3], "tags out of order");
 });
 
-test("the body pins what the budget does not count, the out-of-repo reads and quoting", () => {
+test("the body pins what the budget counts, the out-of-repo reads and quoting", () => {
   for (const s of [
-    "grep output does not count toward the 4,000 lines",
+    "about 4,000 lines of file content, whichever tool printed it",
+    "Lines printed through Bash (`sed -n`, `cat`, `head`, `grep -n ''`) count like `Read` lines",
+    "the matching lines of a real search do not",
+    "print only the lines around it that settle a finding",
     "The only paths outside it you may read are the dispatch file and a file the harness names",
     "Quote every glob and `--include` pattern",
   ]) {

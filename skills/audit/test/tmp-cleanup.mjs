@@ -3,8 +3,9 @@
 // remember.
 //
 // `test:skill` loads it with `--import`, so it runs in the `node --test` parent and again in each suite's process, whose folder sits inside the parent's: a
-// suite that is killed is cleaned up by the parent. helpers.mjs imports it too, for a suite run on its own. Only a killed parent leaves a folder behind,
-// one `am-test-*`.
+// suite that is killed is cleaned up by the parent. Every suite that uses the temp folder also imports it, itself or through a helpers.mjs, for a run without
+// that flag (`node --test <file>`); tmp-cleanup.test.mjs fails on one that does not. Only a killed process with no such parent leaves a folder behind, one
+// `am-test-*`.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

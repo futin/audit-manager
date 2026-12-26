@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import "../../audit/test/tmp-cleanup.mjs";
 import { layerOf, renderText, scan, stripComments } from "../tools/fe-metrics.mjs";
 
 const CLI = new URL("../tools/fe-metrics.mjs", import.meta.url).pathname;

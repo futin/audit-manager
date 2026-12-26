@@ -2,11 +2,10 @@
 // test-only edit guard (`guard`). Zero dependencies.
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { isMain, parseCli } from "../../audit/cli.mjs";
 import { isTestSide } from "../../audit/test-paths.mjs";
-import { DEFAULT_TIMEOUT_MINUTES, failureOf, git as runGit, loadPlan, runShell, shellQuote } from "./tests-sync.mjs";
+import { DEFAULT_TIMEOUT_MINUTES, failureOf, git as runGit, loadPlan, makeTempDir, removeTempDir, runSuiteShell, shellQuote } from "./tests-sync.mjs";
 import { isConfig, matchGlob } from "./plan.mjs";
 
 export { shellQuote };
@@ -31,7 +30,7 @@ function planRuns(plan, testFiles) {
   const dirs = [];
   const dropped = [];
   const fullCommand = (suite) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tests-sync-run-"));
+    const dir = makeTempDir("tests-sync-run-");
     dirs.push(dir);
     return suite.command.split("{lcov}").join(shellQuote(path.join(dir, "lcov.info")));
   };
@@ -72,12 +71,12 @@ export async function runTests(root, plan, testFiles, { timeoutMs } = {}) {
   const results = [];
   try {
     for (const r of runs) {
-      const res = await runShell(r.command, root, limitMs);
+      const res = await runSuiteShell(r.command, root, limitMs);
       if (res.status === 0 && !res.timedOut) results.push({ suite: r.suite, ok: true });
       else results.push({ suite: r.suite, ok: false, reason: failureOf(res, limitMs) });
     }
   } finally {
-    for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
+    for (const d of dirs) removeTempDir(d);
   }
   return { exitCode: results.every((r) => r.ok) && dropped.length === 0 ? 0 : 1, runs: results, dropped };
 }

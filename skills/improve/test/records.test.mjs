@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import "../../audit/test/tmp-cleanup.mjs";
 import { listRunRecords, compareRecords, dimScore } from "../records.mjs";
 
 test("listRunRecords: newest first by (date, n) numerically; junk skipped", () => {

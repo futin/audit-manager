@@ -5,6 +5,7 @@ import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { test } from "node:test";
 
+import "../../audit/test/tmp-cleanup.mjs";
 import { readCiFix, readMeasure, readResolve, readRound, validateCiFix, validateMeasure, validateResolve, validateRound } from "../round.mjs";
 
 const CLI = path.join(import.meta.dirname, "..", "round.mjs");

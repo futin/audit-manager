@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -346,4 +346,62 @@ test("rows with equal state and line % are ordered by branch %, then path", asyn
   const r = await measure(repo);
   const order = r.report.split("\n").filter((l) => l.startsWith("src/")).map((l) => l.split(/\s+/)[0]);
   assert.deepEqual(order, ["src/b.js", "src/c.js", "src/d.js", "src/a.js"]);
+});
+
+// Runs `fn` with this process's TMPDIR at `dir`, so what a run leaves in the temp folder can be listed.
+async function withTmpdir(dir, fn) {
+  const before = process.env.TMPDIR;
+  process.env.TMPDIR = dir;
+  try {
+    return await fn();
+  } finally {
+    if (before === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = before;
+  }
+}
+
+test("what a suite leaves in its temp folder is removed, whether the suite is green, red or timed out", { timeout: 15_000 }, async () => {
+  const dir = tmp();
+  const root = path.join(dir, "root");
+  fs.mkdirSync(root);
+  const seen = path.join(dir, "seen");
+  const good = lcovFile(dir, "good.info", lcov("src/a.js"));
+  const litter = `mkdir -p "$TMPDIR/fixture-x/deep" && echo "$TMPDIR" >> ${q(seen)}`;
+  const repo = repoWith([
+    { name: "green", command: `${litter} && node ${q(FAKE)} ${q(good)} {lcov}` },
+    { name: "red", command: `${litter} && node ${q(FAKE)} ${q(good)} {lcov} 3` },
+    { name: "hang", command: `${litter}; sleep 60 # {lcov}` },
+  ]);
+  const r = await withTmpdir(root, () => measure(repo, { timeoutMs: 1500 }));
+  assert.deepEqual(r.suites.map((s) => s.ok), [true, false, false]);
+  const used = fs.readFileSync(seen, "utf8").trim().split("\n");
+  assert.equal(new Set(used).size, 3, "each suite has a folder of its own");
+  for (const d of used) assert.equal(path.dirname(d), root);
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
+test("setup keeps the real temp folder", async () => {
+  const dir = tmp();
+  const root = path.join(dir, "root");
+  fs.mkdirSync(root);
+  const good = lcovFile(dir, "good.info", lcov("src/a.js"));
+  const repo = repoWith([suite("s", good)], { plan: { setup: 'touch "$TMPDIR/from-setup"' } });
+  const r = await withTmpdir(root, () => measure(repo, { setup: true }));
+  assert.equal(r.exitCode, 0, r.refused);
+  assert.deepEqual(fs.readdirSync(root), ["from-setup"]);
+});
+
+test("the CLI told to stop leaves nothing in the temp folder", { timeout: 15_000 }, async () => {
+  const dir = tmp();
+  const root = path.join(dir, "root");
+  fs.mkdirSync(root);
+  const ready = path.join(dir, "ready");
+  const repo = repoWith([{ name: "hang", command: `mkdir "$TMPDIR/fixture-x" && touch ${q(ready)}; sleep 60 # {lcov}` }]);
+  const child = spawn(process.execPath, [CLI, "measure"], { cwd: repo, env: { ...process.env, TMPDIR: root }, stdio: "ignore" });
+  const closed = new Promise((res) => child.once("close", res));
+  for (let i = 0; i < 200 && !fs.existsSync(ready); i++) await new Promise((res) => setTimeout(res, 50));
+  assert.equal(fs.existsSync(ready), true, "the suite started");
+  child.kill("SIGTERM");
+  assert.equal(await closed, 143);
+  assert.deepEqual(fs.readdirSync(root), []);
 });

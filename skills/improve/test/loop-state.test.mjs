@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import "../../audit/test/tmp-cleanup.mjs";
 import { readProcess } from "../../audit/state-owner.mjs";
 import { amHome, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, readPctOf, validateLoop, writeLoop } from "../loop-state.mjs";
 

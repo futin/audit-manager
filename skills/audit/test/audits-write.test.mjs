@@ -8,6 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import "./tmp-cleanup.mjs";
 import { nextReportName, writeAuditsFile } from "../audits-write.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
