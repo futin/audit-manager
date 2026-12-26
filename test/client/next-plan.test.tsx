@@ -441,6 +441,26 @@ describe('next-match and next-differs', () => {
     await waitFor(async () => expect(text(await region('Next run'))).toContain('3 shards · 7,420 units'));
   });
 
+  it.each([
+    ['a JSON 500', () => ({ status: 500, body: { message: 'The summary broke.' } }), 'The summary broke.'],
+    ['a rejected fetch', () => Promise.reject(new TypeError('Failed to fetch')), 'The board API is not reachable.']
+  ] as [string, () => Reply | Promise<Reply>, string][])('a run summary that meets %s keeps the plan, and its Retry brings the shard count', async (_, failure, message) => {
+    let broken = true;
+    const summary = `/api/rows/${ID}/coverage/${RUN}`;
+    const api = open('next-match', { answer: (url) => (broken && url === summary ? failure() : undefined) });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    await rows();
+    expect(text(await region('Next run'))).toContain('7,420 units');
+    expect(text(await region('Next run'))).not.toContain('3 shards');
+    broken = false;
+    const before = api.coverage().length;
+    await click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(async () => expect(text(await region('Next run'))).toContain('3 shards · 7,420 units'));
+    expect(api.coverage().slice(before)).toEqual([summary]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('stays on the plan when a link names an agent without the toggle that counts it', async () => {
     const summary = loadFrame('next-match').responses.summary!;
     const agent = summary.dimensions[0].shards[0].agent!;

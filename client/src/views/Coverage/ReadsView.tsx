@@ -161,24 +161,30 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   const errors = [summary.error, wide.error, file ? null : files.error];
   const busy = errors.find(isUnavailable);
   if (busy) return page(<CoverageLoadError error={busy} onRetry={retry} />, picker);
+  // The page stays when a summary fails: over the held numbers, over the plan without its shard count, and over the filter boxes without their other choices.
+  const summaryError = summary.error && <LoadError inline error={summary.error} onRetry={summary.retry} />;
+  const wideError = scoped && wide.error && <LoadError inline error={wide.error} onRetry={wide.retry} />;
   if (next)
     return page(
-      <NextPlan
-        key={audit}
-        rowId={rowId}
-        runId={runId}
-        runs={runs}
-        shards={summary.data?.preview?.shards ?? null}
-        back={{ href: routeHref({ ...query, view: 'reads', rowId, runId }), label: '‹ Reads' }}
-        filter={plan}
-        onFilter={(patch) => {
-          window.location.hash = routeHref({ ...query, view: 'reads-next', rowId, runId, bucket: plan.bucket, planDim: plan.planDim, ...patch });
-        }}
-        compare
-        report={report}
-        refresh={runSet}
-        today={today}
-      />,
+      <>
+        {summaryError}
+        <NextPlan
+          key={audit}
+          rowId={rowId}
+          runId={runId}
+          runs={runs}
+          shards={summary.data?.preview?.shards ?? null}
+          back={{ href: routeHref({ ...query, view: 'reads', rowId, runId }), label: '‹ Reads' }}
+          filter={plan}
+          onFilter={(patch) => {
+            window.location.hash = routeHref({ ...query, view: 'reads-next', rowId, runId, bucket: plan.bucket, planDim: plan.planDim, ...patch });
+          }}
+          compare
+          report={report}
+          refresh={runSet}
+          today={today}
+        />
+      </>,
       picker
     );
   const filterRow = (
@@ -223,13 +229,12 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
       </span>
     </div>
   );
-  // The held numbers stay when asking for them again fails.
-  const stale = summary.error && <LoadError inline error={summary.error} onRetry={summary.retry} />;
   if (file)
     return page(
       <>
         {filterRow}
-        {stale}
+        {summaryError}
+        {wideError}
         {note}
         <LineExplorer
           key={`${audit}|${file.v}`}
@@ -249,7 +254,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   return page(
     <>
       {filterRow}
-      {stale}
+      {summaryError}
       {note}
       {totalled && (
         // Hidden rather than gone: the old numbers hold the place without being read as the new filter’s.
@@ -257,7 +262,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
           <ReadsSummary summary={totalled} query={query} go={go} />
         </div>
       )}
-      {scoped && wide.error && <LoadError inline error={wide.error} onRetry={wide.retry} />}
+      {wideError}
       {shown && !(scoped && wide.error && !wide.data) && (
         // Hidden like the summary while the numbers on them are still the old toggle's.
         <div style={shown.counted === counted ? undefined : { visibility: 'hidden' }}>

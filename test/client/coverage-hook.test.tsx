@@ -13,15 +13,18 @@ const files = (offset: number, ...paths: string[]): Reply => ({
   body: { status: 'ok', code: null, sort: 'coverage', items: paths.map((path) => ({ path })), total: 3, offset, limit: 2 }
 });
 
+type Call = ReturnType<typeof requests>[number];
+
 /** A `fetch` whose requests are settled by the test, in the order they were made. */
 function requests() {
-  const calls: { url: string; signal: AbortSignal; reply: (r: Reply) => Promise<void> }[] = [];
+  const calls: { url: string; signal: AbortSignal; reply: (r: Reply) => Promise<void>; drop: () => Promise<void> }[] = [];
   (global as unknown as { fetch: unknown }).fetch = jest.fn(
     (url: string, { signal }: { signal: AbortSignal }) =>
-      new Promise((resolve) => {
+      new Promise((resolve, reject) => {
         const reply = ({ status, body }: Reply) =>
           act(async () => resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, text: () => Promise.resolve(JSON.stringify(body)) }));
-        calls.push({ url, signal, reply });
+        const drop = () => act(async () => reject(new TypeError('Failed to fetch')));
+        calls.push({ url, signal, reply, drop });
       })
   );
   return calls;
@@ -126,6 +129,40 @@ describe('useCoverage asks again by itself', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it.each([
+    ['is rejected', (call: Call) => call.drop(), 'The board API is not reachable.'],
+    ['answers a JSON 500', (call: Call) => call.reply({ status: 500, body: { message: 'It broke.' } }), 'It broke.']
+  ])('5 s after a re-ask that %s, while the answer it holds is still waiting to be ingested', async (_, fail, message) => {
+    const calls = requests();
+    const load = use();
+    await calls[0].reply(answer('pending'));
+    for (const asked of [2, 3]) {
+      await pass(COVERAGE_REASK_MS);
+      expect(calls).toHaveLength(asked);
+      await fail(calls[asked - 1]);
+      expect(load.current).toMatchObject({ data: { status: 'pending' }, error: { message } });
+    }
+    await pass(COVERAGE_REASK_MS);
+    expect(calls).toHaveLength(4);
+    await calls[3].reply(answer('ok'));
+    expect(load.current).toMatchObject({ data: { status: 'ok' }, error: null });
+    await pass(60_000);
+    expect(calls).toHaveLength(4);
+  });
+
+  it('not by the clock once a re-ask is refused, whatever it holds', async () => {
+    const calls = requests();
+    const load = use();
+    await calls[0].reply(answer('pending'));
+    await pass(COVERAGE_REASK_MS);
+    await calls[1].reply({ status: 404, body: { message: 'No such run.' } });
+    expect(load.current).toMatchObject({ data: { status: 'pending' }, error: { message: 'No such run.' } });
+    await pass(60_000);
+    expect(calls).toHaveLength(2);
+    setTab('visible');
+    expect(calls).toHaveLength(3);
+  });
+
   it('not by the clock after any other failure, but when the tab is shown, keeping the error until the answer lands', async () => {
     const calls = requests();
     const load = use();
@@ -167,6 +204,45 @@ describe('useCoverage under the reader’s hand', () => {
     expect(load.current).toMatchObject({ error: null, loadingMore: true });
     await calls[3].reply(files(2, 'c'));
     expect(load.current.data!.items.map((f) => f.path)).toEqual(['a', 'b', 'c']);
+  });
+
+  it.each([
+    ['by the clock after a 503, its answer first', busy, () => pass(COVERAGE_REASK_MS), true],
+    ['by the clock after a 503, its answer last', busy, () => pass(COVERAGE_REASK_MS), false],
+    ['by a tab return after a 500, its answer first', { status: 500, body: { message: 'It broke.' } }, async () => setTab('visible'), true],
+    ['by a tab return after a 500, its answer last', { status: 500, body: { message: 'It broke.' } }, async () => setTab('visible'), false]
+  ] as [string, Reply, () => Promise<void>, boolean][])('“Show more” takes the place of a list asked for again %s', async (_, failure, reask, quietFirst) => {
+    const calls = requests();
+    const { result, rerender } = renderHook(({ refresh }) => useCoverage('files', 'cad', null, {}, { refresh }), { initialProps: { refresh: '1' } });
+    await calls[0].reply(files(0, 'a', 'b'));
+    rerender({ refresh: '2' });
+    await calls[1].reply(failure);
+    await reask();
+    expect(calls.map((c) => c.url)).toEqual(Array(3).fill(`${BASE}/files`));
+    act(() => result.current.loadMore());
+    expect(calls[2].signal.aborted).toBe(true);
+    expect(result.current).toMatchObject({ error: null, loadingMore: true });
+    const quiet = () => calls[2].reply(files(0, 'a', 'b'));
+    if (quietFirst) await quiet();
+    await calls[3].reply(files(2, 'c'));
+    if (!quietFirst) await quiet();
+    expect(calls[3].url).toBe(`${BASE}/files?offset=2`);
+    expect(result.current).toMatchObject({ error: null, loadingMore: false });
+    expect(result.current.data!.items.map((f) => f.path)).toEqual(['a', 'b', 'c']);
+    await pass(60_000);
+    expect(calls).toHaveLength(4);
+  });
+
+  it('“Show more” leaves a refresh of the reader’s page in flight, whose answer starts the list again', async () => {
+    const calls = requests();
+    const { result, rerender } = renderHook(({ refresh }) => useCoverage('files', 'cad', null, {}, { refresh }), { initialProps: { refresh: '1' } });
+    await calls[0].reply(files(0, 'a', 'b'));
+    rerender({ refresh: '2' });
+    act(() => result.current.loadMore());
+    expect(calls[1].signal.aborted).toBe(false);
+    await calls[1].reply(files(0, 'x', 'y'));
+    await calls[2].reply(files(2, 'c'));
+    expect(result.current.data!.items.map((f) => f.path)).toEqual(['x', 'y']);
   });
 
   it('a new request takes the place of a quiet one, and its answer alone lands', async () => {

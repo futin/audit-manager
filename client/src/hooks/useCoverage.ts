@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CoverageCurrent, CoverageFile, CoverageFiles, CoverageNext, CoverageStatus, CoverageSummary } from '../../../shared/coverage';
-import { ApiError, getCoverage, isAbort } from '../lib/api';
+import { ApiError, getCoverage, isAbort, isRefusal } from '../lib/api';
 import { queryString } from '../lib/route';
 import { useRetryWhenVisible } from './useRetryWhenVisible';
 
@@ -62,8 +62,9 @@ export const COVERAGE_REASK_MS = 5000;
  * hiding what is shown (a new audit of the repo), and starts a files list again from its first page.
  *
  * An answer that will be another one shortly is asked for again by itself: `COVERAGE_REASK_MS` after a `pending` or a 503 landed, and at once when the tab
- * becomes visible, as after any other failure (`useRetryWhenVisible`). Such a request is quiet: what is drawn, a notice and its error included, stays until
- * the new answer lands. It never starts while another request of the hook is in flight nor in a hidden tab, and a request of the reader's takes its place.
+ * becomes visible, as after any other failure (`useRetryWhenVisible`). A held `pending` goes on being asked for when a re-ask fails, unless it is refused (a
+ * 4xx). Such a request is quiet: what is drawn, a notice and its error included, stays until the new answer lands. It never starts while another request of
+ * the hook is in flight nor in a hidden tab, and a request of the reader's, a further page included, takes its place.
  */
 export function useCoverage<K extends CoverageKind, R extends (K extends 'next' ? string : string | null)>(
   kind: K, rowId: string, runId: R, filters: CoverageParams = {}, { enabled = true, refresh = '' }: { enabled?: boolean; refresh?: string } = {}
@@ -74,6 +75,8 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
   // The requests in flight, each null once it settles. A further page belongs to the request it continues and dies with it.
   const first = useRef<AbortController | null>(null);
   const further = useRef<AbortController | null>(null);
+  // Whether `first` was asked quietly, so the reader cannot know of it.
+  const firstIsQuiet = useRef(false);
 
   const ask = (quiet: boolean) => {
     if (!enabled) return;
@@ -82,6 +85,7 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
     further.current = null;
     const ctl = new AbortController();
     first.current = ctl;
+    firstIsQuiet.current = quiet;
     if (!quiet) setHeld((h) => (h?.url === url && worthKeeping(h.data) ? { ...h, error: null, more: false, failedMore: false } : null));
     getCoverage<T>(url, { signal: ctl.signal }).then(
       (data) => {
@@ -113,6 +117,11 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
   const askMore = (quiet: boolean) => {
     const loaded = current?.data as Paged | null | undefined;
     if (kind === 'summary' || !loaded || current!.more) return;
+    // Its answer would start the list again under the page the reader just asked for.
+    if (firstIsQuiet.current) {
+      first.current?.abort();
+      first.current = null;
+    }
     further.current?.abort();
     const ctl = new AbortController();
     further.current = ctl;
@@ -142,8 +151,8 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
   };
 
   const pending = (current?.data as { status: CoverageStatus } | null | undefined)?.status === 'pending';
-  // The newest answer decides: any other failure waits for the reader, whatever is held behind it.
-  const waiting = current?.error ? isUnavailable(current.error) : pending;
+  // A failure that is no answer (an unreachable API, a 500) leaves a held `pending` as it was; a refusal is one, and waits for the reader.
+  const waiting = current?.error ? isUnavailable(current.error) || (pending && !isRefusal(current.error)) : pending;
   useRetryWhenVisible(waiting || (current?.error ?? null) !== null, askQuietly);
 
   const quietly = useRef(askQuietly);

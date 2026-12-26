@@ -524,6 +524,46 @@ describe('the page’s own upkeep', () => {
     expect(within(alert).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
 
+  /** A file of the audit in `reads-complete`, whose unfiltered summary meets a failure until `heal`. */
+  async function withoutCards(query: string, failure: () => Reply | Promise<Reply>) {
+    let failing = true;
+    const cards = `/api/rows/${ID}/coverage/${RUN}`;
+    const frame = golden();
+    const api = fromReads({ ...frame, responses: { ...frame.responses, summary: loadFrame('reads-complete').responses.summary } }, query, {
+      answer: (url) => (failing && url === cards ? failure() : undefined)
+    });
+    const alert = await screen.findByRole('alert');
+    await drawn();
+    return { api, alert, cards, heal: () => void (failing = false) };
+  }
+  const choices = (name: string) => screen.getByRole<HTMLSelectElement>('combobox', { name }).options.length;
+
+  it.each([
+    ['a JSON 500', () => ({ status: 500, body: { message: 'The cards broke.' } }), 'The cards broke.'],
+    ['a rejected fetch', () => Promise.reject(new TypeError('Failed to fetch')), 'The board API is not reachable.']
+  ] as [string, () => Reply | Promise<Reply>, string][])('says when the run’s agents meet %s, and Retry turns on the toggle the named one needs', async (_, failure, message) => {
+    const { alert, heal } = await withoutCards('&agent=a-check-3', failure);
+    expect(alert).toHaveTextContent(message);
+    expect(hashParams()).not.toHaveProperty('verification');
+    heal();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(hashParams()).toMatchObject({ agent: 'a-check-3', verification: '1' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('says why the filter boxes hold no other choice, and Retry, which asks for the unfiltered summary alone, brings them back', async () => {
+    const { api, alert, cards, heal } = await withoutCards('&dim=security', () => Promise.reject(new TypeError('Failed to fetch')));
+    expect(alert).toHaveTextContent('The board API is not reachable.');
+    const few = [choices('Dimension'), choices('Shard / agent')];
+    heal();
+    const before = api.urls().length;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    await waitFor(() => expect(choices('Dimension')).toBeGreaterThan(few[0]));
+    expect(choices('Shard / agent')).toBeGreaterThan(few[1]);
+    expect(api.urls().slice(before)).toEqual([cards]);
+  });
+
   it('says when the selection’s reads cannot be read, not that there are none', async () => {
     const frame = golden();
     const pending = { ...frame.responses.file!, status: 'pending', code: 'ingest-pending', events: { items: [], total: 0, offset: 0, limit: 100 } };
