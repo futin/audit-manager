@@ -7,6 +7,7 @@ import { type CoverageFilters, SIGNAL_CODES } from '../../shared/coverage';
 import { differingFiles, nextPage, planShape } from '../../server/src/coverage/next';
 import type { EvidenceRows, SelectedFacts } from '../../server/src/coverage/signals';
 import { batch, type Batch, later, previewed } from '../coverage-seed';
+import { pairedRun, readWhole } from '../paired-evidence';
 
 /** A batch as the reader hands it over: the same tables, the run row alone. */
 const rows = ({ runs, ...tables }: Batch) => ({ run: runs[0], ...tables }) as unknown as EvidenceRows;
@@ -391,5 +392,46 @@ describe('next', () => {
     for (const table of ['files', 'decisions', 'assignments']) for (const row of b[table]) row.file_id = (row.file_id as number) + 7;
     const dims = new Set(['bugs']);
     expect(differingFiles(planShape(rows(a), 'next', dims), planShape(rows(b), 'actual', dims))).toEqual({ differs: false, files: 0 });
+  });
+});
+
+describe('a paired auditor', () => {
+  const f = facts(pairedRun());
+  const events = (fileId: number, filters: CoverageFilters = {}) => fileDetail(f, filters, { e: 'e1', fileId, offset: 0, limit: 10 })!.events.items;
+
+  it('gives one event per call, on the shard the file was assigned to', () => {
+    expect([1, 2, 3, 4].map((id) => events(id).map((ev) => [ev.dim, ev.shard, ev.reason]))).toEqual([
+      [['architecture', 1, 'architecture_reason']], [['architecture', 1, 'architecture_reason']], [['bugs', 2, 'bugs_reason']], [['architecture', 1, null]],
+    ]);
+    expect(events(1)[0]).toMatchObject({ agentId: 'pair', reader: 'architecture · 1 + bugs · 2', lo: 1, hi: 100 });
+  });
+
+  it('puts the event on the filtered dimension, and leaves out a file only the other one lists', () => {
+    expect(events(1, { dim: 'bugs' }).map((ev) => [ev.dim, ev.shard, ev.reason])).toEqual([['bugs', 2, 'bugs_reason']]);
+    expect(events(4, { dim: 'bugs' }).map((ev) => [ev.dim, ev.shard, ev.reason])).toEqual([['bugs', 2, null]]);
+    expect(events(2, { dim: 'bugs' })).toEqual([]);
+    expect(events(1, { dim: 'bugs', shard: 1 })).toEqual([]);
+  });
+
+  it('draws one reader over the lines it read', () => {
+    const twice = facts(pairedRun((rows) => readWhole(rows, 'bugs-1', 'a.ts')));
+    expect(fileDetail(twice, {}, { e: 'e1', fileId: 1, offset: 0, limit: 10 })!.bands).toMatchObject([
+      { lo: 1, hi: 100, occurrences: 2, readers: [{ reader: 'architecture · 1 + bugs · 2', occurrences: 1 }, { reader: 'bugs · 1', occurrences: 1 }] },
+    ]);
+  });
+
+  it('counts the lines the next plan picks again once per file', () => {
+    const planned = (edit: (rows: EvidenceRows) => void = () => {}) =>
+      facts(pairedRun((rows) => {
+        rows.run.preview_status = 'available';
+        for (const dim of ['architecture', 'bugs']) rows.dimensions.push({ phase: 'next', dim, census_only: false });
+        for (const [dim, file_id] of [['architecture', 1], ['bugs', 1], ['bugs', 3]] as const) {
+          rows.decisions.push({ phase: 'next', dim, file_id, bucket: 'sample', budget_units: 1 });
+        }
+        edit(rows);
+      }));
+    const seen = (over: SelectedFacts) => nextPage(over, null, { offset: 0, limit: 10 }).overlap!.seenLines;
+    expect(seen(planned())).toBe(100 + 70);
+    expect(seen(planned((rows) => (rows.agents[0].pair_accepted = false)))).toBe(100);
   });
 });

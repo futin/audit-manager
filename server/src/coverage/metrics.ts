@@ -3,10 +3,10 @@ import {
   type DimensionRow as DimensionDto, type Effort, type MissingRun, PLAN_BUCKETS, type PlanBucket, type PreviewSummary, type ShardRow as ShardDto,
   type Signal, SIGNAL_CODES, type SignalCode, type Totals, type Usage,
 } from '../../../shared/coverage';
-import { eligible, type Ingested, inSelection, measure, type Reads, select } from './selection';
+import { eligible, eligibleSlots, type Ingested, inSelection, measure, type Reads, select } from './selection';
 import {
-  type AgentRow, agentTrace, distinctRuns, type EvidenceRows, expectedEvidence, expectedShards, groupBy, isConfirmed, isPicked, lengthOf, merged, readsOf,
-  type RunFacts, type SelectedFacts, shardOf, signals, slot, type SpanRow, suppressedDims, versionKey,
+  type AgentRow, type AgentSlot, agentTrace, distinctRuns, type EvidenceRows, expectedEvidence, expectedShards, groupBy, isConfirmed, isPicked,
+  lengthOf, merged, readCounts, readsOf, type RunFacts, type SelectedFacts, signals, slot, slotIn, slotsOf, type SpanRow, suppressedDims, versionKey,
 } from './signals';
 
 /**
@@ -17,9 +17,10 @@ import {
 /** One included fragment of one call, on one file version. */
 export type Span = { lo: number; hi: number; reader: string; run: string; confidence: 'observed' | 'inferred' };
 
-/** `security · 1`, `security · 1 · retry 2`, `security · skeptic`: one reader across the runs of a range. */
-export function readerLabel(a: Pick<AgentRow, 'role' | 'dim' | 'k' | 'attempt'>): string {
-  const parts = a.role === 'skeptic' ? [a.dim, 'skeptic'] : a.dim === null ? [a.role ?? 'auditor'] : [a.dim, String(a.k ?? 1)];
+/** `security · 1`, `architecture · 1 + bugs · 2`, `security · 1 · retry 2`, `security · skeptic`: one reader across the runs of a range. */
+export function readerLabel(a: Pick<AgentRow, 'role' | 'dim' | 'k' | 'attempt' | 'pair_dim' | 'pair_k'>): string {
+  const shards = slotsOf({ ...a, accepted: null }).map((s) => `${s.dim} · ${s.k}`).join(' + ');
+  const parts = a.role === 'skeptic' ? [a.dim, 'skeptic'] : a.dim === null ? [a.role ?? 'auditor'] : [shards];
   if ((a.attempt ?? 1) > 1) parts.push(`retry ${a.attempt}`);
   return parts.filter((p) => p !== null).join(' · ');
 }
@@ -132,9 +133,10 @@ export function isComplete(runs: RunFacts[], filters: CoverageFilters): boolean 
 export function selectedShards(rows: EvidenceRows, filters: CoverageFilters) {
   const agent = filters.agent === undefined ? null : rows.agents.find((a) => a.agent_id === filters.agent);
   if (filters.agent !== undefined && !agent) return [];
-  const dim = agent ? agent.dim : filters.dim;
-  const k = agent ? shardOf(agent) : filters.shard;
-  return expectedEvidence(rows).units.filter((u) => (dim === undefined || u.dim === dim) && (k === undefined || u.k === k));
+  const { dim, shard: k } = filters;
+  return expectedEvidence(rows).units.filter((u) =>
+    agent ? slotsOf(agent).some((s) => s.dim === u.dim && s.k === u.k) : (dim === undefined || u.dim === dim) && (k === undefined || u.k === k),
+  );
 }
 
 function assignedWithoutRead(runs: Ingested[], filters: CoverageFilters, listed: (path: string, sha: string | null) => boolean) {
@@ -198,9 +200,14 @@ function usageOf(runs: RunFacts[], wanted: (a: AgentRow) => boolean): Usage {
   return out;
 }
 
-const agentDto = (a: AgentRow): AgentDto => ({
-  agentId: a.agent_id, role: a.role, attempt: a.attempt, accepted: a.accepted, status: a.status, sessionId: a.session_id, tokens: tokensOf(a),
-});
+/** An agent as the card of one of its shards shows it: that shard's own flag, and the other shard of a pair. */
+function agentDto(a: AgentRow, on: AgentSlot | undefined = undefined): AgentDto {
+  const other = on && slotsOf(a).find((s) => s.dim !== on.dim);
+  return {
+    agentId: a.agent_id, role: a.role, attempt: a.attempt, accepted: on ? on.accepted : a.accepted, status: a.status, sessionId: a.session_id,
+    tokens: tokensOf(a), pairedWith: other ? { dim: other.dim!, k: other.k } : null,
+  };
+}
 
 /** The anchor run's plan per dimension and shard, beside what its eligible agents were observed to read. */
 function dimensionRows(run: Ingested, filters: CoverageFilters): DimensionDto[] {
@@ -219,7 +226,18 @@ function dimensionRows(run: Ingested, filters: CoverageFilters): DimensionDto[] 
     const file = files.get(s.file_id)!;
     return (s.confidence === 'observed' || filters.confidence === 'both') && (isConfirmed(file) || file.inventory_state === 'outside');
   };
-  const spansOf = (agents: AgentRow[]) => groupBy(agents.flatMap((a) => reads.get(a.agent_id)!.spans.filter(included)), (s) => s.file_id);
+  const counts = readCounts(rows);
+  /** What the eligible agents of a dimension, or of one shard of it, read for it. */
+  const spansOf = (dim: string, k?: number) =>
+    groupBy(
+      rows.agents.flatMap((a) => {
+        const own = slotIn(a, dim, k);
+        // An agent filter keeps every shard of its agent, any other filter the ones it matches.
+        if (!own || !eligibleSlots(a, filters).some((s) => s.dim === dim)) return [];
+        return reads.get(a.agent_id)!.spans.filter((s) => included(s) && counts(a, own, s.file_id));
+      }),
+      (s) => s.file_id,
+    );
   const unique = (byFile: Map<number, SpanRow[]>, wanted: (fileId: number) => boolean = () => true) =>
     [...byFile].reduce((n, [fileId, spans]) => n + (wanted(fileId) ? lengthOf(merged(spans)) : 0), 0);
 
@@ -243,10 +261,10 @@ function dimensionRows(run: Ingested, filters: CoverageFilters): DimensionDto[] 
         .map((s) => {
           const list = censusFiled ? [] : (assignments.get(slot(dim, s.k)) ?? []);
           const own = new Set(list.map((a) => a.file_id));
-          const attempts = rows.agents.filter((a) => a.dim === dim && (a.role === 'skeptic' ? a.k : shardOf(a)) === s.k);
+          const attempts = rows.agents.filter((a) => slotIn(a, dim, s.k) !== undefined);
           const state = expected.get(slot(dim, s.k));
           const agent = state?.agents.find((a) => agentTrace(rows, a) === 'complete') ?? state?.agents[0] ?? null;
-          const spans = spansOf(attempts.filter((a) => eligible(a, filters)));
+          const spans = spansOf(dim, s.k);
           const all = [...spans.values()];
           return {
             dim, k: s.k, status: s.status ?? null, trace: censusFiled ? 'not_dispatched' : (state?.trace ?? 'missing'), assignedFiles: list.length,
@@ -256,7 +274,8 @@ function dimensionRows(run: Ingested, filters: CoverageFilters): DimensionDto[] 
             missedTargets: state?.trace === 'complete'
               ? state.targets.filter((f) => !state.agents.some((a) => reads.get(a.agent_id)!.files.has(f.file_id))).length
               : null,
-            agent: agent && agentDto(agent), otherAttempts: attempts.filter((a) => a !== agent && a.role !== 'skeptic').map(agentDto),
+            agent: agent && agentDto(agent, slotIn(agent, dim, s.k)),
+            otherAttempts: attempts.filter((a) => a !== agent && a.role !== 'skeptic').map((a) => agentDto(a, slotIn(a, dim, s.k))),
           };
         });
       const own = new Set(decided.map((d) => d.file_id));
@@ -266,7 +285,7 @@ function dimensionRows(run: Ingested, filters: CoverageFilters): DimensionDto[] 
         files: new Set(rows.assignments.filter((a) => a.phase === 'actual' && a.dim === dim && !censusFiled).map((a) => a.file_id)).size,
         units, picked: picked.length, deferred: deferred.length, deferredUnits,
         pickedShare: units + deferredUnits === 0 ? null : units / (units + deferredUnits),
-        uniqueLines: unique(spansOf(rows.agents.filter((a) => a.dim === dim && eligible(a, filters))), (id) => own.has(id)),
+        uniqueLines: unique(spansOf(dim), (id) => own.has(id)),
         ledger: {
           // Ledger credit is not an auditor charge: a census-only dimension keeps what its ledger says.
           creditedFiles: actual.filter((d) => d.dim === dim && d.expected_disposition === 'read').length,
@@ -316,13 +335,14 @@ export function listedBy(filters: CoverageFilters, anchor: Ingested | null): (pa
  */
 export function displayed(found: Signal[], filters: CoverageFilters, anchor: Ingested | null, listed: ReturnType<typeof listedBy>): Signal[] {
   const agent = filters.agent === undefined ? null : anchor?.evidence.agents.find((a) => a.agent_id === filters.agent);
-  const dim = agent ? (agent.dim ?? undefined) : filters.dim;
-  const shard = agent ? shardOf(agent) : filters.shard;
+  const wanted = agent ? slotsOf(agent).map((s) => ({ dim: s.dim ?? undefined, shard: s.k as number | undefined })) : [filters];
   const history = anchor !== null || filters.versions === 'all';
   return found.filter((s) => {
     if (!history && s.path !== null) return false;
-    if (dim !== undefined && s.dim !== null && s.dim !== dim) return false;
-    if (shard !== undefined && s.shard !== null && s.shard !== shard) return false;
+    const on = wanted.some(
+      ({ dim, shard }) => (dim === undefined || s.dim === null || s.dim === dim) && (shard === undefined || s.shard === null || s.shard === shard),
+    );
+    if (!on) return false;
     if (filters.agent !== undefined && s.agentId !== null && s.agentId !== filters.agent) return false;
     return listed(s.path, s.version);
   });
@@ -382,7 +402,7 @@ export function summarize(facts: SelectedFacts, filters: CoverageFilters): Cover
     allAttemptUsage: usage((a) => inSelection(a, filters)),
     signals: Object.fromEntries(SIGNAL_CODES.map((c) => [c, found.filter((s) => s.code === c).length])) as Record<SignalCode, number>,
     dimensions: anchor ? dimensionRows(anchor, filters) : [],
-    verificationAgents: (anchor?.evidence.agents ?? []).filter((a) => a.role === 'skeptic').map(agentDto),
+    verificationAgents: (anchor?.evidence.agents ?? []).filter((a) => a.role === 'skeptic').map((a) => agentDto(a)),
     parentSession: anchor?.evidence.run.parent_session ?? null,
     loops: facts.loops,
     preview: anchor ? previewOf(anchor.evidence) : null,

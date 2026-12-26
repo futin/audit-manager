@@ -1,8 +1,8 @@
 import type { CoverageFile, CoverageFilters, FileEvent } from '../../../shared/coverage';
 import { gapsOf, pageOf } from './files';
 import { bands, frame, readerLabel, unknownBands } from './metrics';
-import { eligible, type Ingested, select } from './selection';
-import { type FileRow, groupBy, isAttemptOnly, isConfirmed, type SelectedFacts, shardOf, versionKey } from './signals';
+import { eligibleSlots, type Ingested, select } from './selection';
+import { type FileRow, groupBy, isAttemptOnly, isConfirmed, readCounts, type SelectedFacts, slot, versionKey } from './signals';
 
 /**
  * One file version of audit-observability spec §6.4: every band with its readers, unpaged, beside a page of the calls behind them. The facts may hold only the
@@ -21,17 +21,21 @@ function eventsOf({ run, file }: Holder, filters: CoverageFilters): FileEvent[] 
   const calls = new Map(rows.events.map((ev) => [`${ev.agent_id}\0${ev.tool_id}`, ev]));
   const spans = groupBy(rows.spans.filter((s) => s.file_id === id), (s) => `${s.agent_id}\0${s.tool_id}`);
   const named = new Set([...rows.event_files.filter((f) => f.file_id === id).map((f) => `${f.agent_id}\0${f.tool_id}`), ...spans.keys()]);
-  const assigned = new Set(rows.assignments.filter((a) => a.phase === 'actual' && a.file_id === id).map((a) => `${a.dim}\0${a.k}`));
+  const assigned = new Set(rows.assignments.filter((a) => a.phase === 'actual' && a.file_id === id).map((a) => slot(a.dim, a.k)));
   const reasons = new Map(rows.decisions.filter((d) => d.phase === 'actual' && d.file_id === id).map((d) => [d.dim, d.initial_reason ?? null]));
+  const counts = readCounts(rows);
 
   return rows.agents
-    .filter((a) => eligible(a, filters))
     .flatMap((agent) => {
+      // Of a pair's shards the one the file was assigned to, else the first: a call is one event, whatever it was read for.
+      const slots = eligibleSlots(agent, filters).filter((s) => counts(agent, s, id));
+      if (slots.length === 0) return [];
+      const own = slots.find((s) => assigned.has(slot(s.dim, s.k))) ?? slots[0];
       const at = {
-        runId: run.runId, agentId: agent.agent_id, reader: readerLabel(agent), role: agent.role, dim: agent.dim,
-        shard: agent.role === 'skeptic' || agent.dim === null ? agent.k : shardOf(agent), attempt: agent.attempt,
+        runId: run.runId, agentId: agent.agent_id, reader: readerLabel(agent), role: agent.role, dim: own.dim,
+        shard: agent.role === 'skeptic' || own.dim === null ? agent.k : own.k, attempt: agent.attempt,
         // A skeptic is given findings to check, never files.
-        reason: agent.role === 'auditor' && assigned.has(`${agent.dim}\0${shardOf(agent)}`) ? (reasons.get(agent.dim!) ?? null) : null,
+        reason: agent.role === 'auditor' && assigned.has(slot(own.dim, own.k)) ? (reasons.get(own.dim!) ?? null) : null,
       };
       return [...named]
         .filter((key) => key.startsWith(`${agent.agent_id}\0`))

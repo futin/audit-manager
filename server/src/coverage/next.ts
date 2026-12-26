@@ -2,7 +2,7 @@ import { type CoverageNext, PLAN_BUCKETS, type PlanBucket, type PlanBucketFilter
 import { pageOf, shardShown } from './files';
 import { forecastDims, frame, previewOf } from './metrics';
 import {
-  type DecisionRow, type EvidenceRows, fileKey, groupBy, isConfirmed, isPicked, lengthOf, merged, readsOf, type SelectedFacts,
+  acceptedSlots, type DecisionRow, type EvidenceRows, fileKey, groupBy, isConfirmed, isPicked, lengthOf, merged, readCounts, readsOf, type SelectedFacts,
 } from './signals';
 
 /** The next run of audit-observability spec §6.6: the anchor's saved plan, and whether a later run of the same inputs planned it that way. */
@@ -51,10 +51,13 @@ function seenLines(rows: EvidenceRows, picked: DecisionRow[]): number {
   const reads = readsOf(rows);
   const again = new Set(rows.assignments.filter((a) => a.phase === 'actual').map(at));
   const dims = groupBy(picked.filter((d) => again.has(at(d))), (d) => d.file_id);
+  const counts = readCounts(rows);
   const spans = groupBy(
     rows.agents
-      .filter((a) => a.role === 'auditor' && a.accepted === true)
-      .flatMap((a) => reads.get(a.agent_id)!.spans.filter((s) => s.confidence === 'observed').map((s) => ({ ...s, dim: a.dim }))),
+      .filter((a) => a.role === 'auditor')
+      .flatMap((a) => acceptedSlots(a).flatMap((own) =>
+        reads.get(a.agent_id)!.spans.filter((s) => s.confidence === 'observed' && counts(a, own, s.file_id)).map((s) => ({ ...s, dim: own.dim })),
+      )),
     (s) => s.file_id,
   );
   return [...dims].reduce((n, [fileId, decisions]) => {
