@@ -68,6 +68,9 @@ function open(id: string, opts: Parameters<typeof serve>[1] & { row?: RowSummary
   return { frame, newAudit, ...api };
 }
 
+/** What every route of a repo answers while its `audits/` cannot be read. */
+const UNREADABLE = { status: 500, body: { message: "This repo's run records could not be read (audits/: could not read the folder — EMFILE).", code: 'records-unreadable' } };
+
 function deferred() {
   let release!: (reply: Reply) => void;
   const reply = new Promise<Reply>((resolve) => (release = resolve));
@@ -280,6 +283,34 @@ describe('coverage-now', () => {
     fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     expect(api.coverage().slice(before)).toEqual([BASE]);
+  });
+
+  it.each([
+    ['the runs list alone', (url: string) => url === `/api/rows/${ID}/runs`],
+    ['the runs list and the summary', (url: string) => url === `/api/rows/${ID}/runs` || url === BASE]
+  ])('keeps the page when the run records cannot be read for %s, with one message whose Retry clears it', async (_, meets) => {
+    let broken = false;
+    const api = open('coverage-now', { answer: (url) => (broken && meets(url) ? UNREADABLE : undefined) });
+    await loadedRows();
+    broken = true;
+    await act(async () => api.newAudit());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(UNREADABLE.body.message);
+    expect(await region('Read so far')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'No deep audits yet' })).not.toBeInTheDocument();
+    broken = false;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(await region('Read so far')).toBeInTheDocument();
+  });
+
+  it('says so beside “No deep audits yet” when the runs list that said it could not be read again', async () => {
+    let broken = false;
+    const api = open('coverage-no-audits', { runs: [], answer: (url) => (broken && url === `/api/rows/${ID}/runs` ? UNREADABLE : undefined) });
+    await screen.findByRole('heading', { name: 'No deep audits yet' });
+    broken = true;
+    await act(async () => api.newAudit());
+    expect(within(await screen.findByRole('alert')).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 });
 
@@ -688,6 +719,13 @@ describe('in place of the page', () => {
     showTab();
     expect(await region('Read so far')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('run records that cannot be read are an error with Retry, not “No deep audits yet”', async () => {
+    open('coverage-now', { answer: (url) => (url === `/api/rows/${ID}/runs` ? UNREADABLE : undefined) });
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNREADABLE.body.message);
+    expect(retry()).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'No deep audits yet' })).not.toBeInTheDocument();
   });
 
   it('a failed runs list shows its error, and Retry draws the page', async () => {

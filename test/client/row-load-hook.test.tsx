@@ -154,7 +154,7 @@ describe('useRowLoad', () => {
     it.each([
       ['no answer', new ApiDownError()],
       ['a 500', new ApiError(500, 'boom')]
-    ])('a refetch on a new run set that fails with %s keeps the loaded answer', async (_, error) => {
+    ])('a refetch on a new run set that fails with %s keeps the loaded answer and says it is stale, until a retry lands', async (_, error) => {
       const { load, calls } = deferredLoads<string>();
       const { result, rerender } = renderLoad(load);
       await act(async () => calls[0].resolve('A1'));
@@ -162,7 +162,11 @@ describe('useRowLoad', () => {
       rerender({ k: 'a', enabled: true, runSet: 'r2' });
       await act(async () => calls[1].reject(error));
 
+      expect(result.current).toEqual({ loaded: 'A1', stale: { error, retry: expect.any(Function) } });
+      act(() => retryOf((result.current as unknown as { stale: unknown }).stale)());
       expect(result.current).toEqual({ loaded: 'A1' });
+      await act(async () => calls[2].resolve('A2'));
+      expect(result.current).toEqual({ loaded: 'A2' });
     });
 
     it('a refetch the API answers with a 404 replaces the loaded answer: what was shown is gone', async () => {

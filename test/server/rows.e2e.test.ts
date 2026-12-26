@@ -165,6 +165,76 @@ describe('rows API', () => {
     expect((await get('/api/rows').expect(200)).body.rows[0]).toMatchObject({ state: 'ok', runCount: 1 });
   });
 
+  describe('records that could not be read', () => {
+    const RUN = baseRun().runId;
+    const FILE = 'file=00000000-0000-4000-8000-000000000001:1';
+    const failed = (what: string) => ({ message: `This repo's run records could not be read (${what}).`, code: 'records-unreadable' });
+
+    /** Runs `fn` while one fs call fails with `code` for one path, and works for every other. */
+    async function failing(method: 'readdirSync' | 'readFileSync', target: string, code: string, fn: () => Promise<void>): Promise<void> {
+      const real = fs[method] as (...args: unknown[]) => unknown;
+      const spy = jest.spyOn(fs, method).mockImplementation(((...args: unknown[]) => {
+        if (args[0] === target) throw Object.assign(new Error(`${code}: planted`), { code });
+        return real.apply(fs, args);
+      }) as never);
+      try {
+        await fn();
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
+    it.each([
+      ['the run list', '/runs'],
+      ['trends', '/trends?last=all'],
+      ['a run', `/runs/${RUN}`],
+      ['a report', `/runs/${RUN}/report`],
+      ['current coverage', '/coverage/current'],
+      ['current coverage files', '/coverage/current/files'],
+      ['a current coverage file', `/coverage/current/file?${FILE}`],
+      ['a current coverage source', `/coverage/current/file/source?${FILE}`],
+      ["a run's coverage", `/coverage/${RUN}`],
+      ["a run's coverage files", `/coverage/${RUN}/files`],
+      ["a run's coverage file", `/coverage/${RUN}/file?${FILE}`],
+      ["a run's coverage source", `/coverage/${RUN}/file/source?${FILE}`],
+      ["a run's next plan", `/coverage/${RUN}/next`]
+    ])('%s of a repo whose audits/ cannot be listed is a 500 that names the cause, never an empty answer or a 404', async (_name, route) => {
+      const p = makeRepo(root, 'a', [{ file: '2026-11-29-audit.json', run: baseRun() }]);
+      writeRegistry(home, [entry(p)]);
+      const url = `/api/rows/${rowId(p)}${route}`;
+      await failing('readdirSync', join(p, 'audits'), 'EMFILE', async () => {
+        const res = await get(url);
+        expect({ status: res.status, body: res.body }).toEqual({ status: 500, body: failed('audits/: could not read the folder — EMFILE') });
+      });
+      // The failure passed by itself: the next request no longer meets it (the coverage routes then say that no database is configured).
+      expect((await get(url)).body.code).not.toBe('records-unreadable');
+    });
+
+    it('one record that cannot be read: its run is a 500, the runs that were read still answer', async () => {
+      const lost = runAt('20261130T090000-aaaaaaa');
+      const p = makeRepo(root, 'a', [{ file: '2026-11-29-audit.json', run: baseRun() }, { file: '2026-11-30-audit.json', run: lost }]);
+      writeRegistry(home, [entry(p)]);
+      const base = `/api/rows/${rowId(p)}/runs`;
+      await failing('readFileSync', join(p, 'audits', '2026-11-30-audit.json'), 'EIO', async () => {
+        const cause = failed('2026-11-30-audit.json: could not read the file — EIO');
+        await get(`${base}/${lost.runId}`).expect(500, cause);
+        await get(`${base}/${lost.runId}/report`).expect(500, cause);
+        await get(`${base}/${RUN}`).expect(200);
+        expect((await get(base).expect(200)).body.map((r: { runId: string }) => r.runId)).toEqual([RUN]);
+      });
+      await get(`${base}/${lost.runId}`).expect(200);
+      await get(`${base}/bogus`).expect(404, { message: 'No such run.', code: 'no-such-run' });
+    });
+
+    it('names the record that failed to be read, not an invalid one listed before it', async () => {
+      const p = makeRepo(root, 'a', [{ file: '2026-11-20-audit.json', raw: '{nope' }, { file: '2026-11-29-audit.json', run: baseRun() }]);
+      writeRegistry(home, [entry(p)]);
+      await failing('readFileSync', join(p, 'audits', '2026-11-29-audit.json'), 'EIO', async () => {
+        await get(`/api/rows/${rowId(p)}/runs`).expect(500, failed('2026-11-29-audit.json: could not read the file — EIO'));
+      });
+    });
+  });
+
   describe('run routes', () => {
     let p: string;
     let id: string;

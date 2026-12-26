@@ -10,6 +10,7 @@ import { errorCode, isAbsent } from '../fs-absent';
 import { amHome } from '../paths';
 import { RegistryService } from '../registry/registry.service';
 import { readRow, readRows, type RowData } from '../records/reader';
+import { readable, recordsUnreadable } from '../records/unreadable';
 import { SKILL, type Skill } from '../skill/skill';
 import { RepoStateReader, stateAfterRun, stateSummary, stateView } from './repo-state';
 import { buildTrends, type TrendRange } from './trends';
@@ -50,10 +51,16 @@ export class RowsService {
     };
   }
 
-  private row(id: string): RowData {
+  /** The row in whatever state it is in. Only `state()`, which passes that state on, reads it: everything else asks `row()`. */
+  private anyRow(id: string): RowData {
     const entry: RegistryEntry | undefined = this.registry.read().entries.find((e) => e.id === id);
     if (!entry) throw new NotFoundException({ message: 'No such repo.', code: ERROR_CODES.noSuchRepo });
     return readRow(entry, this.skill);
+  }
+
+  /** The row to answer from: a 500 that names the cause when its records could not be read, so no route takes that for a repo without runs. */
+  private row(id: string): RowData {
+    return readable(this.anyRow(id));
   }
 
   /**
@@ -64,10 +71,12 @@ export class RowsService {
     return this.skill.state.distinctRecords(row.runs);
   }
 
+  /** One run of the row. When it is not among the records read and one could not be, it may be that one, so that is a 500 too, never a 404. */
   private find(id: string, runId: string): { row: RowData; records: RunRecord[]; index: number } {
     const row = this.row(id);
     const records = this.records(row);
     const index = records.findIndex((r) => r.run.runId === runId);
+    if (index < 0 && row.failedRead) throw recordsUnreadable(row.failedRead);
     if (index < 0) throw new NotFoundException({ message: 'No such run.', code: ERROR_CODES.noSuchRun });
     return { row, records, index };
   }
@@ -101,7 +110,7 @@ export class RowsService {
 
   /** `GET rows/:id/state`: every row but an `ok` one answers with its row state and no state. */
   state(id: string): StateView {
-    const row = this.row(id);
+    const row = this.anyRow(id);
     return { rowState: row.state, state: row.state === 'ok' ? stateView(row.runs, this.skill) : null };
   }
 

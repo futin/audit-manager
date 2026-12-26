@@ -290,6 +290,7 @@ export function CoverageView({ rows, rowId, query, next = false, plan = {}, file
     // An answer without numbers is what the reader waits on, whatever the list met.
     if (!files.error || summary.error || !summary.data || !isReadable(summary.data.status)) summary.retry();
     files.retry();
+    if (runs && 'loaded' in runs) runs.stale?.retry();
   };
   const page = (below: ReactNode) => (
     <section className="cv" data-view="coverage">
@@ -302,7 +303,13 @@ export function CoverageView({ rows, rowId, query, next = false, plan = {}, file
   if (row.state === 'no-run-record') return page(noAudits);
   if (runs && 'error' in runs) return page(<LoadError error={runs.error} onRetry={runs.retry} />);
   if (!runs) return page(null);
-  if (!enabled) return page(noAudits);
+  if (!enabled)
+    return page(
+      <>
+        {runs.stale && <LoadError inline error={runs.stale.error} onRetry={runs.stale.retry} />}
+        {noAudits}
+      </>
+    );
 
   // A 503 wins over every other state, whichever request met it. The list behind a file has no say on the file's page.
   const listError = file ? null : files.error;
@@ -314,10 +321,16 @@ export function CoverageView({ rows, rowId, query, next = false, plan = {}, file
   if (!current) return page(null);
   if (!isReadable(current.status) || !current.totals) return page(unreadableNotice(current, retry));
 
+  // One message when the summary and the runs list both failed to refresh: they mostly fail for the same reason. Its Retry asks for what failed.
+  const failed = summary.error ?? runs.stale?.error;
+  const retryFailed = () => {
+    if (summary.error) summary.retry();
+    runs.stale?.retry();
+  };
   const kept = (below: ReactNode) =>
     page(
       <>
-        {summary.error && <LoadError inline error={summary.error} onRetry={summary.retry} />}
+        {failed && <LoadError inline error={failed} onRetry={retryFailed} />}
         {below}
       </>
     );

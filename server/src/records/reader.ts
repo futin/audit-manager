@@ -11,6 +11,8 @@ export type RowData = {
   state: RowState;
   runs: RunRecord[];
   unreadable: { file: string; cause: string }[];
+  /** The first of `unreadable` that failed at its read and not at its content: a run missing from `runs` may be the one in it. */
+  failedRead: { file: string; cause: string } | null;
   mdOnly: number;
 };
 
@@ -78,12 +80,17 @@ export function readRows(entries: RegistryEntry[], skill: Skill): RowData[] {
  * `unreadable`, never taken for a missing one. Never prunes the memo; `seen`, when given, collects every memo key this read touched, for `readRows`.
  */
 export function readRow(entry: RegistryEntry, skill: Skill, seen?: Set<string>): RowData {
-  const row: RowData = { entry, state: 'no-run-record', runs: [], unreadable: [], mdOnly: 0 };
+  const row: RowData = { entry, state: 'no-run-record', runs: [], unreadable: [], failedRead: null, mdOnly: 0 };
+  /** The row when a whole folder could not be read. */
+  const unread = (file: string, e: unknown): RowData => {
+    const failure = { file, cause: unreadFolder(errorCode(e)) };
+    return { ...row, state: 'unreadable', unreadable: [failure], failedRead: failure };
+  };
   try {
     if (!statSync(entry.path).isDirectory()) return { ...row, state: 'folder-not-found' };
   } catch (e) {
     if (isAbsent(e)) return { ...row, state: 'folder-not-found' };
-    return { ...row, state: 'unreadable', unreadable: [{ file: entry.path, cause: unreadFolder(errorCode(e)) }] };
+    return unread(entry.path, e);
   }
   const audits = join(entry.path, 'audits');
   let names: string[];
@@ -91,7 +98,7 @@ export function readRow(entry: RegistryEntry, skill: Skill, seen?: Set<string>):
     names = readdirSync(audits);
   } catch (e) {
     if (isAbsent(e)) return row;
-    return { ...row, state: 'unreadable', unreadable: [{ file: 'audits/', cause: unreadFolder(errorCode(e)) }] };
+    return unread('audits/', e);
   }
   // By name: a regular file with its stat, or a record whose stat failed, with the cause.
   const found = new Map<string, { st: Stats; day: string; ext: string } | { cause: string; ext: 'json' }>();
@@ -109,7 +116,6 @@ export function readRow(entry: RegistryEntry, skill: Skill, seen?: Set<string>):
   }
   const stems = new Set<string>();
   for (const [name, info] of found) if (info.ext === 'json') stems.add(name.slice(0, -'.json'.length));
-  let failedRead = false;
   for (const [name, info] of found) {
     if (info.ext === 'md') {
       if (!stems.has(name.slice(0, -'.md'.length))) row.mdOnly += 1;
@@ -118,19 +124,19 @@ export function readRow(entry: RegistryEntry, skill: Skill, seen?: Set<string>):
     const path = join(audits, name);
     seen?.add(path);
     if ('cause' in info) {
-      failedRead = true;
+      row.failedRead ??= { file: name, cause: info.cause };
       row.unreadable.push({ file: name, cause: info.cause });
       continue;
     }
     const parsed = skill.readCache.cachedRead<Parsed | Unread>(memo, path, info.st, () => parse(name, path, info.day, skill));
     if ('record' in parsed) row.runs.push(parsed.record);
     else {
-      if ('transient' in parsed) failedRead = true;
+      if ('transient' in parsed) row.failedRead ??= { file: name, cause: parsed.cause };
       row.unreadable.push({ file: name, cause: parsed.cause });
     }
   }
   row.runs.sort((a, b) => (a.run.runId < b.run.runId ? -1 : a.run.runId > b.run.runId ? 1 : 0));
   if (row.runs.length > 0) row.state = 'ok';
-  else if (failedRead) row.state = 'unreadable';
+  else if (row.failedRead) row.state = 'unreadable';
   return row;
 }

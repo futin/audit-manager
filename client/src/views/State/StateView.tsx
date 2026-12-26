@@ -45,7 +45,12 @@ export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = t
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
   // The Run modal: the card it was opened from, or null for the summary; undefined while closed.
   const [runFrom, setRunFrom] = useState<string | null | undefined>(undefined);
-  const current = useRowLoad<StateViewData>(rowId, row?.state === 'ok', runSet, (signal) => getState(rowId, { signal }));
+  const current = useRowLoad<StateViewData>(rowId, row?.state === 'ok', runSet, async (signal) => {
+    const answer = await getState(rowId, { signal });
+    // The answer to a failed read is a failure like any other: what was shown stays, and Retry asks again.
+    if (answer.rowState === 'unreadable') throw new Error("This repo's run records could not be read.");
+    return answer;
+  });
   // The run view: boxes of what is running or just ended, refetched every 5 s while one is live and the tab is not hidden (board-run spec §6).
   const { view: runView, drop, reload } = useLiveRun(rowId, row?.state === 'ok', runSet);
   // Elapsed times read this clock; it moves with every poll and a minute tick, so a quiet box does not freeze.
@@ -77,14 +82,13 @@ export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = t
   if (!row) return <p className="rv-state">No such repo.</p>;
   const header = <RepoHeader row={row} active="state" />;
 
-  // Only an `ok` row has a state: the Run view's empty state for any other row state, from the rows list or the answer. The list's `unreadable` entries are
-  // not the cause of a failure the answer met after it.
+  // Only an `ok` row has a state: the Run view's empty state for any other row state, from the rows list or the answer.
   const bareState = row.state !== 'ok' ? row.state : current && 'loaded' in current && current.loaded.state === null ? current.loaded.rowState : null;
   if (bareState && bareState !== 'ok') {
     return (
       <section className="rv" data-view="state">
         {header}
-        <p className="rv-state muted">{bareRowText(row.state === bareState ? row : { ...row, state: bareState, unreadable: [] })}</p>
+        <p className="rv-state muted">{bareRowText({ ...row, state: bareState })}</p>
       </section>
     );
   }
@@ -96,7 +100,7 @@ export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = t
       </section>
     );
   }
-  const state = current && 'loaded' in current ? current.loaded.state : null;
+  const state = current?.loaded.state;
   if (!state) {
     return (
       <section className="rv" data-view="state">
@@ -113,6 +117,7 @@ export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = t
   return (
     <section className="rv" data-view="state">
       {header}
+      {current.stale && <LoadError inline error={current.stale.error} onRetry={current.stale.retry} />}
       <StateSummary
         state={state}
         dims={meta.dimensions}

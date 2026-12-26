@@ -75,10 +75,10 @@ function serve(frame: CoverageFrame, opts: Opts = {}) {
   };
 }
 
-function Page() {
+function Page({ row = okRow }: { row?: RowSummary }) {
   const route = useRoute();
   if (route.view !== 'reads' && route.view !== 'reads-next' && route.view !== 'reads-file') return null;
-  return <ReadsView rows={[okRow]} meta={meta} rowId={ID} runId={route.runId} query={route} today={TODAY} />;
+  return <ReadsView rows={[row]} meta={meta} rowId={ID} runId={route.runId} query={route} today={TODAY} />;
 }
 
 function open(id: string, opts: Opts & { query?: string } = {}) {
@@ -86,8 +86,10 @@ function open(id: string, opts: Opts & { query?: string } = {}) {
   const query = opts.query ?? frame.query;
   window.location.hash = `#/r/${ID}/run/${frame.run}/reads${query ? `?${query}` : ''}`;
   const api = serve(frame, opts);
-  render(<Page />);
-  return { frame, ...api };
+  const view = render(<Page />);
+  // A further audit of the repo, as the rows refetch brings it: what makes the page ask again.
+  const newAudit = () => view.rerender(<Page row={{ ...okRow, runCount: 13 }} />);
+  return { frame, newAudit, ...api };
 }
 
 function deferred() {
@@ -604,6 +606,25 @@ describe('a failed run load', () => {
     click(screen.getByRole('button', { name: 'Retry' }));
     expect(await region('Summary')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['its run', '/runs'],
+    ['its run and its summary', '']
+  ])('keeps the page when the run records cannot be read for %s, with one message whose Retry clears it', async (_, under) => {
+    let broken = false;
+    const unreadable = { status: 500, body: { message: "This repo's run records could not be read (audits/: could not read the folder — EMFILE).", code: 'records-unreadable' } };
+    const api = open('reads-complete', { answer: (url) => (broken && url.startsWith(`/api/rows/${ID}${under}`) && !url.includes('/files') ? unreadable : undefined) });
+    await region('Summary');
+    broken = true;
+    await act(async () => api.newAudit());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(unreadable.body.message);
+    expect(await region('Summary')).toBeInTheDocument();
+    broken = false;
+    click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(await region('Summary')).toBeInTheDocument();
   });
 
   it('a run that is not there links to the latest one, with no Retry', async () => {

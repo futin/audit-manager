@@ -127,6 +127,7 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
   return (
     <section className="tr" data-view="trends">
       {header(subtitle(trends), runs, trends.columns)}
+      {current.stale && <LoadError inline error={current.stale.error} onRetry={current.stale.retry} />}
       {trends.columns.length === 0 ? (
         <p className="tr-state muted">No runs in this range.</p>
       ) : (

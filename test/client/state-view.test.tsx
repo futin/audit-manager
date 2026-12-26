@@ -325,11 +325,30 @@ describe('StateView states', () => {
     expect(await screen.findByText('registered · no run record — shows here after its next /audit')).toBeInTheDocument();
   });
 
-  it('an unreadable answer for a row listed as ok names no file: the list came before the failure', async () => {
+  it('an unreadable answer for a row listed as ok is an error with Retry, and names no file: the list came before the failure', async () => {
     mockApi({ rowState: 'unreadable', state: null });
     const row = { ...okRow(), unreadable: [{ file: '2026-11-20-audit.json', cause: 'invalid JSON' }] };
     render(<StateView rows={[row]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today={TODAY} onRunMoved={noop} />);
-    expect(await screen.findByText('registered · its run records could not be read')).toBeInTheDocument();
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText("This repo's run records could not be read.")).toBeInTheDocument();
+    mockApi({ rowState: 'ok', state: workedExample() });
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('region', { name: 'State summary' })).toBeInTheDocument();
+  });
+
+  it('an unreadable answer to a refresh keeps the loaded state, with the error and Retry', async () => {
+    const view = (runCount: number) => (
+      <StateView rows={[{ ...okRow(), runCount }]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today={TODAY} onRunMoved={noop} />
+    );
+    mockApi({ rowState: 'ok', state: workedExample() });
+    const { rerender } = render(view(4));
+    await screen.findByRole('region', { name: 'State summary' });
+    mockApi({ rowState: 'unreadable', state: null });
+    rerender(view(5));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent("This repo's run records could not be read.");
+    expect(within(alert).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'State summary' })).toBeInTheDocument();
   });
 
   it('a failed state read shows its error under the header, and Retry draws the page', async () => {
