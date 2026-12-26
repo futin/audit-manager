@@ -85,6 +85,7 @@ refuses with nothing written).
     - skills/audit/ledger.mjs
     - skills/audit/record.mjs
     - skills/audit/scope.mjs
+    - skills/audit/scope-plan.mjs
     - skills/audit/seed-ledger.mjs
     - skills/audit/merge-ledger.mjs
     - skills/audit/merge-rules.mjs

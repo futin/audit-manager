@@ -1,7 +1,8 @@
 // dispatch.mjs — assemble the auditor instructions in SKILL.md step 3.
-import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { writeAtomic } from "./atomic-write.mjs";
+import { DISPATCHED_BUCKETS } from "./budget.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS, isScriptDim } from "./dimensions.mjs";
 import { dispatchEntry, dispatchStates, listIdentity, loadDispatch, saveDispatch } from "./dispatch-facts.mjs";
@@ -105,7 +106,7 @@ export function ledgerFileList(scope, k, tier) {
   const lines = [`Tier: ${tier}`];
   if (!scope.shards.length) return lines[0] + "\nthe census found no signals";
   const tags = new Map();
-  for (const bucket of ["changed", "dependents", "unread", "stale", "sample"]) {
+  for (const bucket of DISPATCHED_BUCKETS) {
     const tag = bucket === "unread" || bucket === "stale" ? "backfill" : bucket;
     for (const rel of scope[bucket] ?? []) tags.set(rel, tag);
   }
@@ -241,11 +242,7 @@ function planDimension(run, dim) {
 }
 
 function writeDispatch({ file, text }) {
-  if (text !== undefined) {
-    const temp = path.join(path.dirname(file), `.dispatch-${randomUUID()}.tmp`);
-    fs.writeFileSync(temp, text, { flag: "wx" });
-    fs.renameSync(temp, file);
-  }
+  if (text !== undefined) writeAtomic(file, text);
   console.log(`${text === undefined ? "kept" : "wrote"} ${file} ${fs.statSync(file).size}`);
 }
 

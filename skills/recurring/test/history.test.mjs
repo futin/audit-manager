@@ -11,20 +11,20 @@ import { buildEntries, renderDigest, trimSection } from "../tools/history.mjs";
 
 const HOUR = 3_600_000;
 
-/** An open issue as `gh issue list --json` prints it; `over` replaces fields. */
+/** An open issue as GitHub's GraphQL API answers it; `over` replaces fields. */
 const issue = (number, over = {}) => ({
   number,
   title: `Issue ${number} breaks`,
   body: "",
   state: "OPEN",
-  stateReason: "",
+  stateReason: null,
   createdAt: "2026-12-01T10:00:00Z",
   closedAt: null,
   ...over,
 });
 /** The fields of an issue closed at `closedAt` for `stateReason`. */
 const closed = (closedAt, stateReason = "COMPLETED") => ({ state: "CLOSED", stateReason, closedAt });
-/** A merged PR as `gh pr list --json` prints it; `closes` are the issue numbers GitHub says it closed. */
+/** A merged PR as `buildEntries` takes it, its closing issues a plain array; `closes` are the issue numbers GitHub says it closed. */
 const pr = (number, { closes = [], ...over } = {}) => ({
   number,
   title: `docs: note ${number}`,
@@ -578,8 +578,6 @@ test("digest: since leaves out what was fixed or rejected before that day, and n
 
 const CLI = new URL("../tools/history.mjs", import.meta.url).pathname;
 const REAL_GIT = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
-const ISSUE_FIELDS = "number,title,body,state,stateReason,createdAt,closedAt";
-const PR_FIELDS = "number,title,body,createdAt,mergedAt,closingIssuesReferences";
 
 const made = [];
 process.on("exit", () => {
@@ -608,17 +606,41 @@ script(
   `#!${process.execPath}
 const fs = require("node:fs");
 const args = process.argv.slice(2);
+const fail = (exit, stderr) => { process.stderr.write(stderr); process.exit(exit); };
+if (args[0] !== "api" || args[1] !== "graphql") fail(1, 'Unknown JSON field: "stateReason"\\n');
+const fields = {};
+for (let i = 2; i < args.length; i += 2) {
+  if (args[i] !== "-f") fail(1, "unknown flag: " + args[i] + "\\n");
+  const at = args[i + 1].indexOf("=");
+  fields[args[i + 1].slice(0, at)] = args[i + 1].slice(at + 1);
+}
+const { query, after } = fields;
+const kind = query.includes("pullRequests(") ? "pr" : "issue";
 const dir = process.env.FAKE_GH_DIR;
-fs.writeFileSync(dir + "/call-" + args[0] + ".json", JSON.stringify({ args, cwd: process.cwd() }));
-const answer = JSON.parse(fs.readFileSync(dir + "/answers.json", "utf8"))[args[0]];
-if (answer.exit) { process.stderr.write(answer.stderr); process.exitCode = answer.exit; }
-else process.stdout.write(typeof answer === "string" ? answer : JSON.stringify(answer));
+const log = dir + "/calls-" + kind + ".jsonl";
+fs.appendFileSync(log, JSON.stringify({ args, fields, cwd: process.cwd() }) + "\\n");
+const calls = fs.readFileSync(log, "utf8").trim().split("\\n").length;
+let answer = JSON.parse(fs.readFileSync(dir + "/answers.json", "utf8"))[kind];
+if (answer.exit && calls >= (answer.onCall ?? 1)) fail(answer.exit, answer.stderr);
+if (answer.exit) answer = answer.items;
+if (typeof answer === "string") { process.stdout.write(answer); process.exit(0); }
+const from = after === undefined ? 0 : Number(/^cursor:(\\d+)$/.exec(after)[1]);
+const to = Math.min(from + 100, answer.length);
+const asked = ([name]) => new RegExp("\\\\b" + name + "\\\\b").test(query);
+const node = (item) => {
+  const refs = item.closingIssuesReferences;
+  return Object.fromEntries(Object.entries({ ...item, ...(refs && { closingIssuesReferences: { nodes: refs } }) }).filter(asked));
+};
+const page = { nodes: answer.slice(from, to).map(node), pageInfo: { hasNextPage: to < answer.length, endCursor: "cursor:" + to } };
+process.stdout.write(JSON.stringify({ data: { repository: { [kind === "pr" ? "pullRequests" : "issues"]: page } } }));
 `,
 );
 
 /**
- * A git repo with `files` and an `origin`, run with git and, unless `gh` is null, a fake `gh` on PATH. `gh` maps `issue` and `pr` to what that list prints
- * (an array is printed as JSON) or to `{ exit, stderr }`. Each fake call records its arguments and folder.
+ * A git repo with `files` and an `origin`, run with git and, unless `gh` is null, a fake `gh` on PATH. That gh knows only `api graphql` and refuses every
+ * other command as gh 2.46.0 refuses an unknown `--json` field. `gh` maps `issue` and `pr` to that list's items, served in pages of 100 with only the
+ * fields the query names; to a string, printed as it is; or to `{ exit, stderr, onCall, items }`, which fails from call `onCall` on (the first unless
+ * given) and serves `items` before it. `calls` gives a list's recorded calls: `{ args, fields, cwd }`, `fields` being the `-f` values.
  */
 function setup({ remote = "https://github.com/me/thing.git", files = {}, gh = {} } = {}) {
   const dir = tmp();
@@ -636,7 +658,11 @@ function setup({ remote = "https://github.com/me/thing.git", files = {}, gh = {}
         resolve({ status: err ? err.code : 0, stdout, stderr });
       });
     });
-  return { dir, repo, out, run, call: (name) => JSON.parse(fs.readFileSync(path.join(dir, `call-${name}.json`), "utf8")) };
+  const calls = (kind) => {
+    const lines = fs.readFileSync(path.join(dir, `calls-${kind}.jsonl`), "utf8").trim().split("\n");
+    return lines.map((line) => JSON.parse(line));
+  };
+  return { dir, repo, out, run, calls };
 }
 const lineOf = (result, name) => result.stdout.split("\n").find((line) => line.startsWith(`${name}: `));
 
@@ -682,9 +708,19 @@ describe("cli", { concurrency: 4 }, () => {
       ].join("\n"),
     );
     assert.match(text, /^#1 fixed · opened 2026-12-01 10:00 · fixed 2026-12-05 10:00 by PR 5\n {2}Issue 1 breaks\n {2}symptom: boom\n/);
-    assert.deepEqual(s.call("issue").args, ["issue", "list", "--state", "all", "--repo", "me/thing", "--limit", "1000", "--json", ISSUE_FIELDS]);
-    assert.deepEqual(s.call("pr").args, ["pr", "list", "--state", "merged", "--repo", "me/thing", "--limit", "1000", "--json", PR_FIELDS]);
-    for (const name of ["issue", "pr"]) assert.ok(!s.call(name).cwd.startsWith(s.repo), s.call(name).cwd);
+    for (const kind of ["issue", "pr"]) {
+      const [{ args, fields, cwd }, ...more] = s.calls(kind);
+      assert.deepEqual(more, []);
+      assert.deepEqual(args.slice(0, 2), ["api", "graphql"]);
+      assert.deepEqual(Object.keys(fields), ["query", "owner", "name"]);
+      assert.equal(fields.owner, "me");
+      assert.equal(fields.name, "thing");
+      assert.match(fields.query, /first: 100, after: \$after, orderBy: \{ ?field: CREATED_AT, direction: DESC ?\}/);
+      // Every issue, open or closed, but only the PRs that were merged.
+      assert.equal(/states: MERGED\b/.test(fields.query), kind === "pr");
+      assert.equal(/\bstates:/.test(fields.query), kind === "pr");
+      assert.ok(!cwd.startsWith(s.repo), cwd);
+    }
     assert.equal(execFileSync("git", ["-C", s.repo, "status", "--porcelain"], { encoding: "utf8" }), "");
   });
 
@@ -728,6 +764,33 @@ describe("cli", { concurrency: 4 }, () => {
     assert.equal(await notCovered({ issue: many(999, (n) => issue(n)), pr: many(999, (n) => pr(n)) }), "not covered: nothing");
   });
 
+  test("a list longer than a page is read page by page, each call after the first from the cursor before it", async () => {
+    const issues = (n) => Array.from({ length: n }, (_, i) => issue(i + 1));
+    const two = setup({ gh: { issue: issues(101) } });
+    assert.equal(lineOf(await two.run(), "entries"), "entries: 101");
+    assert.deepEqual(two.calls("issue").map((call) => call.fields.after), [undefined, "cursor:100"]);
+    assert.match(fs.readFileSync(two.out, "utf8"), /^#101 open /m);
+
+    const one = setup({ gh: { issue: issues(100) } });
+    assert.equal(lineOf(await one.run(), "entries"), "entries: 100");
+    assert.equal(one.calls("issue").length, 1);
+  });
+
+  test("a list with more than 1,000 items stops after ten calls and is reported as truncated", async () => {
+    const s = setup({ gh: { issue: Array.from({ length: 1001 }, (_, i) => issue(i + 1)) } });
+    const r = await s.run();
+    assert.equal(lineOf(r, "entries"), "entries: 1000");
+    assert.equal(lineOf(r, "not covered"), "not covered: issues older than the newest 1000");
+    assert.equal(s.calls("issue").length, 10);
+  });
+
+  test("a failure on a later page is exit 2 and leaves no digest", async () => {
+    const items = Array.from({ length: 101 }, (_, i) => pr(i + 1));
+    const s = setup({ gh: { pr: { items, onCall: 2, exit: 1, stderr: "gh: Something went wrong\n" } } });
+    await refuses(s, undefined, /^history: gh api graphql \(merged PRs\) failed: gh: Something went wrong$/m);
+    assert.equal(s.calls("pr").length, 2);
+  });
+
   test("a repo with no issues and no PRs is a valid, empty digest", async () => {
     const s = setup();
     const r = await s.run();
@@ -756,12 +819,15 @@ describe("cli", { concurrency: 4 }, () => {
     }
   });
 
-  test("a gh that is missing, signed out or answers no JSON list is exit 2 with one line", async () => {
+  test("a gh that is missing, signed out or answers with no list is exit 2 with one line", async () => {
     await refuses(setup({ gh: null }), undefined, /gh .*not (found|installed)/);
     await refuses(setup({ gh: { pr: { exit: 4, stderr: "To get started, run: gh auth login\nmore\n" } } }), undefined, /To get started, run: gh auth login$/m);
-    await refuses(setup({ gh: { issue: { exit: 1, stderr: "" } } }), undefined, /gh issue list/);
-    await refuses(setup({ gh: { issue: "[{" } }), undefined, /gh issue list/);
-    await refuses(setup({ gh: { pr: "{}" } }), undefined, /gh pr list/);
+    await refuses(setup({ gh: { issue: { exit: 1, stderr: "" } } }), undefined, /^history: gh api graphql \(issues\) failed: exit 1$/m);
+    const noList = (list) => new RegExp(`^history: gh api graphql \\(${list}\\) did not answer with a list$`, "m");
+    await refuses(setup({ gh: { issue: "[{" } }), undefined, noList("issues"));
+    await refuses(setup({ gh: { pr: "{}" } }), undefined, noList("merged PRs"));
+    await refuses(setup({ gh: { pr: '{"data":{"repository":{"pullRequests":{"nodes":null}}}}' } }), undefined, noList("merged PRs"));
+    await refuses(setup({ gh: { issue: '{"data":{"repository":null}}' } }), undefined, noList("issues"));
   });
 
   test("a checkout with no GitHub origin is exit 2", async () => {
@@ -809,4 +875,43 @@ describe("cli", { concurrency: 4 }, () => {
     assert.ok(!fs.existsSync(path.join(s.repo, "new.txt")));
     assert.ok(!fs.existsSync(path.join(s.dir, "call-issue.json")));
   });
+});
+
+// --- every gh call under skills/ ---
+
+/** The `--json` fields gh added after 2.46.0, which Ubuntu packages. That gh refuses the whole call when a list names one of them. */
+const FIELDS_AFTER_2_46 = [
+  ...["stateReason", "closingIssuesReferences", "baseRefOid", "isPinned", "closedByPullRequestsReferences", "issueType"],
+  ...["subIssues", "subIssuesSummary", "blockedBy", "blocking", "fullDatabaseId"],
+].join("|");
+/** A name is in a field list when a comma with no space joins it to another name, or when it is the value right after `--json`. */
+const NEW_FIELD = new RegExp(`\\w,(${FIELDS_AFTER_2_46})\\b|\\b(${FIELDS_AFTER_2_46}),\\w|--json["'\`]?[\\s,=]+["'\`]?(${FIELDS_AFTER_2_46})\\b`);
+/** `file:line` of each line of `text` whose gh field list names a field gh 2.46.0 does not know. */
+const newFieldLines = (file, text) => text.split("\n").flatMap((line, i) => (NEW_FIELD.test(line) ? [`${file}:${i + 1}`] : []));
+
+test("the guard's matcher reports a gh field list and passes GraphQL text and property reads", () => {
+  for (const line of [
+    'const ISSUE_FIELDS = "number,title,body,state,stateReason,createdAt,closedAt";',
+    'const PR_FIELDS = "number,title,body,createdAt,mergedAt,closingIssuesReferences";',
+    'gh(wt, "pr", "view", "--json", "baseRefOid")',
+    "gh issue view 1 --json stateReason --jq .stateReason",
+    "gh issue view 1 --json=stateReason,title",
+  ]) {
+    assert.deepEqual(newFieldLines("x.mjs", `first\n${line}`), ["x.mjs:2"], line);
+  }
+  for (const line of [
+    "nodes { number title body state stateReason createdAt closedAt }",
+    'return issue.stateReason === "NOT_PLANNED";',
+    "{ ...pr, closingIssuesReferences: refs }",
+    'gh pr view 1 --json title,body',
+  ]) {
+    assert.deepEqual(newFieldLines("x.mjs", line), [], line);
+  }
+});
+
+test("no gh call under skills/ asks --json for a field gh 2.46.0 does not know", () => {
+  const skills = new URL("../../", import.meta.url).pathname;
+  const files = fs.readdirSync(skills, { recursive: true }).filter((file) => /\.(mjs|md)$/.test(file) && !file.split(path.sep).includes("test"));
+  assert.ok(files.includes(path.join("recurring", "tools", "history.mjs")), "the scan reaches the tools");
+  assert.deepEqual(files.flatMap((file) => newFieldLines(`skills/${file}`, fs.readFileSync(path.join(skills, file), "utf8"))), []);
 });

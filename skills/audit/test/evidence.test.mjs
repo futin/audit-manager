@@ -9,9 +9,10 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { SHARD_TARGET_LINES } from "../budget.mjs";
 import { abandonPublication, assembleBatch, boundReport, finalizeRun, linkRound, publishEvidence, recoverLedger, statusOf, verificationLine } from "../evidence.mjs";
 import { baseBatch, versionCheck, withOutcome } from "../evidence-batch.mjs";
-import { digestOf, JOURNAL_FILE, readJournal, readRecovery, recoveryDir, saveJournal } from "../evidence-journal.mjs";
+import { digestOf, JOURNAL_FILE, journalStateOf, readRecovery, recoveryDir, saveJournal } from "../evidence-journal.mjs";
 import { EvidenceError, listPackages, projectKey, stagePackage } from "../evidence-package.mjs";
 import { UUID, parsePackageName, roundProblem, stableJson, upgradeProblem, validateBatch } from "../evidence-schema.mjs";
 import { serializeLedger } from "../ledger.mjs";
@@ -193,7 +194,7 @@ test("successful report: one run package with ledger written and preview availab
   assert.equal(run.ledger_digest, digestOf(expected));
   assert.equal(run.preview_status, "available");
   assert.match(run.attempt_digest, /^[0-9a-f]{64}$/);
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
   assert.ok(fs.existsSync(path.join(w.state, "preview.json")));
   const scoped = facts.files.filter((f) => facts.decisions.some((d) => d.phase === "actual" && d.file_id === f.file_id));
   assert.ok(scoped.length > 0, "the scoped files are in the package");
@@ -204,6 +205,14 @@ test("successful report: one run package with ledger written and preview availab
   assert.deepEqual(cleanupState({ home: w.amHome, state: w.state, token: w.token }), { ok: true }, "a settled publication lets step 7 delete the state");
   assert.deepEqual(fs.readdirSync(w.repo).sort(), [".git", "audits", "package.json", "src"], "no new permanent file in the audited checkout");
   assert.deepEqual(fs.readdirSync(path.join(w.repo, "audits")).sort(), [path.basename(w.json), path.basename(w.md), "coverage.json"].sort());
+});
+
+test("record.mjs with an empty AM_HOME stages the package under ~/.audit-manager, not in a coverage/ folder where it was started", (t) => {
+  const w = world(t); // its AM_HOME is <HOME>/.audit-manager, so the child's default is the same folder
+  const r = spawnSync(process.execPath, [path.join(SKILL, "record.mjs"), w.repo, "--state", w.state], { cwd: w.root, env: { ...w.env, AM_HOME: "" }, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(pendingNames(w), [`run-${w.e}`]);
+  assert.equal(fs.existsSync(path.join(w.root, "coverage")), false);
 });
 
 test("rerun of a settled finalization is a no-op: same exit and stdout, nothing restaged, the ledger untouched", (t) => {
@@ -321,6 +330,193 @@ test("join: decisions keep the expected disposition, exception and the dispatche
   assert.equal(batch.agents.length, 1);
 });
 
+/** baseBatch's arguments for a finished run, as record.mjs passes them, with `over` replacing any of them. */
+const batchArgs = (w, over = {}) => {
+  const c = computeRecord(w.repo, w.state);
+  return { ...c, state: w.state, repoRoot: w.repo, dryRunStats: c.stats, ...over };
+};
+const fileId = (batch, rel) => batch.files.find((f) => f.path === rel).file_id;
+const actualDecision = (batch, rel) => batch.decisions.find((d) => d.phase === "actual" && d.file_id === fileId(batch, rel));
+
+test("join: a file that earned no read credit says why — each exception, and the one that wins when two hold", (t) => {
+  const w = world(t);
+  const args = batchArgs(w);
+  const rel = "src/a.js";
+  const credited = args.entries[rel].bugs;
+  /** The exception of src/a.js after `edit` changed a copy of the arguments in which it was credited nothing (`listed`: credited as listed only). */
+  const exception = (edit = () => {}, { listed = false } = {}) => {
+    const a = structuredClone(args);
+    for (const table of [a.entries, a.after.entries]) {
+      if (listed) table[rel].bugs.kind = "listed";
+      else delete table[rel];
+    }
+    a.versions = Object.fromEntries(Object.keys(FILES).map((p) => [p, { state: "confirmed", code: null }]));
+    edit(a);
+    return actualDecision(baseBatch(a), rel).exception_code;
+  };
+  const defer = (a) => (a.scope.dims.bugs.deferred = [rel]);
+  const change = (a) => (a.versions[rel] = { state: "uncertain", code: "version_changed" });
+  const noSpans = (a) => a.spansByDim.delete("bugs");
+  const unreported = (a) => (a.reportedShards = new Map([["bugs", new Set([1])]]));
+  const prior = (over = {}) => (a) => (a.prior = { ...structuredClone(a.after), entries: { [rel]: { bugs: { ...credited, run: "earlier", ...over } } } });
+  const all = (...edits) => (a) => edits.forEach((edit) => edit(a));
+
+  assert.equal(exception(), "below_threshold");
+  assert.equal(exception(defer), "deferred");
+  assert.equal(exception(change), "version_changed");
+  assert.equal(exception(noSpans), "no_spans");
+  assert.equal(exception(unreported), "shard_unreported");
+  assert.equal(exception((a) => (a.reportedShards = new Map([["bugs", new Set([0])]]))), "below_threshold", "its shard (index 0) reported");
+  assert.equal(exception(prior()), "prior_read_kept");
+  assert.equal(exception(prior({ kind: "listed" })), "below_threshold", "a prior listing is not a read");
+  assert.equal(exception(prior({ v: "0".repeat(40) })), "below_threshold", "a prior read of other bytes no longer counts");
+  assert.equal(exception(prior({ tpl: "0".repeat(64) })), "below_threshold", "a prior read under another template no longer counts");
+  assert.equal(exception(prior({ tier: "quick" })), "below_threshold", "a quick read does not satisfy a deep run");
+
+  const linesOf = (n) => (a) => (a.scope.lines[rel] = n);
+  assert.equal(exception(linesOf(2 * SHARD_TARGET_LINES + 1), { listed: true }), "huge_file");
+  assert.equal(exception(linesOf(2 * SHARD_TARGET_LINES), { listed: true }), "below_threshold", "twice the shard target is not yet huge");
+
+  assert.equal(exception(all(defer, change, noSpans, unreported, prior())), "deferred");
+  assert.equal(exception(all(change, noSpans, unreported, prior())), "version_changed");
+  assert.equal(exception(all(noSpans, unreported, prior())), "no_spans");
+  assert.equal(exception(all(unreported, prior())), "shard_unreported");
+});
+
+test("join: a listed file of a grep dimension is grep_non_hit unless the grep hit it", (t) => {
+  const w = world(t, { dims: ["bugs", "security"], extra: { "src/hit.js": 'import { exec } from "node:child_process";\nexec(process.argv[2]);\n' } });
+  const args = batchArgs(w);
+  const row = args.scope.dims.security;
+  const ids = new Map(readPlan(w.state).facts.files.map((f) => [f.file_id, f.path]));
+  const rel = ids.get(readPlan(w.state).facts.decisions.find((d) => d.dim === "security").file_id);
+  const listed = { ...args.entries["src/a.js"].bugs, tpl: args.scope.tpl.security, kind: "listed" };
+  for (const table of [args.entries, args.after.entries]) table[rel] = { ...table[rel], security: listed };
+  args.spansByDim.set("security", new Map());
+  const exception = (hits) => {
+    const batch = baseBatch({ ...args, scope: { ...args.scope, dims: { ...args.scope.dims, security: { ...row, hits } } } });
+    return batch.decisions.find((d) => d.dim === "security" && d.file_id === fileId(batch, rel)).exception_code;
+  };
+  assert.equal(exception([]), "grep_non_hit");
+  assert.equal(exception([rel]), "below_threshold");
+});
+
+test("join: an uncredited file whose ledger row is the prior one is retained; a changed, missing or own-run row is a mismatch", (t) => {
+  const w = world(t);
+  const args = batchArgs(w);
+  const rel = "src/a.js";
+  const earlier = { ...args.entries[rel].bugs, run: "earlier" };
+  /** src/a.js's decision and whether it is a mismatch, for the credit, the row the run writes and the row before it (null: none). */
+  const outcome = (credited, written, before) => {
+    const a = structuredClone(args);
+    const put = (entries, row) => (row ? (entries[rel] = { bugs: row }) : delete entries[rel]);
+    put(a.entries, credited);
+    put(a.after.entries, written);
+    a.prior = { ...structuredClone(args.after), entries: before ? { [rel]: { bugs: before } } : {} };
+    const batch = baseBatch(a);
+    const d = actualDecision(batch, rel);
+    const mismatch = batch.issues.filter((i) => i.code === "ledger_outcome_mismatch");
+    assert.ok(mismatch.every((i) => i.file_id === d.file_id && i.dim === "bugs" && i.phase === "actual"));
+    return [d.expected_disposition, d.resulting_kind, d.resulting_run, mismatch.length];
+  };
+  const own = args.entries[rel].bugs;
+  assert.deepEqual(outcome(null, earlier, earlier), ["retained", "read", "earlier", 0]);
+  assert.deepEqual(outcome(null, null, earlier), ["absent", null, null, 0]);
+  assert.deepEqual(outcome(null, { ...earlier, kind: "listed" }, earlier), ["retained", "listed", "earlier", 1]);
+  assert.deepEqual(outcome(null, own, own), ["retained", "read", own.run, 1], "a row of this run that nothing credited");
+  assert.deepEqual(outcome(own, null, null), ["read", null, null, 1], "a credit the ledger does not hold");
+  assert.deepEqual(outcome(own, earlier, earlier), ["read", "read", "earlier", 1], "a credit written under another run");
+});
+
+test("join: a read credit its spans do not support is ledger_credit_unsupported", (t) => {
+  const w = world(t);
+  const args = batchArgs(w);
+  const unsupported = (spans) => {
+    const spansByDim = structuredClone(args.spansByDim);
+    if (spans) spansByDim.get("bugs").get("src/a.js").spans = spans;
+    else spansByDim.get("bugs").delete("src/a.js");
+    const batch = baseBatch({ ...args, spansByDim });
+    return batch.issues.filter((i) => i.code === "ledger_credit_unsupported").map((i) => [i.phase, i.dim, i.file_id === fileId(batch, "src/a.js")]);
+  };
+  assert.deepEqual(unsupported([[1, 50]]), [], "half of the 100 lines is enough");
+  assert.deepEqual(unsupported([[1, 49]]), [["actual", "bugs", true]]);
+  assert.deepEqual(unsupported(null), [["actual", "bugs", true]], "no spans of the file at all");
+});
+
+test("no staged plan: plan_missing is recorded and the run and files come from scope.json", (t) => {
+  const w = world(t);
+  fs.rmSync(path.join(w.state, "plan.json"));
+  const args = batchArgs(w);
+  const batch = baseBatch(args);
+  assert.deepEqual(codes(batch).filter((c) => c === "plan_missing"), ["plan_missing"]);
+  const { versions, lines: counts } = args.scope;
+  assert.deepEqual(batch.files, ["src/a.js", "src/b.js", "src/c.js"].map((rel, i) => ({
+    file_id: i + 1, path: rel, version: versions[rel], byte_sha256: null, lines: counts[rel], inventory_state: "scoped", version_state: "unmeasured",
+  })));
+  assert.deepEqual([batch.dimensions, batch.decisions, batch.shards, batch.assignments], [[], [], [], []]);
+  const run = (over) => baseBatch({ ...args, scope: { ...args.scope, ...over } }).runs[0];
+  const { scope, run_id, commit_sha, dirty, git_mode, captured_at, actual_inputs } = batch.runs[0];
+  assert.deepEqual({ scope, run_id, commit_sha, dirty, git_mode, captured_at, actual_inputs }, {
+    scope: ".", run_id: args.scope.runId, commit_sha: args.scope.commit, dirty: false, git_mode: "git", captured_at: null, actual_inputs: null,
+  });
+  assert.equal(run({ git: false }).git_mode, "snapshot");
+  const bare = run({ git: undefined, dirty: undefined, commit: undefined, scopePath: undefined });
+  assert.deepEqual([bare.git_mode, bare.dirty, bare.commit_sha, bare.scope], [null, null, null, "."], "what an older scope.json does not say is null");
+  assert.deepEqual(baseBatch({ ...args, scope: { ...args.scope, versions: { "src/b.js": null, "src/a.js": null }, lines: undefined } }).files
+    .map((f) => [f.path, f.version, f.lines]), [["src/a.js", null, null], ["src/b.js", null, null]]);
+  assert.doesNotThrow(() => validateBatch(withOutcome(batch, { ledgerStatus: "written", ledgerDigest: "0".repeat(64), preview: null })));
+});
+
+test("no dispatch facts: the gap is an issue, the dimension has no dispatch state and the shards stay as planned", (t) => {
+  const w = world(t);
+  const planned = readPlan(w.state).facts.shards;
+  assert.equal(planned[0].status, "planned");
+  const file = path.join(w.state, "dispatch-facts.json");
+  const facts = JSON.parse(readText(file));
+
+  fs.rmSync(file);
+  const none = baseBatch(batchArgs(w));
+  assert.deepEqual(none.issues.map(({ code, phase, dim, k }) => ({ code, phase, dim, k })), [{ code: "dispatch_facts_missing", phase: null, dim: null, k: null }]);
+  assert.deepEqual(none.dimensions.map((d) => d.dispatch_state), [null]);
+  assert.deepEqual(none.shards, planned);
+
+  fs.writeFileSync(file, JSON.stringify({ ...facts, dispatches: {} }));
+  const other = baseBatch(batchArgs(w));
+  assert.deepEqual(other.dimensions.map((d) => d.dispatch_state), [null], "a dimension the dispatch never named");
+  assert.deepEqual(other.shards, planned);
+});
+
+test("a shard is dispatched until an accepted auditor attempt with a transcript reports it", (t) => {
+  const w = world(t);
+  const file = path.join(w.state, "attempts", `${AGENT}.json`);
+  const attempt = JSON.parse(readText(file));
+  const shard = (agent) => {
+    fs.writeFileSync(file, JSON.stringify({ ...attempt, agent: { ...attempt.agent, ...agent } }));
+    const batch = baseBatch(batchArgs(w));
+    return [batch.shards[0].status, codes(batch).filter((c) => c.startsWith("evidence_"))];
+  };
+  assert.deepEqual(shard({}), ["reported", []]);
+  assert.deepEqual(shard({ accepted: false }), ["dispatched", ["evidence_missing"]]);
+  assert.deepEqual(shard({ role: "skeptic" }), ["dispatched", ["evidence_missing"]]);
+  assert.deepEqual(shard({ status: "unavailable" }), ["dispatched", ["evidence_unavailable"]]);
+});
+
+test("issues found at dispatch and in an attempt reach the batch as actual-phase issues, numbered in order", (t) => {
+  const w = world(t);
+  fs.appendFileSync(path.join(w.state, "dispatch-bugs.md"), "\nedited by hand\n");
+  w.node("dispatch.mjs", ["--state", w.state]);
+  const file = path.join(w.state, "attempts", `${AGENT}.json`);
+  const attempt = JSON.parse(readText(file));
+  const found = { k: null, file_id: null, agent_id: AGENT, count: 2 };
+  attempt.issues = [{ ...found, code: "dimension_wide", dim: "bugs" }, { ...found, code: "agent_wide", dim: null }];
+  fs.writeFileSync(file, JSON.stringify(attempt));
+  const batch = baseBatch(batchArgs(w));
+  assert.deepEqual(batch.issues, [
+    { phase: "actual", dim: "bugs", k: 1, file_id: null, agent_id: null, count: null, code: "dispatch_edited", ordinal: 1 },
+    { ...found, phase: "actual", dim: "bugs", code: "dimension_wide", ordinal: 2 },
+    { ...found, phase: null, dim: null, code: "agent_wide", ordinal: 3 },
+  ]);
+});
+
 test("dry-run stats: a missing or changed dry-run coverage-stats.json is recorded before the real finalization overwrites it", (t) => {
   const missing = world(t, { name: "missing" });
   fs.rmSync(path.join(missing.state, "coverage-stats.json"));
@@ -390,7 +586,7 @@ test("failed write with a valid old ledger: exit 1 as before, old ledger kept, f
   assert.equal(rec.prior, old);
   assert.equal(rec.intended, intended);
   assert.equal((fs.statSync(recoveryDir(w.amHome, w.e)).mode & 0o777).toString(8), "700");
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
 
   // Process restart: a rerun keeps exit 1 and stages nothing new. Cleanup then deletes the state; the recovery journal outside it survives.
   const again = finalize(w);
@@ -538,7 +734,7 @@ test("status sweeps what crashed runs left and names a staging directory too you
 test("conflicting UUID: other facts already pending under run-<e> → conflict, both kept, the state is unpublished and cleanup refuses", (t) => {
   const w = world(t);
   assert.throws(() => finalize(w, { hooks: crash("beforeStage") }), /crash at beforeStage/);
-  const j = readJournal(w.state);
+  const j = journalStateOf(w.state).journal;
   const forged = structuredClone(j.base);
   forged.runs[0].dirty = true;
   forged.runs[0].ledger_status = "written";
@@ -549,7 +745,7 @@ test("conflicting UUID: other facts already pending under run-<e> → conflict, 
   assert.equal(r.code, 0, "the ledger was written; a staging conflict does not change the exit");
   assert.match(r.err, /evidence: not staged/);
   assert.equal(readText(path.join(w.amHome, "coverage", "pending", `run-${w.e}`, "facts.json")), theirs);
-  assert.equal(readJournal(w.state).stage, "recovery");
+  assert.equal(journalStateOf(w.state).journal.stage, "recovery");
   assert.deepEqual(cleanupState({ home: w.amHome, state: w.state, token: w.token }), { ok: false, reason: "unpublished" });
   assert.ok(fs.existsSync(w.state), "step 7 never erases the last durable copy");
 });
@@ -562,7 +758,7 @@ test("crash after the journal, before the ledger: the rerun writes the intended 
     const expected = legacyLedger(w);
     assert.throws(() => finalize(w, { hooks: crash(at) }), new RegExp(`crash at ${at}`));
     assert.equal(fs.existsSync(w.ledgerFile), false, `${at}: nothing written yet`);
-    assert.equal(readJournal(w.state).stage, "intended");
+    assert.equal(journalStateOf(w.state).journal.stage, "intended");
     assert.deepEqual(cleanupState({ home: w.amHome, state: w.state, token: w.token }), { ok: false, reason: "unpublished" });
     const r = finalize(w);
     assert.equal(r.code, 0, at);
@@ -576,7 +772,7 @@ test("crash after the ledger replacement: the rerun sees the intended bytes, ski
   assert.throws(() => finalize(w, { hooks: crash("afterLedger") }));
   const written = readText(w.ledgerFile);
   const mtime = fs.statSync(w.ledgerFile).mtimeMs;
-  const journal = readJournal(w.state);
+  const journal = journalStateOf(w.state).journal;
   const r = finalize(w);
   assert.equal(r.code, 0);
   assert.equal(readText(w.ledgerFile), written);
@@ -604,12 +800,12 @@ test("checkout drift on retry: another ledger replaced ours before the write →
   assert.throws(() => finalize(w, { hooks: crash("beforeLedger") }));
   const other = otherLedger(w);
   fs.writeFileSync(w.ledgerFile, other);
-  const intended = readJournal(w.state).intended;
+  const intended = journalStateOf(w.state).journal.intended;
   const r = finalize(w);
   assert.equal(r.code, 1);
   assert.match(r.err, /neither this run's prior nor its intended ledger/);
   assert.equal(readText(w.ledgerFile), other);
-  assert.equal(readJournal(w.state).intended, intended, "the journal keeps the intended ledger");
+  assert.equal(journalStateOf(w.state).journal.intended, intended, "the journal keeps the intended ledger");
   const facts = runFacts(w);
   assert.equal(facts.runs[0].ledger_status, "conflict");
   assert.equal(facts.runs[0].preview_status, "withheld");
@@ -617,7 +813,7 @@ test("checkout drift on retry: another ledger replaced ours before the write →
   const rec = readRecovery(w.amHome, w.e);
   assert.equal(rec.outcome, "conflict");
   assert.equal(rec.intended, intended);
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
   assert.match(recoverCli(w, ["status", w.e]).stdout, new RegExp(`^recovery ${w.e}: another ledger was on disk; run: `, "m"));
 });
 
@@ -648,8 +844,8 @@ test("restart guard: an attempt that differs only in dispatch facts or only in a
     // The way out: abandon keeps the unwritten ledger texts in the recovery journal, settles the journal and stages nothing.
     const out = recoverCli(w, ["abandon", "--state", w.state, "--token", w.token]);
     assert.equal(out.status, 0, out.stderr);
-    assert.equal(readJournal(w.state).stage, "settled");
-    assert.equal(readJournal(w.state).abandoned, true);
+    assert.equal(journalStateOf(w.state).journal.stage, "settled");
+    assert.equal(journalStateOf(w.state).journal.abandoned, true);
     const rec = readRecovery(w.amHome, w.e);
     assert.equal(rec.outcome, "abandoned");
     assert.equal(rec.intended, JSON.parse(journal).intended);
@@ -711,7 +907,7 @@ test("abandon: a healthy resumable journal is refused and left byte for byte as 
 /** Stops before staging, then breaks the frozen base the way no rerun can repair: every later stage fails with EVIDENCE_INVALID. */
 function poisonBase(w) {
   assert.throws(() => finalize(w, { hooks: crash("beforeStage") }));
-  const j = readJournal(w.state);
+  const j = journalStateOf(w.state).journal;
   const base = structuredClone(j.base);
   base.runs[0].scope = "elsewhere";
   saveJournal(w.state, { ...j, base });
@@ -722,7 +918,7 @@ test("abandon: a publication whose staging fails the same way on every rerun set
   poisonBase(w);
   for (let i = 0; i < 2; i++) {
     assert.match(finalize(w).err, /evidence: not staged/);
-    const j = readJournal(w.state);
+    const j = journalStateOf(w.state).journal;
     assert.equal(j.stage, "recovery");
     assert.equal(j.lastPublish.status, "failed");
     assert.match(j.lastPublish.error, /another scope/);
@@ -730,7 +926,7 @@ test("abandon: a publication whose staging fails the same way on every rerun set
   }
   const r = recoverCli(w, ["abandon", "--state", w.state, "--token", w.token]);
   assert.equal(r.status, 0, r.stderr);
-  const j = readJournal(w.state);
+  const j = journalStateOf(w.state).journal;
   assert.equal(j.stage, "settled");
   assert.equal(j.abandoned, true);
   assert.deepEqual(pendingNames(w), []);
@@ -742,9 +938,9 @@ test("abandon: a publication whose staging fails the same way on every rerun set
 test("abandon: a staging conflict is a way in too, and the settled journal of a good run records its staging", (t) => {
   const w = world(t);
   assert.equal(finalize(w).code, 0);
-  assert.equal(readJournal(w.state).lastPublish.status, "staged");
-  assert.equal(readJournal(w.state).lastPublish.error, null);
-  const j = readJournal(w.state);
+  assert.equal(journalStateOf(w.state).journal.lastPublish.status, "staged");
+  assert.equal(journalStateOf(w.state).journal.lastPublish.error, null);
+  const j = journalStateOf(w.state).journal;
   saveJournal(w.state, { ...j, stage: "recovery", lastPublish: { ...j.lastPublish, status: "conflict", error: "other facts" } });
   assert.equal(abandonPublication({ state: w.state, home: w.amHome, token: w.token }).ok, true);
 });
@@ -753,7 +949,7 @@ test("abandon: a recovery journal that does not say why staging stopped is refus
   const w = world(t);
   poisonBase(w);
   finalize(w);
-  const { lastPublish, ...before } = readJournal(w.state);
+  const { lastPublish, ...before } = journalStateOf(w.state).journal;
   assert.ok(lastPublish);
   saveJournal(w.state, before);
   const journal = readText(path.join(w.state, "publication.json"));
@@ -772,11 +968,11 @@ test("abandon: a run already staged, waiting only for its recovery journal, is r
   finalize(w);
   const claim = { state: w.state, home: w.amHome, token: w.token };
   const refused = () => {
-    assert.equal(readJournal(w.state).lastPublish.status, "staged");
+    assert.equal(journalStateOf(w.state).journal.lastPublish.status, "staged");
     const r = abandonPublication(claim);
     assert.equal(r.ok, false);
     assert.match(r.message, /already staged/);
-    assert.equal(readJournal(w.state).stage, "recovery");
+    assert.equal(journalStateOf(w.state).journal.stage, "recovery");
   };
   refused();
   // The ingester applied the package, then pending/ became unusable: the run is still stored, so the staging it had stands.
@@ -786,7 +982,7 @@ test("abandon: a run already staged, waiting only for its recovery journal, is r
   refused();
   fs.rmSync(path.join(coverage, "recovery"));
   finalize(w);
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
   assert.equal(readRecovery(w.amHome, w.e).outcome, "failed", "recover-ledger still stages the upgrade the stored run needs");
 });
 
@@ -815,17 +1011,17 @@ test("abandon after a failed ledger whose recovery journal is written: the outco
   lockAudits(w);
   assert.throws(() => finalize(w, { hooks: crash("beforeStage") }));
   assert.equal(readRecovery(w.amHome, w.e).outcome, "failed");
-  assert.equal(readJournal(w.state).recovery, "written");
+  assert.equal(journalStateOf(w.state).journal.recovery, "written");
   refuseResume(w);
   const r = recoverCli(w, ["abandon", "--state", w.state, "--token", w.token]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(readRecovery(w.amHome, w.e).outcome, "abandoned");
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
   assert.deepEqual(pendingNames(w), []);
   unlockAudits(w);
   const again = recoverCli(w, ["recover-ledger", w.e, "--repo", w.repo]);
   assert.equal(again.status, 0, again.stderr);
-  assert.equal(readText(w.ledgerFile), readJournal(w.state).intended);
+  assert.equal(readText(w.ledgerFile), journalStateOf(w.state).journal.intended);
   assert.deepEqual(pendingNames(w), [], "no upgrade for a run that was never staged");
   assert.equal(readRecovery(w.amHome, w.e), null, "the recovery journal is retired");
 });
@@ -833,9 +1029,9 @@ test("abandon after a failed ledger whose recovery journal is written: the outco
 test("interrupted after staging, before the journal settles: the restage is unchanged while pending, staged once ingested; one package each time", (t) => {
   const w = world(t);
   assert.throws(() => finalize(w, { hooks: crash("afterStage") }));
-  assert.equal(readJournal(w.state).stage, "previewed");
+  assert.equal(journalStateOf(w.state).journal.stage, "previewed");
   const facts = readText(path.join(w.amHome, "coverage", "pending", `run-${w.e}`, "facts.json"));
-  const j = readJournal(w.state);
+  const j = journalStateOf(w.state).journal;
   assert.equal(publishEvidence({ state: w.state, home: w.amHome, journal: j }).status, "unchanged");
   // The ingester applied it and removed the package; the same facts are staged again and the ingester applies them as an identical no-op.
   fs.rmSync(path.join(w.amHome, "coverage", "pending", `run-${w.e}`), { recursive: true });
@@ -844,7 +1040,7 @@ test("interrupted after staging, before the journal settles: the restage is unch
   assert.equal(r.publication.status, "staged");
   assert.deepEqual(pendingNames(w), [`run-${w.e}`]);
   assert.equal(readText(path.join(w.amHome, "coverage", "pending", `run-${w.e}`, "facts.json")), facts);
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
 });
 
 test("failed staging: the ledger is written, the journal moves to recovery, cleanup refuses; a rerun restages and settles", (t) => {
@@ -855,12 +1051,12 @@ test("failed staging: the ledger is written, the journal moves to recovery, clea
   const r = finalize(w);
   assert.equal(r.code, 0);
   assert.match(r.err, /evidence: not staged/);
-  assert.equal(readJournal(w.state).stage, "recovery");
+  assert.equal(journalStateOf(w.state).journal.stage, "recovery");
   assert.deepEqual(cleanupState({ home: w.amHome, state: w.state, token: w.token }), { ok: false, reason: "unpublished" });
   fs.rmSync(pending);
   const ledger = readText(w.ledgerFile);
   assert.equal(finalize(w).code, 0);
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
   assert.equal(readText(w.ledgerFile), ledger);
   assert.deepEqual(pendingNames(w), [`run-${w.e}`]);
 });
@@ -870,7 +1066,7 @@ test("staging alone never touches the ledger", (t) => {
   assert.throws(() => finalize(w, { hooks: crash("beforeStage") }));
   const ledger = readText(w.ledgerFile);
   const mtime = fs.statSync(w.ledgerFile).mtimeMs;
-  assert.equal(publishEvidence({ state: w.state, home: w.amHome, journal: readJournal(w.state) }).status, "staged");
+  assert.equal(publishEvidence({ state: w.state, home: w.amHome, journal: journalStateOf(w.state).journal }).status, "staged");
   assert.equal(readText(w.ledgerFile), ledger);
   assert.equal(fs.statSync(w.ledgerFile).mtimeMs, mtime);
 });
@@ -897,16 +1093,16 @@ test("a recovery journal that cannot be written keeps the publication unsettled;
   const r = finalize(w);
   assert.equal(r.code, 1);
   assert.match(r.err, /recovery journal was not written/);
-  assert.equal(readJournal(w.state).stage, "recovery");
-  assert.equal(readJournal(w.state).recovery, "missing");
+  assert.equal(journalStateOf(w.state).journal.stage, "recovery");
+  assert.equal(journalStateOf(w.state).journal.recovery, "missing");
   assert.deepEqual(pendingNames(w), [`run-${w.e}`], "the run package is staged all the same");
   assert.deepEqual(cleanupState({ home: w.amHome, state: w.state, token: w.token }), { ok: false, reason: "unpublished" });
-  assert.equal(readJournal(w.state).intended, intended, "the state keeps the only copy");
+  assert.equal(journalStateOf(w.state).journal.intended, intended, "the state keeps the only copy");
 
   fs.rmSync(path.join(w.amHome, "coverage", "recovery"));
   const again = finalize(w);
   assert.equal(again.code, 1, "the ledger write still failed: the exit is unchanged");
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
   assert.equal(readRecovery(w.amHome, w.e).intended, intended);
   assert.deepEqual(pendingNames(w), [`run-${w.e}`]);
   assert.deepEqual(cleanupState({ home: w.amHome, state: w.state, token: w.token }), { ok: true });
@@ -923,7 +1119,7 @@ test("recover-ledger CLI with AM_HOME unset uses ~/.audit-manager (HOME is a tmp
   const r = spawnSync(process.execPath, [path.join(SKILL, "evidence.mjs"), "recover-ledger", w.e, "--repo", w.repo], { cwd: w.root, env, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /ledger written; upgrade-/);
-  assert.equal(readText(w.ledgerFile), readJournal(w.state).intended);
+  assert.equal(readText(w.ledgerFile), journalStateOf(w.state).journal.intended);
   assert.deepEqual(pendingNames(w), [`run-${w.e}`, `upgrade-${w.e}-1`]);
   const status = spawnSync(process.execPath, [path.join(SKILL, "evidence.mjs"), "status"], { cwd: w.root, env, encoding: "utf8" });
   assert.match(status.stdout, new RegExp(`^pending  upgrade-${w.e}-1 `, "m"));
@@ -958,7 +1154,7 @@ test("a resumed preview plans from the journal's frozen intended ledger and equa
     return previewFor({ repoRoot: w.repo, state: w.state, scope: c.scope, after: ledger, now: NOW });
   };
   direct(w, { after: { schema: 1, entries: {} }, preview: spy });
-  assert.equal(stableJson(seen), stableJson(JSON.parse(readJournal(w.state).intended)));
+  assert.equal(stableJson(seen), stableJson(JSON.parse(journalStateOf(w.state).journal.intended)));
 });
 
 test("a preview row naming a file the preview does not list is dropped with preview_row_unmapped, never attached by number", (t) => {
@@ -984,6 +1180,19 @@ test("a preview row naming a file the preview does not list is dropped with prev
   assert.doesNotThrow(() => validateBatch(batch));
 });
 
+test("an unavailable preview adds each of its reasons as a next-phase issue and no rows", (t) => {
+  const w = world(t);
+  const base = baseBatch(batchArgs(w));
+  const preview = { status: "unavailable", reasons: [{ code: "ledger_mismatch", dim: null }, { code: "dimension_missing", dim: "bugs" }, { code: "head_changed" }] };
+  const batch = withOutcome(base, { ledgerStatus: "written", ledgerDigest: "0".repeat(64), preview });
+  assert.deepEqual([batch.runs[0].preview_status, batch.runs[0].next_inputs], ["unavailable", null]);
+  assert.deepEqual(batch.issues.slice(base.issues.length).map(({ code, phase, dim, ordinal }) => [code, phase, dim, ordinal - base.issues.length]), [
+    ["ledger_mismatch", "next", null, 1], ["dimension_missing", "next", "bugs", 2], ["head_changed", "next", null, 3],
+  ]);
+  for (const table of ["files", "dimensions", "decisions", "shards", "assignments"]) assert.deepEqual(batch[table], base[table], table);
+  assert.doesNotThrow(() => validateBatch(batch));
+});
+
 test("a preview naming an absolute location is withheld: no snapshot, preview failed; publishEvidence refuses such a snapshot", (t) => {
   const w = world(t);
   const c = computeRecord(w.repo, w.state);
@@ -1000,7 +1209,7 @@ test("a preview naming an absolute location is withheld: no snapshot, preview fa
   assert.equal(facts.runs[0].preview_status, "failed");
   assert.ok(codes(facts).includes("preview_failed"));
 
-  const forged = { ...readJournal(w.state), preview: evil };
+  const forged = { ...journalStateOf(w.state).journal, preview: evil };
   const out = publishEvidence({ state: w.state, home: w.amHome, journal: forged });
   assert.equal(out.status, "failed");
   assert.equal(fs.existsSync(previewFile(w)), false);
@@ -1151,7 +1360,7 @@ test("record.mjs prints the verification line after the ledger line on a settled
   assert.match(ledger, /^ledger: /);
   assert.equal(verify, `verify: node "${path.join(fs.realpathSync(SKILL), "verify-preview.mjs")}" . --evidence ${w.e}`);
   assert.deepEqual(rest, []);
-  assert.ok(!JSON.stringify(readJournal(w.state)).includes("verify-preview"), "never stored");
+  assert.ok(!JSON.stringify(journalStateOf(w.state).journal).includes("verify-preview"), "never stored");
   assert.ok(!readText(path.join(w.amHome, "coverage", "pending", `run-${w.e}`, "facts.json")).includes("verify-preview"), "never in a package");
 
   const f = world(t, { name: "run-failed" });
@@ -1191,5 +1400,5 @@ test("a repo holding a root ~notes.md still publishes: the package is pending, i
   assert.equal(r.code, 0, r.err);
   assert.deepEqual(pendingNames(w), [`run-${w.e}`]);
   assert.deepEqual(runFacts(w).files.map((f) => f.path), ["package.json", "src/a.js", "src/b.js", "src/c.js"]);
-  assert.equal(readJournal(w.state).stage, "settled");
+  assert.equal(journalStateOf(w.state).journal.stage, "settled");
 });

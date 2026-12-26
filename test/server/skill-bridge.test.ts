@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { PLAN_BUCKETS } from '../../shared/coverage';
 import { OPEN_STATUSES } from '../../shared/derive';
 import { REPO_ROOT, findRepoRoot, loadSkill } from '../../server/src/skill/skill';
 
@@ -100,6 +101,13 @@ describe('skill bridge', () => {
     const importEsm = require(join(REPO_ROOT, 'server/src/skill/import-esm.cjs')) as (url: string) => Promise<{ OPEN_STATUSES: ReadonlySet<string> }>;
     const schema = await importEsm(pathToFileURL(join(REPO_ROOT, 'skills/audit/run-schema.mjs')).href);
     expect([...schema.OPEN_STATUSES].sort()).toEqual([...OPEN_STATUSES].sort());
+  });
+
+  it("budget.mjs's plan buckets are the board's PLAN_BUCKETS, in order", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const importEsm = require(join(REPO_ROOT, 'server/src/skill/import-esm.cjs')) as (url: string) => Promise<{ PLAN_BUCKETS: readonly string[] }>;
+    const budget = await importEsm(pathToFileURL(join(REPO_ROOT, 'skills/audit/budget.mjs')).href);
+    expect([...budget.PLAN_BUCKETS]).toEqual([...PLAN_BUCKETS]);
   });
 
   it('memoises: a second call returns the same object', async () => {

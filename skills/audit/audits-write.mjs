@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { writeAtomic } from "./atomic-write.mjs";
 import { formatReportName } from "./report-name.mjs";
 
 /** lstat, or null when the path does not exist. */
@@ -35,7 +36,7 @@ export function assertWritable(file, { label } = {}) {
 
 /**
  * Write `text` to `file`, a path directly inside a repo's `audits` folder, never through a symlink: refuse (assertWritable) when the folder or the file
- * is one, create the folder when missing, re-check it, then write a sibling temp file with O_EXCL and rename it over `file` — a rename replaces a link
+ * is one, create the folder when missing, re-check it, then write through writeAtomic and check again before its rename — a rename replaces a link
  * rather than following it, so a link planted between the check and the write is still never written through. An existing regular file is replaced.
  */
 export function writeAuditsFile(file, text, { label } = {}) {
@@ -43,15 +44,7 @@ export function writeAuditsFile(file, text, { label } = {}) {
   assertWritable(file, { label });
   fs.mkdirSync(dir, { recursive: true });
   refuseLink(dir, path.basename(dir), label);
-  const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.tmp`);
-  try {
-    fs.writeFileSync(tmp, text, { flag: "wx" });
-    refuseLink(dir, path.basename(dir), label);
-    fs.renameSync(tmp, file);
-  } catch (err) {
-    fs.rmSync(tmp, { force: true });
-    throw err;
-  }
+  writeAtomic(file, text, { beforeRename: () => refuseLink(dir, path.basename(dir), label) });
 }
 
 /**

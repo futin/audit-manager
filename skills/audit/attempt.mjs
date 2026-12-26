@@ -14,8 +14,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { writeAtomic } from "./atomic-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
-import { loadDispatch, writeWhole } from "./dispatch-facts.mjs";
+import { loadDispatch } from "./dispatch-facts.mjs";
 import { countLines } from "./lines.mjs";
 import { readPlan } from "./plan-facts.mjs";
 import { readSpans, transcriptUsage } from "./reads.mjs";
@@ -130,7 +131,7 @@ export function captureAttempt({ state, agentId, role, dispatchKey = null, attem
 export function persistAttempt(state, attempt) {
   const id = attempt?.agent?.agent_id;
   if (typeof id !== "string" || !AGENT_ID.test(id)) throw new Error("attempt: invalid agent id");
-  writeWhole(path.join(state, ATTEMPTS_DIR, `${id}.json`), `${JSON.stringify(attempt)}\n`);
+  writeAtomic(path.join(state, ATTEMPTS_DIR, `${id}.json`), `${JSON.stringify(attempt)}\n`, { mode: 0o600, dirMode: 0o700 });
 }
 
 /** Every saved attempt of this run, by agent id; a file that does not parse or is of another evidence id is skipped (never read back as this run's). */

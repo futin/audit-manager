@@ -20,8 +20,8 @@ import { isDeepStrictEqual } from "node:util";
 
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
+import { fmtPct } from "./pct.mjs";
 import { pathSpan } from "./source-paths.mjs";
-import { fmtPct } from "../tests-sync/tools/tests-sync.mjs";
 
 const USAGE = "usage: census-findings.mjs file --state <dir>\n       census-findings.mjs merge --state <dir> [--prior <run.json>]\n";
 const KEY_PREFIX = "docs-sync:";

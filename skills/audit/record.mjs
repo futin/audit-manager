@@ -6,21 +6,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { SHARD_TARGET_LINES } from "./budget.mjs";
+import { amHome } from "./am-home.mjs";
+import { DISPATCHED_BUCKETS, PLAN_BUCKETS, SHARD_TARGET_LINES } from "./budget.mjs";
 import { isMain, parseCli } from "./cli.mjs";
-import { GREP_DIMENSIONS, isFullRun, isScriptDim } from "./dimensions.mjs";
+import { GREP_DIMENSIONS, QUICK_TIER, isFullRun, isScriptDim, tierOf } from "./dimensions.mjs";
 import { evidenceIdIn, finalizeRun } from "./evidence.mjs";
 import { SCHEMA, contentVersions, isValid, readLedger, serializeLedger, writeLedgerFile } from "./ledger.mjs";
 import { previewNext } from "./next-plan.mjs";
 import { READ_THRESHOLD, coveredFraction } from "./reads.mjs";
-import { readInventory, readTestsOverride } from "./scope.mjs";
-
-const BUCKETS = ["changed", "dependents", "unread", "stale", "sample"];
+import { readInventory, readTestsOverride } from "./scope-plan.mjs";
 
 /** Files the dimension's auditors were handed: rel → bucket, over the shards whose auditor reported (all shards when `reported` is undefined). */
 function dispatchedFiles(d, reported) {
   const bucketOf = new Map();
-  for (const bucket of BUCKETS) for (const rel of d[bucket] ?? []) bucketOf.set(rel, bucket);
+  for (const bucket of DISPATCHED_BUCKETS) for (const rel of d[bucket] ?? []) bucketOf.set(rel, bucket);
   const out = new Map();
   (d.shards ?? []).forEach((shard, i) => {
     if (reported && !reported.has(i)) return;
@@ -36,8 +35,8 @@ function dispatchedFiles(d, reported) {
 export function dimUniverse(scope, dim) {
   const d = scope.dims[dim];
   if (isScriptDim(dim)) return new Set(d.inScope ?? []);
-  if (d.reason === "quick tier") return new Set(d.inScope ?? Object.keys(scope.versions));
-  return new Set([...BUCKETS, "skipped", "deferred"].flatMap((bucket) => d[bucket] ?? []));
+  if (d.reason === QUICK_TIER) return new Set(d.inScope ?? Object.keys(scope.versions));
+  return new Set(PLAN_BUCKETS.flatMap((bucket) => d[bucket] ?? []));
 }
 
 /**
@@ -127,7 +126,7 @@ export function coverageStats(scope, entries, ledger) {
     const universe = [...dimUniverse(scope, dim)];
     const held = universe.map((rel) => ledger.entries[rel]?.[dim]).filter(Boolean);
     stats[dim] = {
-      dispatched: d.reason === "quick tier" ? null : BUCKETS.reduce((n, key) => n + (d[key]?.length ?? 0), 0),
+      dispatched: d.reason === QUICK_TIER ? null : DISPATCHED_BUCKETS.reduce((n, key) => n + (d[key]?.length ?? 0), 0),
       read: fresh.filter(([, e]) => e.kind === "read").length,
       listed: fresh.filter(([, e]) => e.kind === "listed").length,
       changedNotRead: d.changed.filter((rel) => {
@@ -174,7 +173,7 @@ function loadSpans(state) {
  */
 export function computeRecord(repoRoot, state) {
   const scope = JSON.parse(fs.readFileSync(path.join(state, "scope.json"), "utf8"));
-  const tier = Object.values(scope.dims).some((d) => d.reason === "quick tier") ? "quick" : "deep";
+  const tier = tierOf(scope);
   const { spansByDim, reportedShards } = loadSpans(state);
   // Hash with the scheme scope.mjs used (its `git` key); a scope.json written before that key existed falls back to the old commit test.
   const currentVersions = contentVersions(repoRoot, Object.keys(scope.versions), { git: scope.git ?? scope.commit !== null });
@@ -215,7 +214,7 @@ export function previewFor({ repoRoot, state, scope, after, now }) {
  * @param {string[]} argv
  * @param {{ hooks?: object, home?: string, now?: () => Date, out?: (s: string) => void, err?: (s: string) => void }} [env] test seams
  */
-export function main(argv, { hooks, home = process.env.AM_HOME, now = () => new Date(), out = (s) => process.stdout.write(s), err = (s) => process.stderr.write(s) } = {}) {
+export function main(argv, { hooks, home = amHome(), now = () => new Date(), out = (s) => process.stdout.write(s), err = (s) => process.stderr.write(s) } = {}) {
   const args = parseCli(argv, { state: { type: "string" }, "dry-run": { type: "boolean" } });
   const positional = args?.positionals ?? [];
   const state = args?.values.state;

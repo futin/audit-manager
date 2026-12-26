@@ -1,19 +1,13 @@
-// dispatch-facts.mjs — what dispatch.mjs actually did, kept apart from the frozen plan (audit-observability spec §3.1). A leaf with built-ins only, so
+// dispatch-facts.mjs — what dispatch.mjs actually did, kept apart from the frozen plan (audit-observability spec §3.1). Its one import is a leaf, so
 // dispatch.mjs does not load the census and scope code; plan-facts.mjs re-exports it. Bodies of dispatch files are never stored, only digest and size.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
+import { writeAtomic } from "./atomic-write.mjs";
+
 export const DISPATCH_FACTS_FILE = "dispatch-facts.json";
 const sha256 = (data) => crypto.createHash("sha256").update(data).digest("hex");
-
-/** Writes `file` whole or not at all, owner-only. */
-export function writeWhole(file, text) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const temp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(temp, text, { mode: 0o600 });
-  fs.renameSync(temp, file);
-}
 
 const idOf = (state) => {
   try {
@@ -35,7 +29,7 @@ export function loadDispatch(state) {
 
 /** Records what `dispatch.mjs` actually did, apart from the plan, bound to the run's evidence id: whole or not at all. */
 export function saveDispatch(state, dispatchFacts) {
-  writeWhole(path.join(state, DISPATCH_FACTS_FILE), `${JSON.stringify({ ...dispatchFacts, e: idOf(state) })}\n`);
+  writeAtomic(path.join(state, DISPATCH_FACTS_FILE), `${JSON.stringify({ ...dispatchFacts, e: idOf(state) })}\n`, { mode: 0o600, dirMode: 0o700 });
 }
 
 /** The identity of a shard's planned file list: SHA-256 of its paths in order, so a reordered or edited list is a different list. */

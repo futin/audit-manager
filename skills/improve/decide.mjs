@@ -37,14 +37,14 @@ export function reusableRecord({ repoDir, dim }) {
 const GIT_READ = { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] };
 
 /**
- * Paths changed between `commit` and the working tree, scoped to `repoDir` and relative to it — the census's differ (`makeGitDiffer`, audit/scope.mjs),
+ * Paths changed between `commit` and the working tree, scoped to `repoDir` and relative to it — the census's differ (`makeGitDiffer`, audit/scope-plan.mjs),
  * restated here because improve may import only its allowed ../audit/ modules: `--relative` so a scoped repo's paths start at `repoDir`, no `..HEAD` so
  * tracked edits count, `--no-renames` so a rename's old side counts too, and untracked files from `ls-files` (which `-C` already scopes). Throws on git
  * failure.
  */
 function changedSince(repoDir, commit) {
   const split = (out) => out.split("\0").filter(Boolean);
-  // --ignore-submodules=dirty: a submodule's own work tree is never the audit's (see SUBMODULES_DIRTY in audit/scope.mjs).
+  // --ignore-submodules=dirty: a submodule's own work tree is never the audit's (see SUBMODULES_DIRTY in audit/scope-plan.mjs).
   const tracked = split(gitSafe(repoDir, ["diff", "--name-only", "-z", "--no-renames", "--relative", "--ignore-submodules=dirty", commit], GIT_READ));
   const untracked = split(gitSafe(repoDir, ["ls-files", "--others", "--exclude-standard", "-z"], GIT_READ));
   return [...tracked, ...untracked];

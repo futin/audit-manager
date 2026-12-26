@@ -12,10 +12,11 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { amHome } from "./am-home.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { coverageDir, sweepStaging } from "./evidence-package.mjs";
 import { UUID } from "./evidence-schema.mjs";
-import { RETENTION_DAYS, defaultHome, readProcess, sweepStates } from "./state-owner.mjs";
+import { RETENTION_DAYS, readProcess, sweepStates } from "./state-owner.mjs";
 
 export { RETENTION_DAYS };
 
@@ -55,7 +56,7 @@ function sweepPreviews(home, { now, dryRun }) {
  * @param {{ home?: string, now?: Date, readProc?: import("./state-owner.mjs").ReadProc, dryRun?: boolean }} [o]
  * @returns {Swept}
  */
-export function sweepHome({ home = defaultHome(), now = new Date(), readProc = readProcess, dryRun = false } = {}) {
+export function sweepHome({ home = amHome(), now = new Date(), readProc = readProcess, dryRun = false } = {}) {
   const parts = [sweepStaging(home, { now, dryRun }), sweepPreviews(home, { now, dryRun }), sweepStates({ home, readProc, now, dryRun })];
   return { removed: parts.flatMap((p) => p.removed), kept: parts.flatMap((p) => p.kept) };
 }
