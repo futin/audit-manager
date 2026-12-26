@@ -29,8 +29,10 @@ change the script and the suite in the same commit. Coverage aside, they differ 
 `--import ./skills/audit/test/tmp-cleanup.mjs`, which deletes the temp folders the suites leave, and `--test-concurrency=4`, which runs at most four test
 files at once where Node's default is one per core minus one. The plan goes without both, because any edit to the plan makes every source read `unmeasured`
 until the next stamp. And the plan names a second reporter, `dot` on stderr: `lcov` replaces Node's default reporter and goes to a file, so without `dot` a
-red suite would not name the failing test in the log. Each suite (and the plan's `setup`) is bounded by the plan's `timeoutMinutes`, 30 when unset as it is
-here: a suite that runs past it is killed with its whole process tree and fails the check with `timed out after <N> min`.
+red suite would not name the failing test in the log. One of the coverage flags is there for a single file: `--test-coverage-exclude='**/*.test.mjs'` replaces
+Node's default exclusion, which takes any `test-*.mjs` for a test and so would leave `skills/audit/test-paths.mjs` unmeasured. Each suite (and the plan's
+`setup`) is bounded by the plan's `timeoutMinutes`, 30 when unset as it is here: a suite that runs past it is killed with its whole process tree and fails the
+check with `timed out after <N> min`.
 
 **Enforced** on `main` by release-kit's `main-pr-only` ruleset, applied 2026-12-03 with `scripts/apply-repo-settings.sh futin/audit-manager`: changes land only
 by PR, `ci / checks`, `ci / pr-title` and `ci / skills` must pass on a branch up to date with `main`, history stays linear, and `main` cannot be force-pushed or
