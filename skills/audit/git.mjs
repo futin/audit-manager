@@ -29,10 +29,18 @@
 // arguments as UTF-8, so no override could address it. A repo with so many drivers that the overrides do not fit on a command line makes the
 // command itself throw `E2BIG`, which refuses the repo as well.
 //
-// git also lists without failing when it skips the repo's config, as it does for a repo another user owns with no `safe.directory` entry. The command
-// refuses such a repo too, but the listing says nothing about its drivers, so it must not be remembered: the user may add the entry later in a
-// long-lived process. The listing therefore asks for `core.repositoryformatversion` as well, which `git init` writes to every repo's config, and an
-// answer without a single key of the repo's own is used for that one call only.
+// The listing must also read the same config as the command it speaks for. Which files git reads depends on the directory, the environment and the
+// global options, so the two processes share all three: `-C` with the same absolute path (`opts.cwd` is dropped), one environment (`opts.env` or the
+// process's own), and the caller's own `-c` options, the only global ones it may pass. One difference is git's own: `git config` obeys `GIT_CONFIG`,
+// which names the only file it then reads, and every other command ignores it, so it is taken out of that environment. A sweep (fix loop 2 of backlog
+// #370) set every `GIT_*` name in the git 2.53 binary, and tried each `include`/`includeIf` form, worktree config, linked worktrees and
+// unusual repo formats, against hash-object, add, status and diff: nothing else had git run a driver the listing had missed.
+//
+// The answer is remembered per directory, environment and `-c` options, so a config edited during the process's life is not seen again. git lists
+// without failing when it skips the repo's config, as it does for a repo another user owns with no `safe.directory` entry. The command then skips it
+// too (hash-object) or refuses the repo, so the empty answer is right for that call, but the user may add the entry later in a long-lived process. The
+// listing therefore asks for `core.repositoryformatversion` as well, which `git init` writes to every repo's config, and an answer without a single key
+// of the repo's own is not remembered: git skipped that config, or read it and found neither key.
 //
 // Time: every gitSafe call ends. A config can name a file that never answers (`include.path` on a FIFO), so the caller's `timeout`, or TOTAL_TIMEOUT_MS
 // without one, covers the listing and the command together, and both are ended with SIGKILL. A process stuck in the kernel, as on a dead network mount,
@@ -58,20 +66,39 @@ const LISTING_MAX_BUFFER = 256 * 1024 * 1024;
 const LISTED_KEYS = "^(filter\\.|core\\.repositoryformatversion$)";
 const driverCache = new Map();
 
+/** The one environment both the listing and the command get: `env`, or the process's own, with gitSafe's variables and without `GIT_CONFIG`. */
+function gitEnv(env) {
+  const { GIT_CONFIG: _, ...rest } = env ?? process.env;
+  return { ...rest, [EMPTY_VAR]: "", [FALSE_VAR]: "false", GIT_NO_LAZY_FETCH: "1" };
+}
+
+/** The `-c <key>=<value>` options `args` starts with. Throws on any other global option, such as `--git-dir`: it could point the command at another config. */
+function leadingConfig(args) {
+  let end = 0;
+  while (args[end] === "-c") end += 2;
+  if (args[end]?.startsWith("-")) throw new TypeError(`gitSafe: only -c may come before the subcommand, not ${args[end]}`);
+  return args.slice(0, end);
+}
+
 /**
  * The filter driver names the repo at `repoRoot` defines in its own config, from one `git config --show-scope --get-regexp` (which reads no index and
- * runs nothing), memoised per resolved root once git has shown it read that config. [] when it finds none; throws execFileSync's own error when the
- * listing fails, or an `EILSEQ` one for a name that is not valid UTF-8, and then remembers nothing, so a long-lived caller can ask again.
+ * runs nothing), memoised per resolved root, environment and `config` once git has shown it read that config. [] when it finds none; throws
+ * execFileSync's own error when the listing fails, or an `EILSEQ` one for a name that is not valid UTF-8, and then remembers nothing, so a long-lived
+ * caller can ask again.
  * @param {string} repoRoot
- * @param {{ timeout?: number }} [opts] `timeout` in ms, capped at LISTING_TIMEOUT_MS, which is also the default
+ * @param {{ timeout?: number, env?: NodeJS.ProcessEnv, config?: string[] }} [opts] `timeout` in ms, capped at LISTING_TIMEOUT_MS, which is also the
+ *   default; `env` as in gitSafe; `config` the `-c` options the command will get from its caller
  * @returns {string[]}
  */
-export function localFilterDrivers(repoRoot, { timeout } = {}) {
-  const key = path.resolve(repoRoot);
+export function localFilterDrivers(repoRoot, { timeout, env: callerEnv, config = [] } = {}) {
+  const root = path.resolve(repoRoot);
+  const env = gitEnv(callerEnv);
+  const key = JSON.stringify([root, config, env]);
   if (driverCache.has(key)) return driverCache.get(key);
   let out = Buffer.alloc(0);
   try {
-    out = execFileSync("git", ["-C", key, "config", "--show-scope", "--name-only", "--get-regexp", LISTED_KEYS], {
+    out = execFileSync("git", ["-C", root, ...config, "config", "--show-scope", "--name-only", "--get-regexp", LISTED_KEYS], {
+      env,
       stdio: ["ignore", "pipe", "ignore"],
       maxBuffer: LISTING_MAX_BUFFER,
       timeout: Math.min(timeout || LISTING_TIMEOUT_MS, LISTING_TIMEOUT_MS),
@@ -91,7 +118,7 @@ export function localFilterDrivers(repoRoot, { timeout } = {}) {
     readRepoConfig = true;
     const bytes = Buffer.from(line.slice(tab + 1), "latin1");
     if (!isUtf8(bytes)) {
-      throw Object.assign(new Error(`${key}: its git config names a filter driver that is not valid UTF-8, so it cannot be turned off`), { code: "EILSEQ" });
+      throw Object.assign(new Error(`${root}: its git config names a filter driver that is not valid UTF-8, so it cannot be turned off`), { code: "EILSEQ" });
     }
     const name = bytes.toString("utf8");
     const last = name.lastIndexOf(".");
@@ -107,7 +134,7 @@ export function localFilterDrivers(repoRoot, { timeout } = {}) {
 /**
  * The global options gitSafe puts before the subcommand for `repoRoot`.
  * @param {string} repoRoot
- * @param {{ timeout?: number }} [opts] localFilterDrivers' own
+ * @param {{ timeout?: number, env?: NodeJS.ProcessEnv, config?: string[] }} [opts] localFilterDrivers' own
  * @returns {string[]}
  */
 export function hardening(repoRoot, opts) {
@@ -122,18 +149,21 @@ export function hardening(repoRoot, opts) {
 
 /**
  * Runs `git -C <repoRoot> <hardening> <args>` through execFileSync and returns what it returns; throws exactly as it does, whether the driver listing or
- * the command failed. `opts` are execFileSync's (`encoding`, `maxBuffer`, `stdio`, `timeout`, `killSignal`, `input`, `env`); `cwd` is meaningless here,
- * since `-C` replaces it. `timeout` bounds the listing and the command together, and none, or 0, means TOTAL_TIMEOUT_MS.
+ * the command failed. `opts` are execFileSync's (`encoding`, `maxBuffer`, `stdio`, `timeout`, `killSignal`, `input`, `env`); `cwd` is ignored: git
+ * runs in `repoRoot`, resolved against the process's own directory. `args` may start with `-c <key>=<value>` options, and with no other global one.
+ * `timeout` bounds the listing and the command together, and none, or 0, means TOTAL_TIMEOUT_MS.
  * @param {string} repoRoot
  * @param {string[]} args
  * @param {import("node:child_process").ExecFileSyncOptions} [opts]
  */
 export function gitSafe(repoRoot, args, opts = {}) {
-  const env = { ...(opts.env ?? process.env), [EMPTY_VAR]: "", [FALSE_VAR]: "false", GIT_NO_LAZY_FETCH: "1" };
+  const config = leadingConfig(args);
+  const root = path.resolve(repoRoot);
+  const env = gitEnv(opts.env);
   const total = opts.timeout || TOTAL_TIMEOUT_MS;
   const started = performance.now();
-  const globals = hardening(repoRoot, { timeout: total });
+  const globals = hardening(root, { timeout: total, env, config });
   // At least 1: 0 means "no limit" to Node.
   const timeout = Math.max(1, Math.floor(total - (performance.now() - started)));
-  return execFileSync("git", ["-C", repoRoot, ...globals, ...args], { killSignal: "SIGKILL", ...opts, env, timeout });
+  return execFileSync("git", ["-C", root, ...globals, ...args], { killSignal: "SIGKILL", ...opts, cwd: undefined, env, timeout });
 }

@@ -153,6 +153,13 @@ test("gitSafe: runs under -C with the hardening, sets the three environment vari
   assert.equal(probe.trim(), "1-false-[]-mine");
 });
 
+test("gitSafe: a global option other than -c, which could point the command at a config the listing did not read, is refused", () => {
+  const dir = repo();
+  for (const args of [["-C", "x", "status"], ["--git-dir=x", "status"], ["-c", "core.quotePath=false", "--work-tree=x", "status"]]) {
+    assert.throws(() => gitSafe(dir, args, { stdio: "ignore" }), TypeError);
+  }
+});
+
 test("gitSafe: a failing git throws exactly as execFileSync does", () => {
   assert.throws(() => gitSafe(repo(), ["rev-parse", "--verify", "nope-ref"], { stdio: "ignore" }), (err) => err.status === 128);
 });
