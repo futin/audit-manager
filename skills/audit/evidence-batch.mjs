@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { loadAttempts, missingEvidence } from "./attempt.mjs";
+import { attemptKeys, loadAttempts, missingEvidence } from "./attempt.mjs";
 import { SHARD_TARGET_LINES } from "./budget.mjs";
 import { GREP_DIMENSIONS, tierOf } from "./dimensions.mjs";
 import { dispatchStates, loadDispatch } from "./dispatch-facts.mjs";
@@ -131,7 +131,8 @@ export function baseBatch({ state, repoRoot, scope, prior, entries, after, stats
   for (const g of missingEvidence(state)) issue({ code: g.code, phase: g.dim ? "actual" : null, dim: g.dim, k: g.k });
 
   const dimensions = facts.dimensions.map((row) => ({ ...row, dispatch_state: dispatch ? states[row.dim] ?? null : null }));
-  const accepted = new Set(attempts.filter((a) => a.agent.role === "auditor" && a.agent.accepted && a.agent.status === "captured").map((a) => a.dispatchKey));
+  const captured = attempts.filter((a) => a.agent.role === "auditor" && a.agent.status === "captured");
+  const accepted = new Set(captured.flatMap(attemptKeys).filter((c) => c.accepted).map((c) => c.key));
   const shards = facts.shards.map((row) => {
     const d = dispatchOf(dispatch, row.dim, row.k);
     if (!d) return { ...row };

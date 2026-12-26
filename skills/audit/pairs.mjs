@@ -4,7 +4,7 @@
 // order. Only architecture, fe-be and bugs pair: the other dimensions' lists do not bound what their auditors read. The pairs are a pure function of
 // scope.json, which is written once per run, so a resumed run computes the same ones. No file access.
 //
-// Library: import { pairShards, pairOf, ownPaths, splitKey, parseKey } from "./pairs.mjs"
+// Library: import { pairShards, pairOf, ownPaths, blockHeader, splitKey, parseKey } from "./pairs.mjs"
 
 import { SHARD_TARGET_LINES } from "./budget.mjs";
 import { DIMENSIONS, tierOf } from "./dimensions.mjs";
@@ -28,6 +28,9 @@ export function splitKey(key) {
   }
   return parts;
 }
+
+/** The header line of a shard's block in a reply and in findings-raw.md. */
+export const blockHeader = ({ dim, k, m }) => (m > 1 ? `### ${dim} · shard ${k}/${m}` : `### ${dim}`);
 
 /** Every shard of `dim` in scope.json as `{ dim, k, m, key, paths }`; none for a dimension without planned shards. */
 function shardsOf(scope, dim) {
