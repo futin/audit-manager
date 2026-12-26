@@ -4,9 +4,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { App } from '../../client/src/App';
 import type { ReleasesResponse } from 'ui-kit';
 import { BANDS } from '../bands';
-import type { BoardSettings, Meta, RowSummary, RowsResponse, RunDetail, StateView as StateViewData } from '../../shared/types';
+import type { BoardSettings, Meta, RowSummary, RowsResponse, RunDetail, RunView, StateView as StateViewData } from '../../shared/types';
 import { SETTINGS_SOURCE_HEADER } from '../../shared/settings';
 import { modeOf } from '../../shared/derive';
+import { toBox } from '../../shared/run-box';
 import { baseRun, measuredRun } from '../fixtures';
 
 const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: ['architecture'], scriptDimensions: ['dependencies'], bands: BANDS };
@@ -697,6 +698,21 @@ describe('App shell request cancellation and timeout', () => {
   });
 });
 
+/** A state whose one dimension, architecture, is measured at `score` and makes the overall. */
+const stateOf = (score: number): StateViewData['state'] => ({
+  overall: { grade: 'B', score, heldBy: null, mean: score },
+  basis: { size: 1, first: '2026-12-01', last: '2026-12-01' },
+  newest: { runDay: '2026-12-01', modeLabel: 'deep · incremental', dims: null },
+  open: { C: 0, I: 0, M: 0 },
+  dims: {
+    architecture: {
+      status: 'measured', grade: 'B', score, runDay: '2026-12-01', depth: 'audit', changedSince: 2, runId: 'r1', tier: 'deep', inScope: 64, readShare: 1,
+      open: { C: 0, I: 0, M: 0 }, buckets: { dependents: 1, sample: 2, backfill: 0 }
+    }
+  },
+  measurements: []
+});
+
 describe('App shell Run dialog', () => {
   afterEach(() => {
     cleanup();
@@ -704,19 +720,7 @@ describe('App shell Run dialog', () => {
   });
 
   it('the Run dialog of one repo is gone on another repo, and stays gone on the way back', async () => {
-    const state: StateViewData['state'] = {
-      overall: { grade: 'B', score: 80, heldBy: null, mean: 80 },
-      basis: { size: 1, first: '2026-12-01', last: '2026-12-01' },
-      newest: { runDay: '2026-12-01', modeLabel: 'deep · incremental', dims: null },
-      open: { C: 0, I: 0, M: 0 },
-      dims: {
-        architecture: {
-          status: 'measured', grade: 'B', score: 80, runDay: '2026-12-01', depth: 'audit', changedSince: 2, runId: 'r1', tier: 'deep', inScope: 64, readShare: 1,
-          open: { C: 0, I: 0, M: 0 }, buckets: { dependents: 1, sample: 2, backfill: 0 }
-        }
-      },
-      measurements: []
-    };
+    const state = stateOf(80);
     const fetchMock = mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0), row('b', 'beta', 0)] });
     const rest = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation((url: string) => (/^\/api\/rows\/[ab]\/state$/.test(url) ? json({ rowState: 'ok', state }) : rest(url)));
@@ -737,6 +741,108 @@ describe('App shell Run dialog', () => {
     await go('#/r/a');
     expect(await summary()).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  /** Tells the shell the tab is visible again, which refetches the rows. */
+  const showTab = () =>
+    act(async () => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+      fireEvent(document, new Event('visibilitychange'));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+  /** The State page of `a` with the Run dialog open and one pick changed in it; `next` answers every later `/api/rows`. */
+  async function dialogOpen() {
+    const answers = { next: null as (() => Promise<unknown>) | null };
+    const fetchMock = mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0)] });
+    const rest = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/rows/a/state') return json({ rowState: 'ok', state: stateOf(80) });
+      if (url === '/api/rows' && answers.next) return answers.next() as ReturnType<typeof json>;
+      return rest(url);
+    });
+    window.location.hash = '#/r/a';
+    await new Promise((r) => setTimeout(r, 0));
+    render(<App />);
+    fireEvent.click(within(await screen.findByRole('region', { name: 'State summary' })).getByRole('button', { name: 'Run' }));
+    fireEvent.click(pick());
+    expect(pick()).toHaveAttribute('aria-pressed', 'true');
+    return answers;
+  }
+  const pick = () => within(screen.getByRole('dialog', { name: 'Run' })).getByRole('button', { name: /^architecture/ });
+
+  it.each([
+    ['is rejected', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['answers a JSON 500', () => json({ message: 'The rows could not be listed.' }, 500)]
+  ])('a rows refresh that %s leaves the open dialog and its pick alone, and the next good one draws the new rows', async (_name, fail) => {
+    const answers = await dialogOpen();
+    answers.next = fail;
+    await showTab();
+    expect(pick()).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('The board API is not reachable.')).not.toBeInTheDocument();
+    expect(screen.queryByText('The rows could not be listed.')).not.toBeInTheDocument();
+    answers.next = () => json({ registry: { readable: true }, rows: [row('a', 'alpha', 0), row('b', 'beta', 0)] });
+    await showTab();
+    expect(rail().getByText('beta')).toBeInTheDocument();
+    expect(pick()).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it("a rows refresh the API refuses takes the page's place", async () => {
+    const answers = await dialogOpen();
+    answers.next = () => json({ message: 'This host may not read the board.' }, 403);
+    await showTab();
+    expect(screen.getByRole('alert')).toHaveTextContent('This host may not read the board.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'State summary' })).toBeNull();
+  });
+});
+
+describe('App shell live run', () => {
+  afterEach(() => {
+    cleanup();
+    jest.useRealTimers();
+    window.location.hash = '';
+  });
+
+  it("the end of a run brings the card's new score, without navigation or a return to the tab", async () => {
+    const at = '2026-12-04T09:00:00.000Z';
+    const launch = { launchId: 'L1', kind: 'improve' as const, surface: 'dashboard' as const, status: 'started' as const, depth: 'quick' as const, startedAt: at, updatedAt: at, dims: ['architecture'] };
+    const loop = { loopId: 'P1', kind: 'improve' as const, dimension: 'architecture', maxRounds: 5, startedAt: at };
+    const liveView = (over: boolean): RunView => ({
+      live: !over,
+      repo: null,
+      dims: {
+        architecture: over
+          ? toBox({ launch, loop: { ...loop, outcome: 'reached', endedAt: at, rounds: [{ n: 1, score: 80 }, { n: 2, score: 95 }] }, liveness: { state: 'ended' }, agentsPublicUrl: 'http://localhost:4173' })
+          : toBox({ launch, loop: { ...loop, rounds: [{ n: 1, score: 80 }] }, liveness: { state: 'live', noWord: false }, agentsPublicUrl: 'http://localhost:4173' })
+      },
+      allowAutoMerge: null,
+      busy: { repo: null, dims: {}, several: null }
+    });
+    let over = false;
+    const fetchMock = mockApi({ registry: { readable: true }, rows: [] });
+    const rest = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/rows') return json({ registry: { readable: true }, rows: [{ ...row('a', 'alpha', 0), runCount: over ? 2 : 1 }] });
+      if (url === '/api/rows/a/state') return json({ rowState: 'ok', state: stateOf(over ? 95 : 80) });
+      if (url === '/api/rows/a/live') return json(liveView(over));
+      return rest(url);
+    });
+    window.location.hash = '#/r/a';
+    await new Promise((r) => setTimeout(r, 0));
+    jest.useFakeTimers();
+    render(<App />);
+    const tick = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+    await tick(50);
+    const card = () => screen.getByRole('heading', { name: 'architecture', level: 3 }).closest('.sv-card') as HTMLElement;
+    const score = () => card().querySelector('.sv-score')?.textContent;
+    expect(within(card()).getByRole('group', { name: /^Improving/ })).toBeInTheDocument();
+    expect(score()).toBe('80');
+    over = true;
+    await tick(5000);
+    await tick(50);
+    expect(within(card()).getByRole('group', { name: /^Reached 95/ })).toBeInTheDocument();
+    expect(score()).toBe('95');
   });
 });
 

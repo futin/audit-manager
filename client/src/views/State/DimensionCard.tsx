@@ -73,14 +73,14 @@ type Props = {
   busy?: string | null;
   bands?: Meta['bands'];
   now?: number;
-  onDismiss?: (box: Box) => void;
+  onDismiss?: (box: Box) => Promise<void>;
 };
 
 /** The card's bottom: the live box (if any) above the Run row, the copy button at its right (State.dc.html). */
 function CardFoot({ dim, box, busy, bands, now, onRun, onDismiss }: Pick<Props, 'box' | 'busy' | 'bands' | 'now' | 'onRun' | 'onDismiss'> & { dim: string }) {
   return (
     <div className="sv-foot">
-      {box && bands && <RunBox box={box} bands={bands} now={now ?? Date.now()} label={`run of ${dim}`} onDismiss={onDismiss ?? (() => undefined)} />}
+      {box && bands && <RunBox box={box} bands={bands} now={now ?? Date.now()} label={`run of ${dim}`} onDismiss={onDismiss ?? (() => Promise.resolve())} />}
       <div className="sv-runrow">
         {onRun && <RunButton onRun={onRun} busy={busy} />}
         <span className="rv-sp" />

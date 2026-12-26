@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Box, Meta } from '../../../../shared/types';
+import { isAbort } from '../../lib/api';
 import { gradeClass } from '../../lib/grades';
 import { elapsedText, isLive } from './liveRun';
 
@@ -56,15 +57,25 @@ type Props = {
   summary?: boolean;
   /** What the box is of, for its accessible name ("run of tests"). */
   label: string;
-  onDismiss: (box: Box) => void;
+  /** Rejects when the dismissal failed; the box then stays and says why. */
+  onDismiss: (box: Box) => Promise<void>;
 };
 
 /**
  * One run's box on a card or under the summary (`State.dc.html`, Tweak `running`): the server sends it ready to draw (`shared/run-box.ts`), this only
- * lays it out. Session and PR are buttons, never links; × is the box's own dismiss.
+ * lays it out. Session and PR are buttons, never links; × is the box's own dismiss, and a dismissal that failed says why under the box's reason until the
+ * next click on × or another run's box.
  */
 export function RunBox({ box, bands, now, summary, label, onDismiss }: Props) {
   const [prList, setPrList] = useState(false);
+  // Kept with its run: the same place on the page may draw another run's box next.
+  const [refused, setRefused] = useState<{ launchId: string; message: string } | null>(null);
+  const dismiss = () => {
+    setRefused(null);
+    onDismiss(box).catch((e: unknown) => {
+      if (!isAbort(e)) setRefused({ launchId: box.launchId, message: e instanceof Error ? e.message : 'Could not dismiss the run.' });
+    });
+  };
   const live = isLive(box);
   const time = elapsedText(box.elapsedFrom, box.elapsedTo, now);
   const stepsTip = summary ? SUMMARY_TIP : box.state === 'improving' ? ROUND_TIP : AUDIT_TIP;
@@ -79,7 +90,7 @@ export function RunBox({ box, bands, now, summary, label, onDismiss }: Props) {
       {box.sub && <span className="muted rb-nw">{box.sub}</span>}
       <span className="rv-sp" />
       {!summary && !live && time && <span className="muted rb-nw">{time}</span>}
-      {box.dismissable && !summary && <DismissButton onClick={() => onDismiss(box)} />}
+      {box.dismissable && !summary && <DismissButton onClick={dismiss} />}
     </div>
   );
   // A live run's time sits where the mock draws it: at the right of the trail row, or of the buttons row when there is no trail; an ended box's is in its head.
@@ -121,7 +132,7 @@ export function RunBox({ box, bands, now, summary, label, onDismiss }: Props) {
       {listed && prList && box.prs.map((p) => <PrButton key={p.number} pr={p} />)}
       <span className="rv-sp" />
       {live && !summary && box.trail.length === 0 && clock}
-      {summary && box.dismissable && <DismissButton onClick={() => onDismiss(box)} />}
+      {summary && box.dismissable && <DismissButton onClick={dismiss} />}
     </div>
   );
 
@@ -131,6 +142,11 @@ export function RunBox({ box, bands, now, summary, label, onDismiss }: Props) {
       {trail}
       {steps}
       {box.reason && <div className="xs rb-reason">{box.reason}</div>}
+      {refused?.launchId === box.launchId && (
+        <div className="xs rb-reason" role="alert">
+          {refused.message}
+        </div>
+      )}
       {buttons}
     </div>
   );

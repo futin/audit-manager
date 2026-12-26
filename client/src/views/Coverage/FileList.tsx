@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BUCKETS, type Bucket, type CoverageFiles, type FileRow, type FileSort, type SignalCode } from '../../../../shared/coverage';
+import { LoadError } from '../../components/LoadError';
 import { Tip } from '../../components/Tip';
 import { count, whyText } from './words';
 
@@ -163,8 +164,11 @@ type Props = {
   narrowed: boolean;
   /** Null while the first page loads. */
   page: CoverageFiles | null;
-  /** Shown in place of the table when the list could not be loaded. */
+  /** Shown in place of the table when the answer is a typed state without a list. */
   problem?: ReactNode;
+  /** Why the newest request failed: under the rows of a loaded page, else in their place. */
+  error: Error | null;
+  onRetry(): void;
   loadingMore: boolean;
   onMore(): void;
   /** Evidence is missing, so a line may be drawn as unknown. */
@@ -176,7 +180,7 @@ type Props = {
 };
 
 /** The flat, searchable, sortable, paged files list, shared by Coverage and Run › Reads; the caller gives the columns, the chips and the sort. */
-export function FileList({ columns, chips, picker, signal, onSignal, sort, onSort, q, onSearch, narrowed, page, problem, loadingMore, onMore, unknown, whole = 'in scope', sortWords = true }: Props) {
+export function FileList({ columns, chips, picker, signal, onSignal, sort, onSort, q, onSearch, narrowed, page, problem, error, onRetry, loadingMore, onMore, unknown, whole = 'in scope', sortWords = true }: Props) {
   const shown = signal === undefined ? columns : [...columns.filter((c) => !c.strip), WHY];
   // While another sort, chip or search is asked for, the last rows hold their place unseen: the page keeps its height, so it does not jump, and the header
   // keeps the button that was pressed.
@@ -186,6 +190,9 @@ export function FileList({ columns, chips, picker, signal, onSignal, sort, onSor
   const unseen = page ? undefined : ({ visibility: 'hidden' } as const);
   const items = drawn?.items ?? [];
   const left = drawn ? drawn.total - items.length : 0;
+  // A failed request leaves nothing to show but its reason, unless there is a list to keep.
+  const failed = error !== null && (!page || Boolean(problem));
+  const listed = !failed && !problem;
   const match = narrowed || q !== '' || signal !== undefined;
   return (
     <section className="pane cv-pane" aria-label="Files">
@@ -208,9 +215,9 @@ export function FileList({ columns, chips, picker, signal, onSignal, sort, onSor
           </button>
         ))}
       </div>
-      {problem}
-      {!problem && page && items.length === 0 && <p className="sm muted">No files match.</p>}
-      {!problem && items.length > 0 && (
+      {!failed && problem}
+      {listed && page && items.length === 0 && <p className="sm muted">No files match.</p>}
+      {listed && items.length > 0 && (
         <div className="cv-scroll">
           <table className="cv-table" aria-label="Files" aria-busy={!page}>
             <thead>
@@ -247,7 +254,8 @@ export function FileList({ columns, chips, picker, signal, onSignal, sort, onSor
           </table>
         </div>
       )}
-      {!problem && drawn && items.length > 0 && (
+      {error && <LoadError inline error={error} onRetry={onRetry} />}
+      {listed && drawn && items.length > 0 && (
         <div className="cv-foot sm muted" style={unseen}>
           <ShowMore left={left} loading={loadingMore} onMore={onMore} />
           <span>

@@ -1,12 +1,11 @@
 import { useRef, useState, type ReactNode } from 'react';
 import type { CoverageCurrent, CurrentDimension, CurrentSignal, FileSort, PreviewSummary } from '../../../../shared/coverage';
 import type { RowSummary, RunListItem } from '../../../../shared/types';
-import { ApiDown } from '../../components/ApiDown';
 import { LoadError } from '../../components/LoadError';
 import { RepoHeader } from '../../components/RepoHeader';
 import { isReadable, isUnavailable, useCoverage } from '../../hooks/useCoverage';
 import { useRowLoad } from '../../hooks/useRowLoad';
-import { ApiDownError, getJson } from '../../lib/api';
+import { getJson } from '../../lib/api';
 import { formatDay, todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { routeHref, type CoverageQuery, type FileAt, type PlanQuery } from '../../lib/route';
@@ -15,7 +14,7 @@ import { LineExplorer } from './LineExplorer';
 import { NextPlan } from './NextPlan';
 import { useListScroll } from './useListScroll';
 import { atLeast, count, percent, previewReasonsText, runName } from './words';
-import { Notice, UNAFFECTED, UnsupportedSchema } from './Notice';
+import { CoverageLoadError, Notice, UNAFFECTED, UnsupportedSchema } from './Notice';
 import './Coverage.css';
 
 export type CoverageViewProps = {
@@ -308,21 +307,23 @@ export function CoverageView({ rows, rowId, query, next = false, plan = {}, file
   // A 503 wins over every other state, whichever request met it. The list behind a file has no say on the file's page.
   const listError = file ? null : files.error;
   const busy = [summary.error, listError].find(isUnavailable);
-  if (busy) return page(<Notice alert title={busy.message} onRetry={retry} />);
-  const down = [summary.error, listError].find((e) => e instanceof ApiDownError);
-  if (down) return page(<ApiDown error={down} onRetry={retry} />);
-  if (summary.error)
-    return page(
-      <p className="cv-state" role="alert">
-        {summary.error.message}
-      </p>
-    );
+  if (busy) return page(<CoverageLoadError error={busy} onRetry={retry} />);
   const current = summary.data;
+  // The held numbers stay when asking for them again fails; without any, the error is all there is.
+  if (summary.error && !(current && isReadable(current.status))) return page(<CoverageLoadError error={summary.error} onRetry={retry} />);
   if (!current) return page(null);
   if (!isReadable(current.status) || !current.totals) return page(unreadableNotice(current, retry));
 
+  const kept = (below: ReactNode) =>
+    page(
+      <>
+        {summary.error && <LoadError inline error={summary.error} onRetry={summary.retry} />}
+        {below}
+      </>
+    );
+
   if (next)
-    return page(
+    return kept(
       current.newestRunId !== null && (
         <NextPlan
           key={`${rowId}|${current.newestRunId}`}
@@ -347,7 +348,7 @@ export function CoverageView({ rows, rowId, query, next = false, plan = {}, file
     );
 
   if (file)
-    return page(
+    return kept(
       <LineExplorer
         key={`${rowId}|${file.v}`}
         rowId={rowId}
@@ -375,7 +376,7 @@ export function CoverageView({ rows, rowId, query, next = false, plan = {}, file
     { head: 'Next', cell: (f) => <Decision entries={f.next} dim={dim} words={(e) => e.bucket ?? '–'} /> }
   ];
 
-  return page(
+  return kept(
     <>
       <ReadSoFar current={current} runs={list} rowId={rowId} today={today} />
       <ByDimension current={current} runs={list} picked={dim} onPick={(d) => go({ dim: d === dim ? undefined : d })} today={today} />
@@ -394,16 +395,14 @@ export function CoverageView({ rows, rowId, query, next = false, plan = {}, file
         narrowed={dim !== undefined}
         page={files.data}
         problem={
-          files.error ? (
-            <p className="sm" role="alert">
-              {files.error.message}
-            </p>
-          ) : files.data && !isReadable(files.data.status) ? (
+          files.data && !isReadable(files.data.status) ? (
             <p className="sm" role="alert">
               The files could not be read ({files.data.code ?? files.data.status}).
             </p>
           ) : undefined
         }
+        error={files.error}
+        onRetry={files.retry}
         loadingMore={files.loadingMore}
         onMore={files.loadMore}
         unknown={bound}

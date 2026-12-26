@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { LoadError } from '../../components/LoadError';
 import type { LocalSource, Picked } from './useLocalSource';
 import type { SourceAnswer } from './useSource';
 
@@ -121,15 +122,7 @@ export function NoCode({ uncertain, answer, error, retry, commit, local, openHre
         <span>The run could not confirm which version of it the auditors read, so no code can be matched to these lines.</span>
       </>
     );
-  else if (error)
-    body = (
-      <>
-        <b>{error.message}</b>
-        <button type="button" className="btn" onClick={retry}>
-          Retry
-        </button>
-      </>
-    );
+  else if (error) body = <LoadError error={error} onRetry={retry} />;
   else if (answer && !('text' in answer)) {
     const pickable = PICKABLE.has(answer.state);
     // Their own copy is what the code column shows now.

@@ -487,24 +487,41 @@ describe('the page’s own upkeep', () => {
     await waitFor(() => expect(list).toHaveTextContent('No read of these lines.'));
   });
 
-  it('says when a refresh fails that the counts are from before, until Retry answers', async () => {
-    let gone = false;
-    const answer = (url: string) => (gone && url.includes('/file?') ? { status: 404, body: { message: 'No such file.' } } : undefined);
+  /** A file page whose counts are asked for again after a new audit, with `failure` as the answer until `heal`. */
+  async function refreshed(failure: () => Reply | Promise<Reply>) {
+    let failing = false;
     window.location.hash = `#/r/${ID}/coverage/file?v=${V}`;
-    const api = serve(golden(), { answer });
+    const api = serve(golden(), { answer: (url) => (failing && url.includes('/file?') ? failure() : undefined) });
     const { rerender } = render(<Page />);
     await drawn();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    gone = true;
+    failing = true;
     rerender(<Page of={{ ...row, runCount: 13 }} />);
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('These counts may be out of date. No such file.');
+    return { api, alert, heal: () => void (failing = false) };
+  }
+
+  it.each([
+    ['a JSON 500', () => ({ status: 500, body: { message: 'The counts broke.' } }), 'The counts broke.'],
+    ['a rejected fetch', () => Promise.reject(new TypeError('Failed to fetch')), 'The board API is not reachable.']
+  ] as [string, () => Reply | Promise<Reply>, string][])('says when a refresh meets %s that the counts are from before, until Retry answers', async (_, failure, message) => {
+    const { api, alert, heal } = await refreshed(failure);
+    expect(alert.closest('.lx-note')!.textContent!.replace(/\s+/g, ' ')).toContain(`These counts may be out of date. ${message}`);
     expect(countCell(1).textContent).toBe('2×');
-    gone = false;
+    heal();
     const before = api.asked('/file').length;
     fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(page()).not.toContain('These counts may be out of date.');
     expect(api.asked('/file')).toHaveLength(before + 1);
+  });
+
+  it('says the same of a refused refresh, with no Retry', async () => {
+    const { alert } = await refreshed(() => ({ status: 404, body: { message: 'No such file.' } }));
+    expect(alert).toHaveTextContent('No such file.');
+    expect(page()).toContain('These counts may be out of date.');
+    expect(countCell(1).textContent).toBe('2×');
+    expect(within(alert).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
 
   it('says when the selection’s reads cannot be read, not that there are none', async () => {
@@ -580,6 +597,19 @@ describe('source', () => {
     expect(signal.aborted).toBe(true);
     await act(async () => release(plain('late code\n')));
     expect(page()).not.toContain('late code');
+  });
+
+  it('asks again for code that failed to load when the tab becomes visible', async () => {
+    let broken = true;
+    const api = fromReads(golden(), '', { answer: (url) => (broken && url.includes('/file/source') ? { status: 500, body: { message: 'The code broke.' } } : undefined) });
+    expect(await screen.findByRole('alert')).toHaveTextContent('The code broke.');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(countCell(1).textContent).toBe('2×');
+    broken = false;
+    act(() => void fireEvent(document, new Event('visibilitychange')));
+    await withSource();
+    expect(api.asked('/file/source')).toHaveLength(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('shows the server’s message with Retry when the database cannot answer', async () => {

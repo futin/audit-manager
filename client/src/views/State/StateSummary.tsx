@@ -44,7 +44,7 @@ type SummaryProps = {
   box?: Box | null;
   bands?: Meta['bands'];
   now?: number;
-  onDismiss?: (box: Box) => void;
+  onDismiss?: (box: Box) => Promise<void>;
 };
 
 /** The State view's summary strip: overall, newest record, basis, oldest measurement, open total; Run at its right, a whole-repo Measure's box under it. */
@@ -110,7 +110,7 @@ export function StateSummary({ state, dims, staleDays, firmReadPct, today, onRun
           <RunButton onRun={onRun} busy={busy} />
         </>
       )}
-      {box && bands && <RunBox box={box} bands={bands} now={now ?? Date.now()} summary label="run of the repo" onDismiss={onDismiss ?? (() => undefined)} />}
+      {box && bands && <RunBox box={box} bands={bands} now={now ?? Date.now()} summary label="run of the repo" onDismiss={onDismiss ?? (() => Promise.resolve())} />}
     </section>
   );
 }

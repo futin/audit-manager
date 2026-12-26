@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom';
 import * as React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { COVERAGE_REASK_MS } from '../../client/src/hooks/useCoverage';
 import { REQUEST_TIMEOUT_MS } from '../../client/src/lib/api';
 import { tabRows } from '../../client/src/lib/findings';
 import { gradeClass } from '../../client/src/lib/grades';
@@ -1517,6 +1518,25 @@ describe('the reads tile', () => {
     openTile(id);
     await waitFor(async () => expect(tipOf(await tile())).toBe(why));
     expect((await tile()).textContent).toBe('–reads ›');
+  });
+
+  it('goes from pending to the share by itself, on the same link', async () => {
+    const pending = loadFrame('run-reads-pending').responses.summary;
+    const complete = loadFrame('run-reads-complete').responses.summary;
+    jest.useFakeTimers();
+    try {
+      let asked = 0;
+      openTile('run-reads-pending', () => json(asked++ === 0 ? pending : complete));
+      await act(() => jest.advanceTimersByTimeAsync(50));
+      const link = screen.getByRole('link', { name: /reads ›$/ });
+      expect(link.textContent).toBe('–reads ›');
+      expect(tipOf(link)).toBe('Evidence waiting to be ingested');
+      await act(() => jest.advanceTimersByTimeAsync(COVERAGE_REASK_MS));
+      expect(link.textContent).toBe('61% of linesreads ›');
+      expect(screen.getByRole('link', { name: /reads ›$/ })).toBe(link);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   // No Run frame draws these two, so they are the missing frame's answer under another status.

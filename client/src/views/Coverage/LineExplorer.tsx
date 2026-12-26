@@ -1,14 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { bucketOf, type Band, type CoverageFile, type MissingRun } from '../../../../shared/coverage';
 import type { RunListItem } from '../../../../shared/types';
-import { ApiDown } from '../../components/ApiDown';
+import { LoadError } from '../../components/LoadError';
 import { isReadable, isUnavailable, useCoverage, type CoverageParams } from '../../hooks/useCoverage';
-import { ApiDownError } from '../../lib/api';
 import { queryString, routeHref, type FileAt } from '../../lib/route';
 import { Events } from './Events';
 import { bandAt, between, columns, countText, lineTip, parseGoTo, passages, tally, TINT, type Selection } from './lines';
 import { NoCode, PICKABLE } from './NoCode';
-import { Notice } from './Notice';
+import { CoverageLoadError, Notice } from './Notice';
 import { Rail } from './Rail';
 import { useLocalSource } from './useLocalSource';
 import { useSource } from './useSource';
@@ -58,9 +57,8 @@ export function LineExplorer(props: LineExplorerProps) {
     </a>
   );
   if (at.v === undefined) return <Notice title="No file is named in this address." action={backLink} />;
-  if (isUnavailable(load.error)) return <Notice alert title={load.error.message} onRetry={load.retry} action={backLink} />;
-  if (load.error instanceof ApiDownError) return <ApiDown error={load.error} onRetry={load.retry} />;
-  if (!file && load.error) return <Notice alert title={load.error.message} onRetry={load.retry} action={backLink} />;
+  if (load.error && (isUnavailable(load.error) || !file || !isReadable(file.status)))
+    return <CoverageLoadError error={load.error} onRetry={load.retry} action={backLink} />;
   if (file && !isReadable(file.status))
     return <Notice title={<>This file could not be read (<code className="cv-code">{file.code ?? file.status}</code>).</>} onRetry={load.retry} action={backLink} />;
   const shown = file ?? held.current;
@@ -367,14 +365,11 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, l
   return (
     <div className="lx">
       {stale && (
-        <div className="lx-note sm" role="alert">
+        <div className="lx-note sm">
           <span className="dot cv-amber" />
-          <span>
-            <b>These counts may be out of date.</b> {stale.message}
-          </span>
-          <button type="button" className="cv-link u" onClick={retry}>
-            Retry
-          </button>
+          <div>
+            <b>These counts may be out of date.</b> <LoadError inline error={stale} onRetry={retry} />
+          </div>
         </div>
       )}
       {why.length > 0 && (
