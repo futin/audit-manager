@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import "./tmp-cleanup.mjs";
 
 import { validateBatch } from "../evidence-schema.mjs";
 import { claimState } from "../state-owner.mjs";
