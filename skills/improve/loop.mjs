@@ -58,7 +58,7 @@ export {
  * with a reason. It throws in two cases, and saves nothing in either: loop.json itself cannot be read, or a resumed loop's orphaned session may still be
  * running (unreapedLine), where the loop stays dead, without an outcome, and keeps `step.sessionPid`.
  * @param {{ dir: string, runner: Function, spawnSession: Function, install: Function, now?: () => number, sleep?: (ms: number) => Promise<void>,
- *   timeouts?: Partial<typeof TIMEOUTS>, pid?: number, readProc?: (pid: number) => { lstart: string } | null }} o
+ *   timeouts?: Partial<typeof TIMEOUTS>, pid?: number, readProc?: (pid: number) => { lstart: string, startId?: string } | null }} o
  */
 export async function runLoop(o) {
   const { pid = process.pid, beatMs = 60_000 } = o;

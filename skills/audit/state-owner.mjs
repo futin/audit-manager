@@ -2,9 +2,10 @@
 //
 // A claim is a small JSON file under <AM_HOME>/claims/, outside the state directory it protects, keyed by the physical path of that directory (state claim)
 // or of `<package>/audits` (destination claim). It holds the exact physical invocation path, a random token and the owner: the host agent process (the first
-// ancestor of this CLI that outlives the Bash call), as pid + `ps` start time. The short-lived CLI pid is never stored. An owner whose process cannot be
-// found, or whose start time changed (pid reuse), is dead and the claim may be taken over; an owner that cannot be determined at all is "unverifiable" and
-// blocks takeover until the user runs `release-claim` with the token the blocked message printed.
+// ancestor of this CLI that outlives the Bash call), as pid + `ps` start time + the `startId` a clock step cannot move, where the system has one. The
+// short-lived CLI pid is never stored. An owner whose process cannot be found, or whose pid another process has now (process-identity.mjs), is dead and the
+// claim may be taken over; an owner that cannot be determined at all is "unverifiable" and blocks takeover until the user runs `release-claim` with the token
+// the blocked message printed.
 //
 // CLI:  node state-owner.mjs claim --state <dir> --invoked-at <path>                      prints the token; the same session gets its own back
 //       node state-owner.mjs claim --state <dir> --token <t> --destination <package> [--slot <report .md path>]
@@ -15,7 +16,6 @@
 //       node state-owner.mjs release-claim (--state <dir> | --destination <package>) --token <t>   the user's takeover after confirming the owner is gone
 // Exit 0 done, 1 refused or blocked, 2 usage.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +24,7 @@ import { amHome } from "./am-home.mjs";
 import { writeAtomic } from "./atomic-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { withFileLock } from "./file-lock.mjs";
+import { readProcess, sameProcess } from "./process-identity.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 // An ancestor "outlives the Bash call" when it started clearly before this CLI did: the shell (and any per-call wrapper) of the Bash call is spawned moments
@@ -37,8 +38,8 @@ const MAX_HOPS = 64;
 /** How long what an ended run leaves under AM_HOME stays: the one window of the /improve prune, the preview snapshots and a run state nobody can place. */
 export const RETENTION_DAYS = 30;
 
-/** @typedef {{ pid: number, lstart: string, comm: string }} Owner */
-/** @typedef {(pid: number) => { ppid: number, lstart: string, comm: string, startedMs?: number } | null} ReadProc  null = no such process; a throw = the table is unreadable */
+/** @typedef {{ pid: number, lstart: string, comm: string, startId?: string }} Owner */
+/** @typedef {(pid: number) => { ppid: number, lstart: string, comm: string, startedMs?: number, startId?: string } | null} ReadProc  null = no such process; a throw = the table is unreadable */
 
 const sha = (s) => createHash("sha256").update(s).digest("hex").slice(0, 32);
 
@@ -51,24 +52,6 @@ export function physicalPath(p) {
     const parent = path.dirname(abs);
     return parent === abs ? abs : path.join(physicalPath(parent), path.basename(abs));
   }
-}
-
-/**
- * One process from `ps -o ppid=,lstart=,comm=`: null when it does not exist, a throw when `ps` itself fails. `lstart` is printed in UTC (TZ=UTC), so a start
- * time is the same string whatever time zone the invoking session runs in; `startedMs` is the same instant for age comparisons.
- */
-export function readProcess(pid) {
-  const r = spawnSync("ps", ["-o", "ppid=,lstart=,comm=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
-  if (r.error) throw r.error;
-  const line = r.stdout.split("\n").find((l) => l.trim());
-  if (!line) {
-    // "no such process" is status 1 with nothing on either stream; status 1 with a message (a denied or sandboxed table read) is a failure, not an absence.
-    if (r.status === 0 || (r.status === 1 && !r.stderr.trim())) return null;
-    throw new Error(`ps exited ${r.status}: ${r.stderr}`);
-  }
-  const m = line.trim().match(/^(\d+)\s+(\S+\s+\S+\s+\d+\s+\d+:\d+:\d+\s+\d+)\s+(.+)$/);
-  if (!m) throw new Error(`unparseable ps line: ${line}`);
-  return { ppid: Number(m[1]), lstart: m[2], comm: m[3], startedMs: Date.parse(`${m[2]} UTC`) };
 }
 
 /** This process's own start time in ms, the reference an ancestor must predate. */
@@ -93,14 +76,16 @@ export function findOwner({ ppid, readProc, startedAt }) {
     }
     if (!proc) return null;
     const began = proc.startedMs ?? Date.parse(proc.lstart);
-    if (Number.isFinite(began) && !isWrapper(proc.comm) && began < Math.floor(startedAt / 1000) * 1000 - OUTLIVES_MARGIN_MS) return { pid, lstart: proc.lstart, comm: proc.comm };
+    if (Number.isFinite(began) && !isWrapper(proc.comm) && began < Math.floor(startedAt / 1000) * 1000 - OUTLIVES_MARGIN_MS) {
+      return { pid, lstart: proc.lstart, comm: proc.comm, ...(proc.startId ? { startId: proc.startId } : {}) };
+    }
     pid = proc.ppid;
   }
   return null;
 }
 
-/** "live" | "dead" | "unverifiable" for a stored owner. */
-export function ownerStatus(owner, readProc) {
+/** "live" | "dead" | "unverifiable" for a stored owner; `seenAt` is the claim's `claimedAt`, which judges an owner stored without a `startId`. */
+export function ownerStatus(owner, readProc, seenAt) {
   if (!owner) return "unverifiable";
   let proc;
   try {
@@ -108,7 +93,7 @@ export function ownerStatus(owner, readProc) {
   } catch {
     return "unverifiable";
   }
-  return proc && proc.lstart === owner.lstart ? "live" : "dead";
+  return sameProcess(owner, proc, seenAt) ? "live" : "dead";
 }
 
 // ---- storage -----------------------------------------------------------------------------------------------------------------------------------------
@@ -197,10 +182,10 @@ export function claimState({ home, state, invokedAt, ppid, readProc, startedAt =
     const owner = findOwner({ ppid, readProc, startedAt });
     if (cur) {
       if (cur.invokedAt !== physInvoked) return { ok: false, reason: "collision", claim: cur };
-      // The same host session (same pid and start time) re-enters its own claim, e.g. after losing its conversation. The token proves nothing: it sits in
-      // <AM_HOME>/claims/, which every session of this user can read.
-      if (owner && cur.owner && owner.pid === cur.owner.pid && owner.lstart === cur.owner.lstart) return { ok: true, token: cur.token, owner, reclaimed: false };
-      const status = ownerStatus(cur.owner, readProc);
+      const status = ownerStatus(cur.owner, readProc, cur.claimedAt);
+      // The same host session (its own pid, and that pid's process is the recorded owner) re-enters its own claim, e.g. after losing its conversation. The
+      // token proves nothing: it sits in <AM_HOME>/claims/, which every session of this user can read.
+      if (status === "live" && owner?.pid === cur.owner.pid) return { ok: true, token: cur.token, owner, reclaimed: false };
       if (status !== "dead") return { ok: false, reason: status, claim: cur };
     }
     const fresh = newToken();
@@ -227,7 +212,7 @@ export function claimDestination({ home, state, token, destination, slot, readPr
     const file = destFile(home, dest);
     const cur = readJson(file);
     if (cur && cur.token !== token) {
-      const status = ownerStatus(cur.owner, readProc);
+      const status = ownerStatus(cur.owner, readProc, cur.claimedAt);
       if (status !== "dead") return { ok: false, reason: status, claim: cur };
     }
     beforeWrite?.(); // test seam: between the read of the current claim and the write, still under the claims lock
@@ -241,7 +226,7 @@ export function claimDestination({ home, state, token, destination, slot, readPr
       // A reservation blocks while its run is paused (state kept, claim released) or alive; one whose run crashed (claim left behind, owner dead) or whose
       // state is gone does not, or report-path.mjs, which never sees reservations, would hand that slot to every later run.
       const heldClaim = held && fs.existsSync(held.state) ? readJson(stateFile(home, held.state)) : null;
-      const holderCrashed = heldClaim && ownerStatus(heldClaim.owner, readProc) === "dead";
+      const holderCrashed = heldClaim && ownerStatus(heldClaim.owner, readProc, heldClaim.claimedAt) === "dead";
       if (held && !mine && fs.existsSync(held.state) && !holderCrashed) return { ok: false, reason: "slot-taken", slot: slotPath, holder: held.state };
       if (!mine && reportSiblings(slotPath).some((f) => fs.existsSync(f))) return { ok: false, reason: "slot-occupied", slot: slotPath };
       writeJson(regFile, { ...reg, [slotPath]: { runId, state: physState } });
@@ -359,7 +344,7 @@ function checkoutOf(state, claim) {
 /** Why sweepStates leaves `state`, whose current claim is `claim` (null = none), or null when it is an orphan. */
 function stateHold(state, claim, { readProc, now }) {
   if (claim) {
-    const status = ownerStatus(claim.owner, readProc);
+    const status = ownerStatus(claim.owner, readProc, claim.claimedAt);
     if (status !== "dead") return status === "live" ? "its audit session is live" : "its owner cannot be verified";
   }
   const checkout = checkoutOf(state, claim);
@@ -433,7 +418,7 @@ export function claimRecovery({
     const file = destFile(home, dest);
     const cur = readJson(file);
     if (cur) {
-      const status = ownerStatus(cur.owner, readProc);
+      const status = ownerStatus(cur.owner, readProc, cur.claimedAt);
       if (status !== "dead") return { ok: false, reason: status, claim: cur };
     }
     const token = newToken();
