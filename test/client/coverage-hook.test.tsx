@@ -206,43 +206,143 @@ describe('useCoverage under the reader’s hand', () => {
     expect(load.current.data!.items.map((f) => f.path)).toEqual(['a', 'b', 'c']);
   });
 
+  /** Page 1 is held and a new audit's re-read of it is in flight, as `calls[1]`. */
+  const refreshing = async () => {
+    const calls = requests();
+    const { result: load, rerender } = renderHook(({ refresh }) => useCoverage('files', 'cad', null, {}, { refresh }), { initialProps: { refresh: '1' } });
+    await calls[0].reply(files(0, 'a', 'b'));
+    rerender({ refresh: '2' });
+    return { calls, load, refresh: (to: string) => rerender({ refresh: to }) };
+  };
+  const paths = (load: { current: { data: { items: { path: string }[] } | null } }) => load.current.data!.items.map((f) => f.path);
+  const broke: Reply = { status: 500, body: { message: 'It broke.' } };
+  const FIRST = `${BASE}/files`;
+  const FURTHER = `${BASE}/files?offset=2`;
+
+  it.each([
+    ['a 503', busy],
+    ['a 500', broke],
+    ['a 404', { status: 404, body: { message: 'No such repo.' } }]
+  ] as [string, Reply][])('“Show more” after a refresh that met %s asks for the list again, and joins no page to the old one', async (_, failure) => {
+    const { calls, load } = await refreshing();
+    await calls[1].reply(failure);
+    act(() => load.current.loadMore());
+    expect(calls.map((c) => c.url)).toEqual([FIRST, FIRST, FIRST]);
+    expect(load.current).toMatchObject({ error: null, loadingMore: true });
+    expect(paths(load)).toEqual(['a', 'b']);
+    await calls[2].reply(files(0, 'x', 'y'));
+    expect(load.current).toMatchObject({ error: null, loadingMore: false });
+    expect(paths(load)).toEqual(['x', 'y']);
+    act(() => load.current.loadMore());
+    expect(calls[3].url).toBe(FURTHER);
+    await calls[3].reply(files(2, 'z'));
+    expect(paths(load)).toEqual(['x', 'y', 'z']);
+    await pass(60_000);
+    setTab('visible');
+    expect(calls).toHaveLength(4);
+  });
+
+  it('“Show more” after a failed refresh that fails again keeps the rows, the error and what asks again', async () => {
+    const { calls, load } = await refreshing();
+    await calls[1].reply(broke);
+    act(() => load.current.loadMore());
+    await calls[2].reply(broke);
+    expect(load.current).toMatchObject({ error: { message: 'It broke.' }, loadingMore: false });
+    expect(paths(load)).toEqual(['a', 'b']);
+    setTab('visible');
+    expect(calls[3].url).toBe(FIRST);
+    await calls[3].reply(broke);
+    act(() => load.current.retry());
+    expect(calls[4].url).toBe(FIRST);
+    await calls[4].reply(files(0, 'x', 'y'));
+    expect(load.current.error).toBeNull();
+    expect(paths(load)).toEqual(['x', 'y']);
+  });
+
   it.each([
     ['by the clock after a 503, its answer first', busy, () => pass(COVERAGE_REASK_MS), true],
     ['by the clock after a 503, its answer last', busy, () => pass(COVERAGE_REASK_MS), false],
-    ['by a tab return after a 500, its answer first', { status: 500, body: { message: 'It broke.' } }, async () => setTab('visible'), true],
-    ['by a tab return after a 500, its answer last', { status: 500, body: { message: 'It broke.' } }, async () => setTab('visible'), false]
+    ['by a tab return after a 500, its answer first', broke, async () => setTab('visible'), true],
+    ['by a tab return after a 500, its answer last', broke, async () => setTab('visible'), false]
   ] as [string, Reply, () => Promise<void>, boolean][])('“Show more” takes the place of a list asked for again %s', async (_, failure, reask, quietFirst) => {
-    const calls = requests();
-    const { result, rerender } = renderHook(({ refresh }) => useCoverage('files', 'cad', null, {}, { refresh }), { initialProps: { refresh: '1' } });
-    await calls[0].reply(files(0, 'a', 'b'));
-    rerender({ refresh: '2' });
+    const { calls, load } = await refreshing();
     await calls[1].reply(failure);
     await reask();
-    expect(calls.map((c) => c.url)).toEqual(Array(3).fill(`${BASE}/files`));
-    act(() => result.current.loadMore());
+    expect(calls).toHaveLength(3);
+    act(() => load.current.loadMore());
     expect(calls[2].signal.aborted).toBe(true);
-    expect(result.current).toMatchObject({ error: null, loadingMore: true });
-    const quiet = () => calls[2].reply(files(0, 'a', 'b'));
+    expect(calls.map((c) => c.url)).toEqual(Array(4).fill(FIRST));
+    expect(load.current).toMatchObject({ error: null, loadingMore: true });
+    const quiet = () => calls[2].reply(files(0, 'late', 'later'));
     if (quietFirst) await quiet();
-    await calls[3].reply(files(2, 'c'));
+    await calls[3].reply(files(0, 'x', 'y'));
     if (!quietFirst) await quiet();
-    expect(calls[3].url).toBe(`${BASE}/files?offset=2`);
-    expect(result.current).toMatchObject({ error: null, loadingMore: false });
-    expect(result.current.data!.items.map((f) => f.path)).toEqual(['a', 'b', 'c']);
+    expect(load.current).toMatchObject({ error: null, loadingMore: false });
+    expect(paths(load)).toEqual(['x', 'y']);
     await pass(60_000);
     expect(calls).toHaveLength(4);
   });
 
-  it('“Show more” leaves a refresh of the reader’s page in flight, whose answer starts the list again', async () => {
-    const calls = requests();
-    const { result, rerender } = renderHook(({ refresh }) => useCoverage('files', 'cad', null, {}, { refresh }), { initialProps: { refresh: '1' } });
-    await calls[0].reply(files(0, 'a', 'b'));
-    rerender({ refresh: '2' });
-    act(() => result.current.loadMore());
+  it('“Show more” during a refresh waits for it, and its answer starts the list again', async () => {
+    const { calls, load } = await refreshing();
+    act(() => load.current.loadMore());
     expect(calls[1].signal.aborted).toBe(false);
+    expect(calls).toHaveLength(2);
+    expect(load.current.loadingMore).toBe(true);
     await calls[1].reply(files(0, 'x', 'y'));
-    await calls[2].reply(files(2, 'c'));
-    expect(result.current.data!.items.map((f) => f.path)).toEqual(['x', 'y']);
+    expect(load.current.loadingMore).toBe(false);
+    expect(paths(load)).toEqual(['x', 'y']);
+  });
+
+  it('“Show more” during a refresh that then fails keeps the refresh’s error, and Retry and the tab ask for the list', async () => {
+    const { calls, load } = await refreshing();
+    act(() => load.current.loadMore());
+    await calls[1].reply(broke);
+    expect(load.current).toMatchObject({ error: { message: 'It broke.' }, loadingMore: false });
+    expect(paths(load)).toEqual(['a', 'b']);
+    setTab('visible');
+    expect(calls.map((c) => c.url)).toEqual([FIRST, FIRST, FIRST]);
+    act(() => load.current.retry());
+    expect(calls.map((c) => c.url)).toEqual(Array(4).fill(FIRST));
+  });
+
+  it.each([
+    ['in flight', null],
+    ['that failed', broke]
+  ] as [string, Reply | null][])('a refresh over a further page %s that fails too is what Retry, the clock and “Show more” ask for', async (_, page) => {
+    const { calls, load, refresh } = await refreshing();
+    await calls[1].reply(files(0, 'a', 'b'));
+    act(() => load.current.loadMore());
+    if (page) await calls[2].reply(page);
+    refresh('3');
+    expect(calls[2].signal.aborted).toBe(page === null);
+    expect(load.current).toMatchObject({ error: null, loadingMore: false });
+    await calls[3].reply(busy);
+    if (!page) await calls[2].reply(files(2, 'c'));
+    expect(load.current).toMatchObject({ error: { message: 'The database is busy.' }, loadingMore: false });
+    expect(paths(load)).toEqual(['a', 'b']);
+    await pass(COVERAGE_REASK_MS);
+    act(() => load.current.retry());
+    await calls[5].reply(busy);
+    act(() => load.current.loadMore());
+    expect(calls.slice(3).map((c) => c.url)).toEqual(Array(4).fill(FIRST));
+  });
+
+  it('a further page that failed is asked for again by the tab, Retry and “Show more”, over a list that stays', async () => {
+    const calls = requests();
+    const load = use('files');
+    await calls[0].reply(files(0, 'a', 'b'));
+    act(() => load.current.loadMore());
+    await calls[1].reply(broke);
+    setTab('visible');
+    await calls[2].reply(broke);
+    act(() => load.current.retry());
+    await calls[3].reply(broke);
+    act(() => load.current.loadMore());
+    expect(calls.map((c) => c.url)).toEqual([FIRST, ...Array(4).fill(FURTHER)]);
+    await calls[4].reply(files(2, 'c'));
+    expect(load.current).toMatchObject({ error: null, loadingMore: false });
+    expect(paths(load)).toEqual(['a', 'b', 'c']);
   });
 
   it('a new request takes the place of a quiet one, and its answer alone lands', async () => {

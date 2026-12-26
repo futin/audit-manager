@@ -18,7 +18,10 @@ export type CoverageLoad<T> = {
   data: T | null;
   error: Error | null;
   loadingMore: boolean;
-  /** Appends the next page: of the files list, of a file's events, or of the plan's transitions. */
+  /**
+   * Appends the next page: of the files list, of a file's events, or of the plan's transitions. A list whose own re-read failed or is still under way is out
+   * of date, so no page is joined to it: that re-read is asked for again, or waited for, and starts the list again.
+   */
   loadMore(): void;
   /** Asks again for what failed: the next page if that is what was refused, else the request itself, keeping what it holds meanwhile. */
   retry(): void;
@@ -64,7 +67,7 @@ export const COVERAGE_REASK_MS = 5000;
  * An answer that will be another one shortly is asked for again by itself: `COVERAGE_REASK_MS` after a `pending` or a 503 landed, and at once when the tab
  * becomes visible, as after any other failure (`useRetryWhenVisible`). A held `pending` goes on being asked for when a re-ask fails, unless it is refused (a
  * 4xx). Such a request is quiet: what is drawn, a notice and its error included, stays until the new answer lands. It never starts while another request of
- * the hook is in flight nor in a hidden tab, and a request of the reader's, a further page included, takes its place.
+ * the hook is in flight nor in a hidden tab, and a request of the reader's takes its place.
  */
 export function useCoverage<K extends CoverageKind, R extends (K extends 'next' ? string : string | null)>(
   kind: K, rowId: string, runId: R, filters: CoverageParams = {}, { enabled = true, refresh = '' }: { enabled?: boolean; refresh?: string } = {}
@@ -72,11 +75,9 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
   type T = CoverageAnswer<K, R>;
   const url = coveragePath(kind, rowId, runId, filters);
   const [held, setHeld] = useState<Held<T> | null>(null);
-  // The requests in flight, each null once it settles. A further page belongs to the request it continues and dies with it.
+  // The requests in flight, each null once it settles, and never both: a further page is asked for only once `first` has settled, and a new `first` aborts it.
   const first = useRef<AbortController | null>(null);
   const further = useRef<AbortController | null>(null);
-  // Whether `first` was asked quietly, so the reader cannot know of it.
-  const firstIsQuiet = useRef(false);
 
   const ask = (quiet: boolean) => {
     if (!enabled) return;
@@ -85,7 +86,6 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
     further.current = null;
     const ctl = new AbortController();
     first.current = ctl;
-    firstIsQuiet.current = quiet;
     if (!quiet) setHeld((h) => (h?.url === url && worthKeeping(h.data) ? { ...h, error: null, more: false, failedMore: false } : null));
     getCoverage<T>(url, { signal: ctl.signal }).then(
       (data) => {
@@ -117,20 +117,15 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
   const askMore = (quiet: boolean) => {
     const loaded = current?.data as Paged | null | undefined;
     if (kind === 'summary' || !loaded || current!.more) return;
-    // Its answer would start the list again under the page the reader just asked for.
-    if (firstIsQuiet.current) {
-      first.current?.abort();
-      first.current = null;
-    }
     further.current?.abort();
     const ctl = new AbortController();
     further.current = ctl;
     const next = coveragePath(kind, rowId, runId, { ...filters, offset: listOf(loaded).length });
     if (!quiet) setHeld({ ...current!, error: null, more: true, failedMore: false });
-    // The page joins only the items its offset was counted from: a refresh or a Retry that answered meanwhile has started the list again.
+    // Not aborted, so no refresh or Retry has begun meanwhile: what is held is still the list the page's offset was counted from.
     const settle = (then: Omit<Held<T>, 'url' | 'more'>) => {
       further.current = null;
-      setHeld((h) => (h?.url === url && h.data === loaded ? { url, more: false, ...then } : h));
+      setHeld({ url, more: false, ...then });
     };
     getCoverage<typeof loaded>(next, { signal: ctl.signal }).then(
       (page) => {
@@ -143,6 +138,13 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
         if (!ctl.signal.aborted && !isAbort(e)) settle({ data: loaded as T, error: asError(e), failedMore: true });
       }
     );
+  };
+
+  const loadMore = () => {
+    if (kind === 'summary' || !current?.data || current.more) return;
+    if (current.error && !current.failedMore) ask(false);
+    if (first.current) setHeld((h) => (h?.url === url ? { ...h, more: true } : h));
+    else askMore(false);
   };
 
   const again = (quiet: boolean) => (current?.failedMore ? askMore(quiet) : ask(quiet));
@@ -170,7 +172,7 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
     data: current?.data ?? null,
     error: current?.error ?? null,
     loadingMore: current?.more ?? false,
-    loadMore: () => askMore(false),
+    loadMore,
     retry: () => again(false)
   };
 }

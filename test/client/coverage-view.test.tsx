@@ -775,6 +775,27 @@ describe('the files list across a new audit', () => {
     await t.landRefresh();
     expect(await paths()).toEqual(NEW);
   });
+
+  it('“Show more” after a refresh that failed asks for the first page again, not for more of the old list', async () => {
+    let state: 'old' | 'broken' | 'new' = 'old';
+    const api = open('coverage-now', {
+      answer: (url) => {
+        if (url === `${BASE}/files`) return state === 'broken' ? { status: 500, body: { message: 'The list broke.' } } : ok(named(state, 0));
+        return url === `${BASE}/files?offset=2` ? ok(named('old-next', 2)) : undefined;
+      }
+    });
+    await loadedRows();
+    state = 'broken';
+    await act(async () => api.newAudit());
+    expect(await within(await region('Files')).findByRole('alert')).toHaveTextContent('The list broke.');
+    expect(await paths()).toEqual(['old/0.ts', 'old/1.ts']);
+    state = 'new';
+    const before = api.coverage().length;
+    await act(async () => showMore());
+    expect(api.coverage().slice(before)).toEqual([`${BASE}/files`]);
+    expect(await paths()).toEqual(NEW);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });
 
 describe('reason words', () => {
