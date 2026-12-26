@@ -489,10 +489,13 @@ describe('a paired auditor', () => {
     expect(of(half, 'outside_assignment').map(at)).toEqual([['d.ts', 'architecture', 1]]);
   });
 
-  it('is a reader group of its own beside an ordinary auditor of one of its dimensions', () => {
-    const f = facts(pairedRun((rows) => readWhole(rows, 'bugs-1', 'a.ts')));
+  it.each(['architecture', 'bugs'])('is a reader group of its own beside an ordinary auditor of %s', (dim) => {
+    const f = facts(pairedRun((rows) => {
+      Object.assign(rows.agents[1], { dim, k: dim === 'bugs' ? 1 : 2 });
+      readWhole(rows, 'bugs-1', 'a.ts');
+    }));
     expect(totalsOf(f)).toMatchObject({ repeated: 100, repeats: { withinAgent: 0, betweenAgents: 0, acrossDimensions: 100, acrossRuns: 0 } });
-    expect(of(f, 'overlap').map((s) => [s.path, s.dim, s.reason, s.count])).toEqual([['a.ts', 'bugs', 'read', 100]]);
+    expect(of(f, 'overlap').map((s) => [s.path, s.dim, s.reason, s.count])).toEqual([['a.ts', dim, 'read', 100]]);
   });
 
   it('raises a file it read twice once, under its first shard the file counts for', () => {

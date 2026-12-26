@@ -464,7 +464,7 @@ describe('a paired auditor', () => {
     expect(dimOf(current(run), 'bugs').signals.missing_evidence).toBe(2);
   });
 
-  it('is a reader group of its own', () => {
+  it('repeats a file that an ordinary auditor of one of its dimensions read too, once', () => {
     const run = pairedRun((rows) => readWhole(rows, 'bugs-1', 'a.ts'));
     expect(touched(run).repo).toEqual([300, 300]);
     const page = currentFilesPage({ runs: [run], leftOut: 0, dims: DIMS }, { offset: 0, limit: 10, sort: 'path' });
