@@ -211,11 +211,11 @@ export class LaunchesService {
     const listed = this.list(home, entry.path);
     const view = buildRunView({
       ...this.readable(listed),
-      dimensions: ctx.dimensions,
       applicable: ctx.applicable,
       now,
       liveness: (a) => this.skill.launch.liveness(a),
       pair: (r, l) => this.skill.launch.pairLoop(r, l),
+      claim: (r, l) => this.skill.launch.boxClaim(r, l),
       agentsPublicUrl: this.agents.config().publicUrl
     });
     // The busy gate decides `live` and `busy`, in its own wording, so a greyed Run and the 409 it would have drawn read the same. It reads every record,

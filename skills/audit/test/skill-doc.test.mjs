@@ -1,4 +1,4 @@
-// Text guards on SKILL.md: the prose is the orchestrator's program, so a CLI it stops naming is a step the next run silently skips.
+// Text guards on SKILL.md and its step files: the prose is the orchestrator's program, so a CLI it stops naming is a step the next run silently skips.
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -11,16 +11,70 @@ import { fileURLToPath } from "node:url";
 import { DIMENSIONS } from "../dimensions.mjs";
 
 const SKILL_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const REFERENCES = path.join(SKILL_DIR, "references");
 const doc = fs.readFileSync(path.join(SKILL_DIR, "SKILL.md"), "utf8");
+const stepFile = (name) => fs.readFileSync(path.join(REFERENCES, name), "utf8");
+// dimensions.md is the auditors' contract, not a step of the orchestrator's program.
+const STEP_FILES = fs.readdirSync(REFERENCES).filter((n) => n.endsWith(".md") && n !== "dimensions.md").sort();
+/** The whole program: SKILL.md plus every step file. A check that some text is absent runs on this, or it guards only half the prose. */
+const program = [doc, ...STEP_FILES.map(stepFile)].join("\n");
 
-/** The body of the level-2 section whose heading starts with `## <prefix>`, up to the next level-2 heading. */
-function section(prefix) {
-  const lines = doc.split("\n");
+/** The step file that holds a section's text; SKILL.md keeps only a stub under the same heading. Every other section is in SKILL.md itself. */
+const OWNER = { "4.": "merge.md", "5.": "merge.md", "6.": "report.md", "7.": "report.md" };
+
+/** The body of `text`'s level-2 section whose heading starts with `## <prefix>`, up to the next level-2 heading. */
+function sectionOf(text, prefix, name) {
+  const lines = text.split("\n");
   const start = lines.findIndex((l) => l.startsWith(`## ${prefix}`));
-  assert.ok(start >= 0, `SKILL.md has no "## ${prefix}" section`);
+  assert.ok(start >= 0, `${name} has no "## ${prefix}" section`);
   const end = lines.findIndex((l, i) => i > start && /^## /.test(l));
   return lines.slice(start + 1, end < 0 ? undefined : end).join("\n");
 }
+
+/** The section's text, from the file that owns it. */
+function section(prefix) {
+  const owner = OWNER[prefix.slice(0, 2)];
+  return owner ? sectionOf(stepFile(owner), prefix, owner) : sectionOf(doc, prefix, "SKILL.md");
+}
+
+const squash = (text) => text.replace(/\s+/g, " ");
+
+// ---- the split: SKILL.md survives a compaction, the step files hold the rest ----
+
+test("SKILL.md fits what Claude Code re-attaches after a compaction", () => {
+  const body = doc.replace(/^---\n[\s\S]*?\n---\n/, "");
+  assert.ok(
+    body.length <= 57_000,
+    `SKILL.md is ${body.length} characters without its frontmatter; the limit is 57000. After a compaction Claude Code re-attaches only the first 60,000 ` +
+      "characters of a skill, so the steps past the cut are lost. Move a block to references/; do not raise the limit and do not shorten a rule to fit.",
+  );
+});
+
+test("SKILL.md points at every file in references/, and at no file that is not there", () => {
+  const named = new Set([...doc.matchAll(/references\/([\w-]+\.md)/g)].map((m) => m[1]));
+  assert.deepEqual([...named].sort(), fs.readdirSync(REFERENCES).filter((n) => n.endsWith(".md")).sort());
+});
+
+test("steps 4 to 7 are stubs in SKILL.md that point at their step file and carry none of its commands", () => {
+  for (const [prefix, file] of Object.entries(OWNER)) {
+    assert.ok(sectionOf(doc, prefix, "SKILL.md").includes(`$CLAUDE_SKILL_DIR/references/${file}`), `§${prefix} does not point at ${file}`);
+  }
+  for (const command of ['grade.mjs" --state', 'runjson.mjs" --state', 'render-report.mjs" <', 'report-path.mjs" <', 'census-findings.mjs" merge']) {
+    assert.ok(!doc.includes(command), `SKILL.md still carries ${command}`);
+  }
+});
+
+test("the Step files section says to read a step's file again after a compaction", () => {
+  const s = squash(sectionOf(doc, "Step files", "SKILL.md"));
+  assert.match(s, /after a compaction/i);
+  assert.match(s, /read that file again/);
+});
+
+test("a step file's text was moved, not copied: no long line is in both SKILL.md and a step file", () => {
+  const long = (text) => text.split("\n").filter((l) => l.length >= 80);
+  const kept = new Set(long(doc));
+  for (const name of STEP_FILES) assert.deepEqual(long(stepFile(name)).filter((l) => kept.has(l)), [], `${name} repeats a line of SKILL.md`);
+});
 
 test("SKILL.md names every script and $STATE file the incremental run depends on", () => {
   for (const name of [
@@ -28,9 +82,9 @@ test("SKILL.md names every script and $STATE file the incremental run depends on
     "register.mjs",
     "agents.json", "findings.json", "census-findings.mjs", "census-findings.json",
   ]) {
-    assert.ok(doc.includes(name), `SKILL.md does not mention ${name}`);
+    assert.ok(program.includes(name), `the skill does not mention ${name}`);
   }
-  assert.match(doc, /checkpoint\.mjs[^\n]*--spans/, "checkpoint.mjs is never called with --spans");
+  assert.match(program, /checkpoint\.mjs[^\n]*--spans/, "checkpoint.mjs is never called with --spans");
 });
 
 test("SKILL.md runs each script of the incremental run as a command, in the step that owns it", () => {
@@ -59,7 +113,7 @@ test("§6 lists a ## Coverage section and §7 checks it", () => {
   assert.match(section("7."), /Coverage/);
 });
 
-test("§5 states the score formula, the six bands, the overall cap and never grading by hand; SKILL.md has no E or bump", () => {
+test("§5 states the score formula, the six bands, the overall cap and never grading by hand; the skill has no E or bump", () => {
   const s = flat("5.");
   assert.ok(s.includes("1000 / (10 + penalty)"), "§5 lost the score formula");
   assert.match(s, /10·Critical \+ 3·Important \+ Minors per 10 KLOC/);
@@ -67,18 +121,18 @@ test("§5 states the score formula, the six bands, the overall cap and never gra
   assert.match(s, /min\( round\(mean of the scores of the dimensions that ran\), lowest of those scores \+ 15 \)/);
   assert.match(s, /[Nn]ever grade by hand/);
   assert.ok(s.includes("grade.mjs"));
-  assert.ok(!doc.includes("there is no E"));
-  assert.doesNotMatch(doc, /bump/i);
-  assert.doesNotMatch(doc, /DENSITY_THRESHOLDS|severity ladder|1·Minor/);
+  assert.ok(!program.includes("there is no E"));
+  assert.doesNotMatch(program, /bump/i);
+  assert.doesNotMatch(program, /DENSITY_THRESHOLDS|severity ladder|1·Minor/);
 });
 
 test("the report strings the renderer emits are documented", () => {
-  assert.ok(doc.includes("not re-checked — file unchanged"));
-  assert.ok(doc.includes("changed, not read"));
+  assert.ok(program.includes("not re-checked — file unchanged"));
+  assert.ok(program.includes("changed, not read"));
   for (const text of ["Minor (census-verified)", "not re-checked — docs-sync unavailable", "left docs scope (docs-sync plan)", "docs-sync plan removed",
     "no planned docs in", "not re-checked — tests-sync unavailable", "tests-sync plan removed", "tests-sync: verified covered",
     "tests-sync: no longer in scope", "--tests-coverage"]) {
-    assert.ok(doc.includes(text), `SKILL.md does not mention ${text}`);
+    assert.ok(program.includes(text), `the skill does not mention ${text}`);
   }
 });
 
@@ -122,7 +176,7 @@ test("§2 skips an unnamed deep dimension whose census scope is empty, so nothin
 });
 
 /** `section(prefix)` with whitespace runs collapsed to one space, since the prose wraps at 160 columns. */
-const flat = (prefix) => section(prefix).replace(/\s+/g, " ");
+const flat = (prefix) => squash(section(prefix));
 
 test("§6 registers the repo after the ledger", () => {
   const s = flat("6. Write the report");
@@ -134,7 +188,7 @@ test("§6 registers the repo after the ledger", () => {
 });
 
 test("§0's finished-run resume runs ledger and registration", () => {
-  assert.ok(flat("0. Run state").includes("step 6's fifth and sixth"));
+  assert.ok(squash(stepFile("resume.md")).includes("step 6's fifth and sixth"));
 });
 
 test("§6 names the registry as the one write outside the repo", () => {
@@ -157,10 +211,10 @@ test("step 3 invokes dispatch.mjs with prior and census filing options and §0 r
   const step = section("3.");
   assert.ok(step.includes('node "$CLAUDE_SKILL_DIR/dispatch.mjs" --state "$STATE" [--prior <same path as reconcile.mjs>] [--census-filed tests]'));
   assert.ok(step.includes("EXCERPT_FIELDS"));
-  assert.doesNotMatch(step, /with a short script|Dimension \| Census excerpt =/);
-  const resume = section("0.");
+  assert.doesNotMatch(program, /with a short script|Dimension \| Census excerpt =/);
+  const resume = stepFile("resume.md");
   for (const input of ["conventions.md", "lists/", "dispatch.mjs"]) assert.ok(resume.includes(input), input);
-  assert.doesNotMatch(resume, /delete them and re-plan/);
+  assert.doesNotMatch(program, /delete them and re-plan/);
 });
 
 test("the docs auditor's never-report-sync-state rule applies only with a docs-sync plan", () => {
@@ -233,7 +287,7 @@ test("§0's block fails when AM_HOME names a regular file", () => {
 });
 
 test("SKILL.md keeps no run state under /tmp/audit-state, and §7's rm -rf guard names audit-state/", () => {
-  assert.ok(!doc.includes("/tmp/audit-state"));
+  assert.ok(!program.includes("/tmp/audit-state"));
   const guard = section("7.").split("\n").find((l) => l.includes('rm -rf "$STATE"'));
   assert.ok(guard, "§7 lost its rm -rf of the run state");
   assert.match(guard, /audit-state\//);
@@ -250,32 +304,32 @@ test("§3's agent-type paragraph prefers audit-manager:auditor, then Explore, th
 test("§3 tells a deep shard to stop at its reading budget; §4 and §1 keep Explore", () => {
   assert.ok(section("3.").includes("When your reading budget runs out first, stop there: files you did not reach are picked up by a later run."));
   assert.ok(section("4.").includes("`Explore` again"));
-  assert.ok(section("1.").includes("**one** `Explore` agent"));
+  assert.ok(stepFile("census-fallback.md").includes("**one** `Explore` agent"));
 });
 
 test("dispatch tags backfill and carries deferred priors with the budget explanation", () => {
   for (const text of ["[backfill]", "carried-deferred", "not re-checked — over this run's read budget", "<D> more files"]) {
-    assert.ok(doc.includes(text), text);
+    assert.ok(program.includes(text), text);
   }
 });
 
 test("versionless markdown priors respect deferral and deferred paths survive state cleanup", () => {
-  assert.doesNotMatch(doc, /every one of its findings goes to its auditor/);
-  assert.match(doc, /runjson\.mjs` appends deferred paths/);
+  assert.doesNotMatch(program, /every one of its findings goes to its auditor/);
+  assert.match(program, /runjson\.mjs` appends deferred paths/);
 });
 
 test("§3c, §4 and the usage-limit stop record every attempt with attempt.mjs, and checkpoint.mjs is given --state", () => {
-  assert.match(doc, /checkpoint\.mjs[^\n]*--state "\$STATE"/);
-  const calls = doc.split("\n").filter((l) => l.includes("attempt.mjs"));
+  assert.match(program, /checkpoint\.mjs[^\n]*--state "\$STATE"/);
+  const calls = program.split("\n").filter((l) => l.includes("attempt.mjs"));
   assert.ok(calls.length >= 3, "attempt.mjs is named for a skeptic, a limit-stopped attempt and a manual reply");
-  assert.ok(doc.includes("--role skeptic") && doc.includes("--role auditor"));
+  assert.ok(program.includes("--role skeptic") && program.includes("--role auditor"));
   // Every fenced Bash block that uses "$TOKEN" starts with the claim line, as its first command.
-  assert.match(doc, /every Bash call that uses `"\$TOKEN"`[\s\S]*?starts with that same claim line/);
-  assert.match(doc, /TOKEN=\$\(node "\$CLAUDE_SKILL_DIR\/state-owner\.mjs" claim --state "\$STATE" --invoked-at/);
+  assert.match(program, /every Bash call that uses `"\$TOKEN"`[\s\S]*?starts with that same claim line/);
+  assert.match(program, /TOKEN=\$\(node "\$CLAUDE_SKILL_DIR\/state-owner\.mjs" claim --state "\$STATE" --invoked-at/);
 });
 
-test("every attempt.mjs call in SKILL.md names the manifest repo, so a package audit files its reads under the right root", () => {
-  const calls = doc.split("\n").filter((l) => l.includes("attempt.mjs\" --state"));
+test("every attempt.mjs call in the skill names the manifest repo, so a package audit files its reads under the right root", () => {
+  const calls = program.split("\n").filter((l) => l.includes("attempt.mjs\" --state"));
   assert.equal(calls.length, 3);
   for (const l of calls) assert.ok(l.includes("--repo <manifest repo>"), l);
 });
@@ -290,20 +344,20 @@ test("step 0's differing-scope row gives cleanup's unpublished refusal a branch:
 });
 
 test("step 6's early end-the-run exits release the destination", () => {
-  assert.match(doc, /end the run there, after `state-owner\.mjs release --state "\$STATE" --token "\$TOKEN" --destination <package>`/);
-  assert.ok(doc.includes("run step 8's release, and end the run there"));
-  assert.match(doc, /the run there \(after step 8's release\)/);
+  assert.match(program, /end the run there, after `state-owner\.mjs release --state "\$STATE" --token "\$TOKEN" --destination <package>`/);
+  assert.ok(program.includes("run step 8's release, and end the run there"));
+  assert.match(program, /the run there \(after step 8's release\)/);
 });
 
 // ---- the script-only dependencies dimension ----
 
 /** Every run of backticked words that starts the fixed order, `architecture` first: the lists of dimension names a run copies from. */
 const nameLists = () =>
-  [...doc.replace(/\s+/g, " ").matchAll(/`architecture`(?:,(?: and)? `[a-z-]+`)+/g)]
+  [...squash(program).matchAll(/`architecture`(?:,(?: and)? `[a-z-]+`)+/g)]
     .map((m) => [...m[0].matchAll(/`([a-z-]+)`/g)].map((n) => n[1]))
     .filter((names) => names.includes("docs"));
 
-test("every full list of dimension names in SKILL.md is DIMENSIONS, in its order", () => {
+test("every full list of dimension names in the skill is DIMENSIONS, in its order", () => {
   const lists = nameLists();
   assert.equal(lists.length, 3, "Invocation, §0's manifest order and §4's rank order");
   for (const names of lists) assert.deepEqual(names, DIMENSIONS);
@@ -339,7 +393,7 @@ test("a script-filed dimension has no auditor, no findings block to wait for, an
   const state = flat("0. Run state");
   assert.ok(state.includes("`dependencies.json`"));
   assert.match(state, /script-filed[^.]*owns no `### <dim>` block/);
-  assert.match(state, /`dependencies\.json` present →[^.]*(never|not) ask/);
+  assert.match(squash(stepFile("resume.md")), /`dependencies\.json` present →[^.]*(never|not) ask/);
   const fan = flat("3. Fan-out");
   assert.match(fan, /When `docs`, `tests` \*\*or\*\* `dependencies` is among the dimensions that run/);
   assert.match(fan, /`skip <dim> script-filed`/);

@@ -14,7 +14,7 @@ import { runCensus } from "../census.mjs";
 import { DIMENSIONS } from "../dimensions.mjs";
 import { gitSafe, hardening } from "../git.mjs";
 import { contentVersions, templateHash } from "../ledger.mjs";
-import { computeScope } from "../scope.mjs";
+import { computeScope } from "../scope-plan.mjs";
 import { makeTmpRepo, withEnv } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

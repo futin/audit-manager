@@ -70,6 +70,8 @@ export type LaunchRecordModule = {
   updateLaunchAsync(file: string, writer: 'board' | 'skill', patch: Record<string, unknown>, now: Date, opts?: { waitMs?: number }): Promise<{ record: Record<string, unknown> } | { error: string }>;
   liveness(args: { launch: LaunchRec; loop?: LoopRec | null; now: Date }): Liveness;
   pairLoop<L extends { loopId: string; launch?: string }>(record: { launchId?: string; loopId?: string }, loops: L[]): L | null;
+  /** What a run claims on the board: its dimension boxes (null when a Measure's list is not known yet) and whether it is drawn as the repo box. */
+  boxClaim(launch: { kind?: string; dim?: string; dims?: string[] | null }, loop: { kind?: string; dimension?: string; dims?: string[] } | null): { dims: string[] | null; summary: boolean };
   isRepoBusy(home: string, repo: string, now: Date, opts?: { exceptLaunchId?: string; dims?: string[]; cache?: ReadCache; listed?: Listed }): { busy: false } | { busy: true; what: string; launchId?: string; loopId?: string; holders: { what: string; dims: string[]; launchId?: string; loopId?: string }[] };
   oneRunPerDimension(busy: { holders: { what: string; dims: string[] }[] }, dims: string[]): string;
 };

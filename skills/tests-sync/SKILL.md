@@ -39,7 +39,8 @@ one-line message: that is the cue for bootstrap.
 2. Propose `.tests-sync/plan.json` (JSON; schema 1). One suite per runner, each a shell command run from the git root containing the literal placeholder
    `{lcov}` exactly once — the skill replaces it with a fresh temp path outside the repo and reads the lcov written there. A suite must write coverage
    only there and nothing into the repo's tree.
-   - node:test: `node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination={lcov} <the test globs>`
+   - node:test: `node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination={lcov} --test-reporter=dot
+     --test-reporter-destination=stderr <the test globs>` (the `dot` reporter puts the name and error of a failing test in the log; `lcov` alone prints nothing)
    - Jest: `<the repo's jest command> --coverage --coverageReporters=lcov --coverageDirectory="$(dirname {lcov})"` (Jest names the file `lcov.info`; the
      directory is what the flag takes, so check the suite's lcov really lands at `{lcov}`'s directory under that name before trusting it)
    - `sources`: globs of the source files that count, from the source dirs the census shows. Test files and fixture paths are always excluded.

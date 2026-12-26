@@ -13,7 +13,7 @@ import { contentVersions, readLedger, serializeLedger, writeLedgerFile } from ".
 import { comparePlans, normalizePlan, previewNext } from "../next-plan.mjs";
 import { capturePlan } from "../plan-facts.mjs";
 import { applyRun, buildEntries, dimUniverse } from "../record.mjs";
-import { computeScope } from "../scope.mjs";
+import { computeScope } from "../scope-plan.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIM_MD = fs.readFileSync(path.join(__dirname, "..", "references", "dimensions.md"), "utf8");

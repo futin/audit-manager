@@ -7,11 +7,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isMain, parseCli } from "../../audit/cli.mjs";
+import { fmtPct, pct } from "../../audit/pct.mjs";
 import { processGroups } from "../../audit/process-group.mjs";
 import { readRepoFile } from "../../audit/repo-file.mjs";
 import { isTestSide } from "../../audit/test-paths.mjs";
 import { parseLcov, reduceCoverage } from "./lcov.mjs";
 import { PlanError, inScopeSources, isConfig, readPlan } from "./plan.mjs";
+
+export { fmtPct, pct };
 
 const SNAPSHOT_PATH = ".tests-sync/snapshot.json";
 const PLAN_PATH = ".tests-sync/plan.json";
@@ -22,17 +25,6 @@ const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 export function git(repo, args) {
   const r = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
   return r.status === 0 ? r.stdout.trim() : null;
-}
-
-/** Whole-number percentage, floored; `null` when `found` is 0 (nothing executable has no percentage). */
-export function pct(hit, found) {
-  return found > 0 ? Math.floor((100 * hit) / found) : null;
-}
-
-/** `"79%"`, or `"n/a"` when there is nothing to measure. */
-export function fmtPct(hit, found) {
-  const p = pct(hit, found);
-  return p === null ? "n/a" : `${p}%`;
 }
 
 // Index blobs: `{ path: blobSha }` for every tracked file, or null when git fails.

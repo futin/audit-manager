@@ -1,0 +1,45 @@
+// Rules that used to be copied from script to script and drifted. Each has one home; this fails when a copy comes back, naming the file. The pattern is banned
+// everywhere but its home and the listed exceptions, so a file added later is covered from the start.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const SKILLS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+const RULES = [
+  { what: 'the ".audit-manager" folder name', pattern: /["'`]\.audit-manager["'`]/, home: "audit/am-home.mjs", allowed: {} },
+  {
+    what: "a read of AM_HOME from an environment object",
+    pattern: /\benv(?:\?)?\.AM_HOME\b|\benv(?:\?\.)?\[\s*["'`]AM_HOME["'`]\s*\]|\{[^{}]*\bAM_HOME\b[^{}]*\}\s*=\s*(?:process\.)?env\b/,
+    home: "audit/am-home.mjs",
+    allowed: { "audit/register.mjs": "asks whether it is set, to refuse a throwaway folder; the path still comes from amHome" },
+  },
+  {
+    what: "a rename that puts a file in place",
+    pattern: /\brenameSync\s*\(/,
+    home: "audit/atomic-write.mjs",
+    allowed: { "audit/evidence-package.mjs": "publishes a whole staged directory, not a file" },
+  },
+  { what: "a list of the plan's buckets", pattern: /["'`]changed["'`],\s*["'`]dependents["'`],\s*["'`]unread["'`]/, home: "audit/budget.mjs", allowed: {} },
+  { what: 'the "quick tier" reason', pattern: /["'`]quick tier["'`]/, home: "audit/dimensions.mjs", allowed: {} },
+];
+
+const files = fs.readdirSync(SKILLS, { recursive: true })
+  .map((f) => f.split(path.sep).join("/"))
+  .filter((f) => f.endsWith(".mjs") && !f.endsWith(".test.mjs") && !f.split("/").some((part) => part === "test" || part === "node_modules"));
+const text = new Map(files.map((f) => [f, fs.readFileSync(path.join(SKILLS, f), "utf8")]));
+
+test("the scan sees the skills' scripts", () => {
+  assert.ok(files.length > 60, `scanned only ${files.length} files`);
+});
+
+for (const { what, pattern, home, allowed } of RULES) {
+  test(`${what} is written only in ${home}`, () => {
+    assert.match(text.get(home), pattern, `${home} no longer matches its own pattern: the scan would pass by looking at nothing`);
+    for (const file of Object.keys(allowed)) assert.match(text.get(file), pattern, `${file} no longer needs its exception`);
+    const copies = files.filter((f) => f !== home && !(f in allowed) && pattern.test(text.get(f)));
+    assert.deepEqual(copies, [], `${what} belongs in ${home}; also in ${copies.join(", ")}`);
+  });
+}

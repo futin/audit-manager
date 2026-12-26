@@ -10,15 +10,15 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
+import { writeAtomic } from "./atomic-write.mjs";
 import {
   BACKFILL_RESERVE_LINES, CEILING_LINES, MAX_SHARDS, SAMPLE_FRACTION, SHARD_TARGET_LINES,
 } from "./budget.mjs";
-import { isScriptDim } from "./dimensions.mjs";
-import { writeWhole } from "./dispatch-facts.mjs";
+import { QUICK_TIER, isScriptDim } from "./dimensions.mjs";
 import { stableJson } from "./evidence-schema.mjs";
 import { gitSafe } from "./git.mjs";
 import { serializeLedger } from "./ledger.mjs";
-import { computeScope, scopePathOf } from "./scope.mjs";
+import { computeScope, scopePathOf } from "./scope-plan.mjs";
 import { evidenceIdOf } from "./state-owner.mjs";
 
 export { evidenceIdOf };
@@ -26,7 +26,6 @@ export { dispatchDigest, dispatchEntry, dispatchStates, listIdentity, loadDispat
 
 export const PLAN_FILE = "plan.json";
 const PLAN_VERSION = 1;
-const BUCKETS = ["changed", "dependents", "unread", "stale", "sample", "deferred", "skipped"];
 
 const sha256 = (data) => crypto.createHash("sha256").update(data).digest("hex");
 const byPath = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -80,7 +79,7 @@ function reasonCode(reason) {
   if (reason === "no coverage ledger") return "no_ledger";
   if (reason === "coverage ledger scope differs") return "ledger_scope_differs";
   if (reason.startsWith("coverage ledger unreadable")) return "ledger_unreadable";
-  if (reason === "quick tier") return "quick_tier";
+  if (reason === QUICK_TIER) return "quick_tier";
   if (reason === "script-filed") return "script_filed";
   if (reason.startsWith("census unavailable")) return "census_unavailable";
   return "other";
@@ -192,7 +191,9 @@ export function capturePlan({ inventory = null, testsOverride, ...args }) {
 
 /** Saves `$STATE/plan.json` for the run's evidence id, whole or not at all. Written before scope.json, so a crash between them leaves a plan to replace. */
 export function writePlan(state, { scopePath, facts }) {
-  writeWhole(path.join(state, PLAN_FILE), `${JSON.stringify({ version: PLAN_VERSION, e: evidenceIdOf(state), scopePath, facts })}\n`);
+  writeAtomic(path.join(state, PLAN_FILE), `${JSON.stringify({ version: PLAN_VERSION, e: evidenceIdOf(state), scopePath, facts })}\n`, {
+    mode: 0o600, dirMode: 0o700,
+  });
 }
 
 /** The saved plan, or null when absent, unreadable, of another version or written for another evidence id (a stale file never joins this run). */

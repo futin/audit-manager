@@ -4,18 +4,18 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { launchesDir, listLaunches, listLoops, liveness, pairLoop } from "../audit/launch-record.mjs";
+import { boxClaim, launchesDir, listLaunches, listLoops, liveness, pairLoop } from "../audit/launch-record.mjs";
 
 const DAY = 24 * 60 * 60_000;
 
 /**
  * @typedef {{ id: string, repo: string, launchFiles: string[], loopDir: string | null, worktrees: string[], keys: string[] }} Unit one run; `keys` the boxes
- *   it claims (boxKeys)
+ *   it claims
  * @typedef {{ id: string, repo: string, reason: string }} Kept
  * @typedef {{ dir: string, worktrees: string[], old: boolean, reason: string | null }} Stray `old`: nothing in it was written within the window; `reason` why
  *   it stays, null when it goes
- * @typedef {{ remove: Unit[], keep: Kept[], winners: Record<string, Record<string, string[]>>, strays: Stray[] }} Plan `winners`: per repo, the runs each box
- *   key keeps (repoBox)
+ * @typedef {{ remove: Unit[], keep: Kept[], winners: Record<string, Record<string, string[]>>, strays: Stray[] }} Plan `winners`: per repo, the possible
+ *   winners of each box key
  */
 
 /** Why the automatic prune leaves a stray the manual one would remove. */
@@ -85,58 +85,65 @@ function holdOf(run, worktrees, { now, days, withWorktrees }) {
   return null;
 }
 
+/** The winners' key for the dimensions no run of the repo names: only a Measure whose dims are unknown can win one of those. */
+const UNNAMED = "*";
+
 /**
- * The boxes a run claims on the board, mirroring `touched` and `isSummary` in `buildRunView` (server/src/launches/run-view.ts; re-derived here because
- * skills/ cannot import server/ or shared/). Every run claims `repo`, the repo box (`repoBox` says which runs win it). An Improve claims its dimension, a
- * Measure its `dims`, a typed audit nothing more. A Measure whose dims are unknown (a whole-repo one) is a wildcard: it claims `*` and is given every
- * dimension the repo's other runs claim by `planPrune`. `summary` is a Measure of several or unknown dims, whose box the board draws as the repo box;
- * `dismissed` is every record of the run dismissed.
+ * What a run claims on the board, by the rule the board draws it with (`boxClaim`), over all its records: `named` its dimensions, `unknown` a Measure whose
+ * dims are not known, which may claim any dimension, `summary` one the board draws as the repo box, `dismissed` every record of the run dismissed.
  */
-function boxKeys({ loop, records }) {
-  const keys = new Set(["repo"]);
-  let wildcard = false;
-  let summary = false;
+function claimOfRun({ loop, records }) {
   const launches = records.length ? records.map((r) => r.record) : [{}];
-  for (const launch of launches) {
-    if (launch.kind === "audit") continue;
-    if (launch.kind === "measure" || loop?.kind === "measure") {
-      const list = loop?.dims ?? launch.dims;
-      if (Array.isArray(list)) for (const d of list) typeof d === "string" && keys.add(d);
-      else wildcard = true;
-      if (!Array.isArray(list) || list.length > 1) summary = true;
-      continue;
-    }
-    const dim = loop?.dimension ?? launch.dim;
-    if (typeof dim === "string" && dim) keys.add(dim);
-  }
-  return { keys, wildcard, summary, dismissed: launches.every((l) => l.dismissedAt) };
+  const claims = launches.map((launch) => boxClaim(launch, loop));
+  return {
+    named: new Set(claims.flatMap(({ dims }) => dims ?? [])),
+    unknown: claims.some(({ dims }) => dims === null),
+    summary: claims.some(({ summary }) => summary),
+    dismissed: launches.every((l) => l.dismissedAt),
+  };
 }
 
 /**
- * The runs that win the repo box, newest start last in `runs`. The board gives it to the newest run when that is an undismissed typed audit, else to the
- * newest undismissed summary Measure that still wins a dimension (`buildRunView`). So: the newest run, and — unless it is such an audit — each undismissed
- * summary from the newest down to the first that wins a dimension, a wildcard that wins only `*` counting as a maybe (it may win a dimension no other run
- * claims). Keeping these keeps the repo box where it is: every other dimension box a kept run claims keeps its winner.
+ * The runs that may win each dimension's box, `runs` oldest first. The board gives a box to the newest run that claims it, and an unknown Measure claims only
+ * the dimensions that apply to the repo, which the prune does not know. So a dimension's possible winners are the newest run that names it and every unknown
+ * Measure newer than that one. Under UNNAMED: the newest unknown Measure.
+ * @returns {Record<string, string[]>}
  */
-function repoBox(runs, boxes) {
+function possibleWinners(runs) {
+  const winners = {};
+  for (const { run, named, unknown } of runs) {
+    for (const dim of named) winners[dim] = [run.id];
+    if (!unknown) continue;
+    for (const [dim, ids] of Object.entries(winners)) if (dim !== UNNAMED && !named.has(dim)) ids.push(run.id);
+    winners[UNNAMED] = [run.id];
+  }
+  return winners;
+}
+
+/**
+ * The runs that may win the repo box, `runs` oldest first and `winners` the dimensions' (possibleWinners). The board gives it to the newest run when that is an
+ * undismissed typed audit, else to the newest undismissed summary Measure that wins a dimension (`buildRunView`). So: the newest run, and, unless it is such
+ * an audit, each undismissed summary that may win a dimension, from the newest down to the first that certainly does: it names a dimension and is that
+ * dimension's only possible winner.
+ */
+function repoBox(runs, winners) {
   const newest = runs.at(-1);
   if (!newest) return [];
   const out = [newest.run.id];
   if (newest.run.records.some(({ record }) => record.kind === "audit" && !record.dismissedAt)) return out;
-  const wins = new Map();
-  for (const [key, id] of Object.entries(boxes)) if (key !== "repo") wins.set(id, [...(wins.get(id) ?? []), key]);
-  for (const { run, summary, dismissed } of [...runs].reverse()) {
-    const won = wins.get(run.id) ?? [];
+  for (const { run, named, summary, dismissed } of [...runs].reverse()) {
+    const won = Object.entries(winners).filter(([, ids]) => ids.includes(run.id));
     if (!summary || dismissed || !won.length) continue;
     if (!out.includes(run.id)) out.push(run.id);
-    if (won.some((key) => key !== "*")) break;
+    if (won.some(([dim, ids]) => named.has(dim) && ids.length === 1)) break;
   }
   return out;
 }
 
 /**
- * Grows `retained` (run id → the held run that keeps it) to its closure: while a retained run claims a box whose winner, the newest run claiming it, is not
- * retained, that winner is retained too, for the same held run (the repo box can have more than one: repoBox). Removing only runs outside it never changes the winner of a box a retained run claims.
+ * Grows `retained` (run id → the held run that keeps it) to its closure: while a retained run claims a box one of whose possible winners (possibleWinners,
+ * repoBox) is not retained, that winner is retained too, for the same held run. So removing only runs outside it never changes the winner of a box a
+ * retained run claims, whichever dimensions apply to the repo.
  * @param {Map<string, string>} retained
  * @param {string[]} from the newly retained ids to start from
  * @param {(id: string) => Iterable<string>} keysOf
@@ -200,9 +207,9 @@ function straysOf(root, known, { now, days, withWorktrees }) {
 }
 
 /**
- * The runs of every repo to remove, and those kept with the reason. A run `holdOf` keeps is held; so is, per repo, the newest run on every box a held run
- * claims (and on theirs in turn): the board gives each box to its newest run, dismissed or not, so removing that run would bring back the held one's box the
- * user had moved past. Every other run goes, so at most one run per box stays behind a held one.
+ * The runs of every repo to remove, and those kept with the reason. A run `holdOf` keeps is held; so is, per repo, every possible winner of a box a held run
+ * claims (and of theirs in turn): the board gives each box to its newest run, dismissed or not, so removing that run would bring back the held one's box the
+ * user had moved past. Every other run goes.
  * Files the listings skip (unreadable, another schema, a directory with no loop.json) are no run and are never touched, except a directory that holds a
  * worktree and no loop.json: a stray (straysOf), which goes by its own rule.
  * @param {{ home: string, now: Date, days: number, withWorktrees: boolean }} o `withWorktrees` also plans runs and strays that still have a worktree
@@ -227,19 +234,16 @@ export function planPrune({ home, now, days, withWorktrees }) {
   const winners = {};
   for (const [repo, { launches, loops, dirs }] of repos) {
     const runs = runsOf(launches, loops)
-      .map((run) => ({ run, start: startOf(run), ...boxKeys(run) }))
+      .map((run) => ({ run, start: startOf(run), ...claimOfRun(run) }))
       .sort((a, b) => a.start.localeCompare(b.start));
-    const dimensions = new Set(runs.flatMap(({ keys }) => [...keys]));
-    for (const { keys, wildcard } of runs) if (wildcard) for (const key of ["*", ...dimensions]) keys.add(key);
-    const newestOn = {};
-    for (const { run, keys } of runs) for (const key of keys) newestOn[key] = run.id;
-    const boxes = (winners[repo] = Object.fromEntries(Object.entries(newestOn).map(([key, id]) => [key, [id]])));
-    boxes.repo = repoBox(runs, newestOn);
-    const keysOf = new Map(runs.map(({ run, keys }) => [run.id, keys]));
-    const planned = runs.map(({ run, keys }) => {
+    const dimensionWinners = possibleWinners(runs);
+    const boxes = (winners[repo] = { ...dimensionWinners, repo: repoBox(runs, dimensionWinners) });
+    // An unknown Measure claims every dimension the repo's runs name, and the ones none does.
+    const keysOf = new Map(runs.map(({ run, named, unknown }) => [run.id, new Set(["repo", ...named, ...(unknown ? Object.keys(dimensionWinners) : [])])]));
+    const planned = runs.map(({ run }) => {
       const loopDir = run.loop ? dirs.get(run.loop.loopId) : null;
       const worktrees = loopDir ? worktreesOf(loopDir, fs.readdirSync(loopDir)) : [];
-      return { run, keys, loopDir, worktrees, hold: holdOf(run, worktrees, { now, days, withWorktrees }) };
+      return { run, keys: keysOf.get(run.id), loopDir, worktrees, hold: holdOf(run, worktrees, { now, days, withWorktrees }) };
     });
     const held = planned.filter((p) => p.hold !== null).map((p) => p.run.id);
     const retained = new Map(held.map((id) => [id, id]));
@@ -327,9 +331,10 @@ export function strayCommand({ dir, worktrees }, runner) {
 
 /**
  * Carries out a plan. A run whose worktree git refuses to remove, or whose deletion throws, stays with that reason, and so do the later runs planPrune's
- * closure would now keep for it: the newest run on each box it claims, and on theirs in turn. They come later in `plan.remove` (oldest first, and a box's
- * winner is its newest run), so none has gone yet — except a summary Measure the repo box would fall back to, which can be older; when the repo had no kept
- * run that one may be gone already, and then only runs newer than it remain, so no older box comes back. Every other run is still removed. A stray
+ * closure would now keep for it: the possible winners of each box it claims, and of theirs in turn. Those newer than it come later in `plan.remove` (oldest
+ * first), so none has gone yet. A possible winner can also be older: a summary Measure the repo box would fall back to, or the newest run that names a
+ * dimension an unknown Measure may claim. When the repo had no kept run that one may be gone already, and then only runs newer than it remain, so no
+ * older box comes back. Every other run is still removed. A stray
  * whose worktree git refuses to remove, or whose deletion throws, stays with that reason too.
  * @param {Plan} plan
  * @param {{ runner: (cmd: string, args: string[]) => { status: number | null, stdout?: string, stderr?: string }, rm?: (target: string) => void }} deps

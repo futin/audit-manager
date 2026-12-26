@@ -84,8 +84,18 @@ test("source-paths.mjs imports only test-paths.mjs", () => {
   assert.deepEqual(relativeImports("source-paths.mjs"), ["test-paths.mjs"]);
 });
 
-test("merge-rules.mjs reaches only git, ledger, audits-write and report-name", () => {
-  assert.deepEqual([...graph(["merge-rules.mjs"])].sort(), ["audits-write.mjs", "git.mjs", "ledger.mjs", "merge-rules.mjs", "report-name.mjs"]);
+test("merge-rules.mjs reaches only git, ledger, audits-write, atomic-write and report-name", () => {
+  assert.deepEqual([...graph(["merge-rules.mjs"])].sort(), ["atomic-write.mjs", "audits-write.mjs", "git.mjs", "ledger.mjs", "merge-rules.mjs", "report-name.mjs"]);
+});
+
+test("no module under skills/audit/ reaches itself through static imports", () => {
+  const files = fs.readdirSync(SKILL_DIR).filter((f) => f.endsWith(".mjs"));
+  assert.ok(files.length > 30, "found no audit modules");
+  assert.deepEqual(files.filter((f) => graph(relativeImports(f)).has(f)), []);
+});
+
+test("census-findings.mjs and reconcile.mjs do not reach the tests-sync checker", () => {
+  for (const f of ["census-findings.mjs", "reconcile.mjs"]) assert.ok(!graph([f]).has("../tests-sync/tools/tests-sync.mjs"), f);
 });
 
 test("reconcile-land.mjs does not reach merge-ledger.mjs (no import cycle)", () => {
@@ -93,7 +103,7 @@ test("reconcile-land.mjs does not reach merge-ledger.mjs (no import cycle)", () 
 });
 
 test("the modules that run no census reach it through no static import; reconcile-land.mjs does (the scan is not blind)", () => {
-  for (const f of ["reconcile", "scope", "plan-facts", "next-plan", "record", "runjson", "seed-ledger", "evidence"]) {
+  for (const f of ["reconcile", "scope", "scope-plan", "plan-facts", "next-plan", "record", "runjson", "seed-ledger", "evidence"]) {
     assert.ok(!graph([`${f}.mjs`]).has("census.mjs"), `${f}.mjs reaches census.mjs`);
   }
   assert.ok(graph(["reconcile-land.mjs"]).has("census.mjs"));
@@ -102,14 +112,14 @@ test("the modules that run no census reach it through no static import; reconcil
 test("the /improve driver reaches merge-rules.mjs and none of the census, scope, record, reads, report or checker code", () => {
   const reached = graph(["../improve/loop.mjs"]);
   for (const f of [
-    "census.mjs", "scope.mjs", "runjson.mjs", "checkpoint.mjs", "reads.mjs", "record.mjs", "evidence.mjs", "reconcile-land.mjs", "merge-ledger.mjs", "render-report.mjs",
+    "census.mjs", "scope.mjs", "scope-plan.mjs", "runjson.mjs", "checkpoint.mjs", "reads.mjs", "record.mjs", "evidence.mjs", "reconcile-land.mjs", "merge-ledger.mjs", "render-report.mjs",
     "../docs-sync/tools/provenance.mjs", "../tests-sync/tools/tests-sync.mjs",
   ]) assert.ok(!reached.has(f), `${f} reached: ${[...reached].join(", ")}`);
   assert.ok(reached.has("merge-rules.mjs"));
 });
 
 const IMPROVE_DIR = path.join(SKILL_DIR, "..", "improve");
-const IMPROVE_AUDIT_IMPORTS = ["grade", "dimensions", "run-schema", "report-name", "cli", "git", "identity", "register", "launch-record", "merge-rules", "process-group", "state", "state-owner", "sweep"].map((n) => `../audit/${n}.mjs`);
+const IMPROVE_AUDIT_IMPORTS = ["atomic-write", "grade", "dimensions", "run-schema", "report-name", "cli", "git", "identity", "register", "launch-record", "merge-rules", "process-group", "state", "state-owner", "sweep"].map((n) => `../audit/${n}.mjs`);
 
 /** Every static `import … from` / `export … from` specifier of a source text, relative or bare. */
 const specifiers = (src) => [...src.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']/gm)].map((m) => m[1] ?? m[2]);
@@ -123,7 +133,7 @@ test("nothing under skills/audit/ imports from skills/improve/ (the dependency r
   }
 });
 
-test("skills/improve/*.mjs import only built-ins, siblings and the fourteen allowed ../audit/ modules", () => {
+test("skills/improve/*.mjs import only built-ins, siblings and the allowed ../audit/ modules", () => {
   const files = fs.readdirSync(IMPROVE_DIR).filter((f) => f.endsWith(".mjs"));
   assert.ok(files.length > 5, "found no improve modules");
   for (const f of files) {

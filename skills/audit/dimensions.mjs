@@ -16,6 +16,12 @@ export const GREP_DIMENSIONS = ["db", "runtime", "security"];
 export const SCRIPT_DIMENSIONS = ["dependencies"];
 export const isScriptDim = (dim) => SCRIPT_DIMENSIONS.includes(dim);
 
+/** The `reason` scope.json gives a dimension of a quick run. It is stored in the run record and printed in the report. */
+export const QUICK_TIER = "quick tier";
+
+/** The tier of the run a scope.json plans: its `tier`, or for one written before that field existed, "quick" when any dimension carries the quick reason. */
+export const tierOf = (scope) => scope.tier ?? (Object.values(scope.dims).some((d) => d.reason === QUICK_TIER) ? "quick" : "deep");
+
 /** Whether scope.json's `dims` are a `--full` run's: every dimension an auditor read was `requested`. A run of only script dimensions is not one. */
 export function isFullRun(dims) {
   const audited = Object.entries(dims).filter(([dim]) => !isScriptDim(dim));

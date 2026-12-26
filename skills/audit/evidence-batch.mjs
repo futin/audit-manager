@@ -11,7 +11,7 @@ import path from "node:path";
 
 import { loadAttempts, missingEvidence } from "./attempt.mjs";
 import { SHARD_TARGET_LINES } from "./budget.mjs";
-import { GREP_DIMENSIONS } from "./dimensions.mjs";
+import { GREP_DIMENSIONS, tierOf } from "./dimensions.mjs";
 import { dispatchStates, loadDispatch } from "./dispatch-facts.mjs";
 import { stableJson } from "./evidence-schema.mjs";
 import { isValid } from "./ledger.mjs";
@@ -110,7 +110,7 @@ function exceptionOf({ d, rel, kind, spans, uncertain, reported, shardOf, prior,
 export function baseBatch({ state, repoRoot, scope, prior, entries, after, stats, spansByDim, reportedShards, dryRunStats = null, versions, attemptDigest = null }) {
   const e = fs.readFileSync(path.join(state, "evidence-id.txt"), "utf8").trim();
   const { facts, gap } = planFacts(state, scope);
-  const tier = Object.values(scope.dims).some((d) => d.reason === "quick tier") ? "quick" : "deep";
+  const tier = tierOf(scope);
   const checked = versions ?? versionCheck(repoRoot, facts.files, scope);
   const issues = [];
   const issue = (row) => issues.push({ phase: null, dim: null, k: null, file_id: null, agent_id: null, count: null, ...row });

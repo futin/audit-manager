@@ -16,7 +16,7 @@ import {
   budgetPolicy, capturePlan, censusOnlyOf, dispatchEntry, dispatchStates, evidenceIdOf, listIdentity, loadDispatch, planningDigest, planningInputs, readPlan,
   saveDispatch,
 } from "../plan-facts.mjs";
-import { computeScope } from "../scope.mjs";
+import { computeScope } from "../scope-plan.mjs";
 import { cliEnv } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

@@ -351,6 +351,8 @@ test("dimUniverse: a quick-tier dim's own inScope; without it every captured fil
   const lines = { "x.ts": 10, "y.ts": 10 };
   assert.deepEqual(dimUniverse(scopeOf({ bugs: quickDim({ inScope: ["x.ts"] }) }, lines), "bugs"), new Set(["x.ts"]));
   assert.deepEqual(dimUniverse(scopeOf({ bugs: quickDim({}) }, lines), "bugs"), new Set(["x.ts", "y.ts"]));
+  const unavailable = { bugs: quickDim({ inScope: ["x.ts"] }), db: quickDim({ reason: "census unavailable for db" }) };
+  assert.deepEqual(dimUniverse(scopeOf(unavailable, lines), "db"), new Set(), "a dimension the census could not list has no files, on a quick run too");
 });
 
 test("coverageStats on the quick tier counts each dimension over its own inScope", () => {

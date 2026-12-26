@@ -1,7 +1,9 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { amHome, projectsRoot } from '../../server/src/paths';
+import { REPO_ROOT } from '../../server/src/skill/skill';
 
 describe('amHome', () => {
   it('is AM_HOME when set', () => {
@@ -11,6 +13,14 @@ describe('amHome', () => {
   it('falls back to ~/.audit-manager when unset or empty', () => {
     expect(amHome({})).toBe(join(homedir(), '.audit-manager'));
     expect(amHome({ AM_HOME: '' })).toBe(join(homedir(), '.audit-manager'));
+  });
+
+  it('gives the skill\'s own answer (skills/audit/am-home.mjs) for unset, empty and a path', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const importEsm = require(join(REPO_ROOT, 'server/src/skill/import-esm.cjs')) as (url: string) => Promise<{ amHome: typeof amHome }>;
+    const skill = await importEsm(pathToFileURL(join(REPO_ROOT, 'skills/audit/am-home.mjs')).href);
+    for (const env of [{}, { AM_HOME: '' }, { AM_HOME: '/x' }]) expect(amHome(env)).toBe(skill.amHome(env));
+    expect(skill.amHome({ AM_HOME: '/x' })).toBe('/x');
   });
 
   it('reads process.env by default', () => {

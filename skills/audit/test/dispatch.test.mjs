@@ -309,7 +309,7 @@ test("CRLF templates preserve the original line endings inside a list splice", (
 for (const missing of ["## tests", "## Severity rubric", "*The orchestrator tells you which tier is active", "fields below this"]) {
   test(`broken template (${missing}) fails the whole run before writing earlier dimensions`, (t) => {
     const f = fixture(t, { dims: { docs: [], tests: [] } });
-    for (const name of ["dispatch.mjs", "dispatch-facts.mjs", "cli.mjs", "dimensions.mjs", "test-paths.mjs"]) {
+    for (const name of ["dispatch.mjs", "dispatch-facts.mjs", "atomic-write.mjs", "budget.mjs", "cli.mjs", "dimensions.mjs", "test-paths.mjs"]) {
       fs.copyFileSync(path.join(path.dirname(CLI), name), f.file(name));
     }
     fs.mkdirSync(f.file("references"));

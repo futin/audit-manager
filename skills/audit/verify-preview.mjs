@@ -21,6 +21,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { amHome } from "./am-home.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { isScriptDim } from "./dimensions.mjs";
 import { UUID } from "./evidence-schema.mjs";
@@ -295,7 +296,7 @@ export function main(argv, { out = (s) => process.stdout.write(s), err = (s) => 
     err(`verify-preview.mjs: not a directory: ${args.positionals[0]}\n`);
     return 2;
   }
-  const home = process.env.AM_HOME || path.join(os.homedir(), ".audit-manager");
+  const home = amHome();
   const r = verifyPreview({ repoRoot: fs.realpathSync(repoRoot), evidenceId: args.values.evidence, home });
   if (args.values.json) out(`${JSON.stringify(r, null, 2)}\n`);
   else if (r.exit === 2 && r.status !== "stale") err(`verify-preview.mjs: ${r.message ?? r.status}\n`);

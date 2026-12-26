@@ -6,9 +6,9 @@
 //   node trace.mjs end --launch <id> --outcome done|failed [--reason <line>] [--scored a,b]
 // Never blocks a run: every failure is one `trace.mjs: ` line on stderr and the exit code is always 0. Writes only under AM_HOME, never into the repo.
 import crypto from "node:crypto";
-import os from "node:os";
 import path from "node:path";
 
+import { amHome } from "./am-home.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { identityOf } from "./identity.mjs";
@@ -77,7 +77,7 @@ export function main(argv, env = process.env, now = new Date()) {
     const parsed = parseCli(argv.slice(1), OPTIONS);
     if (!parsed) return warn(USAGE), 0;
     const v = parsed.values;
-    const home = env.AM_HOME || path.join(os.homedir(), ".audit-manager");
+    const home = amHome(env);
     switch (argv[0]) {
       case "start":
         start(v, home, now);

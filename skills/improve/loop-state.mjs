@@ -2,6 +2,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { writeAtomic } from "../audit/atomic-write.mjs";
 import { BEAT_WINDOW } from "../audit/launch-record.mjs";
 import { registryFile } from "../audit/register.mjs";
 import { readProcess } from "../audit/state-owner.mjs";
@@ -62,18 +63,9 @@ export function validateLoop(loop) {
   return errors;
 }
 
-/** Writes `<dir>/loop.json` atomically: a temp file in the same directory, then a rename. */
+/** Writes `<dir>/loop.json` whole or not at all. */
 export function writeLoop(dir, loop) {
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, "loop.json");
-  const tmp = `${file}.${process.pid}.tmp`;
-  try {
-    fs.writeFileSync(tmp, `${JSON.stringify(loop, null, 2)}\n`);
-    fs.renameSync(tmp, file);
-  } catch (e) {
-    fs.rmSync(tmp, { force: true });
-    throw e;
-  }
+  writeAtomic(path.join(dir, "loop.json"), `${JSON.stringify(loop, null, 2)}\n`);
 }
 
 /**

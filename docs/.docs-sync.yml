@@ -28,7 +28,7 @@ out-of-scope:
   - path: skills/audit/SKILL.md
     reason: the skill's own instructions, not a reference doc
   - path: skills/audit/references/
-    reason: the auditors' contract; changed only with a spec
+    reason: dimensions.md is the auditors' contract, changed only with a spec; the rest is the skill's own step prose, read at run time
   - path: skills/audit/test/
     reason: test fixtures
   - path: skills/docs-sync/SKILL.md
