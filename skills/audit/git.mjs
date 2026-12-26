@@ -23,6 +23,16 @@
 // defines them: system and global drivers are the user's own — git-lfs usually lives there — and stay on. They are overridden with `--config-env`,
 // not `-c`: `-c` splits its argument at the first `=`, so a driver named `a=b` could not be addressed, while `--config-env` splits at the last.
 //
+// The overrides are only as good as the listing they come from, and the checkout controls what that listing prints and reads. So a listing that fails
+// for any reason but "no filter keys" (too long, too slow, a config git cannot parse, a git too old for `--show-scope`) stops the call: gitSafe throws
+// that error and the command never starts without its overrides. A repo with so many drivers that the overrides do not fit on a command line makes the
+// command itself throw `E2BIG`, which refuses the repo as well. Still open: a driver whose name is not valid UTF-8 is listed, but its name does not
+// survive the decoding, so the override addresses another name and the checkout's command runs.
+//
+// Time: every gitSafe call ends. A config can name a file that never answers (`include.path` on a FIFO), so the caller's `timeout`, or TOTAL_TIMEOUT_MS
+// without one, covers the listing and the command together, and both are ended with SIGKILL. A process stuck in the kernel, as on a dead network mount,
+// cannot be killed by any timeout.
+//
 // Submodules: a command that checks a submodule's work tree (status, diff, `add` of a gitlink path) runs a child git inside it. That child inherits
 // these overrides, so the fixed ones hold there too, but it also reads the submodule's own config (.git/modules/<name>/config), and a driver named
 // only there gets no override. So no caller may let git look inside a submodule's work tree: scope-plan.mjs passes `--ignore-submodules=dirty` to its
@@ -34,15 +44,22 @@ import path from "node:path";
 const EMPTY_VAR = "AUDIT_GIT_EMPTY";
 const FALSE_VAR = "AUDIT_GIT_FALSE";
 const FIXED = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false"];
+/** What a gitSafe call may take in all when its caller sets no `timeout`. */
+const TOTAL_TIMEOUT_MS = 120_000;
+/** The most the driver listing may take of that, or of the caller's `timeout`. */
+const LISTING_TIMEOUT_MS = 10_000;
+const LISTING_MAX_BUFFER = 256 * 1024 * 1024;
 const driverCache = new Map();
 
 /**
  * The filter driver names the repo at `repoRoot` defines in its own config, from one `git config --show-scope --get-regexp` (which reads no index and
- * runs nothing), memoised per resolved root. [] when that call fails or finds none.
+ * runs nothing), memoised per resolved root. [] when it finds none; throws execFileSync's own error when the listing fails, and then remembers nothing,
+ * so a long-lived caller can ask again.
  * @param {string} repoRoot
+ * @param {{ timeout?: number }} [opts] `timeout` in ms, capped at LISTING_TIMEOUT_MS, which is also the default
  * @returns {string[]}
  */
-export function localFilterDrivers(repoRoot) {
+export function localFilterDrivers(repoRoot, { timeout } = {}) {
   const key = path.resolve(repoRoot);
   if (driverCache.has(key)) return driverCache.get(key);
   let out = "";
@@ -50,9 +67,12 @@ export function localFilterDrivers(repoRoot) {
     out = execFileSync("git", ["-C", key, "config", "--show-scope", "--name-only", "--get-regexp", "^filter\\."], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: LISTING_MAX_BUFFER,
+      timeout: Math.min(timeout || LISTING_TIMEOUT_MS, LISTING_TIMEOUT_MS),
+      killSignal: "SIGKILL",
     });
-  } catch {
-    // exit 1 = no filter keys at all; any other failure leaves the fixed overrides only.
+  } catch (err) {
+    if (err.status !== 1) throw err; // exit 1 = no filter keys at all
   }
   const drivers = new Set();
   for (const line of out.split("\n")) {
@@ -62,7 +82,8 @@ export function localFilterDrivers(repoRoot) {
     const name = line.slice(tab + 1);
     if (scope !== "local" && scope !== "worktree") continue;
     const last = name.lastIndexOf(".");
-    if (!name.startsWith("filter.") || last <= "filter.".length) continue;
+    // `filter.clean` names no driver; `filter..clean` names the driver "", which git runs like any other.
+    if (!name.startsWith("filter.") || last < "filter.".length) continue;
     drivers.add(name.slice("filter.".length, last));
   }
   const list = [...drivers].sort();
@@ -73,11 +94,12 @@ export function localFilterDrivers(repoRoot) {
 /**
  * The global options gitSafe puts before the subcommand for `repoRoot`.
  * @param {string} repoRoot
+ * @param {{ timeout?: number }} [opts] localFilterDrivers' own
  * @returns {string[]}
  */
-export function hardening(repoRoot) {
+export function hardening(repoRoot, opts) {
   const args = [...FIXED];
-  for (const driver of localFilterDrivers(repoRoot)) {
+  for (const driver of localFilterDrivers(repoRoot, opts)) {
     for (const [field, envVar] of [["clean", EMPTY_VAR], ["process", EMPTY_VAR], ["smudge", EMPTY_VAR], ["required", FALSE_VAR]]) {
       args.push(`--config-env=filter.${driver}.${field}=${envVar}`);
     }
@@ -86,13 +108,19 @@ export function hardening(repoRoot) {
 }
 
 /**
- * Runs `git -C <repoRoot> <hardening> <args>` through execFileSync and returns what it returns; throws exactly as it does. `opts` are execFileSync's
- * (`encoding`, `maxBuffer`, `stdio`, `timeout`, `input`, `env`); `cwd` is meaningless here, since `-C` replaces it.
+ * Runs `git -C <repoRoot> <hardening> <args>` through execFileSync and returns what it returns; throws exactly as it does, whether the driver listing or
+ * the command failed. `opts` are execFileSync's (`encoding`, `maxBuffer`, `stdio`, `timeout`, `killSignal`, `input`, `env`); `cwd` is meaningless here,
+ * since `-C` replaces it. `timeout` bounds the listing and the command together, and none, or 0, means TOTAL_TIMEOUT_MS.
  * @param {string} repoRoot
  * @param {string[]} args
  * @param {import("node:child_process").ExecFileSyncOptions} [opts]
  */
 export function gitSafe(repoRoot, args, opts = {}) {
   const env = { ...(opts.env ?? process.env), [EMPTY_VAR]: "", [FALSE_VAR]: "false", GIT_NO_LAZY_FETCH: "1" };
-  return execFileSync("git", ["-C", repoRoot, ...hardening(repoRoot), ...args], { ...opts, env });
+  const total = opts.timeout || TOTAL_TIMEOUT_MS;
+  const started = performance.now();
+  const globals = hardening(repoRoot, { timeout: total });
+  // At least 1: 0 means "no limit" to Node.
+  const timeout = Math.max(1, Math.floor(total - (performance.now() - started)));
+  return execFileSync("git", ["-C", repoRoot, ...globals, ...args], { killSignal: "SIGKILL", ...opts, env, timeout });
 }
