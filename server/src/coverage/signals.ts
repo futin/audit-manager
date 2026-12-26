@@ -29,6 +29,8 @@ export type AssignmentRow = { phase: string; dim: string; k: number; file_id: nu
 export type AgentRow = {
   agent_id: string; role: string | null; dim: string | null; k: number | null; attempt: number | null; accepted: boolean | null; status: string | null;
   session_id: string | null; input_tokens: number | null; cache_read: number | null; cache_creation: number | null; output_tokens: number | null;
+  /** The second shard of a paired auditor and whether its findings were accepted; null for every other agent. `dim`, `k` and `accepted` are the first. */
+  pair_dim?: string | null; pair_k?: number | null; pair_accepted?: boolean | null;
 };
 export type EventRow = { agent_id: string; tool_id: string; ordinal: number; tool_kind: string | null; outcome: string | null; timestamp?: string | null };
 export type EventFileRow = { agent_id: string; tool_id: string; file_id: number; kind: string };

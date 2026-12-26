@@ -5,7 +5,8 @@ import fs from "node:fs";
 import { test } from "node:test";
 
 import {
-  BATCH_SHAPE, EVIDENCE_SCHEMA, GUARD_STATEMENTS, INDEXES, MIGRATIONS, PACKAGE_SCHEMA, SCHEMA_VERSION, TABLES, digestInput, qualified, validateBatch,
+  BATCH_SHAPE, BatchError, EVIDENCE_SCHEMA, GUARD_STATEMENTS, INDEXES, MIGRATIONS, PACKAGE_SCHEMA, SCHEMA_VERSION, TABLES, digestInput, qualified, tableOf,
+  validateBatch,
 } from "../evidence-schema.mjs";
 
 const E = "11111111-1111-4111-8111-111111111111";
@@ -21,8 +22,8 @@ test("digestInput is unmoved: a run's and a round's digest are what schema versi
   assert.equal(sha("round", round), "c08389e21a1250fa2f045a20c301f3b026c0655596c323ad0f3df3e810b74464");
 });
 
-test("versions: schema 3 with one migration per version, the second empty; package and batch shape stay 1", () => {
-  assert.equal(SCHEMA_VERSION, 3);
+test("versions: schema 4 with one migration per version, the second empty; package and batch shape stay 1", () => {
+  assert.equal(SCHEMA_VERSION, 4);
   assert.equal(PACKAGE_SCHEMA, 1);
   assert.equal(BATCH_SHAPE, 1);
   assert.equal(MIGRATIONS.length, SCHEMA_VERSION);
@@ -40,6 +41,47 @@ test("migration 3 creates the event_files index and nothing else, and INDEXES li
   assert.deepEqual(MIGRATIONS[2], ['CREATE INDEX event_files_by_file ON evidence.event_files ("e", "file_id")']);
   const created = MIGRATIONS.flat().flatMap((s) => [...s.matchAll(/^CREATE INDEX (\w+)/g)].map((m) => m[1]));
   assert.deepEqual(created, INDEXES.map(([name]) => name));
+});
+
+test("migration 4 adds the three pair columns to agents, last and in order, and nothing else", () => {
+  assert.deepEqual(MIGRATIONS[3], [
+    'ALTER TABLE evidence.agents ADD COLUMN "pair_dim" text, ADD COLUMN "pair_k" integer CHECK ("pair_k" >= 1), ADD COLUMN "pair_accepted" boolean',
+  ]);
+  assert.deepEqual(tableOf("agents").columns.slice(-3).map((c) => c.name), ["pair_dim", "pair_k", "pair_accepted"]);
+});
+
+const PAIR = { pair_dim: "bugs", pair_k: 2, pair_accepted: true };
+const AGENT = { agent_id: "a1", role: "auditor", dim: "architecture", k: 1, attempt: 1, accepted: true, status: "captured" };
+/** The validated rows of a batch whose one agent is AGENT with `extra`. */
+const withAgent = (extra = {}) => validateBatch({ runs: [{ e: E, run_id: "2026-12-01-1", scope: "." }], agents: [{ ...AGENT, ...extra }] }).rows;
+
+test("the pair columns are optional: null and absent give the same row and the same digest, and a set pair moves the digest", () => {
+  const plain = withAgent();
+  const nulls = withAgent({ pair_dim: null, pair_k: null, pair_accepted: null });
+  assert.deepEqual(nulls, plain);
+  assert.equal(Object.keys(plain.agents[0]).some((key) => key.startsWith("pair_")), false);
+  assert.equal(sha("run", nulls), sha("run", plain));
+  // A row that never went through validateBatch, with the nulls spelled out, hashes the same too.
+  assert.equal(sha("run", { ...plain, agents: [{ ...plain.agents[0], pair_dim: null, pair_k: null, pair_accepted: null }] }), sha("run", plain));
+
+  const paired = withAgent(PAIR);
+  assert.deepEqual(Object.entries(paired.agents[0]).slice(-3), Object.entries(PAIR));
+  assert.deepEqual(Object.entries(withAgent({ ...PAIR, pair_k: null }).agents[0]).slice(-3), Object.entries({ ...PAIR, pair_k: null }));
+  assert.notEqual(sha("run", paired), sha("run", plain));
+  assert.notEqual(sha("run", withAgent({ ...PAIR, pair_accepted: false })), sha("run", paired));
+});
+
+test("a pair that contradicts itself is refused, naming the column", () => {
+  const refused = (extra, column) => assert.throws(() => withAgent(extra), (err) => err instanceof BatchError && err.message.includes(`agents[0].${column} `), column);
+  refused({ pair_k: 2 }, "pair_k");
+  refused({ pair_accepted: false }, "pair_accepted");
+  refused({ pair_dim: "bugs", pair_k: 2 }, "pair_accepted");
+  refused({ ...PAIR, pair_dim: "architecture" }, "pair_dim");
+  refused({ ...PAIR, role: "skeptic" }, "pair_dim");
+  refused({ ...PAIR, accepted: false }, "pair_accepted");
+  refused({ ...PAIR, accepted: null }, "pair_accepted");
+  refused({ ...PAIR, pair_k: 0 }, "pair_k");
+  withAgent({ ...PAIR, accepted: false, pair_accepted: false });
 });
 
 test("the downgrade guard stays at 2", () => {

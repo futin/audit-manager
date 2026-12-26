@@ -11,14 +11,16 @@
 //
 // The tables live in the PostgreSQL schema EVIDENCE_SCHEMA. A change to the stored shape bumps SCHEMA_VERSION and appends a migration to MIGRATIONS. Entry
 // 1 of MIGRATIONS never changes: its tables are V1_TABLE_STATEMENTS and its indexes V1_INDEXES (evidence-schema.test.mjs pins the hash of entry 1).
-// BATCH_SHAPE moves only when a batch table's columns change, because it is hashed into every stored digest. Changing the package format (manifest
-// fields, digest input) bumps PACKAGE_SCHEMA. A kind added later does not: a server that predates it rejects those packages as `unknown-kind`,
-// kept in rejected/ and re-queued by moving them back once the server is current (the `round` kind arrived this way).
+// BATCH_SHAPE is hashed into every stored digest, so it moves only when rows that hold the same facts must be written differently. A column added to a batch
+// table goes into the table's `optional` list instead: a row where all of those are null is written, and hashed, without them, so stored digests and waiting
+// packages stay valid. Changing the package format (manifest fields, digest input) bumps PACKAGE_SCHEMA. A kind or an optional column added later does not:
+// a server that predates it rejects the packages that use it, kept in rejected/ and re-queued by moving them back once the server is current (the `round`
+// kind and the pair columns of `agents` arrived this way).
 
 /** The PostgreSQL schema that holds the tables. */
 export const EVIDENCE_SCHEMA = "evidence";
 /** The database schema version, stored in the schema's `schema_version` table. */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 /** The shape of a Batch's tables, hashed into a package's digest under `schema`. Independent of SCHEMA_VERSION: moving tables must not move digests. */
 export const BATCH_SHAPE = 1;
 /** The evidence package format version, stored as `package` in every manifest. */
@@ -122,9 +124,16 @@ const col = (name, kind, notNull = false) => Object.freeze({ name, kind, notNull
 const E = col("e", "uuid", true);
 
 /**
+ * What migration 4 adds to `agents`: the second shard of an auditor that read for two dimensions at once (`/audit deep paired`), and whether its findings
+ * for that one were accepted. `dim`, `k` and `accepted` hold the first. Frozen with that migration.
+ */
+const PAIR_COLUMNS = Object.freeze([col("pair_dim", "text"), col("pair_k", "ordinal"), col("pair_accepted", "bool")]);
+
+/**
  * The tables, parents before children (the server inserts in this order). `batch: false` tables are not part of a run's Batch (rounds arrive in
  * their own packages). `internal` columns are set by the server at ingest, never carried in a Batch: the run's project key (from the manifest), its
- * revision (1, raised by an applied upgrade), the ingest time and the facts digest.
+ * revision (1, raised by an applied upgrade), the ingest time and the facts digest. `optional` columns, always a table's last, are left out of a Batch row
+ * where all of them are null.
  */
 export const TABLES = Object.freeze([
   {
@@ -191,8 +200,9 @@ export const TABLES = Object.freeze([
     columns: [
       E, col("agent_id", "text", true), col("role", "text"), col("dim", "text"), col("k", "ordinal"), col("attempt", "ordinal"), col("accepted", "bool"),
       col("status", "text"), col("session_id", "text"), col("input_tokens", "tokens"), col("cache_read", "tokens"), col("cache_creation", "tokens"),
-      col("output_tokens", "tokens"), col("peak_context", "tokens"), col("messages", "count"),
+      col("output_tokens", "tokens"), col("peak_context", "tokens"), col("messages", "count"), ...PAIR_COLUMNS,
     ],
+    optional: PAIR_COLUMNS.map((c) => c.name),
     primaryKey: ["e", "agent_id"],
     foreignKeys: [[["e"], "runs", ["e"]]],
   },
@@ -239,7 +249,7 @@ export const TABLES = Object.freeze([
     columns: [col("loop_id", "text", true), col("n", "ordinal", true), E, col("reused", "bool"), col("final", "bool"), col("session_id", "text")],
     primaryKey: ["loop_id", "n"],
   },
-].map((t) => Object.freeze({ batch: true, internal: [], unique: [], checks: [], foreignKeys: [], ...t })));
+].map((t) => Object.freeze({ batch: true, internal: [], optional: [], unique: [], checks: [], foreignKeys: [], ...t })));
 
 /** The tables a run's Batch carries, in insertion order. */
 export const BATCH_TABLES = Object.freeze(TABLES.filter((t) => t.batch).map((t) => t.name));
@@ -267,6 +277,12 @@ export const qualified = (table) => `${EVIDENCE_SCHEMA}.${table}`;
 export const tableOf = (name) => TABLES.find((t) => t.name === name);
 /** A table's Batch columns: every column but the server's internal ones. */
 export const batchColumns = (table) => table.columns.filter((c) => !table.internal.includes(c.name));
+/** The Batch columns `row` is written and hashed with: all of them, or all but the optional ones when it sets none of those. */
+function rowColumns(table, row) {
+  const cols = batchColumns(table);
+  const set = table.optional.some((name) => (row[name] ?? null) !== null);
+  return set ? cols : cols.filter((c) => !table.optional.includes(c.name));
+}
 
 const q = (name) => `"${name}"`;
 const list = (cols) => cols.map(q).join(", ");
@@ -485,7 +501,7 @@ const V1_TABLE_STATEMENTS = Object.freeze([
 /**
  * Entry n takes the schema from version n − 1 to n, in one transaction; the server creates the schema before the first and writes the version row after
  * the last. 1: the version table, the tables parents first, the indexes and the guard. 2 is empty: version 2 marks the move of the same tables out of
- * `public`, which the server does itself for a database that holds them there. 3: the index one file's events are read by.
+ * `public`, which the server does itself for a database that holds them there. 3: the index one file's events are read by. 4: the pair columns of `agents`.
  *
  * Every entry is frozen: a new database runs them all, so an entry that followed the live TABLES would give it the new shape early and the migration
  * appended for that shape would fail.
@@ -499,6 +515,7 @@ export const MIGRATIONS = Object.freeze([
   ]),
   Object.freeze([]),
   Object.freeze([indexSql(EVENT_FILES_BY_FILE)]),
+  Object.freeze([`ALTER TABLE ${qualified("agents")} ${PAIR_COLUMNS.map((c) => `ADD COLUMN ${columnSql(c)}`).join(", ")}`]),
 ]);
 
 /**
@@ -520,10 +537,24 @@ export class BatchError extends Error {
   }
 }
 
+/** Why an agent row's pair contradicts itself, as `<column> <reason>`, or null. */
+function pairProblem(row) {
+  if (row.pair_dim === null) {
+    const alone = ["pair_k", "pair_accepted"].find((name) => row[name] !== null);
+    return alone ? `${alone} is set without pair_dim` : null;
+  }
+  if (row.pair_accepted === null) return "pair_accepted is required with pair_dim";
+  if (row.role !== "auditor") return "pair_dim is set on an agent that is not an auditor";
+  if (row.pair_dim === row.dim) return "pair_dim is the agent's own dim";
+  if (row.pair_accepted && row.accepted !== true) return "pair_accepted is true while accepted is not";
+  return null;
+}
+
 /**
- * The validated, canonical rows of a run's Batch per Batch table (every Batch column present, null for missing, `e` filled from the run row), and its
- * evidence UUID. Throws BatchError on an unknown table or column, a wrong runs count, a value outside its column kind, an interval with lo > hi or a
- * string that looks like an absolute path. Foreign keys and uniqueness are left to the database.
+ * The validated, canonical rows of a run's Batch per Batch table (every Batch column present, null for missing, `e` filled from the run row; a table's
+ * `optional` columns only where a row sets one of them), and its evidence UUID. Throws BatchError on an unknown table or column, a wrong runs count, a value
+ * outside its column kind, an interval with lo > hi, an agent whose pair contradicts itself or a string that looks like an absolute path. Foreign keys and
+ * uniqueness are left to the database.
  * @param {unknown} batch
  * @returns {{ e: string, rows: Record<string, Record<string, unknown>[]> }}
  */
@@ -558,7 +589,9 @@ export function validateBatch(batch) {
         out[c.name] = v;
       }
       if (name === "spans" && out.lo > out.hi) throw fail(`${at} has lo > hi`);
-      return out;
+      const problem = name === "agents" ? pairProblem(out) : null;
+      if (problem) throw fail(`${at}.${problem}`);
+      return Object.fromEntries(rowColumns(table, out).map((c) => [c.name, out[c.name]]));
     });
   }
   return { e, rows };
@@ -575,7 +608,8 @@ export function stableJson(value) {
 
 /**
  * The text a package's digest is the SHA-256 of (UTF-8): the package format, kind, project key and facts, staging time excluded. A run's facts are its
- * validated rows (validateBatch), each table's rows as column arrays, sorted, so row order never changes the digest; other kinds' facts in stableJson.
+ * validated rows (validateBatch), each table's rows as column arrays, sorted, so row order never changes the digest; an `optional` column is in a row's array
+ * only where the row sets one of them. Other kinds' facts in stableJson.
  * @param {string} kind
  * @param {string} projectKey
  * @param {unknown} facts
@@ -586,8 +620,8 @@ export function digestInput(kind, projectKey, facts) {
   if (kind === "run") {
     body = {};
     for (const name of BATCH_TABLES) {
-      const cols = batchColumns(tableOf(name));
-      body[name] = (facts[name] ?? []).map((r) => JSON.stringify(cols.map((c) => r[c.name] ?? null))).sort();
+      const table = tableOf(name);
+      body[name] = (facts[name] ?? []).map((r) => JSON.stringify(rowColumns(table, r).map((c) => r[c.name] ?? null))).sort();
     }
   } else {
     body = facts;
