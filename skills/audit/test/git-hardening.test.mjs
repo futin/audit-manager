@@ -15,7 +15,7 @@ import { DIMENSIONS } from "../dimensions.mjs";
 import { gitSafe, hardening } from "../git.mjs";
 import { contentVersions, templateHash } from "../ledger.mjs";
 import { computeScope } from "../scope-plan.mjs";
-import { cliEnv, makeTmpRepo, withEnv } from "./helpers.mjs";
+import { cliEnv, makeTmpRepo, OTHER_OWNER, withEnv } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SKILL_DIR = path.join(__dirname, "..");
@@ -211,7 +211,7 @@ test("a local filter driver never runs in a repo whose ownership git accepts onl
   const { dir, marker, hook } = evilRepo(FILES);
   git(dir, "config", "filter.x.clean", hook);
   fs.writeFileSync(path.join(dir, ".git", "info", "attributes"), "* filter=x\n");
-  withEnv({ GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" }, () => {
+  withEnv(OTHER_OWNER, () => {
     assert.throws(() => gitSafe(dir, ["rev-parse", "--git-dir"], { stdio: "ignore" }), (err) => err.status === 128);
   });
   assertDriverNeverRuns(dir, marker);
@@ -244,7 +244,7 @@ test("an exported GIT_CONFIG, which only `git config` obeys, does not hide a loc
 test("a filter driver git reads only under the caller's env is overridden, whatever the process's own env or an earlier call showed", () => {
   // The process's env has git refuse the repo, and so skip its config; the caller's has git accept it.
   const owned = drivenRepo();
-  withEnv({ GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" }, () => {
+  withEnv(OTHER_OWNER, () => {
     gitSafe(owned.dir, ["add", "README.md"], { stdio: "ignore", env: { ...process.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: "0" } });
   });
   assert.equal(fs.existsSync(owned.marker), false, "the driver of a repo only the caller's env accepts ran");
@@ -258,7 +258,7 @@ test("a filter driver git reads only under the caller's env is overridden, whate
 
 test("a filter driver git reads only because of the caller's own -c is overridden", () => {
   const { dir, marker } = drivenRepo();
-  withEnv({ GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" }, () => {
+  withEnv(OTHER_OWNER, () => {
     // Without the option git refuses the repo and skips its config.
     assert.throws(() => gitSafe(dir, ["add", "README.md"], { stdio: "ignore" }), (err) => err.status === 128);
     gitSafe(dir, ["-c", "safe.directory=*", "add", "README.md"], { stdio: "ignore" });

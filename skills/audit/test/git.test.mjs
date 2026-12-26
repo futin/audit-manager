@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { gitSafe, hardening, localFilterDrivers } from "../git.mjs";
-import { makeTmpRepo, withEnv } from "./helpers.mjs";
+import { makeTmpRepo, OTHER_OWNER, withEnv } from "./helpers.mjs";
 
 const FIXED = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false"];
 const cfg = (dir, ...args) => execFileSync("git", ["-C", dir, "config", ...args], { stdio: "ignore" });
@@ -116,7 +116,7 @@ test("localFilterDrivers: a listing git made without reading the repo's config i
     const dir = repo();
     cfg(dir, "filter.x.clean", "cat");
     // git's own test switch for a repo another user owns: it then skips the repo's config, and the listing alone does not fail.
-    withEnv({ GIT_CONFIG_GLOBAL: global, GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" }, () => assert.deepEqual(localFilterDrivers(dir), []));
+    withEnv({ ...OTHER_OWNER, GIT_CONFIG_GLOBAL: global }, () => assert.deepEqual(localFilterDrivers(dir), []));
     withEnv({ GIT_CONFIG_GLOBAL: global }, () => assert.deepEqual(localFilterDrivers(dir), ["x"]));
   }
 });
