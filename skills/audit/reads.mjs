@@ -6,8 +6,9 @@
 // numbered line, earns none). Only reads count: a Grep hit, a `grep -r` or a read piped into a filter is search, not review, and covers nothing; nor
 // does a read whose stdout is redirected to a file or captured by a `$(…)`. A Bash glob expands against the repo's files, a `for v in …; do …; done` body runs
 // once per item, a `sed -n` over several files numbers its lines across them (from a glob whose matches or their order are in doubt on, it covers nothing), and
-// a Bash output Claude Code persisted to a tool-results file is credited only for the lines of that file the agent later reads. transcriptUsage sums token
-// usage once per API message (`message.id`): Claude Code writes one record per content block, each repeating the message's usage.
+// a Bash output Claude Code persisted to a tool-results file is credited only for the lines of that file the agent later sees: those the result of a Read of
+// it shows, or those a later Bash read of it prints. A Bash command that ran in the background counts for nothing, and so does a later read of its output.
+// transcriptUsage sums token usage once per API message (`message.id`): Claude Code writes one record per content block, each repeating the message's usage.
 //
 // Two optional hooks on readSpans (onEvent, onIssue) tap the parse per tool call before the union (audit-observability spec §3.2);
 // the Map it returns is unchanged.
@@ -20,7 +21,7 @@ import { gitSafe } from "./git.mjs";
 
 /** Share of a file's lines a dimension's auditor must have read for its coverage to be `read` rather than `listed` (spec D3). */
 export const READ_THRESHOLD = 0.5;
-/** Lines a `Read` of a persisted tool-result file returns when no limit is given (a repo-file `Read` is credited by its result, not this). */
+/** Lines a `Read` without a limit asks for. It only tells a page that was cut short (`truncated`); credit comes from the lines the result shows. */
 export const WHOLE_READ_CAP = 2000;
 const HEAD_TAIL_DEFAULT = 10;
 
@@ -43,21 +44,6 @@ function resultText(result) {
   const c = result?.content;
   if (typeof c === "string") return c;
   return Array.isArray(c) ? c.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n") : "";
-}
-
-/** `[first, last]` of the numbered lines (`N<tab>content`) in a Read result, or null when it shows none. */
-function numberedRange(text) {
-  let first = null;
-  let last = null;
-  // Split on "\n" only: the `m` flag would also start a line after \r, U+2028 or U+2029, which file content can hold and so could forge a number.
-  for (const line of text.split("\n")) {
-    const m = /^ *(\d+)\t/.exec(line);
-    if (!m) continue;
-    const n = Number(m[1]);
-    if (first === null || n < first) first = n;
-    if (last === null || n > last) last = n;
-  }
-  return first === null ? null : [first, last];
 }
 
 function contentOf(rec) {
@@ -693,6 +679,7 @@ function searchOperands(args) {
 /** The runs of consecutive line numbers a Read result prints, in order: lines 1, 2 and 9 are `[1, 2]` and `[9, 9]`, never `[1, 9]`. */
 function numberedRuns(text) {
   const seen = new Set();
+  // Split on "\n" only: the `m` flag would also start a line after \r, U+2028 or U+2029, which file content can hold and so could forge a number.
   for (const line of text.split("\n")) {
     const m = /^ *(\d+)\t/.exec(line);
     if (m) seen.add(Number(m[1]));
@@ -706,6 +693,28 @@ function numberedRuns(text) {
   return runs;
 }
 
+/**
+ * What a Read's result shows of a file (or saved output) of `lc` lines, the one place that decides which lines a Read earns: `runs`, the runs of consecutive
+ * lines shown, clamped to the call's offset and limit and to `lc`; and `outcome`: `unnumbered` when the result has no numbered line, `truncated` when it ends
+ * before the lines asked for do (never for an unknown `lc`, Infinity), else `ok`.
+ */
+function shownLines(input, result, lc) {
+  const shown = numberedRuns(resultText(result));
+  const offset = Math.max(1, Number(input?.offset) || 1);
+  const limit = Number(input?.limit) > 0 ? Number(input.limit) : 0;
+  const end = Math.min(limit ? offset + limit - 1 : Infinity, lc);
+  const runs = shown.map(([a, b]) => [Math.max(a, offset), Math.min(b, end)]).filter(([a, b]) => a <= b);
+  if (!shown.length) return { runs, outcome: "unnumbered" };
+  const last = (runs.at(-1) ?? shown.at(-1))[1];
+  const cutShort = lc !== Infinity && last < Math.min(lc, offset + (limit || WHOLE_READ_CAP) - 1);
+  return { runs, outcome: cutShort ? "truncated" : "ok" };
+}
+
+/** Whether a Bash call ran in the background, from the start or moved there after its timeout: its result then only says where the output goes. */
+function ranInBackground(input, result) {
+  return input.run_in_background === true || /^Command (?:running in background with ID|did not complete within)/.test(resultText(result));
+}
+
 /** A tool_use worth an event: reads, shell calls and searches. Everything else (edits, web, the agent's own plumbing) is not file evidence. */
 const EVENT_KINDS = { Read: "read", Bash: "shell", Grep: "search", Glob: "search" };
 
@@ -716,9 +725,9 @@ const EVENT_KINDS = { Read: "read", Bash: "shell", Grep: "search", Glob: "search
  * Two optional hooks tap the parse before `unionSpans` merges anything and change nothing it returns. `onEvent(event)` gets one event per logical tool call
  * (Read, Bash, Grep, Glob) in transcript order: `{ toolId, toolKind: "read" | "saved_read" | "shell" | "search", outcome, timestamp, files: [{ rel, kind }],
  * fragments: [{ rel, lo, hi, confidence }] }`. A replayed call (same id, same input) gives no second event. `kind` is read | search | filtered | saved;
- * `outcome` is ok | failed | unpaired | truncated | empty | unnumbered | saved | unsupported; `confidence` is observed (a numbered Read, with gaps in the
- * numbering split into separate fragments) or inferred (shell output, a saved output). `onIssue({ code, rel })` reports what could not be trusted:
- * record_malformed, tool_id_missing, tool_id_conflict, tool_unpaired, read_unnumbered, saved_output_unresolved, tool_input_unsupported.
+ * `outcome` is ok | failed | unpaired | truncated | empty | unnumbered | saved (also a background command) | unsupported; `confidence` is observed (a
+ * numbered Read, with gaps in the numbering split into separate fragments) or inferred (shell output, a saved output). `onIssue({ code, rel })` reports what
+ * could not be trusted: record_malformed, tool_id_missing, tool_id_conflict, tool_unpaired, read_unnumbered, saved_output_unresolved, tool_input_unsupported.
  * @param {string} jsonl
  * @param {{ repoRoot: string, aliases?: string[], lineCount: (rel: string) => number, files?: string[],
  *   onEvent?: (event: object) => void, onIssue?: (issue: { code: string, rel: string | null }) => void }} opts
@@ -872,9 +881,10 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
       if (layout) {
         if (ev) ev.toolKind = "saved_read";
         if (failed) return;
-        const offset = Math.max(1, Number(c.input?.offset) || 1);
-        const limit = Number(c.input?.limit) > 0 ? Number(c.input.limit) : WHOLE_READ_CAP;
-        creditSaved(layout, offset, Math.min(offset + limit - 1, layoutLength(layout)), ev);
+        const { runs, outcome } = shownLines(c.input, result, layoutLength(layout));
+        for (const [lo, hi] of runs) creditSaved(layout, lo, hi, ev);
+        if (ev) ev.outcome = outcome;
+        if (ev && outcome === "unnumbered") issue("read_unnumbered");
         return;
       }
       const rel = mapPath(c.input?.file_path, rec.cwd);
@@ -893,29 +903,30 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
       }
       e.okReads += 1;
       // A file the model did not see never counts as read: the span is what the result shows, clamped to the request and to the file.
-      const text = resultText(result);
-      const shown = numberedRange(text);
       const lc = safeCount(rel);
-      const offset = Math.max(1, Number(c.input?.offset) || 1);
-      const asked = Number(c.input?.limit) > 0 ? Number(c.input.limit) : 0;
+      const { runs, outcome } = shownLines(c.input, result, lc);
       if (ev) {
-        const frags = lc === 0 ? [] : numberedRuns(text)
-          .map(([a, b]) => [Math.max(a, offset), Math.min(b, asked ? offset + asked - 1 : Infinity, lc)])
-          .filter(([a, b]) => a <= b);
-        for (const [lo, hi] of frags) fragment(ev, rel, lo, hi, "observed");
+        for (const [lo, hi] of runs) fragment(ev, rel, lo, hi, "observed");
         if (lc === 0) ev.outcome = "empty";
-        else if (!frags.length) {
+        else if (!runs.length) {
           ev.outcome = "unnumbered";
           issue("read_unnumbered", rel);
-        } else if (Math.max(...frags.map((f) => f[1])) < Math.min(lc, offset + (asked || WHOLE_READ_CAP) - 1)) ev.outcome = "truncated";
+        } else ev.outcome = outcome;
       }
-      if (!shown || lc === 0) return;
-      const lo = Math.max(shown[0], offset);
-      const hi = Math.min(shown[1], asked ? offset + asked - 1 : Infinity, lc);
-      if (lo <= hi) e.spans.push([lo, hi]);
+      // The ledger keeps a gap in the numbering whole; only the event's fragments split it.
+      if (runs.length) e.spans.push([runs[0][0], runs.at(-1)[1]]);
     } else if (c.name === "Bash" && typeof c.input?.command === "string") {
       const printed = bashOutput(c.input.command, rec.cwd || repoRoot, expand);
       if (ev) shellTouches(ev, c.input.command, rec.cwd || repoRoot);
+      if (!failed && ranInBackground(c.input, result)) {
+        // The agent saw no output, and no layout is kept: a later read of the output file earns nothing, so the files are read again.
+        if (ev) ev.outcome = "saved";
+        for (const p of printed) {
+          const rel = p.lines ? null : mapPath(p.file, p.cwd);
+          if (rel !== null) touch(ev, rel, "saved");
+        }
+        return;
+      }
       if (!failed && outputPersisted(result)) {
         // The agent saw a 2 KB preview; the rest counts only once it reads the saved file.
         if (ev) ev.outcome = "saved";
