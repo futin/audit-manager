@@ -21,7 +21,7 @@ import { PlanCards } from './PlanCards';
 import { readsColumns } from './readsColumns';
 import { ReadsFilters } from './ReadsFilters';
 import { ReadsSummary, SIGNAL_LABELS } from './ReadsSummary';
-import { toggleFor } from './toggles';
+import { shardAgents, toggleFor } from './toggles';
 import '../Run/Run.css';
 import './Coverage.css';
 import './Reads.css';
@@ -91,8 +91,8 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   const address = (patch: ReadsQuery) =>
     file ? fileAddress({ v: file.v, line: file.line, lo: file.lo, hi: file.hi }, patch) : listAddress(patch);
   // A link can name an agent without the toggle that counts it. It reads as all zeros until the toggle is on.
-  const agents = shown && [...shown.dimensions.flatMap((d) => d.shards.flatMap((s) => [s.agent, ...s.otherAttempts])), ...shown.verificationAgents];
-  const picked = agents?.find((a) => a && a.agentId === agent);
+  const agents = shown && [...shardAgents(shown.dimensions), ...shown.verificationAgents];
+  const picked = agents?.find((a) => a.agentId === agent);
   const toggle = picked ? toggleFor(picked) : undefined;
   const needed = toggle !== undefined && !query[toggle] ? toggle : undefined;
   // The saved plan takes none of these filters, and the corrected address is the Reads page's: following it would leave the plan.

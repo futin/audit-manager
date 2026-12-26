@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import "./tmp-cleanup.mjs";
 import { serializeLedger } from "../ledger.mjs";
 import { renderReport } from "../render-report.mjs";
 import { mergeLedgers } from "../merge-rules.mjs";

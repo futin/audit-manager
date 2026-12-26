@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import "../../audit/test/tmp-cleanup.mjs";
 import { identityOf } from "../../audit/identity.mjs";
 import { makeContext } from "../loop-context.mjs";
 import { Halt, Limited } from "../loop-errors.mjs";

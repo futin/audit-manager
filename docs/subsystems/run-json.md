@@ -26,6 +26,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `date` | `YYYY-MM-DD` | *checked.* UTC date of the run (`toISOString`); a run just after local midnight carries the previous day. The report filename carries the local date. |
 | `tier` | `quick` \| `deep` | From `manifest.json`. |
 | `serial` | boolean | The invocation used `serial` (`manifest.json` `serial`, default false). |
+| `paired` | number | Optional. How many auditors filled the shards of two dimensions, both accepted (`/audit deep paired`), counted from the saved attempts. Absent when none did, also when the run asked for pairs. |
 | `mode` | `{ [dim]: { mode, reason? } }` | Per dimension that ran: `delta` or `full`, and for `full` why — `requested`, `no coverage ledger`, `coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier`, `script-filed` (`dependencies` on a deep run: a script checked all of it), `census unavailable for <dim>`. |
 | `dims.run` | string[] | *checked:* an array of strings. Dimensions that ran, in the fixed dimension order. |
 | `dims.skipped` | `[{ dim, reason }]` | *checked:* an array, each entry an object with a string `dim` and a string `reason`. Dimensions recon skipped, with the census reason, and dimensions the user did not request (reason `not requested`, the `NOT_REQUESTED` constant in `run-schema.mjs`) (`report-extras.json` `skippedDims`). `not checked: <cause>` (`NOT_CHECKED_PREFIX` there) is a `dependencies` check that could not run: it measured nothing. `runjson.mjs` normalises it: a reason that reads `not requested` (case and surrounding whitespace ignored) is written as the constant, and every dimension that is neither in `dims.run` nor named in `skippedDims` is added with that reason. Any other wording is a census reason. |
@@ -210,6 +211,7 @@ Five optional fields, absent on records written before them:
 | `manifest.json` | orchestrator (§2) | `repo`, `tier`, `serial` |
 | `report-extras.json` | orchestrator (§6) | `{ reportPath, priorReport, notCovered, unparsed, skippedDims: { [dim]: reason }, cardNotes: { [dim]: string } }` |
 | the other records in `audits/` | earlier runs | `state`: `runjson.mjs` folds them under the board reader's rules (a report name `parseReportName` accepts, a regular file, schema 1, passing `validateRun` and `validateState`) |
+| `attempts/` | `checkpoint.mjs` (§3c), `attempt.mjs` | `paired` |
 | `agents.json` | orchestrator (§3c, §4) | `{ auditors: [agentId], skeptics: [agentId] }` for `cost` |
 
 <!-- docs-sync:

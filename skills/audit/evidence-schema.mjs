@@ -1,5 +1,5 @@
 // evidence-schema.mjs — the one versioned contract of the evidence database (audit-observability spec §2, §3.3 step 4 and §3.4), shared by the host and
-// the board: the tables as metadata, the PostgreSQL DDL generated from it, the evidence package's kinds and names, the validation of a run's Batch and
+// the board: the tables as metadata, the PostgreSQL migrations that create them, the evidence package's kinds and names, the validation of a run's Batch and
 // the canonical text its digest is taken over. The host validates a Batch with it before staging (evidence-package.mjs); the server loads it the way
 // server/src/skill/skill.ts loads skill modules, to create the tables, check a stored schema and validate and insert a package in table order.
 //
@@ -10,16 +10,17 @@
 // positions are 1-based and bounded; intervals are inclusive, lo ≤ hi.
 //
 // The tables live in the PostgreSQL schema EVIDENCE_SCHEMA. A change to the stored shape bumps SCHEMA_VERSION and appends a migration to MIGRATIONS. Entry
-// 1 of MIGRATIONS never changes: its indexes are V1_INDEXES, but its tables are still generated from the live TABLES, so the first change to a table must
-// first freeze their statements as they are now (evidence-schema.test.mjs pins the hash of entry 1).
-// BATCH_SHAPE moves only when a batch table's columns change, because it is hashed into every stored digest. Changing the package format (manifest
-// fields, digest input) bumps PACKAGE_SCHEMA. A kind added later does not: a server that predates it rejects those packages as `unknown-kind`,
-// kept in rejected/ and re-queued by moving them back once the server is current (the `round` kind arrived this way).
+// 1 of MIGRATIONS never changes: its tables are V1_TABLE_STATEMENTS and its indexes V1_INDEXES (evidence-schema.test.mjs pins the hash of entry 1).
+// BATCH_SHAPE is hashed into every stored digest, so it moves only when rows that hold the same facts must be written differently. A column added to a batch
+// table goes into the table's `optional` list instead: a row where all of those are null is written, and hashed, without them, so stored digests and waiting
+// packages stay valid. Changing the package format (manifest fields, digest input) bumps PACKAGE_SCHEMA. A kind or an optional column added later does not:
+// a server that predates it rejects the packages that use it, kept in rejected/ and re-queued by moving them back once the server is current (the `round`
+// kind and the pair columns of `agents` arrived this way).
 
 /** The PostgreSQL schema that holds the tables. */
 export const EVIDENCE_SCHEMA = "evidence";
 /** The database schema version, stored in the schema's `schema_version` table. */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 /** The shape of a Batch's tables, hashed into a package's digest under `schema`. Independent of SCHEMA_VERSION: moving tables must not move digests. */
 export const BATCH_SHAPE = 1;
 /** The evidence package format version, stored as `package` in every manifest. */
@@ -123,9 +124,16 @@ const col = (name, kind, notNull = false) => Object.freeze({ name, kind, notNull
 const E = col("e", "uuid", true);
 
 /**
+ * What migration 4 adds to `agents`: the second shard of an auditor that read for two dimensions at once (`/audit deep paired`), and whether its findings
+ * for that one were accepted. `dim`, `k` and `accepted` hold the first. Frozen with that migration.
+ */
+const PAIR_COLUMNS = Object.freeze([col("pair_dim", "text"), col("pair_k", "ordinal"), col("pair_accepted", "bool")]);
+
+/**
  * The tables, parents before children (the server inserts in this order). `batch: false` tables are not part of a run's Batch (rounds arrive in
  * their own packages). `internal` columns are set by the server at ingest, never carried in a Batch: the run's project key (from the manifest), its
- * revision (1, raised by an applied upgrade), the ingest time and the facts digest.
+ * revision (1, raised by an applied upgrade), the ingest time and the facts digest. `optional` columns, always a table's last, are left out of a Batch row
+ * where all of them are null.
  */
 export const TABLES = Object.freeze([
   {
@@ -192,8 +200,9 @@ export const TABLES = Object.freeze([
     columns: [
       E, col("agent_id", "text", true), col("role", "text"), col("dim", "text"), col("k", "ordinal"), col("attempt", "ordinal"), col("accepted", "bool"),
       col("status", "text"), col("session_id", "text"), col("input_tokens", "tokens"), col("cache_read", "tokens"), col("cache_creation", "tokens"),
-      col("output_tokens", "tokens"), col("peak_context", "tokens"), col("messages", "count"),
+      col("output_tokens", "tokens"), col("peak_context", "tokens"), col("messages", "count"), ...PAIR_COLUMNS,
     ],
+    optional: PAIR_COLUMNS.map((c) => c.name),
     primaryKey: ["e", "agent_id"],
     foreignKeys: [[["e"], "runs", ["e"]]],
   },
@@ -240,7 +249,7 @@ export const TABLES = Object.freeze([
     columns: [col("loop_id", "text", true), col("n", "ordinal", true), E, col("reused", "bool"), col("final", "bool"), col("session_id", "text")],
     primaryKey: ["loop_id", "n"],
   },
-].map((t) => Object.freeze({ batch: true, internal: [], unique: [], checks: [], foreignKeys: [], ...t })));
+].map((t) => Object.freeze({ batch: true, internal: [], optional: [], unique: [], checks: [], foreignKeys: [], ...t })));
 
 /** The tables a run's Batch carries, in insertion order. */
 export const BATCH_TABLES = Object.freeze(TABLES.filter((t) => t.batch).map((t) => t.name));
@@ -268,6 +277,12 @@ export const qualified = (table) => `${EVIDENCE_SCHEMA}.${table}`;
 export const tableOf = (name) => TABLES.find((t) => t.name === name);
 /** A table's Batch columns: every column but the server's internal ones. */
 export const batchColumns = (table) => table.columns.filter((c) => !table.internal.includes(c.name));
+/** The Batch columns `row` is written and hashed with: all of them, or all but the optional ones when it sets none of those. */
+function rowColumns(table, row) {
+  const cols = batchColumns(table);
+  const set = table.optional.some((name) => (row[name] ?? null) !== null);
+  return set ? cols : cols.filter((c) => !table.optional.includes(c.name));
+}
 
 const q = (name) => `"${name}"`;
 const list = (cols) => cols.map(q).join(", ");
@@ -276,17 +291,6 @@ function columnSql({ name, kind, notNull }) {
   const k = KINDS[kind];
   const check = k.check ? ` CHECK (${k.check.replaceAll("@", q(name))})` : "";
   return `${q(name)} ${k.sql}${notNull ? " NOT NULL" : ""}${check}`;
-}
-
-function tableSql(t) {
-  const parts = [
-    ...t.columns.map(columnSql),
-    `PRIMARY KEY (${list(t.primaryKey)})`,
-    ...t.unique.map((u) => `UNIQUE (${list(u)})`),
-    ...t.checks.map(([name, expr]) => `CONSTRAINT ${t.name}_${name} CHECK (${expr})`),
-    ...t.foreignKeys.map(([cols, parent, parentCols]) => `FOREIGN KEY (${list(cols)}) REFERENCES ${qualified(parent)} (${list(parentCols)})`),
-  ];
-  return `CREATE TABLE ${qualified(t.name)} (\n  ${parts.join(",\n  ")}\n)`;
 }
 
 const indexSql = ([name, table, cols]) => `CREATE INDEX ${name} ON ${qualified(table)} (${list(cols)})`;
@@ -306,22 +310,212 @@ export const GUARD_STATEMENTS = Object.freeze([
 ]);
 
 /**
+ * The table statements of migration 1, frozen as version 1 databases were created with them. They describe installed databases, so they never follow
+ * TABLES: a change to a table is a migration of its own.
+ */
+const V1_TABLE_STATEMENTS = Object.freeze([
+  String.raw`CREATE TABLE evidence.runs (
+  "e" text NOT NULL CHECK ("e" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  "project_key" text NOT NULL CHECK ("project_key" ~ '^[0-9a-f]{64}$'),
+  "revision" integer NOT NULL CHECK ("revision" >= 1),
+  "run_id" text NOT NULL,
+  "scope" text NOT NULL CHECK ("scope" <> '' AND "scope" !~ '^[/~]' AND position(chr(92) in "scope") = 0 AND "scope" !~ '^[A-Za-z]:(/|$)' AND "scope" !~* '^file:' AND "scope" !~ '(^|/)\.\.(/|$)'),
+  "commit_sha" text,
+  "dirty" boolean,
+  "git_mode" text,
+  "captured_at" timestamp with time zone,
+  "input_digest" text CHECK ("input_digest" ~ '^[0-9a-f]{64}$'),
+  "ledger_digest" text CHECK ("ledger_digest" ~ '^[0-9a-f]{64}$'),
+  "ledger_status" text,
+  "preview_status" text,
+  "inventory_status" text,
+  "policy_version" text,
+  "parent_session" text,
+  "surface" text,
+  "actual_inputs" text CHECK ("actual_inputs" ~ '^[0-9a-f]{64}$'),
+  "next_inputs" text CHECK ("next_inputs" ~ '^[0-9a-f]{64}$'),
+  "observed_at" timestamp with time zone NOT NULL,
+  "attempt_digest" text CHECK ("attempt_digest" ~ '^[0-9a-f]{64}$'),
+  "facts_digest" text NOT NULL CHECK ("facts_digest" ~ '^[0-9a-f]{64}$'),
+  PRIMARY KEY ("e")
+)`,
+  String.raw`CREATE TABLE evidence.files (
+  "e" text NOT NULL CHECK ("e" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  "file_id" integer NOT NULL CHECK ("file_id" >= 1),
+  "path" text NOT NULL CHECK ("path" <> '' AND "path" !~ '^[/~]' AND position(chr(92) in "path") = 0 AND "path" !~ '^[A-Za-z]:(/|$)' AND "path" !~* '^file:' AND "path" !~ '(^|/)\.\.(/|$)'),
+  "version" text,
+  "byte_sha256" text CHECK ("byte_sha256" ~ '^[0-9a-f]{64}$'),
+  "lines" integer CHECK ("lines" >= 0),
+  "inventory_state" text,
+  "version_state" text,
+  PRIMARY KEY ("e", "file_id"),
+  UNIQUE ("e", "path"),
+  FOREIGN KEY ("e") REFERENCES evidence.runs ("e")
+)`,
+  String.raw`CREATE TABLE evidence.dimensions (
+  "e" text NOT NULL CHECK ("e" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  "phase" text NOT NULL CHECK ("phase" IN ('actual', 'next')),
+  "dim" text NOT NULL,
+  "mode" text,
+  "reason" text,
+  "template_hash" text CHECK ("template_hash" ~ '^[0-9a-f]{64}$'),
+  "dispatch_state" text,
+  "target_lines" integer CHECK ("target_lines" >= 0),
+  "max_shards" integer CHECK ("max_shards" >= 0),
+  "sample_fraction" double precision CHECK ("sample_fraction" BETWEEN 0 AND 1),
+  "reserve_lines" integer CHECK ("reserve_lines" >= 0),
+  "tests_override" boolean,
+  "census_only" boolean,
+  PRIMARY KEY ("e", "phase", "dim"),
+  FOREIGN KEY ("e") REFERENCES evidence.runs ("e")
+)`,
+  String.raw`CREATE TABLE evidence.decisions (
+  "e" text NOT NULL CHECK ("e" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  "phase" text NOT NULL CHECK ("phase" IN ('actual', 'next')),
+  "dim" text NOT NULL,
+  "file_id" integer NOT NULL CHECK ("file_id" >= 1),
+  "initial_reason" text,
+  "bucket" text,
+  "cause" text,
+  "baseline_state" text,
+  "grep_hit" boolean,
+  "budget_units" integer CHECK ("budget_units" >= 0),
+  "prior_kind" text,
+  "prior_run" text,
+  "prior_version" text,
+  "prior_tier" text,
+  "prior_tpl" text,
+  "resulting_kind" text,
+  "resulting_run" text,
+  "ledger_lines" integer CHECK ("ledger_lines" >= 0),
+  "expected_disposition" text CHECK ("expected_disposition" IN ('read', 'listed', 'retained', 'absent')),
+  "exception_code" text,
+  PRIMARY KEY ("e", "phase", "dim", "file_id"),
+  FOREIGN KEY ("e", "phase", "dim") REFERENCES evidence.dimensions ("e", "phase", "dim"),
+  FOREIGN KEY ("e", "file_id") REFERENCES evidence.files ("e", "file_id")
+)`,
+  String.raw`CREATE TABLE evidence.shards (
+  "e" text NOT NULL CHECK ("e" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  "phase" text NOT NULL CHECK ("phase" IN ('actual', 'next')),
+  "dim" text NOT NULL,
+  "k" integer NOT NULL CHECK ("k" >= 1),
+  "dispatch_hash" text CHECK ("dispatch_hash" ~ '^[0-9a-f]{64}$'),
+  "dispatch_bytes" integer CHECK ("dispatch_bytes" >= 0),
+  "status" text,
+  PRIMARY KEY ("e", "phase", "dim", "k"),
+  FOREIGN KEY ("e", "phase", "dim") REFERENCES evidence.dimensions ("e", "phase", "dim")
+)`,
+  String.raw`CREATE TABLE evidence.assignments (
+  "e" text NOT NULL CHECK ("e" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  "phase" text NOT NULL CHECK ("phase" IN ('actual', 'next')),
+  "dim" text NOT NULL,
+  "k" integer NOT NULL CHECK ("k" >= 1),
+  "file_id" integer NOT NULL CHECK ("file_id" >= 1),
+  "position" integer NOT NULL CHECK ("position" >= 1),
+  PRIMARY KEY ("e", "phase", "dim", "k", "file_id"),
+  UNIQUE ("e", "phase", "dim", "k", "position"),
+  FOREIGN KEY ("e", "phase", "dim", "k") REFERENCES evidence.shards ("e", "phase", "dim", "k"),
+  FOREIGN KEY ("e", "file_id") REFERENCES evidence.files ("e", "file_id")
+)`,
+  String.raw`CREATE TABLE evidence.agents (
+  "e" text NOT NULL CHECK ("e" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  "agent_id" text NOT NULL,
+  "role" text,
+  "dim" text,
+  "k" integer CHECK ("k" >= 1),
+  "attempt" integer CHECK ("attempt" >= 1),
+  "accepted" boolean,
+  "status" text,
+  "session_id" text,
+  "input_tokens" bigint CHECK ("input_tokens" BETWEEN 0 AND 9007199254740991),
+  "cache_read" bigint CHECK ("cache_read" BETWEEN 0 AND 9007199254740991),
+  "cache_creation" bigint CHECK ("cache_creation" BETWEEN 0 AND 9007199254740991),
+  "output_tokens" bigint CHECK ("output_tokens" BETWEEN 0 AND 9007199254740991),
+  "peak_context" bigint CHECK ("peak_context" BETWEEN 0 AND 9007199254740991),
+  "messages" integer CHECK ("messages" >= 0),
+  PRIMARY KEY ("e", "agent_id"),
+  FOREIGN KEY ("e") REFERENCES evidence.runs ("e")
+)`,
+  String.raw`CREATE TABLE evidence.events (
+  "e" text NOT NULL CHECK ("e" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  "agent_id" text NOT NULL,
+  "tool_id" text NOT NULL,
+  "ordinal" integer NOT NULL CHECK ("ordinal" >= 1),
+  "tool_kind" text,
+  "outcome" text,
+  "timestamp" timestamp with time zone,
+  PRIMARY KEY ("e", "agent_id", "tool_id"),
+  UNIQUE ("e", "agent_id", "ordinal"),
+  FOREIGN KEY ("e", "agent_id") REFERENCES evidence.agents ("e", "agent_id")
+)`,
+  String.raw`CREATE TABLE evidence.event_files (
+  "e" text NOT NULL CHECK ("e" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  "agent_id" text NOT NULL,
+  "tool_id" text NOT NULL,
+  "file_id" integer NOT NULL CHECK ("file_id" >= 1),
+  "kind" text NOT NULL,
+  PRIMARY KEY ("e", "agent_id", "tool_id", "file_id", "kind"),
+  FOREIGN KEY ("e", "agent_id", "tool_id") REFERENCES evidence.events ("e", "agent_id", "tool_id"),
+  FOREIGN KEY ("e", "file_id") REFERENCES evidence.files ("e", "file_id")
+)`,
+  String.raw`CREATE TABLE evidence.spans (
+  "e" text NOT NULL CHECK ("e" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  "agent_id" text NOT NULL,
+  "tool_id" text NOT NULL,
+  "fragment" integer NOT NULL CHECK ("fragment" >= 1),
+  "file_id" integer NOT NULL CHECK ("file_id" >= 1),
+  "lo" integer NOT NULL CHECK ("lo" >= 1),
+  "hi" integer NOT NULL CHECK ("hi" >= 1),
+  "confidence" text,
+  PRIMARY KEY ("e", "agent_id", "tool_id", "fragment"),
+  CONSTRAINT spans_lo_le_hi CHECK ("lo" <= "hi"),
+  FOREIGN KEY ("e", "agent_id", "tool_id") REFERENCES evidence.events ("e", "agent_id", "tool_id"),
+  FOREIGN KEY ("e", "file_id") REFERENCES evidence.files ("e", "file_id")
+)`,
+  String.raw`CREATE TABLE evidence.issues (
+  "e" text NOT NULL CHECK ("e" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  "ordinal" integer NOT NULL CHECK ("ordinal" >= 1),
+  "code" text NOT NULL,
+  "phase" text CHECK ("phase" IN ('actual', 'next')),
+  "dim" text,
+  "k" integer CHECK ("k" >= 1),
+  "file_id" integer CHECK ("file_id" >= 1),
+  "agent_id" text,
+  "count" integer CHECK ("count" >= 0),
+  PRIMARY KEY ("e", "ordinal"),
+  FOREIGN KEY ("e") REFERENCES evidence.runs ("e"),
+  FOREIGN KEY ("e", "file_id") REFERENCES evidence.files ("e", "file_id"),
+  FOREIGN KEY ("e", "agent_id") REFERENCES evidence.agents ("e", "agent_id")
+)`,
+  String.raw`CREATE TABLE evidence.rounds (
+  "loop_id" text NOT NULL,
+  "n" integer NOT NULL CHECK ("n" >= 1),
+  "e" text NOT NULL CHECK ("e" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+  "reused" boolean,
+  "final" boolean,
+  "session_id" text,
+  PRIMARY KEY ("loop_id", "n")
+)`,
+]);
+
+/**
  * Entry n takes the schema from version n − 1 to n, in one transaction; the server creates the schema before the first and writes the version row after
  * the last. 1: the version table, the tables parents first, the indexes and the guard. 2 is empty: version 2 marks the move of the same tables out of
- * `public`, which the server does itself for a database that holds them there. 3: the index one file's events are read by.
+ * `public`, which the server does itself for a database that holds them there. 3: the index one file's events are read by. 4: the pair columns of `agents`.
  *
- * Entry 1's tables are generated from the live TABLES: before the first change to them, freeze their statements as they are now. Otherwise a new database
- * gets the new shape from entry 1, and the migration appended for it fails.
+ * Every entry is frozen: a new database runs them all, so an entry that followed the live TABLES would give it the new shape early and the migration
+ * appended for that shape would fail.
  */
 export const MIGRATIONS = Object.freeze([
   Object.freeze([
     versionTable(qualified(VERSION_TABLE)),
-    ...TABLES.map(tableSql),
+    ...V1_TABLE_STATEMENTS,
     ...V1_INDEXES.map(indexSql),
     ...GUARD_STATEMENTS,
   ]),
   Object.freeze([]),
   Object.freeze([indexSql(EVENT_FILES_BY_FILE)]),
+  Object.freeze([`ALTER TABLE ${qualified("agents")} ${PAIR_COLUMNS.map((c) => `ADD COLUMN ${columnSql(c)}`).join(", ")}`]),
 ]);
 
 /**
@@ -343,10 +537,24 @@ export class BatchError extends Error {
   }
 }
 
+/** Why an agent row's pair contradicts itself, as `<column> <reason>`, or null. */
+function pairProblem(row) {
+  if (row.pair_dim === null) {
+    const alone = ["pair_k", "pair_accepted"].find((name) => row[name] !== null);
+    return alone ? `${alone} is set without pair_dim` : null;
+  }
+  if (row.pair_accepted === null) return "pair_accepted is required with pair_dim";
+  if (row.role !== "auditor") return "pair_dim is set on an agent that is not an auditor";
+  if (row.pair_dim === row.dim) return "pair_dim is the agent's own dim";
+  if (row.pair_accepted && row.accepted !== true) return "pair_accepted is true while accepted is not";
+  return null;
+}
+
 /**
- * The validated, canonical rows of a run's Batch per Batch table (every Batch column present, null for missing, `e` filled from the run row), and its
- * evidence UUID. Throws BatchError on an unknown table or column, a wrong runs count, a value outside its column kind, an interval with lo > hi or a
- * string that looks like an absolute path. Foreign keys and uniqueness are left to the database.
+ * The validated, canonical rows of a run's Batch per Batch table (every Batch column present, null for missing, `e` filled from the run row; a table's
+ * `optional` columns only where a row sets one of them), and its evidence UUID. Throws BatchError on an unknown table or column, a wrong runs count, a value
+ * outside its column kind, an interval with lo > hi, an agent whose pair contradicts itself or a string that looks like an absolute path. Foreign keys and
+ * uniqueness are left to the database.
  * @param {unknown} batch
  * @returns {{ e: string, rows: Record<string, Record<string, unknown>[]> }}
  */
@@ -381,7 +589,9 @@ export function validateBatch(batch) {
         out[c.name] = v;
       }
       if (name === "spans" && out.lo > out.hi) throw fail(`${at} has lo > hi`);
-      return out;
+      const problem = name === "agents" ? pairProblem(out) : null;
+      if (problem) throw fail(`${at}.${problem}`);
+      return Object.fromEntries(rowColumns(table, out).map((c) => [c.name, out[c.name]]));
     });
   }
   return { e, rows };
@@ -398,7 +608,8 @@ export function stableJson(value) {
 
 /**
  * The text a package's digest is the SHA-256 of (UTF-8): the package format, kind, project key and facts, staging time excluded. A run's facts are its
- * validated rows (validateBatch), each table's rows as column arrays, sorted, so row order never changes the digest; other kinds' facts in stableJson.
+ * validated rows (validateBatch), each table's rows as column arrays, sorted, so row order never changes the digest; an `optional` column is in a row's array
+ * only where the row sets one of them. Other kinds' facts in stableJson.
  * @param {string} kind
  * @param {string} projectKey
  * @param {unknown} facts
@@ -409,8 +620,8 @@ export function digestInput(kind, projectKey, facts) {
   if (kind === "run") {
     body = {};
     for (const name of BATCH_TABLES) {
-      const cols = batchColumns(tableOf(name));
-      body[name] = (facts[name] ?? []).map((r) => JSON.stringify(cols.map((c) => r[c.name] ?? null))).sort();
+      const table = tableOf(name);
+      body[name] = (facts[name] ?? []).map((r) => JSON.stringify(rowColumns(table, r).map((c) => r[c.name] ?? null))).sort();
     }
   } else {
     body = facts;

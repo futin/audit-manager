@@ -11,6 +11,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import "./tmp-cleanup.mjs";
 import { runCensus } from "../census.mjs";
 import { snapshotOf } from "../evidence.mjs";
 import { contentVersions, serializeLedger, writeLedgerFile } from "../ledger.mjs";

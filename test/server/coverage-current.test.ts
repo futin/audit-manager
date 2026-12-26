@@ -1,6 +1,7 @@
 import { currentFileDetail, currentFilesPage, summarizeCurrent } from '../../server/src/coverage/current';
 import type { EvidenceRows, RunFacts } from '../../server/src/coverage/signals';
 import { type CoverageCurrent, CURRENT_SIGNALS, type CurrentDimension, type CurrentFilesQuery } from '../../shared/coverage';
+import { pairedRun, readWhole } from '../paired-evidence';
 
 /** The counting of the current coverage: the window's audits added up, over hand-built evidence. */
 
@@ -435,5 +436,38 @@ describe('one file', () => {
   it('resolves no key outside the audits it was handed', () => {
     expect(detail('e3', 1, older(), newer())).toBeNull();
     expect(detail('e1', 9, older(), newer())).toBeNull();
+  });
+});
+
+describe('a paired auditor', () => {
+  const touched = (run: RunFacts) => {
+    const found = current(run);
+    return { repo: read(found), architecture: shaped(found, 'architecture'), bugs: shaped(found, 'bugs') };
+  };
+
+  it('counts a read in each dimension that lists the file, and once for the repo', () => {
+    // d is on nobody's list, so it is not one of the repo's files to read.
+    expect(touched(pairedRun())).toEqual({ repo: [300, 300], architecture: [200, 200], bugs: [200, 200] });
+    const page = currentFilesPage({ runs: [pairedRun()], leftOut: 0, dims: DIMS }, { offset: 0, limit: 10, sort: 'path' });
+    expect(page.items.map((i) => [i.path, i.calls, i.repeated])).toEqual([['a.ts', 1, 0], ['b.ts', 1, 0], ['c.ts', 1, 0], ['e.ts', 1, 0]]);
+  });
+
+  it('never credits a dimension with a file only its other shard was given', () => {
+    // b becomes a file bugs decided on but did not hand out: the pair read it for architecture alone.
+    const run = pairedRun((rows) => rows.decisions.push({ phase: 'actual', dim: 'bugs', file_id: 2, bucket: 'deferred', budget_units: 0 }));
+    expect(touched(run)).toEqual({ repo: [300, 300], architecture: [200, 200], bugs: [200, 300] });
+  });
+
+  it('counts nothing for the half that was not accepted', () => {
+    const run = pairedRun((rows) => (rows.agents[0].pair_accepted = false));
+    expect(touched(run)).toEqual({ repo: [230, 300], architecture: [200, 200], bugs: [30, 200] });
+    expect(dimOf(current(run), 'bugs').signals.missing_evidence).toBe(2);
+  });
+
+  it('repeats a file that an ordinary auditor of one of its dimensions read too, once', () => {
+    const run = pairedRun((rows) => readWhole(rows, 'bugs-1', 'a.ts'));
+    expect(touched(run).repo).toEqual([300, 300]);
+    const page = currentFilesPage({ runs: [run], leftOut: 0, dims: DIMS }, { offset: 0, limit: 10, sort: 'path' });
+    expect(page.items[0]).toMatchObject({ path: 'a.ts', calls: 2, repeated: 100 });
   });
 });

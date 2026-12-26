@@ -6,9 +6,10 @@ import { ERROR_CODES } from '../../../shared/errors';
 import { fileDetail, type FilePageQuery } from './file';
 import { gapsOf, listOf, namedAs, planOf, type Version } from './files';
 import { isComplete, previewOf } from './metrics';
-import { addReads, eligible, type Ingested, measure, newReads, type Reads, scopeOf, touchedBy } from './selection';
+import { addReads, eligibleReads, eligibleSlots, groupOf, type Ingested, measure, newReads, type Reads, scopeOf, touchedBy } from './selection';
 import {
-  expectedEvidence, type FileRow, fileKey, isConfirmed, MISSING_REASON, readsOf, reassignedUnchanged, type RunFacts, stuckSignals, suppressedDims, versionKey,
+  expectedEvidence, type FileRow, fileKey, isConfirmed, MISSING_REASON, readCounts, readsOf, reassignedUnchanged, type RunFacts, stuckSignals,
+  suppressedDims, versionKey,
 } from './signals';
 
 /**
@@ -103,9 +104,12 @@ export function currentFiles({ runs, dims }: WindowFacts): { files: CurrentFile[
     const rows = run.evidence;
     const byId = new Map(rows.files.map((f) => [f.file_id, f]));
     const reads = readsOf(rows);
+    const within = eligibleReads(rows);
+    const counts = readCounts(rows);
     for (const agent of rows.agents) {
-      if (!eligible(agent, {})) continue;
-      const own = reads.get(agent.agent_id)!;
+      const slots = eligibleSlots(agent, {});
+      if (slots.length === 0) continue;
+      const own = within(agent, {}, reads.get(agent.agent_id)!);
       const { spansByFile, touched } = touchedBy(own, 'observed');
       const id = `${rows.run.e} ${agent.agent_id}`;
       for (const fileId of touched) {
@@ -113,10 +117,12 @@ export function currentFiles({ runs, dims }: WindowFacts): { files: CurrentFile[
         const found = atCounted(row);
         if (!found) continue;
         const add = (into: Reads) =>
-          addReads(into, id, `${run.runId} ${agent.dim} ${agent.role}`, run.runId, row, spansByFile.get(fileId) ?? [], own.empty.get(fileId) ?? []);
+          addReads(into, id, groupOf(run.runId, agent), run.runId, row, spansByFile.get(fileId) ?? [], own.empty.get(fileId) ?? []);
         add(found.reads);
-        const forDim = agent.dim === null ? undefined : found.dimReads.get(agent.dim);
-        if (forDim) add(forDim);
+        for (const s of slots) {
+          const forDim = s.dim === null || !counts(agent, s, fileId) ? undefined : found.dimReads.get(s.dim);
+          if (forDim) add(forDim);
+        }
       }
     }
     for (const unit of expectedEvidence(rows).units) {

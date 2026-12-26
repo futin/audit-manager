@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import "./tmp-cleanup.mjs";
 import { LOCK_STALE_MS, withFileLock, withFileLockAsync } from "../file-lock.mjs";
 
 // A wait no working lock ever uses up, for the cases that must end with the lock taken: a loaded machine can stall a few file calls for seconds.

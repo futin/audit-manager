@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import "../../audit/test/tmp-cleanup.mjs";
 import { buildEntries, renderDigest, trimSection } from "../tools/history.mjs";
 
 const HOUR = 3_600_000;

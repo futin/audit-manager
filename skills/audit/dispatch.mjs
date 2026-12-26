@@ -2,10 +2,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { writeAtomic } from "./atomic-write.mjs";
-import { DISPATCHED_BUCKETS } from "./budget.mjs";
+import { DISPATCHED_BUCKETS, SHARD_TARGET_LINES } from "./budget.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS, isScriptDim } from "./dimensions.mjs";
 import { dispatchEntry, dispatchStates, listIdentity, loadDispatch, saveDispatch } from "./dispatch-facts.mjs";
+import { PAIR_MAX_LINES, blockHeader, pairShards } from "./pairs.mjs";
 import { isTestCodeFile } from "./test-paths.mjs";
 
 export const EXCERPT_FIELDS = {
@@ -169,6 +170,57 @@ export function assembleDispatch({ repo, tier, dim, k, m, conventions, dimension
   return parts.join("\n\n") + "\n";
 }
 
+/** The files on `mine`'s list only, for the auditor to judge for that dimension alone; "" when the other list holds them all. */
+function oneListOnly(mine, paths) {
+  return paths.length && [
+    `### Only on the ${mine.dim} list`,
+    `These files are on the ${mine.dim} list and not on the other one. Judge them for ${mine.dim} alone:\n`,
+    ...paths.map((rel) => `- ${rel}`),
+  ].join("\n");
+}
+
+/** The instructions for one auditor that reads two shards (`pair`, from pairs.mjs). The two dispatch files stay the task; this says how to do both at once. */
+export function assemblePair({ repo, tier, pair, fileOf }) {
+  const { a, b } = pair;
+  const budget = Math.min(PAIR_MAX_LINES, Math.max(SHARD_TARGET_LINES, pair.lines)).toLocaleString("en-US");
+  return [
+    [`Repo: ${repo}`, `Tier: ${tier}`, `Two shards, one auditor: ${[a, b].map((s) => blockHeader(s).slice("### ".length)).join(" and ")}`].join("\n"),
+    `Read both dispatch files in full before anything else. Together they are your task, and where this file says something else, this file wins:\n
+- ${a.dim}: ${fileOf(a.key)}
+- ${b.dim}: ${fileOf(b.key)}`,
+    `### Reading
+Read each source file once and judge it against both rubrics before you move on. Do not read it a second time for the other dimension.
+Known findings of both dispatch files come first. Then the files of both lists as one list, in the order \`[changed]\`, \`[dependents]\`, \`[backfill]\`,
+\`[sample]\`. When the two lists tag a file differently, the tag that comes first in that order sets the file's place.
+A defect that both rubrics cover goes in both blocks, once in each.
+Your budget is one budget for both shards: stop reading at about ${budget} lines of file content, or at about 30 messages that carry tool calls.`,
+    oneListOnly(a, pair.onlyA), oneListOnly(b, pair.onlyB),
+    `### Reply
+Reply with exactly two blocks, in this order, each opening with its header line exactly as written here:
+
+    ${blockHeader(a)}
+    <the ${a.dim} reply>
+    ${blockHeader(b)}
+    <the ${b.dim} reply>
+
+Each block obeys its own dispatch file's output contract by itself: its own line limit, its own dimension tag, and the single line \`No findings.\` when that
+dimension has nothing to report. Write nothing before, between or after the two blocks.`,
+  ].filter(Boolean).join("\n\n") + "\n";
+}
+
+/** Writes the pair files of a run started with `paired` and prints one line for each. `written` holds the names of this run's dispatch files. */
+function writePairs({ state, repo, tier, scope, existing }, written) {
+  const fileOf = (key) => path.resolve(state, `dispatch-${key}.md`);
+  const pairs = pairShards(scope).filter(({ a, b }) => [a, b].every(({ key }) => written.has(`dispatch-${key}.md`)));
+  if (!pairs.length) console.log("pair none");
+  for (const pair of pairs) {
+    const name = `pair-${pair.key}.md`;
+    const file = path.join(state, name);
+    if (!existing.includes(name)) writeAtomic(file, assemblePair({ repo, tier, pair, fileOf }));
+    console.log(`pair ${pair.key} ${file} ${fs.statSync(file).size}`);
+  }
+}
+
 function readJson(file) {
   const text = fs.readFileSync(file, "utf8");
   try {
@@ -262,7 +314,7 @@ function main(argv) {
   if (!args || args.positionals.length || !args.values.state) return usage();
   const { state, prior, "census-filed": filed = [] } = args.values;
   try {
-    const { repo, tier, dimensions } = readJson(path.join(state, "manifest.json"));
+    const { repo, tier, dimensions, paired } = readJson(path.join(state, "manifest.json"));
     if (filed.some((dim) => !dimensions.includes(dim))) return usage();
     const census = readJson(path.join(state, "census.json"));
     const scope = readJson(path.join(state, "scope.json"));
@@ -316,6 +368,7 @@ function main(argv) {
     } catch (error) {
       console.error(`dispatch: dispatch facts not saved: ${error && error.message ? error.message : error}`);
     }
+    if (paired === true) writePairs(run, new Set(Object.keys(facts.dispatches)));
     return status;
   } catch (error) {
     return failure(error);

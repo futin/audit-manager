@@ -7,6 +7,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import "./tmp-cleanup.mjs";
 import { MAX_SHARDS } from "../budget.mjs";
 import { runCensus } from "../census.mjs";
 import { contentVersions, readLedger, serializeLedger, writeLedgerFile } from "../ledger.mjs";

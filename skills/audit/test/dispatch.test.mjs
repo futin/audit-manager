@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import "./tmp-cleanup.mjs";
 import { DIMENSIONS, isScriptDim } from "../dimensions.mjs";
 import {
   EXCERPT_FIELDS, TAGS_PARAGRAPH, TESTS_TRIM_NOTE, assembleDispatch, censusExcerpt, knownFindingLines,
@@ -309,7 +310,7 @@ test("CRLF templates preserve the original line endings inside a list splice", (
 for (const missing of ["## tests", "## Severity rubric", "*The orchestrator tells you which tier is active", "fields below this"]) {
   test(`broken template (${missing}) fails the whole run before writing earlier dimensions`, (t) => {
     const f = fixture(t, { dims: { docs: [], tests: [] } });
-    for (const name of ["dispatch.mjs", "dispatch-facts.mjs", "atomic-write.mjs", "budget.mjs", "cli.mjs", "dimensions.mjs", "test-paths.mjs"]) {
+    for (const name of ["dispatch.mjs", "dispatch-facts.mjs", "atomic-write.mjs", "budget.mjs", "cli.mjs", "dimensions.mjs", "pairs.mjs", "test-paths.mjs"]) {
       fs.copyFileSync(path.join(path.dirname(CLI), name), f.file(name));
     }
     fs.mkdirSync(f.file("references"));
@@ -384,4 +385,98 @@ test("a script dimension is skipped without a flag, in scope.json or only in the
   assert.deepEqual(censusFiled(notChecked), []);
   const quick = fixture(t, { tier: "quick", dims: { dependencies: null } });
   assert.equal(quick.run().stdout, "skip dependencies script-filed\n");
+});
+
+// ---- paired auditors ----
+
+const PAIR = "architecture+bugs-2of2";
+/** architecture (a, b) and bugs shard 2 (a, b, c) pair; bugs shard 1 (d) stays alone. */
+function pairedState(t, { paired, lines = { a: 1500, b: 1500, c: 300, d: 900 }, ...options } = {}) {
+  const f = fixture(t, { dims: { architecture: [["a", "b"]], bugs: [["d"], ["a", "b", "c"]] }, ...options });
+  const manifest = JSON.parse(fs.readFileSync(f.file("manifest.json"), "utf8"));
+  f.write("manifest.json", { ...manifest, ...(paired === undefined ? {} : { paired }) });
+  const scope = JSON.parse(fs.readFileSync(f.file("scope.json"), "utf8"));
+  f.write("scope.json", { ...scope, tier: manifest.tier, lines });
+  const pairs = () => fs.readdirSync(f.file("")).filter((name) => name.startsWith("pair-")).sort();
+  const pairLines = (stdout) => stdout.split("\n").filter((l) => l.startsWith("pair "));
+  return { ...f, pairs, pairLines };
+}
+const flat = (text) => text.replace(/\s+/g, " ");
+
+test("a paired run writes one pair file per pair beside dispatch files and facts that are byte-equal to an unpaired run's", (t) => {
+  const on = pairedState(t, { paired: true });
+  const off = pairedState(t);
+  const [a, b] = [on.run().stdout, off.run().stdout];
+  assert.deepEqual(on.outputs(), off.outputs());
+  assert.equal(on.outputs().length, 3);
+  // The two state folders differ, and the frame names the repo inside them; nothing else may.
+  const same = (f, name) => fs.readFileSync(f.file(name), "utf8").replaceAll(f.file(""), "STATE");
+  for (const name of on.outputs()) assert.equal(same(on, name), same(off, name), name);
+  assert.deepEqual(
+    Object.keys(JSON.parse(same(on, "dispatch-facts.json")).dispatches), Object.keys(JSON.parse(same(off, "dispatch-facts.json")).dispatches));
+  assert.deepEqual(on.pairs(), [`pair-${PAIR}.md`]);
+  const file = on.file(`pair-${PAIR}.md`);
+  assert.equal(a.replaceAll(on.file(""), "STATE"), `${b.replaceAll(off.file(""), "STATE")}pair ${PAIR} STATE/pair-${PAIR}.md ${fs.statSync(file).size}\n`);
+});
+
+test("the pair file names both dispatch files, the files of one list, the order, the budget and the two reply headers", (t) => {
+  const f = pairedState(t, { paired: true });
+  f.run();
+  const text = fs.readFileSync(f.file(`pair-${PAIR}.md`), "utf8");
+  for (const s of [`Repo: ${f.repo}\n`, "Tier: deep\n", f.file("dispatch-architecture.md"), f.file("dispatch-bugs-2of2.md")]) assert.ok(text.includes(s), s);
+  // The two header lines checkpoint.mjs splits at, each alone on its line.
+  const lines = text.split("\n").map((l) => l.trim());
+  assert.equal(lines.filter((l) => l === "### architecture").length, 1);
+  assert.equal(lines.filter((l) => l === "### bugs · shard 2/2").length, 1);
+  assert.match(flat(text), /Only on the bugs list[^:]*bugs alone[^:]*: - c /);
+  assert.ok(!text.includes("Only on the architecture list"));
+  const at = ["[changed]", "[dependents]", "[backfill]", "[sample]"].map((tag) => text.indexOf(tag));
+  assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1])), "tags out of order");
+  for (const s of ["both blocks", "30 messages", "once", "nothing before, between or after"]) assert.ok(flat(text).includes(s), s);
+  for (const l of text.split("\n")) assert.ok(l.length <= 160 || l.includes(f.file("")), `too long: ${l}`);
+});
+
+for (const [label, lists, lines, budget] of [
+  ["1,500 lines", [["a", "b"], ["a", "b"]], { a: 1000, b: 500 }, "4,000"],
+  ["4,311 lines", [["a", "b"], ["a", "b", "c"]], { a: 2000, b: 2000, c: 311 }, "4,311"],
+  ["identical lists of 12,000 lines", [["a"], ["a"]], { a: 12000 }, "4,400"],
+]) {
+  test(`the budget of a pair of ${label} is ${budget} lines`, (t) => {
+    const f = pairedState(t, { paired: true, dims: { architecture: [lists[0]], bugs: [lists[1]] }, lines });
+    f.run();
+    const text = flat(fs.readFileSync(f.file("pair-architecture+bugs.md"), "utf8"));
+    assert.ok(text.includes(`about ${budget} lines of file content`), text);
+  });
+}
+
+test("a second run keeps an edited pair file and still prints its line", (t) => {
+  const f = pairedState(t, { paired: true });
+  f.run();
+  f.write(`pair-${PAIR}.md`, "edited");
+  assert.deepEqual(f.pairLines(f.run().stdout), [`pair ${PAIR} ${f.file(`pair-${PAIR}.md`)} 6`]);
+  assert.equal(fs.readFileSync(f.file(`pair-${PAIR}.md`), "utf8"), "edited");
+});
+
+test("without paired in the manifest, or with it false, there is no pair file and no pair line, even beside an old pair file", (t) => {
+  for (const paired of [undefined, false]) {
+    const f = pairedState(t, { paired });
+    f.write("pair-old.md", "x");
+    assert.deepEqual(f.pairLines(f.run().stdout), []);
+    assert.deepEqual(f.pairs(), ["pair-old.md"]);
+  }
+});
+
+test("nothing to pair prints `pair none` once and exits 0: lists apart, the quick tier", (t) => {
+  const apart = pairedState(t, { paired: true, dims: { architecture: [["a"]], bugs: [["d"]] } });
+  assert.deepEqual(apart.pairLines(apart.run().stdout), ["pair none"]);
+  const lists = { architecture: "Tier: quick\na", "bugs-1of2": "Tier: quick\nd", "bugs-2of2": "Tier: quick\na" };
+  const quick = pairedState(t, { paired: true, tier: "quick", lists });
+  assert.deepEqual(quick.pairLines(quick.run().stdout), ["pair none"]);
+  assert.deepEqual([...apart.pairs(), ...quick.pairs()], []);
+});
+
+test("a pair with one dispatch file missing is not written", (t) => {
+  const f = pairedState(t, { paired: true });
+  assert.deepEqual(f.pairLines(f.run(["--census-filed", "architecture"]).stdout), ["pair none"]);
+  assert.deepEqual(f.pairs(), []);
 });

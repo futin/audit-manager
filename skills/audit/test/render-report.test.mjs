@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import "./tmp-cleanup.mjs";
 import { modeLine as modeLineOf, renderReport } from "../render-report.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -440,4 +441,12 @@ test("Mode: a script dimension's own reason does not hide that the run was reque
   const full = (reason) => ({ mode: "full", reason });
   assert.equal(modeLineOf(run({ docs: full("requested"), dependencies: full("script-filed") })), "- **Mode:** full (requested)");
   assert.equal(modeLineOf(run({ dependencies: full("script-filed") })), "- **Mode:** full — script-filed");
+});
+
+test("the tier line counts paired auditors after serial, and is unchanged without them", () => {
+  const tierLine = (extra) => renderReport({ ...fixture(), tier: "deep", serial: false, ...extra }).split("\n").find((l) => l.startsWith("- **Tier:**"));
+  assert.equal(tierLine({ paired: 8 }), "- **Tier:** deep · 8 paired auditors");
+  assert.equal(tierLine({ paired: 1 }), "- **Tier:** deep · 1 paired auditor");
+  assert.equal(tierLine({ paired: 8, serial: true }), "- **Tier:** deep · serial · 8 paired auditors");
+  assert.equal(tierLine({}), "- **Tier:** deep");
 });

@@ -184,12 +184,15 @@ const counts = (e, db) => {
   const out = psql(["runs", ...CHILD_TABLES].map((t) => `SELECT '${t}', count(*) FROM evidence.${t} WHERE e = '${e}'`).join(" UNION ALL "), db);
   return Object.fromEntries(out.split("\n").map((l) => l.split("|")).map(([t, n]) => [t, Number(n)]));
 };
-/** Every table's row count and an md5 over its rows in a stable order, so two databases compare by content, not by size alone. */
-const fingerprint = (db, { schema = "evidence", where = "" } = {}) =>
+/**
+ * Every table's row count and an md5 over its rows in a stable order, so two databases compare by content, not by size alone. `without`: columns left out
+ * of the hashed rows, for a comparison with a version that did not have them.
+ */
+const fingerprint = (db, { schema = "evidence", where = "", without = [] } = {}) =>
   Object.fromEntries(
     ["runs", ...CHILD_TABLES, "rounds"].map((t) => [
       t,
-      psql(`SELECT count(*) || ':' || coalesce(md5(string_agg(r::text, '|' ORDER BY r::text)), '-') FROM ${schema}.${t} r ${where}`, db),
+      psql(`SELECT count(*) || ':' || coalesce(md5(string_agg(v, '|' ORDER BY v)), '-') FROM (SELECT ${without.length ? `(to_jsonb(r) - ARRAY[${without.map((c) => `'${c}'`)}])::text` : "r::text"} AS v FROM ${schema}.${t} r ${where}) x`, db),
     ]),
   );
 /** A schema's tables, comma-separated. */
@@ -314,15 +317,16 @@ async function main() {
   const V1_E = V1.batch.runs[0].e;
   inDb("createdb", "-U", "audit_manager", "am_v1");
   psqlWrite("am_v1", [...V1.statements, ...V1.rows].map((statement) => `${statement};`).join("\n"));
-  const v1Rows = fingerprint("am_v1", { schema: "public" });
+  const newer = ["pair_dim", "pair_k", "pair_accepted"];
+  const v1Rows = fingerprint("am_v1", { schema: "public", without: newer });
   expectEq("the version 1 database holds its run and child rows", [v1Rows.runs.split(":")[0], Object.values(v1Rows).every((v) => !v.startsWith("0:"))], ["1", true]);
   inDb("pg_dump", "-U", "audit_manager", "-d", "am_v1", "-Fc", "-f", "/tmp/am-v1.dump");
   inDb("pg_restore", "-U", "audit_manager", "-d", "audit_manager", "--exit-on-error", "/tmp/am-v1.dump");
 
   compose(["up", "-d", "server"], { stdio: ["ignore", "inherit", "inherit"] });
   await waitFor("the ingester to apply the skill's run on start", () => !pendingNames().includes(`run-${M.evidenceId}`) && counts(M.evidenceId).runs === 1);
-  expectEq("the version 1 run and every child row moved into evidence unchanged", fingerprint("audit_manager", { where: `WHERE e = '${V1_E}'` }), v1Rows);
-  expectEq("evidence is at version 3", psql("SELECT version FROM evidence.schema_version"), "3");
+  expectEq("the version 1 run and every child row moved into evidence unchanged", fingerprint("audit_manager", { where: `WHERE e = '${V1_E}'`, without: newer }), v1Rows);
+  expectEq("evidence is at version 4", psql("SELECT version FROM evidence.schema_version"), "4");
   expectEq("public holds only the guard", guard("audit_manager"), GUARD);
 
   const api = `http://127.0.0.1:${env.AM_API_PORT}/api/settings`;

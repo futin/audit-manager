@@ -7,9 +7,13 @@
 // `unavailable` attempt with a `transcript_missing` issue: missing evidence is recorded, not guessed. `attempts/<agentId>.json` is written whole or not at
 // all and replaced by a re-run, so a resume never counts an agent twice. Rows carry no `e` and no issue ordinal: the Batch assembler fills both.
 //
-// CLI: node attempt.mjs --state <dir> --agent <id> --role <auditor|skeptic> --attempt <n> --repo <root> [--dim <dispatchKey>] [--accepted]
+// An auditor sent for two shards (pairs.mjs) is one Attempt: `dispatchKey` names the first shard, `pairKey` the second, and the agent row carries both. An
+// accepted half comes first whenever there is one, so `dim`, `k` and `accepted` say the same of a pair as of any other auditor.
+//
+// CLI: node attempt.mjs --state <dir> --agent <id> --role <auditor|skeptic> --attempt <n> --repo <root> [--dim <dispatchKey|keyA+keyB>] [--accepted]
+//   A pair key records both shards; --accepted then accepts both.
 //   The transcript is found through findTranscript from the agent id; a path is never taken from the command line.
-// Library: import { captureAttempt, persistAttempt, loadAttempts, missingEvidence } from "./attempt.mjs"
+// Library: import { captureAttempt, persistAttempt, loadAttempts, attemptKeys, attemptNumber, missingEvidence } from "./attempt.mjs"
 
 import fs from "node:fs";
 import path from "node:path";
@@ -18,6 +22,7 @@ import { writeAtomic } from "./atomic-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { loadDispatch } from "./dispatch-facts.mjs";
 import { countLines } from "./lines.mjs";
+import { parseKey, splitKey } from "./pairs.mjs";
 import { readPlan } from "./plan-facts.mjs";
 import { readSpans, transcriptUsage } from "./reads.mjs";
 import { UUID } from "./evidence-schema.mjs";
@@ -39,12 +44,6 @@ function existingEvidenceId(state) {
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
 
-/** `{ dim, k }` of a dispatch key: `db-2of3` is dimension db, shard 2; a plain `docs` is the whole dimension (k null). */
-function parseKey(key) {
-  const m = /^(.+)-(\d+)of(\d+)$/.exec(key);
-  return m ? { dim: m[1], k: Number(m[2]) } : { dim: key, k: null };
-}
-
 /** The first `sessionId` a transcript names, or null. */
 function sessionOf(jsonl) {
   for (const line of jsonl.split("\n")) {
@@ -55,14 +54,19 @@ function sessionOf(jsonl) {
 }
 
 /**
- * The Attempt of one agent: its table rows plus `dispatchKey`. Throws on an agent id that is not a plain token, an unknown role or a bad attempt number.
+ * The Attempt of one agent: its table rows plus `dispatchKey`, and `pairKey` when it read two shards. Throws on an agent id that is not a plain token, an
+ * unknown role, a bad attempt number or a second key on anything but an auditor's first.
  * @param {{ state: string, agentId: string, role: string, dispatchKey?: string | null, attempt: number, accepted: boolean, repo: string,
- *   jsonl: string | null }} a
+ *   jsonl: string | null, pairKey?: string | null, pairAccepted?: boolean }} a
  */
-export function captureAttempt({ state, agentId, role, dispatchKey = null, attempt, accepted, repo, jsonl }) {
+export function captureAttempt({ state, agentId, role, dispatchKey = null, attempt, accepted, repo, jsonl, pairKey = null, pairAccepted = false }) {
   if (typeof agentId !== "string" || !AGENT_ID.test(agentId)) throw new Error("attempt: invalid agent id");
   if (!ROLES.includes(role)) throw new Error(`attempt: role must be ${ROLES.join(" or ")}`);
   if (!Number.isSafeInteger(attempt) || attempt < 1) throw new Error("attempt: attempt must be a positive integer");
+  if (pairKey && (role !== "auditor" || !dispatchKey)) throw new Error("attempt: only an auditor of a first shard can pair");
+  if (pairKey && pairAccepted === true && accepted !== true) {
+    return captureAttempt({ state, agentId, role, dispatchKey: pairKey, attempt, accepted: true, repo, jsonl, pairKey: dispatchKey, pairAccepted: false });
+  }
   const e = existingEvidenceId(state);
   if (e === null) throw new Error("attempt: the state has no evidence id (wrong --state?)");
   const plan = readPlan(state);
@@ -80,7 +84,11 @@ export function captureAttempt({ state, agentId, role, dispatchKey = null, attem
     agent_id: agentId, role, dim, k, attempt, accepted: accepted === true, status: "unavailable", session_id: null, input_tokens: null, cache_read: null,
     cache_creation: null, output_tokens: null, peak_context: null, messages: null,
   };
-  const out = { version: ATTEMPT_VERSION, e, dispatchKey: dispatchKey ?? null, agent, events: [], event_files: [], spans: [], issues: [] };
+  if (pairKey) {
+    const second = parseKey(pairKey);
+    Object.assign(agent, { pair_dim: second.dim, pair_k: second.k, pair_accepted: pairAccepted === true });
+  }
+  const out = { version: ATTEMPT_VERSION, e, dispatchKey: dispatchKey ?? null, ...(pairKey ? { pairKey } : {}), agent, events: [], event_files: [], spans: [], issues: [] };
   if (jsonl === null || jsonl === undefined) {
     note("transcript_missing");
     out.issues = [...issues.values()];
@@ -157,6 +165,25 @@ export function loadAttempts(state) {
   return out;
 }
 
+/** The dispatch keys an attempt covers, each with whether its findings were accepted: none for an agent without a shard, two for a paired auditor. */
+export function attemptKeys({ dispatchKey, pairKey, agent }) {
+  const keys = dispatchKey ? [{ key: dispatchKey, accepted: agent.accepted === true }] : [];
+  if (pairKey) keys.push({ key: pairKey, accepted: agent.pair_accepted === true });
+  return keys;
+}
+
+/**
+ * The attempt number of auditor `agentId` for a dispatch key or a pair of them. An agent already saved for it keeps its number; any other is one more than
+ * the saved auditor attempts that cover the key, also as a half that was not accepted. A pair takes the larger count of its two keys.
+ */
+export function attemptNumber(state, key, agentId) {
+  const keys = splitKey(key);
+  const covers = (a, k) => attemptKeys(a).some((c) => c.key === k);
+  const auditors = loadAttempts(state).filter((a) => a.agent.role === "auditor");
+  const mine = auditors.find((a) => a.agent.agent_id === agentId && keys.some((k) => covers(a, k)));
+  return mine?.agent.attempt ?? 1 + Math.max(...keys.map((k) => auditors.filter((a) => covers(a, k)).length));
+}
+
 /**
  * The gaps between what was dispatched and what has evidence: per dispatched shard (or whole dimension) with no accepted auditor attempt, `evidence_missing`
  * when no attempt exists for it at all, `evidence_unavailable` when its accepted attempt has no transcript. A skeptic or an unaccepted attempt never fills a
@@ -168,7 +195,7 @@ export function missingEvidence(state) {
   if (!facts) return [{ code: "dispatch_facts_missing", dim: null, k: null }];
   const accepted = new Map();
   for (const a of loadAttempts(state)) {
-    if (a.agent.role === "auditor" && a.agent.accepted && a.dispatchKey) accepted.set(a.dispatchKey, a);
+    if (a.agent.role === "auditor") for (const c of attemptKeys(a)) if (c.accepted) accepted.set(c.key, a);
   }
   const gaps = [];
   for (const [name, d] of Object.entries(facts.dispatches ?? {}).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))) {
@@ -181,7 +208,19 @@ export function missingEvidence(state) {
   return gaps;
 }
 
-const USAGE = "usage: attempt.mjs --state <dir> --agent <id> --role <auditor|skeptic> --attempt <n> --repo <root> [--dim <dispatchKey>] [--accepted]";
+const USAGE =
+  "usage: attempt.mjs --state <dir> --agent <id> --role <auditor|skeptic> --attempt <n> --repo <root> [--dim <dispatchKey|keyA+keyB>] [--accepted]";
+
+/** The one or two dispatch keys of `--dim`, none without one, or null when it is no key an agent of this role can have. */
+function keysOf(dim, role) {
+  if (dim === undefined) return [];
+  try {
+    const keys = splitKey(dim);
+    return keys.length === 2 && role !== "auditor" ? null : keys;
+  } catch {
+    return null;
+  }
+}
 
 if (isMain(import.meta.url)) {
   const args = parseCli(process.argv.slice(2), {
@@ -190,13 +229,15 @@ if (isMain(import.meta.url)) {
   });
   const v = args?.values ?? {};
   const n = /^[1-9]\d{0,8}$/.test(v.attempt ?? "") ? Number(v.attempt) : null;
-  if (!args || args.positionals.length || !v.state || !v.agent || !v.repo || !AGENT_ID.test(v.agent) || !ROLES.includes(v.role) || n === null) {
+  const keys = keysOf(v.dim, v.role);
+  if (!args || !keys || args.positionals.length || !v.state || !v.agent || !v.repo || !AGENT_ID.test(v.agent) || !ROLES.includes(v.role) || n === null) {
     console.error(USAGE);
     process.exit(2);
   }
   const transcript = findTranscript(v.agent);
   const attempt = captureAttempt({
-    state: path.resolve(v.state), agentId: v.agent, role: v.role, dispatchKey: v.dim ?? null, attempt: n, accepted: v.accepted === true,
+    state: path.resolve(v.state), agentId: v.agent, role: v.role, dispatchKey: keys[0] ?? null, attempt: n, accepted: v.accepted === true,
+    pairKey: keys[1] ?? null, pairAccepted: v.accepted === true,
     repo: path.resolve(v.repo), jsonl: transcript ? fs.readFileSync(transcript, "utf8") : null,
   });
   persistAttempt(path.resolve(v.state), attempt);

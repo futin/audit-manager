@@ -1,6 +1,6 @@
 import type { AgentRow, DimensionRow } from '../../../../shared/coverage';
 import { routeHref, type ReadsQuery } from '../../lib/route';
-import { isCounted, toggleFor } from './toggles';
+import { isCounted, shardAgents, toggleFor } from './toggles';
 
 type Props = {
   rowId: string;
@@ -19,7 +19,7 @@ export function ReadsFilters({ rowId, runId, query, dimensions, verificationAgen
   const picked = agent !== undefined ? `agent:${agent}` : shard !== undefined ? `shard:${dim}:${shard}` : '';
   const shards = dimensions.flatMap((d) => d.shards);
   const agents = [
-    ...shards.flatMap((s) => [s.agent, ...s.otherAttempts].flatMap((a) => (a ? [{ ...a, name: `${s.dim} · shard ${s.k} · attempt ${a.attempt}` }] : []))),
+    ...shardAgents(dimensions),
     ...verificationAgents.map((a, i) => ({ ...a, name: `verification agent ${i + 1}` }))
   ];
   const label = (a: (typeof agents)[number]) => `${a.name}${isCounted(a, query) ? '' : ', not counted'}`;

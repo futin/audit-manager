@@ -1,6 +1,7 @@
 import type { CoverageFilters } from '../../../shared/coverage';
 import {
-  type AgentReads, type AgentRow, type EvidenceRows, type FileRow, groupBy, isConfirmed, readsOf, type RunFacts, shardOf, type SpanRow, versionKey,
+  type AgentReads, type AgentRow, type AgentSlot, type EvidenceRows, type FileRow, groupBy, isConfirmed, namedSlots, readCounts, readsOf,
+  type RunFacts, slotIn, slotsOf, type SpanRow, versionKey,
 } from './signals';
 
 /**
@@ -64,7 +65,7 @@ export function touchedBy({ spans, empty }: AgentReads, confidence: CoverageFilt
   return { spansByFile, touched: new Set([...spansByFile.keys(), ...empty.keys()]), inferred };
 }
 
-/** Adds what one agent of one run read of a file to that file's reads. `agent` is unique across runs; `group` is its dimension and role in its run. */
+/** Adds what one agent of one run read of a file to that file's reads. `agent` is unique across runs; `group` is `groupOf` it in its run. */
 export function addReads(into: Reads, agent: string, group: string, run: string, file: FileRow, spans: SpanRow[], empty: string[]): void {
   for (const s of spans) {
     const hi = Math.min(s.hi, file.lines ?? s.hi);
@@ -80,19 +81,43 @@ export function addReads(into: Reads, agent: string, group: string, run: string,
   }
 }
 
+/** Who an agent repeats across dimensions with: its dimension and role in its run. A pair is a reader of its own, so its one read repeats nobody's. */
+export const groupOf = (runId: string, a: AgentRow) => `${runId} ${namedSlots(a).map((s) => s.dim).join('+')} ${a.role}`;
+
+/** Whether the role and attempt filters keep what an agent did for one of its shards. */
+const keeps = (a: AgentRow, s: AgentSlot, f: CoverageFilters) => (a.role === 'skeptic' ? !!f.verification : s.accepted === true || !!f.attempts);
+
+/** The shards of an agent the agent, dimension and shard filters select, whatever became of them. */
+const selectedSlots = (a: AgentRow, f: CoverageFilters): AgentSlot[] =>
+  inSelection(a, f) ? slotsOf(a).filter((s) => f.agent !== undefined || f.dim === undefined || s.dim === f.dim) : [];
+
+/** The shards of an agent every filter keeps. Only a pair can have one kept and one not: by the dimension filter, or one half that was not accepted. */
+export const eligibleSlots = (a: AgentRow, f: CoverageFilters): AgentSlot[] => selectedSlots(a, f).filter((s) => keeps(a, s, f));
+
+/** Whether the role or attempt filter alone leaves out a shard of this agent: all it did, or one half of a pair, whose other half still counts. */
+const isLeftOut = (a: AgentRow, f: CoverageFilters): boolean => selectedSlots(a, f).some((s) => !keeps(a, s, f));
+
 /** The role, attempt, dimension and shard filters. */
-export function eligible(a: AgentRow, f: CoverageFilters): boolean {
-  if (!inSelection(a, f)) return false;
-  if (a.role === 'skeptic') return !!f.verification;
-  return a.accepted === true || !!f.attempts;
+export const eligible = (a: AgentRow, f: CoverageFilters): boolean => eligibleSlots(a, f).length > 0;
+
+/** What the filters leave of an agent's reads: a pair's file that only a left-out shard was assigned is not part of the selection. */
+export function eligibleReads(rows: EvidenceRows): (a: AgentRow, f: CoverageFilters, reads: AgentReads) => AgentReads {
+  const counts = readCounts(rows);
+  return (a, f, reads) => {
+    const kept = eligibleSlots(a, f);
+    if (kept.length === slotsOf(a).length) return reads;
+    const wanted = (fileId: number) => kept.some((s) => counts(a, s, fileId));
+    return {
+      spans: reads.spans.filter((s) => wanted(s.file_id)), files: new Set([...reads.files].filter(wanted)),
+      empty: new Map([...reads.empty].filter(([fileId]) => wanted(fileId))),
+    };
+  };
 }
 
 /** The dimension, shard and agent selectors alone: what "all attempts" still respects. An unassigned skeptic belongs to no shard. */
 export function inSelection(a: AgentRow, f: CoverageFilters): boolean {
   if (f.agent !== undefined) return a.agent_id === f.agent;
-  if (f.dim !== undefined && a.dim !== f.dim) return false;
-  if (f.shard !== undefined && (a.role === 'skeptic' ? a.k : shardOf(a)) !== f.shard) return false;
-  return true;
+  return slotIn(a, f.dim, f.shard) !== undefined;
 }
 
 /**
@@ -141,16 +166,15 @@ export function select(runs: Ingested[], anchor: Ingested | null, filters: Cover
     const e = rows.run.e;
     const files = new Map(rows.files.map((f) => [f.file_id, f]));
     const reads = readsOf(rows);
+    const within = eligibleReads(rows);
     const events = groupBy(rows.events, (ev) => ev.agent_id);
     const inRunScope = new Set(scopeOf(rows, filters.dim).map((f) => f.file_id));
     for (const agent of rows.agents) {
-      if (!eligible(agent, filters)) {
-        if (inSelection(agent, filters)) {
-          if (agent.role === 'skeptic') left.skeptics += 1;
-          else left.retries += 1;
-        }
-        continue;
+      if (isLeftOut(agent, filters)) {
+        if (agent.role === 'skeptic') left.skeptics += 1;
+        else left.retries += 1;
       }
+      if (!eligible(agent, filters)) continue;
       const id = `${e} ${agent.agent_id}`;
       for (const ev of events.get(agent.agent_id) ?? []) {
         if (ev.outcome === 'failed') failedCalls += 1;
@@ -164,12 +188,12 @@ export function select(runs: Ingested[], anchor: Ingested | null, filters: Cover
         if (inScope) return inScope;
         return entry(anchorMode && anchorPaths.has(file.path) ? older : outside, key, file);
       };
-      const own = reads.get(agent.agent_id)!;
+      const own = within(agent, filters, reads.get(agent.agent_id)!);
       const { spansByFile, touched, inferred: skipped } = touchedBy(own, filters.confidence);
       inferred += skipped;
       for (const fileId of touched) {
         const file = files.get(fileId)!;
-        addReads(target(file), id, `${run.runId} ${agent.dim} ${agent.role}`, run.runId, file, spansByFile.get(fileId) ?? [], own.empty.get(fileId) ?? []);
+        addReads(target(file), id, groupOf(run.runId, agent), run.runId, file, spansByFile.get(fileId) ?? [], own.empty.get(fileId) ?? []);
         if (isConfirmed(file) && scope.has(versionKey(file))) {
           agents.add(id);
           runIds.add(run.runId);

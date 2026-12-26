@@ -1031,3 +1031,58 @@ describe('two rows with the same run id', () => {
     expect(document.querySelectorAll('section[aria-label="Summary"]')).toHaveLength(0);
   });
 });
+
+describe('a paired auditor', () => {
+  /** fe-be 2 and bugs 3 read by one agent, `accepted` for each of the two. */
+  const paired = (first = true, second = true) =>
+    changed('reads-complete', (s) => {
+      const of = (dim: string, k: number) => s.dimensions.find((d) => d.dim === dim)!.shards.find((x) => x.k === k)!;
+      const [a, b] = [of('fe-be', 2), of('bugs', 3)];
+      const agent = { ...a.agent!, agentId: 'pair', attempt: 1 };
+      const put = (on: typeof a, other: typeof a, accepted: boolean) => {
+        const own = { ...agent, accepted, pairedWith: { dim: other.dim, k: other.k } };
+        on.otherAttempts = accepted ? [] : [own];
+        on.agent = accepted ? own : null;
+      };
+      put(a, b, first);
+      put(b, a, second);
+    });
+  const named = async () => (await optionLabels()).filter((l) => l!.includes('fe-be · shard 2') && l!.includes('attempt'));
+
+  it('says on each card which shard it is paired with, and that the tokens are of both', async () => {
+    open('reads-complete', { answer: summaries(paired()) });
+    await loadedRows();
+    const fe = await openShard('fe-be', /^2/);
+    expect(fe).toContain('paired with bugs · shard 3');
+    expect(fe).toContain('tokens, shared by both shards: in · cache read · cache write · out');
+    const bugs = await openShard('bugs', /^3/);
+    expect(bugs).toContain('paired with fe-be · shard 2');
+    expect(bugs).toContain('tokens, shared by both shards');
+    expect(await openShard('bugs', /^1/)).not.toMatch(/paired with|shared by both/);
+  });
+
+  it('is one choice of the agent filter, named with both shards', async () => {
+    const api = open('reads-complete', { answer: summaries(paired()) });
+    await loadedRows();
+    expect(await named()).toEqual(['fe-be · shard 2 + bugs · shard 3 · attempt 1']);
+    await change('Shard / agent', 'agent:pair');
+    await waitFor(() => expect(api.asked('files')).toEqual({ agent: 'pair' }));
+  });
+
+  it.each([[true, false], [false, true]])('needs no toggle while one of its halves is accepted (%s, %s)', async (first, second) => {
+    const api = open('reads-complete', { answer: summaries(paired(first, second)) });
+    await loadedRows();
+    expect(await named()).toEqual(['fe-be · shard 2 + bugs · shard 3 · attempt 1']);
+    await change('Shard / agent', 'agent:pair');
+    await waitFor(() => expect(api.asked('files')).toEqual({ agent: 'pair' }));
+    expect(addressed()).toEqual({ agent: 'pair' });
+  });
+
+  it('needs “+ retries” when neither half was accepted', async () => {
+    const api = open('reads-complete', { answer: summaries(paired(false, false)) });
+    await loadedRows();
+    expect(await named()).toEqual(['fe-be · shard 2 + bugs · shard 3 · attempt 1, not counted']);
+    await change('Shard / agent', 'agent:pair');
+    await waitFor(() => expect(api.asked('files')).toEqual({ agent: 'pair', attempts: '1' }));
+  });
+});

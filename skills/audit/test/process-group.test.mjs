@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import "./tmp-cleanup.mjs";
 import { processGroups } from "../process-group.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -87,8 +87,9 @@ The rendered report holds these sections in exactly this order, all nine `##` se
 `## Report card` when the record has a `state` block); an empty one says `None.` rather than disappearing:
 
     # Audit — <repo name> — YYYY-MM-DD
-    header: tier (plus `serial` when this invocation used it) · mode — `delta — <D> files dispatched of <S> in scope; sample reached coverage
-    dated <date>` (or `sample empty`), `full (requested)` or `full — <reason>` · dimensions run · dimensions skipped · census topline (files, LOC,
+    header: tier (plus `serial` when this invocation used it, and `<n> paired auditors` when there were any) · mode —
+    `delta — <D> files dispatched of <S> in scope; sample reached coverage dated <date>` (or `sample empty`),
+    `full (requested)` or `full — <reason>` · dimensions run · dimensions skipped · census topline (files, LOC,
     top languages) · `dead-code tools: knip <status>, jscpd <status>` (`dead-code tools: n/a — no package.json` when
     `deadCode.applicable` is false; `dead-code tools: measurement failed — <errors.deadCode>` when the section errored; a tool whose status is
     `untrusted` reads `<tool> skipped: untrusted checkout`; append

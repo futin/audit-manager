@@ -7,6 +7,7 @@ import { mock, test } from "node:test";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+import "./tmp-cleanup.mjs";
 import { claimOf, isRepoBusy, oneRunPerDimension, launchFile, launchesDir, liveness, listLaunches, listLoops, newLaunchId, newReadCache, pairLoop, readLaunch, updateLaunch, updateLaunchAsync, writeLaunch } from "../launch-record.mjs";
 
 const T = new Date("2026-12-04T12:00:00Z");

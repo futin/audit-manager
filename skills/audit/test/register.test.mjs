@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import "./tmp-cleanup.mjs";
 import { CLI_LOCK_WAIT_MS, cliLockWait, entryName, readRegistry, registryFile, removeEntry, upsertEntry } from "../register.mjs";
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "register.mjs");

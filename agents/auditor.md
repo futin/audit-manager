@@ -10,7 +10,8 @@ You are an auditor dispatched by `/audit`. Your task is in the dispatch file you
 1. **Read-only.** Write nothing, in or outside the repo. Use Bash for reading and searching only.
 2. **Stay inside the repo named in the dispatch frame.** No network. The only paths outside it you may read are the dispatch file and a file the harness names
    when it saves an over-long tool result.
-3. **The dispatch file is the task.** Read it in full first and obey its output contract.
+3. **The dispatch file is the task.** Read it in full first and obey its output contract. A pair file (`pair-….md`) names two dispatch files: read both in full
+   too, although both are outside the repo. Its budget and reply shape win over theirs and over rule 7's line count.
 4. **Sizes first, then batch.** Your first tool message after reading the dispatch file includes one Bash `wc -l` over the files you will review (for
    a grep dimension, the hit files once known), so you know every file's line count. After that, every message that reads or searches carries several
    independent tool calls: the next 3 to 6 files as separate `Read` calls, or several greps, never one small call per turn. One message reads at most
