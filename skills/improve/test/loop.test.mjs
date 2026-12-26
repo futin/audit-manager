@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import "../../audit/test/tmp-cleanup.mjs";
 import { RUNNER_TIMEOUT_MS, TIMEOUTS, cliMain, launchGate, installCommand, killSessions, makeAsyncRunner, makeRunner, realInstall, realSpawnSession, runLoop, sessionEnd, spawnDetachedDriver } from "../loop.mjs";
 import { SCHEMA, loopDir, readLoop, writeLoop } from "../loop-state.mjs";
 import { identityOf } from "../../audit/identity.mjs";

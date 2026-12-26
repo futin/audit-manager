@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import "../../audit/test/tmp-cleanup.mjs";
 import { reapSession, unreapedLine } from "../process.mjs";
 
 const GUARD = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "session-guard.mjs");

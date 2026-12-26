@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import "../../audit/test/tmp-cleanup.mjs";
 import { SCHEMA, loopDir, readLoop, writeLoop } from "../loop-state.mjs";
 import { cliMain } from "../loop.mjs";
 import { afterRound } from "../stop.mjs";

@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import "./tmp-cleanup.mjs";
 import * as g from "../grade.mjs";
 import { BANDS, gradeDimension, gradeRun, letterOf, overallOf } from "../grade.mjs";
 

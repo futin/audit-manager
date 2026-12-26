@@ -8,6 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import "./tmp-cleanup.mjs";
 import { withFileLock } from "../file-lock.mjs";
 import { processStartedAt, claimDestination, claimState as claimStateAt, cleanupState, findOwner as findOwnerAt, main, ownerStatus, physicalPath, readProcess, releaseClaim, releaseRun } from "../state-owner.mjs";
 

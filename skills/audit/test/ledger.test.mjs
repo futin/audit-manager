@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import "./tmp-cleanup.mjs";
 import { contentVersions, isValid, makeRunId, readLedger, serializeLedger, templateHash } from "../ledger.mjs";
 
 const tmpFile = (text) => {

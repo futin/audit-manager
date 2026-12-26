@@ -8,6 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import "./tmp-cleanup.mjs";
 import { captureAttempt, loadAttempts, missingEvidence, persistAttempt } from "../attempt.mjs";
 import { saveDispatch } from "../dispatch-facts.mjs";
 import { writePlan } from "../plan-facts.mjs";

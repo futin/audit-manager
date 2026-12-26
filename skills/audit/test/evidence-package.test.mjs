@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 
+import "./tmp-cleanup.mjs";
 import { digestInput, validateBatch } from "../evidence-schema.mjs";
 import { EvidenceError, listPackages, projectKey, stagePackage } from "../evidence-package.mjs";
 
