@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import "../../audit/test/tmp-cleanup.mjs";
 import { makeAsyncRunner } from "../process.mjs";
 
 const GRACE_MS = 200;

@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import "./tmp-cleanup.mjs";
 import { coveredFraction, readSpans, READ_THRESHOLD, transcriptUsage, WHOLE_READ_CAP } from "../reads.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

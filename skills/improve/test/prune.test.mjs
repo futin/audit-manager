@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import "../../audit/test/tmp-cleanup.mjs";
 import { launchFile, writeLaunch } from "../../audit/launch-record.mjs";
 import { loopDir } from "../loop-state.mjs";
 import { realRunner } from "../loop.mjs";

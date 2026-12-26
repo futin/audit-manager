@@ -66,3 +66,29 @@ test("test:skill loads it", () => {
   const { scripts } = JSON.parse(fs.readFileSync(path.join(HERE, "../../../package.json"), "utf8"));
   assert.match(scripts["test:skill"], /^node --test --import \.\/skills\/audit\/test\/tmp-cleanup\.mjs /);
 });
+
+const CLEANUP = path.join(HERE, "tmp-cleanup.mjs");
+const SKILLS = path.join(HERE, "../..");
+const read = (file) => fs.readFileSync(file, "utf8");
+
+/**
+ * Whether loading `file` loads tmp-cleanup.mjs, through the static relative imports of the file and of what it imports. A path that is no file comes
+ * from source text inside a fixture string.
+ */
+function loadsCleanup(file, seen = new Set()) {
+  if (file === CLEANUP) return true;
+  if (seen.has(file) || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return false;
+  seen.add(file);
+  const imports = read(file).matchAll(/^(?:import|export)\b[^;'"]*["'](\.[^"']+)["']/gm);
+  return [...imports].some(([, target]) => loadsCleanup(path.resolve(path.dirname(file), target), seen));
+}
+
+test("every suite that uses the temp folder loads it, so `node --test <file>` leaves nothing behind", () => {
+  const suites = fs.readdirSync(SKILLS, { recursive: true })
+    .filter((f) => f.endsWith(".test.mjs") && !f.split(path.sep).includes("node_modules"))
+    .map((f) => path.join(SKILLS, f));
+  const users = suites.filter((f) => /\b(?:mkdtemp|tmpdir)/.test(read(f)));
+  assert.ok(users.length > 50, `the scan found only ${users.length} suites that use the temp folder`);
+  const bare = users.filter((f) => !loadsCleanup(f)).map((f) => path.relative(SKILLS, f));
+  assert.deepEqual(bare, [], `add \`import "<path to>/audit/test/tmp-cleanup.mjs";\` to ${bare.join(", ")}`);
+});

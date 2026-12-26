@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import "./tmp-cleanup.mjs";
 import { TABLES, UUID } from "../evidence-schema.mjs";
 import { listPackages } from "../evidence-package.mjs";
 import {

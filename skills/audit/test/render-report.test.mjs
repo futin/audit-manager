@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import "./tmp-cleanup.mjs";
 import { modeLine as modeLineOf, renderReport } from "../render-report.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

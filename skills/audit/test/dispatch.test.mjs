@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import "./tmp-cleanup.mjs";
 import { DIMENSIONS, isScriptDim } from "../dimensions.mjs";
 import {
   EXCERPT_FIELDS, TAGS_PARAGRAPH, TESTS_TRIM_NOTE, assembleDispatch, censusExcerpt, knownFindingLines,
