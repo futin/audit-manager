@@ -43,6 +43,13 @@ test("the body pins what the budget does not count, the out-of-repo reads and qu
   }
 });
 
+test("a pair file may name two dispatch files, and its budget and reply shape win over theirs", () => {
+  const flat = body.replace(/\s*\n\s*/g, " ");
+  assert.match(flat, /pair file \(`pair-….md`\) names two dispatch files/);
+  assert.match(flat, /read both in full too, although both are outside the repo/);
+  assert.match(flat, /budget and reply shape win over theirs/);
+});
+
 test("the body states no output contract", () => {
   assert.ok(!/^(Critical|Important|Minor) \|/m.test(body));
   assert.ok(!body.includes("<file>:<line>"));

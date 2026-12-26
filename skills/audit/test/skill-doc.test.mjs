@@ -330,7 +330,7 @@ test("§3c, §4 and the usage-limit stop record every attempt with attempt.mjs, 
 
 test("every attempt.mjs call in the skill names the manifest repo, so a package audit files its reads under the right root", () => {
   const calls = program.split("\n").filter((l) => l.includes("attempt.mjs\" --state"));
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   for (const l of calls) assert.ok(l.includes("--repo <manifest repo>"), l);
 });
 
@@ -402,4 +402,32 @@ test("a script-filed dimension has no auditor, no findings block to wait for, an
   for (const text of ["deps: no longer vulnerable or deprecated", "deps: no direct dependency behind", "deps: duplicate of <id>", "not re-checked — deps unavailable"]) {
     assert.ok(merge.includes(text), `§4 does not mention ${text}`);
   }
+});
+
+// ---- paired auditors ----
+
+test("Invocation parses a bare `paired` token, and the manifest records it outside the resume identity", () => {
+  const invocation = squash(section("Invocation"));
+  assert.match(section("Invocation"), /^\| `\/audit deep paired`/m);
+  assert.match(invocation, /bare token `paired`/);
+  const state = squash(section("0."));
+  assert.ok(state.includes('"serial":true|false,"paired":true|false'), "the manifest line has no paired field");
+  assert.match(state, /`serial` and `paired` are not part of the identity/);
+});
+
+test("step 3 points at references/pairs.md, to be read only when paired is on, and leaves the hand-written block to exit 1", () => {
+  const s = squash(section("3."));
+  assert.match(s, /`paired`[^.]*read `\$CLAUDE_SKILL_DIR\/references\/pairs\.md`/);
+  assert.match(s, /exits 1/);
+  assert.ok(!s.includes("Only when it exits non-zero"), "any non-zero exit still means a hand-written block");
+});
+
+test("references/pairs.md holds the pair's whole path: send, checkpoint, exit 3, usage limit, resume", () => {
+  const s = squash(stepFile("pairs.md"));
+  for (const text of [
+    "`pair none`", "`pair <keyA>+<keyB> <path> <bytes>`", "--dim <keyA>+<keyB>", '--spans "$STATE/spans"', '--state "$STATE"', "agents.json", "send alone:",
+    'attempt.mjs" --state "$STATE"', "--attempt <n>", "`serial`", "exit 1", "exit 3",
+  ]) assert.ok(s.includes(text), `pairs.md does not mention ${text}`);
+  const command = s.match(/checkpoint\.mjs"[^`]*/)[0];
+  assert.ok(!command.includes("--header"), "a pair key refuses --header");
 });

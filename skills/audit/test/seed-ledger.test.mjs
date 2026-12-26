@@ -225,3 +225,13 @@ test("a file the transcript read that does not exist at --at gets no entry; the 
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(Object.keys(ledgerOf(fx.repo).entries), ["src/b.ts"]);
 });
+
+test("a paired auditor is skipped even when its description names a dimension: its reads belong to two", () => {
+  const pair = { description: "audit bugs 1/6", ts: "2026-11-29T12:16:00.000Z", reads: [["src/c.ts"]],
+    prompt: "Read /tmp/audit-state/x/pair-architecture-1of3+bugs-1of6.md in full and follow it exactly. It names dispatch-bugs-1of6.md." };
+  const fx = fixture({ ...AGENTS, pair });
+  const r = seed(fx);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "seeded 2 entries from 2 auditors; skipped 2 agents (no dimension); dirty assumed false");
+  assert.deepEqual(Object.keys(ledgerOf(fx.repo).entries), ["src/a.ts", "src/b.ts"]);
+});
