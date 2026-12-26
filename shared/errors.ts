@@ -3,7 +3,9 @@
 export const ERROR_CODES = {
   noSuchRepo: 'no-such-repo',
   noSuchRun: 'no-such-run',
+  recordsUnreadable: 'records-unreadable',
   reportMissing: 'report-missing',
+  reportUnreadable: 'report-unreadable',
   // 409s of the launch route.
   runLive: 'run-live',
   agentsDown: 'agents-down',

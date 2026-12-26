@@ -7,7 +7,8 @@ import { toBox, type LaunchRec, type LoopRec } from '../../../shared/run-box';
 import type { RegistryEntry, RunRecord, RunView } from '../../../shared/types';
 import { AgentsClient, MODES } from '../agents/agents.client';
 import { amHome } from '../paths';
-import { readRow } from '../records/reader';
+import { readRow, type RowData } from '../records/reader';
+import { readable } from '../records/unreadable';
 import { RegistryService } from '../registry/registry.service';
 import { RepoStateReader } from '../rows/repo-state';
 import { SettingsService } from '../settings/settings.service';
@@ -70,8 +71,7 @@ export class LaunchesService {
   }
 
   /** The row's dimension vocabulary as its state says it (`launchContext`, which the Run modal calls too): names, those applicable, and each score. */
-  private context(entry: RegistryEntry): LaunchContext {
-    const { runs } = readRow(entry, this.skill);
+  private context({ entry, runs }: RowData): LaunchContext {
     const held = this.contexts.get(entry.path);
     if (held && held.runs.length === runs.length && held.runs.every((r, i) => r === runs[i])) return held.ctx;
     const ctx = launchContext(this.skill.DIMENSIONS, new RepoStateReader(runs, this.skill).state?.dims ?? {});
@@ -122,7 +122,8 @@ export class LaunchesService {
 
   async create(id: string, raw: unknown): Promise<{ launchId: string }> {
     const entry = this.entry(id);
-    const checked = validateLaunchBody(raw, this.context(entry));
+    // Records that could not be read are a 500 here: scored dimensions would else be refused as never scored.
+    const checked = validateLaunchBody(raw, this.context(readable(readRow(entry, this.skill))));
     if ('error' in checked) throw new BadRequestException({ message: checked.error });
     const body = checked.ok;
     const home = amHome();
@@ -156,7 +157,13 @@ export class LaunchesService {
         });
       }
       const project = await this.agents.projectFor(entry.path);
-      if (project === null) throw new ConflictException({ message: 'open this repo once in Claude Code, or pin it in the dashboard', code: ERROR_CODES.projectUnknown });
+      if (project === 'lookup-failed') {
+        throw new ConflictException({
+          message: 'The dashboard on this machine did not list its projects, so nothing can be started from here. Retry, or copy the command and type it instead.',
+          code: ERROR_CODES.agentsDown
+        });
+      }
+      if (project === 'no-match') throw new ConflictException({ message: 'open this repo once in Claude Code, or pin it in the dashboard', code: ERROR_CODES.projectUnknown });
 
       const now = new Date();
       const launchId = lib.newLaunchId(now, randomBytes(3).toString('hex'));
@@ -176,7 +183,7 @@ export class LaunchesService {
         updatedAt: now.toISOString()
       });
       if (defaulted) this.logger.warn(`launch ${launchId} uses default settings: the saved ones have not loaded from the database`);
-      return { launchId, file, project, command };
+      return { launchId, file, project: project.dirName, command };
     });
 
     const spawned = await this.agents.spawn({
@@ -205,7 +212,8 @@ export class LaunchesService {
 
   live(id: string): RunView {
     const entry = this.entry(id);
-    const ctx = this.context(entry);
+    // The boxes and the busy gate come from the launch records, so an unreadable row still has them; only `applicable` is then every dimension.
+    const ctx = this.context(readRow(entry, this.skill));
     const home = amHome();
     const now = new Date();
     const listed = this.list(home, entry.path);

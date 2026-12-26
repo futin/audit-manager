@@ -16,8 +16,9 @@ type Dims = Data['dims'];
 function okRow(name = 'claude-agents-dashboard', scope = ''): RowSummary {
   return { id: ID, name, path: `/p/${name}`, scope, state: 'ok', latest: null, repoState: null, runCount: 4, mdOnly: 0, unreadable: [] };
 }
-const bareRow = (state: 'no-run-record' | 'folder-not-found'): RowSummary => ({
-  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, repoState: null, runCount: 0, mdOnly: 0, unreadable: []
+const bareRow = (state: Exclude<RowSummary['state'], 'ok'>): RowSummary => ({
+  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, repoState: null, runCount: 0, mdOnly: 0,
+  unreadable: state === 'unreadable' ? [{ file: 'audits/', cause: 'could not read the folder — EACCES' }] : []
 });
 
 const card = (grade: string, score: number, runDay: string, over: Partial<StateCard> = {}): StateCard => ({
@@ -310,7 +311,8 @@ describe('StateView states', () => {
 
   it.each([
     ['no-run-record', 'registered · no run record — shows here after its next /audit'],
-    ['folder-not-found', 'folder not found — /x/gone']
+    ['folder-not-found', 'folder not found — /x/gone'],
+    ['unreadable', 'registered · audits/: could not read the folder — EACCES']
   ] as const)('a %s row shows the Run view empty state', async (state, text) => {
     await renderState(null, { row: bareRow(state) });
     expect(screen.getByText(text)).toBeInTheDocument();
@@ -321,6 +323,32 @@ describe('StateView states', () => {
     mockApi({ rowState: 'no-run-record', state: null });
     render(<StateView rows={[okRow()]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today={TODAY} onRunMoved={noop} />);
     expect(await screen.findByText('registered · no run record — shows here after its next /audit')).toBeInTheDocument();
+  });
+
+  it('an unreadable answer for a row listed as ok is an error with Retry, and names no file: the list came before the failure', async () => {
+    mockApi({ rowState: 'unreadable', state: null });
+    const row = { ...okRow(), unreadable: [{ file: '2026-11-20-audit.json', cause: 'invalid JSON' }] };
+    render(<StateView rows={[row]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today={TODAY} onRunMoved={noop} />);
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText("This repo's run records could not be read.")).toBeInTheDocument();
+    mockApi({ rowState: 'ok', state: workedExample() });
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('region', { name: 'State summary' })).toBeInTheDocument();
+  });
+
+  it('an unreadable answer to a refresh keeps the loaded state, with the error and Retry', async () => {
+    const view = (runCount: number) => (
+      <StateView rows={[{ ...okRow(), runCount }]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today={TODAY} onRunMoved={noop} />
+    );
+    mockApi({ rowState: 'ok', state: workedExample() });
+    const { rerender } = render(view(4));
+    await screen.findByRole('region', { name: 'State summary' });
+    mockApi({ rowState: 'unreadable', state: null });
+    rerender(view(5));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent("This repo's run records could not be read.");
+    expect(within(alert).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'State summary' })).toBeInTheDocument();
   });
 
   it('a failed state read shows its error under the header, and Retry draws the page', async () => {

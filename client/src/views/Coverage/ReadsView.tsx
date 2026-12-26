@@ -125,6 +125,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   if (!loaded) return page(null);
 
   const { detail, runs } = loaded.loaded;
+  const { stale } = loaded;
   const picker = (
     <RunHeader
       open={{ runId, runDay: detail.runDay, imported: detail.run.imported !== undefined, tier: detail.run.tier, commit: detail.run.commit }}
@@ -142,9 +143,12 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   );
   if (!enabled)
     return page(
-      <Notice title="Summary only" action={report}>
-        Quick and imported runs keep no record of which lines were read.
-      </Notice>,
+      <>
+        {stale && <LoadError inline error={stale.error} onRetry={stale.retry} />}
+        <Notice title="Summary only" action={report}>
+          Quick and imported runs keep no record of which lines were read.
+        </Notice>
+      </>,
       picker
     );
 
@@ -155,6 +159,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
     summary.retry();
     wide.retry();
     files.retry();
+    stale?.retry();
   };
 
   // A 503 wins over every other state, whichever request met it.
@@ -162,7 +167,13 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   const busy = errors.find(isUnavailable);
   if (busy) return page(<CoverageLoadError error={busy} onRetry={retry} />, picker);
   // The page stays when a summary fails: over the held numbers, over the plan without its shard count, and over the filter boxes without their other choices.
-  const summaryError = summary.error && <LoadError inline error={summary.error} onRetry={summary.retry} />;
+  // The run itself and its summary mostly fail to refresh for the same reason, so they share one message, whose Retry asks for what failed.
+  const failed = summary.error ?? stale?.error;
+  const retryFailed = () => {
+    if (summary.error) summary.retry();
+    stale?.retry();
+  };
+  const summaryError = failed && <LoadError inline error={failed} onRetry={retryFailed} />;
   const wideError = scoped && wide.error && <LoadError inline error={wide.error} onRetry={wide.retry} />;
   if (next)
     return page(

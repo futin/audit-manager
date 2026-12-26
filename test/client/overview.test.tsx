@@ -54,7 +54,7 @@ function ok(id: string, name: string, o: OkOpts = {}): RowSummary {
     unreadable: o.unreadable ?? []
   };
 }
-function bare(id: string, name: string, state: 'no-run-record' | 'folder-not-found', extra: Partial<RowSummary> = {}): RowSummary {
+function bare(id: string, name: string, state: Exclude<RowSummary['state'], 'ok'>, extra: Partial<RowSummary> = {}): RowSummary {
   return { id, name, path: `/x/${name === 'gone' ? 'gone' : name}`, scope: '', state, latest: null, repoState: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra };
 }
 
@@ -280,6 +280,12 @@ describe('OverviewView', () => {
     expect(screen.getByText('registered · 2 markdown-only reports, no run record — shows here after its next /audit')).toBeInTheDocument();
     expect(screen.getByText('registered · no run record — shows here after its next /audit')).toBeInTheDocument();
     expect(screen.getByText('folder not found — /x/gone')).toBeInTheDocument();
+  });
+
+  it('an unreadable row says which file could not be read and why, and the audited card names the repo', () => {
+    renderView([...fixture, bare('e', 'locked', 'unreadable', { mdOnly: 1, unreadable: [{ file: 'audits/', cause: 'could not read the folder — EACCES' }] })]);
+    expect(screen.getByText('registered · audits/: could not read the folder — EACCES')).toBeInTheDocument();
+    expect(kpi('Repos audited')).toHaveTextContent('noted has no run record yet · locked could not be read');
   });
 
   it('shows an unreadable pill with the cause in its title', () => {

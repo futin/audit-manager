@@ -6,6 +6,7 @@ import path from "node:path";
 import { writeAtomic } from "./atomic-write.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { withFileLock, withFileLockAsync } from "./file-lock.mjs";
+import { cachedRead } from "./read-cache.mjs";
 
 export const LAUNCH_SCHEMA = 1;
 
@@ -29,13 +30,24 @@ export function newLaunchId(date, hex6) {
   return `${date.toISOString().slice(0, 19).replace(/[-:]/g, "")}-${hex6}`;
 }
 
-/** `{ record }`, or `{ error }` (one line) when the file is missing, unparsable, not an object or of another schema. Never throws. */
+const errorOf = (file, e) => `${file}: ${String(e.message).split("\n")[0]}`;
+
+/**
+ * `{ record }`, or `{ error }` (one line) when the file is missing, unparsable, not an object or of another schema. An error of the read itself, not of the
+ * content, also carries `transient: true`: the same file may read well the next time. Never throws.
+ */
 export function readLaunch(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch (e) {
+    return { error: errorOf(file, e), transient: true };
+  }
   let record;
   try {
-    record = JSON.parse(fs.readFileSync(file, "utf8"));
+    record = JSON.parse(text);
   } catch (e) {
-    return { error: `${file}: ${String(e.message).split("\n")[0]}` };
+    return { error: errorOf(file, e) };
   }
   if (!isObject(record)) return { error: `${file}: not an object` };
   if (record.schema !== LAUNCH_SCHEMA) return { error: `${file}: schema must be ${LAUNCH_SCHEMA}, got ${record.schema}` };
@@ -54,24 +66,20 @@ export function writeLaunch(file, record) {
 export const newReadCache = () => ({ launches: new Map(), loops: new Map() });
 
 /**
- * `read(file)`, or the result `map` holds for it when the file is still the one that was read. Every writer renames a temp file into place, so `ino` tells
- * apart two versions of one size and mtime; `ctimeMs` tells apart a file whose permissions were fixed. Undefined, and the entry dropped, when the file is gone.
- * The stat comes before the read: a write between the two leaves an older identity in the cache, and the next call reads again.
+ * `read(file)`, through `map` when there is one (`read-cache.mjs`). Undefined, and the entry dropped, when the file is gone. A stat that fails for any other
+ * reason is a failed read (`{ error, transient: true }`): nothing is known about the file, so its entry stays and the next call tries again.
  */
-function cachedRead(map, file, read) {
+function readThrough(map, file, read) {
   if (!map) return read(file);
   let st;
   try {
     st = fs.statSync(file);
-  } catch {
+  } catch (e) {
+    if (e.code !== "ENOENT" && e.code !== "ENOTDIR") return { error: errorOf(file, e), transient: true };
     map.delete(file);
     return undefined;
   }
-  const held = map.get(file);
-  if (held && held.ino === st.ino && held.size === st.size && held.mtimeMs === st.mtimeMs && held.ctimeMs === st.ctimeMs) return held.result;
-  const result = read(file);
-  map.set(file, { ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, result });
-  return result;
+  return cachedRead(map, file, st, read);
 }
 
 /** Drops the entries of files the directory no longer lists, so a cache never outgrows it. */
@@ -99,7 +107,7 @@ export function listLaunches(home, repo, cache) {
   const files = names.sort().map((name) => path.join(dir, name));
   dropUnlisted(cache?.launches, files);
   for (const file of files) {
-    const read = cachedRead(cache?.launches, file, readLaunch);
+    const read = readThrough(cache?.launches, file, readLaunch);
     if (read === undefined) continue;
     if (read.error) {
       skipped++;
@@ -191,18 +199,26 @@ export function liveness({ launch, loop, now }) {
   return noWord ? { state: "live", noWord: true, quietMin: r.quietMin } : { state: "live", noWord: false };
 }
 
+/** `{ loop }`, null when the content is not a JSON object, or `{ loop: null, transient: true }` when the file could not be read. */
 function readLoop(file) {
+  let text;
   try {
-    const loop = JSON.parse(fs.readFileSync(file, "utf8"));
-    return isObject(loop) ? loop : null;
+    text = fs.readFileSync(file, "utf8");
   } catch {
-    return null;
+    return { loop: null, transient: true };
+  }
+  try {
+    const loop = JSON.parse(text);
+    return { loop: isObject(loop) ? loop : null };
+  } catch {
+    return { loop: null };
   }
 }
 
 /**
  * The schema-1 `loop.json` files under `<home>/improve/*` (of `repo` when given), as `{ id, file, loop }` (`id` the directory name, and `loop.loopId` set
- * to it whatever the file says, so the gate and the board's run view pair a loop by the same id); a missing, unparsable or other-schema file is skipped.
+ * to it whatever the file says, so the gate and the board's run view pair a loop by the same id); a missing, unreadable, unparsable or other-schema file
+ * is skipped.
  * With a `cache` (`newReadCache`), an unchanged file is not read again.
  */
 export function listLoops(home, repo, cache) {
@@ -217,7 +233,7 @@ export function listLoops(home, repo, cache) {
   dropUnlisted(cache?.loops, loops.map((l) => l.file));
   const out = [];
   for (const { id, file } of loops) {
-    const loop = cachedRead(cache?.loops, file, readLoop);
+    const loop = readThrough(cache?.loops, file, readLoop)?.loop;
     if (loop && loop.schema === 1 && (repo === undefined || loop.repo === repo)) out.push({ id, file, loop: { ...loop, loopId: id } });
   }
   return out;

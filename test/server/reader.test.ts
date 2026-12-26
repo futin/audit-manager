@@ -130,6 +130,85 @@ describe('readRow', () => {
     expect(read(md)).toMatchObject({ state: 'no-run-record', mdOnly: 2 });
   });
 
+  describe('what is there but cannot be read is never reported as missing', () => {
+    const json = '2026-11-30-audit.json';
+    const recorded = () => makeRepo(root, 'r', [{ file: json, run: baseRun() }]);
+
+    /** Runs `fn` while one fs call fails with `code` for one path, and works for every other. */
+    function failing<T>(method: 'statSync' | 'lstatSync' | 'readdirSync' | 'readFileSync', target: string, code: string, fn: () => T): T {
+      const real = fs[method] as (...args: unknown[]) => unknown;
+      const spy = jest.spyOn(fs, method).mockImplementation(((...args: unknown[]) => {
+        if (args[0] === target) throw Object.assign(new Error(`${code}: planted`), { code });
+        return real.apply(fs, args);
+      }) as never);
+      try {
+        return fn();
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
+    // Root lists a folder whatever its mode, so there is no failed listing to see.
+    (process.getuid?.() === 0 ? it.skip : it)('an audits/ folder without permission gives an unreadable row that names it, and an ok row once it is fixed', () => {
+      const path = recorded();
+      chmodSync(join(path, 'audits'), 0o000);
+      try {
+        expect(read(path)).toMatchObject({ state: 'unreadable', runs: [], mdOnly: 0, unreadable: [{ file: 'audits/', cause: 'could not read the folder — EACCES' }] });
+      } finally {
+        chmodSync(join(path, 'audits'), 0o755);
+      }
+      expect(read(path)).toMatchObject({ state: 'ok', unreadable: [] });
+    });
+
+    it('a listing that fails once (EMFILE) gives an unreadable row, then an ok one', () => {
+      const path = recorded();
+      const row = failing('readdirSync', join(path, 'audits'), 'EMFILE', () => read(path));
+      expect(row).toMatchObject({ state: 'unreadable', unreadable: [{ file: 'audits/', cause: 'could not read the folder — EMFILE' }] });
+      expect(read(path)).toMatchObject({ state: 'ok', unreadable: [] });
+    });
+
+    it('a repo folder that cannot be looked at is unreadable, not missing', () => {
+      const path = recorded();
+      const row = failing('statSync', path, 'EACCES', () => read(path));
+      expect(row).toMatchObject({ state: 'unreadable', runs: [], unreadable: [{ file: path, cause: 'could not read the folder — EACCES' }] });
+    });
+
+    it('a record that cannot be looked at is named in name order, and the others still read', () => {
+      const path = makeRepo(root, 'r', [
+        { file: '2026-11-28-audit.json', raw: '{' },
+        { file: '2026-11-29-audit.json', run: runAt('20261129T090000-aaaaaaa') },
+        { file: json, run: baseRun() }
+      ]);
+      const row = failing('lstatSync', join(path, 'audits', '2026-11-29-audit.json'), 'EIO', () => read(path));
+      expect(row.state).toBe('ok');
+      expect(row.runs.map((r) => r.file)).toEqual([json]);
+      expect(row.unreadable).toEqual([
+        { file: '2026-11-28-audit.json', cause: 'invalid JSON' },
+        { file: '2026-11-29-audit.json', cause: 'could not read the file — EIO' }
+      ]);
+    });
+
+    it('the markdown beside a record that cannot be looked at is not a markdown-only report', () => {
+      const path = makeRepo(root, 'r', [{ file: json, run: baseRun() }], ['2026-11-30-audit.md']);
+      expect(failing('lstatSync', join(path, 'audits', json), 'EIO', () => read(path)).mdOnly).toBe(0);
+    });
+
+    it('a file gone between the listing and the look at it is left out', () => {
+      const path = recorded();
+      expect(failing('lstatSync', join(path, 'audits', json), 'ENOENT', () => read(path))).toMatchObject({ state: 'no-run-record', unreadable: [] });
+    });
+
+    it.each(['lstatSync', 'readFileSync'] as const)('a row whose only record fails at %s is unreadable', (method) => {
+      const path = recorded();
+      const row = failing(method, join(path, 'audits', json), 'EACCES', () => read(path));
+      expect(row).toMatchObject({ state: 'unreadable', runs: [], unreadable: [{ file: json, cause: 'could not read the file — EACCES' }] });
+    });
+
+    it('a row whose only record is invalid JSON keeps its state: the file was read, and it holds no record', () => {
+      expect(read(makeRepo(root, 'r', [{ file: json, raw: '{' }]))).toMatchObject({ state: 'no-run-record', unreadable: [{ file: json, cause: 'invalid JSON' }] });
+    });
+  });
+
   it('non-regular files ignored', () => {
     const path = makeRepo(root, 'r', []);
     mkdirSync(join(path, 'audits', '2026-11-30-audit.json'));

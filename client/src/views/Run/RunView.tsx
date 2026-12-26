@@ -117,6 +117,7 @@ export function RunView({ rows, meta, rowId, runId, findingId, dim, tab, firmRea
         today={today}
         dimCount={meta.dimensions.length}
       />, run.runId)}
+      {current.stale && <LoadError inline error={current.stale.error} onRetry={current.stale.retry} />}
       <RunTiles detail={detail} meta={meta} rowId={rowId} today={today} firmReadPct={firmReadPct} />
       <ReportCard firmReadPct={firmReadPct} run={run} repoState={row.repoState} meta={meta} rowId={rowId} today={today} onFound={onFound} />
       <div ref={list}>

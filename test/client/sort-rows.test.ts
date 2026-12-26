@@ -18,7 +18,7 @@ function ok(name: string, grade: string | null, c = 0, i = 0, runId = '20261101T
     unreadable: []
   } as RowSummary;
 }
-function other(name: string, state: 'no-run-record' | 'folder-not-found'): RowSummary {
+function other(name: string, state: Exclude<RowSummary['state'], 'ok'>): RowSummary {
   return { id: name, name, path: `/p/${name}`, scope: '', state, latest: null, repoState: null, runCount: 0, mdOnly: 0, unreadable: [] };
 }
 
@@ -43,6 +43,9 @@ describe('sortRows', () => {
   });
   it('newest: latest runId descending', () => {
     expect(names(sortRows(rows, 'newest'))).toEqual(['beta', 'alpha', 'delta', 'gamma', 'aaa', 'eps', 'zeta']);
+  });
+  it('an unreadable row sits with the no-run-record rows, by name, before the missing folders', () => {
+    expect(names(sortRows([...rows, other('bbb', 'unreadable')], 'worst'))).toEqual(['beta', 'gamma', 'alpha', 'delta', 'aaa', 'bbb', 'eps', 'zeta']);
   });
   it('does not mutate its input', () => {
     const before = names(rows);

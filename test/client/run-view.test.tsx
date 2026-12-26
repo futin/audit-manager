@@ -1334,6 +1334,35 @@ describe('RunView row refresh', () => {
   });
 });
 
+describe('RunView while the run records cannot be read', () => {
+  const message = "This repo's run records could not be read (audits/: could not read the folder — EMFILE).";
+  const unreadable = { runStatus: 500, runMessage: message, runCode: 'records-unreadable' };
+  const view = (runCount: number) => <RunView firmReadPct={80} rows={[{ ...okRow('r1'), runCount }]} meta={meta} rowId={ID} runId="r1" today={TODAY} />;
+
+  it('keeps the loaded run, with the error and a Retry that clears it', async () => {
+    mockApi({ detail: detailOf(runAt('r1')) });
+    const { rerender } = render(view(3));
+    await loaded();
+    mockApi(unreadable);
+    rerender(view(4));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    expect(summary()).toBeInTheDocument();
+    mockApi({ detail: detailOf(runAt('r1')) });
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(summary()).toBeInTheDocument();
+  });
+
+  it('a first load shows the error with Retry, and no way out to another run', async () => {
+    mockApi(unreadable);
+    render(view(3));
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Latest run' })).not.toBeInTheDocument();
+  });
+});
+
 describe('RunView states', () => {
   it('says No such run. with a link to the latest', async () => {
     mockApi({ runStatus: 404, runMessage: 'No such run.', runCode: 'no-such-run' });

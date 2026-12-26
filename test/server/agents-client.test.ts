@@ -104,14 +104,35 @@ describe('AgentsClient', () => {
       'GET /api/configs': { body: { projects: [{ dirName: '-a', path: '/a' }, { dirName: '-b', path: '/b' }, { dirName: 'bad' }] } }
     });
     process.env.AM_AGENTS_URL = stub.url;
-    expect(await client.projectFor('/b')).toBe('-b');
-    expect(await client.projectFor('/zzz')).toBeNull();
+    expect(await client.projectFor('/b')).toEqual({ dirName: '-b' });
+    expect(await client.projectFor('/zzz')).toBe('no-match');
     await stub.close();
   });
 
-  it('projectFor is null when the dashboard is down', async () => {
+  it('projectFor passes over a null entry of the project list', async () => {
+    const stub = await startStub({ 'GET /api/configs': { body: { projects: [null, { dirName: '-b', path: '/b' }] } } });
+    process.env.AM_AGENTS_URL = stub.url;
+    expect(await client.projectFor('/b')).toEqual({ dirName: '-b' });
+    await stub.close();
+  });
+
+  it('projectFor is lookup-failed when the dashboard is down', async () => {
     process.env.AM_AGENTS_URL = await deadUrl();
-    expect(await client.projectFor('/a')).toBeNull();
+    expect(await client.projectFor('/a')).toBe('lookup-failed');
+  });
+
+  it.each([
+    ['a 500', { status: 500, body: { projects: [] } }],
+    ['a hang past the budget', { hang: true }],
+    ['a body without a project list', { body: {} }],
+    ['a project list that is not an array', { body: { projects: {} } }]
+  ])('projectFor is lookup-failed on %s: nothing is known about the repo', async (_name, reply) => {
+    const stub = await startStub({ 'GET /api/configs': reply });
+    process.env.AM_AGENTS_URL = stub.url;
+    const c = new AgentsClient();
+    c.timeoutMs = 300;
+    expect(await c.projectFor('/a')).toBe('lookup-failed');
+    await stub.close();
   });
 
   it('spawn posts the body and returns the session id', async () => {
@@ -179,10 +200,10 @@ describe('AgentsClient', () => {
     await stub.close();
   });
 
-  it('projectFor is null when its reply is cut', async () => {
+  it('projectFor is lookup-failed when its reply is cut', async () => {
     const stub = await startStub({ 'GET /api/configs': { status: 200, cut: true } });
     process.env.AM_AGENTS_URL = stub.url;
-    expect(await client.projectFor('/a')).toBeNull();
+    expect(await client.projectFor('/a')).toBe('lookup-failed');
     await stub.close();
   });
 
@@ -210,7 +231,7 @@ describe('AgentsClient', () => {
     const stub = await startStub({ 'GET /api/health': { drop: true }, 'GET /api/configs': { drop: true } });
     process.env.AM_AGENTS_URL = stub.url;
     expect(await client.health()).toEqual(OFF);
-    expect(await client.projectFor('/a')).toBeNull();
+    expect(await client.projectFor('/a')).toBe('lookup-failed');
   });
 
   it('spawn with the dashboard down is a refusal', async () => {
