@@ -1096,3 +1096,109 @@ test("onEvent: a comment-led command names and credits its read; a redirected re
   assert.deepEqual(eventsOf(bash("cat src/a.ts > /tmp/x", { cwd: ROOT })[0]), nothing);
   assert.deepEqual(eventsOf(jsonl(bash("cat src/a.ts 2>/dev/null | sort", { cwd: ROOT }))), [{ files: [{ rel: "src/a.ts", kind: "filtered" }], fragments: [] }]);
 });
+
+// --- what a Read's result shows is what it earns, for a repo file and for a saved output alike ----------------------------------------------------------
+
+/** `{ credits: { rel: spans }, events, issues }` of the given calls; files without a span are left out. */
+function ledger(lineMap, ...calls) {
+  const events = [];
+  const issues = [];
+  const m = spansOf(jsonl(...calls), lineMap, { files: Object.keys(lineMap), onEvent: (e) => events.push(e), onIssue: (i) => issues.push(i) });
+  return { credits: Object.fromEntries([...m].filter(([, e]) => e.spans.length).map(([rel, e]) => [rel, e.spans])), events, issues };
+}
+/** A Bash call whose output Claude Code saved to `SAVED`. */
+const savedBash = (command) => bash(command, { cwd: ROOT, result: persistedTo(SAVED) });
+
+test("a Read earns the same lines and outcome for a repo file as for a saved cat of that file", () => {
+  const gap = ["     1\ta", "     2\tb", "     9\tc"].join("\n");
+  const cases = [
+    ["whole file shown", {}, { result: numbered(1, 1900) }, [[1, 1900]], "ok"],
+    ["page cut short, no limit", {}, { result: numbered(1, 700) }, [[1, 700]], "truncated"],
+    ["page cut short, with a limit", { limit: 1500 }, { result: numbered(1, 700) }, [[1, 700]], "truncated"],
+    ["window", { offset: 100, limit: 50 }, { result: numbered(100, 149) }, [[100, 149]], "ok"],
+    ["lines shown outside the request", { offset: 100, limit: 50 }, { result: numbered(90, 160) }, [[100, 149]], "ok"],
+    ["no numbered line", {}, { result: "File content (27710 tokens) exceeds maximum allowed tokens (25000)." }, [], "unnumbered"],
+    ["failed", {}, { result: numbered(1, 1900), isError: true }, [], "failed"],
+    // Differs by design: the ledger keeps a repo file's gap whole (its event splits it), a saved output is credited run by run.
+    ["a gap in the numbering", {}, { result: gap }, { repo: [[1, 9]], saved: [[1, 2], [9, 9]] }, "truncated"],
+  ];
+  for (const [name, input, opts, spans, outcome] of cases) {
+    const lineMap = { "src/big.ts": 1900 };
+    const repo = ledger(lineMap, call("Read", { file_path: BIG, ...input }, opts));
+    const saved = ledger(lineMap, savedBash("cat src/big.ts"), call("Read", { file_path: SAVED, ...input }, opts));
+    assert.deepEqual(repo.credits["src/big.ts"] ?? [], spans.repo ?? spans, `${name}, repo file`);
+    assert.deepEqual(saved.credits["src/big.ts"] ?? [], spans.saved ?? spans, `${name}, saved output`);
+    assert.deepEqual([repo.events.at(-1).toolKind, repo.events.at(-1).outcome], ["read", outcome], `${name}, repo file`);
+    assert.deepEqual([saved.events.at(-1).toolKind, saved.events.at(-1).outcome], ["saved_read", outcome], `${name}, saved output`);
+  }
+});
+
+test("a Read of a saved multi-file cat credits only the files on the page its result shows", () => {
+  const lineMap = { "a.mjs": 400, "b.mjs": 300, "c.mjs": 600, "d.mjs": 600 };
+  const firstPage = { "a.mjs": [[1, 400]], "b.mjs": [[1, 300]] };
+  const cases = [
+    [{}, numbered(1, 700), firstPage, "truncated"],
+    [{ limit: 1500 }, numbered(1, 700), firstPage, "truncated"],
+    [{}, numbered(1, 1900), { ...firstPage, "c.mjs": [[1, 600]], "d.mjs": [[1, 600]] }, "ok"],
+    [{ offset: 701, limit: 600 }, numbered(701, 1300), { "c.mjs": [[1, 600]] }, "ok"],
+    [{}, "no line numbers here", {}, "unnumbered"],
+  ];
+  for (const [input, result, credits, outcome] of cases) {
+    const r = ledger(lineMap, savedBash("cat a.mjs b.mjs c.mjs d.mjs"), call("Read", { file_path: SAVED, ...input }, { result }));
+    const label = `${JSON.stringify(input)} → ${outcome}`;
+    assert.deepEqual(r.credits, credits, label);
+    assert.equal(r.events[1].outcome, outcome, label);
+    assert.deepEqual(r.issues, outcome === "unnumbered" ? [{ code: "read_unnumbered", rel: null }] : [], label);
+  }
+});
+
+test("a Read of a saved output past the 2,000-line default credits every line its result shows", () => {
+  const r = ledger({ "src/big.ts": 2549 }, savedBash("cat src/big.ts"), call("Read", { file_path: SAVED }, { result: numbered(1, 2549) }));
+  assert.deepEqual(r.credits, { "src/big.ts": [[1, 2549]] });
+  assert.equal(r.events[1].outcome, "ok");
+});
+
+test("a Read of a saved output of unknown length, or past the lines the layout knows, is no short page", () => {
+  const inDoubt = ledger({ "a.mjs": 400 }, savedBash("cat a.mjs; sed -n '1,5p' nothere*.ts"), call("Read", { file_path: SAVED }, { result: numbered(1, 450) }));
+  assert.deepEqual(inDoubt.credits, { "a.mjs": [[1, 400]] });
+  assert.equal(inDoubt.events[1].outcome, "ok");
+  // `ls` output is not counted in a layout, so the saved file can go on where the layout has ended.
+  const past = ledger({ "a.mjs": 10 }, savedBash("cat a.mjs; ls -R"), call("Read", { file_path: SAVED, offset: 50 }, { result: numbered(50, 90) }));
+  assert.deepEqual([past.credits, past.events[1].outcome, past.issues], [{}, "ok", []]);
+});
+
+test("a Bash read that runs in the background credits nothing: its result only says where the output goes", () => {
+  const output = "/tmp/claude-1/tasks/b1.output";
+  const started = `Command running in background with ID: b1. Output is being written to: ${output}`;
+  const movedOn = `Command did not complete within its 120s timeout and was moved to the background (ID: b1). Output is being written to: ${output}`;
+  const movedByHand = `Command was moved to the background (ID: b1) after running for 40s. Output is being written to: ${output}`;
+  // The notice stands on its own line, behind whatever the command had printed by then, and more text can follow it.
+  const behind = (notice) => `TAP version 13\nok 1 - x\n${notice} You will be notified when it completes.\nSession cwd remains /abs/repo`;
+  const cases = [
+    ["asked for", { command: "cat a.mjs", run_in_background: true }, started],
+    ["asked for, other result text", { command: "cat a.mjs", run_in_background: true }, "ok"],
+    ["asked for, not in the input", { command: "cat a.mjs" }, started],
+    ["after the timeout", { command: "cat a.mjs" }, movedOn],
+    ["after the timeout, as text blocks", { command: "cat a.mjs" }, [{ type: "text", text: movedOn }]],
+    ["moved while running", { command: "cat a.mjs" }, movedByHand],
+    ...[started, movedOn, movedByHand].map((notice) => [`behind partial output: ${notice}`, { command: "pnpm test; cat a.mjs" }, behind(notice)]),
+  ];
+  for (const [name, input, result] of cases) {
+    // Reading the output file later earns nothing either: that is the safe side.
+    const later = call("Read", { file_path: output }, { result: numbered(1, 400) });
+    const r = ledger({ "a.mjs": 400 }, call("Bash", input, { cwd: ROOT, result }), later);
+    assert.deepEqual(r.credits, {}, name);
+    assert.equal(r.events[0].outcome, "saved", name);
+    assert.deepEqual(r.events[0].files, [{ rel: "a.mjs", kind: "saved" }], name);
+    assert.deepEqual(r.events[0].fragments, [], name);
+  }
+  // A file that talks about background commands is ordinary output: the notice quoted inside a line, or a line that only starts like it.
+  const ordinary = [
+    "text",
+    `const s = "${started}";\n  ${movedOn}\n     3\t${movedByHand}`,
+    "Command did not complete within the limit.\nCommand running in background with ID",
+  ];
+  for (const result of ordinary) assert.deepEqual(ledger({ "a.mjs": 400 }, bash("cat a.mjs", { cwd: ROOT, result })).credits, { "a.mjs": [[1, 400]] }, result);
+  const failed = ledger({ "a.mjs": 400 }, call("Bash", { command: "cat a.mjs", run_in_background: true }, { cwd: ROOT, isError: true, result: "no" }));
+  assert.deepEqual([failed.credits, failed.events[0].outcome], [{}, "failed"]);
+});
