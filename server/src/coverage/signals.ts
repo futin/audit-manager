@@ -82,6 +82,9 @@ export function slotsOf(a: Pick<AgentRow, 'dim' | 'k' | 'accepted' | 'pair_dim' 
   const first = { dim: a.dim, k: a.k ?? 1, accepted: a.accepted };
   return a.pair_dim == null ? [first] : [first, { dim: a.pair_dim, k: a.pair_k ?? 1, accepted: a.pair_accepted ?? null }];
 }
+/** What a reader is called by: its shards in dimension order. A pair is stored with its accepted half first, so the stored order says nothing about who read. */
+export const namedSlots = (a: Pick<AgentRow, 'dim' | 'k' | 'pair_dim' | 'pair_k'>) =>
+  slotsOf({ ...a, accepted: null, pair_accepted: null }).sort((x, y) => byText(x.dim ?? '', y.dim ?? ''));
 /** The agent's shard of one dimension, and of one number when it is given. */
 export const slotIn = (a: AgentRow, dim: string | undefined, k?: number): AgentSlot | undefined =>
   slotsOf(a).find((s) => (dim === undefined || s.dim === dim) && (k === undefined || (a.role === 'skeptic' ? a.k : s.k) === k));

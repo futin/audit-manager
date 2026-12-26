@@ -6,7 +6,8 @@ import {
 import { eligible, eligibleSlots, type Ingested, inSelection, measure, type Reads, select } from './selection';
 import {
   type AgentRow, type AgentSlot, agentTrace, distinctRuns, type EvidenceRows, expectedEvidence, expectedShards, groupBy, isConfirmed, isPicked,
-  lengthOf, merged, readCounts, readsOf, type RunFacts, type SelectedFacts, signals, slot, slotIn, slotsOf, type SpanRow, suppressedDims, versionKey,
+  lengthOf, merged, namedSlots, readCounts, readsOf, type RunFacts, type SelectedFacts, signals, slot, slotIn, slotsOf, type SpanRow, suppressedDims,
+  versionKey,
 } from './signals';
 
 /**
@@ -19,7 +20,7 @@ export type Span = { lo: number; hi: number; reader: string; run: string; confid
 
 /** `security · 1`, `architecture · 1 + bugs · 2`, `security · 1 · retry 2`, `security · skeptic`: one reader across the runs of a range. */
 export function readerLabel(a: Pick<AgentRow, 'role' | 'dim' | 'k' | 'attempt' | 'pair_dim' | 'pair_k'>): string {
-  const shards = slotsOf({ ...a, accepted: null }).map((s) => `${s.dim} · ${s.k}`).join(' + ');
+  const shards = namedSlots(a).map((s) => `${s.dim} · ${s.k}`).join(' + ');
   const parts = a.role === 'skeptic' ? [a.dim, 'skeptic'] : a.dim === null ? [a.role ?? 'auditor'] : [shards];
   if ((a.attempt ?? 1) > 1) parts.push(`retry ${a.attempt}`);
   return parts.filter((p) => p !== null).join(' · ');

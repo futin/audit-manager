@@ -1,7 +1,7 @@
 import type { CoverageFilters } from '../../../shared/coverage';
 import {
-  type AgentReads, type AgentRow, type AgentSlot, type EvidenceRows, type FileRow, groupBy, isConfirmed, readCounts, readsOf, type RunFacts, slotIn, slotsOf,
-  type SpanRow, versionKey,
+  type AgentReads, type AgentRow, type AgentSlot, type EvidenceRows, type FileRow, groupBy, isConfirmed, namedSlots, readCounts, readsOf,
+  type RunFacts, slotIn, slotsOf, type SpanRow, versionKey,
 } from './signals';
 
 /**
@@ -82,16 +82,20 @@ export function addReads(into: Reads, agent: string, group: string, run: string,
 }
 
 /** Who an agent repeats across dimensions with: its dimension and role in its run. A pair is a reader of its own, so its one read repeats nobody's. */
-export const groupOf = (runId: string, a: AgentRow) => `${runId} ${slotsOf(a).map((s) => s.dim).join('+')} ${a.role}`;
+export const groupOf = (runId: string, a: AgentRow) => `${runId} ${namedSlots(a).map((s) => s.dim).join('+')} ${a.role}`;
 
 /** Whether the role and attempt filters keep what an agent did for one of its shards. */
 const keeps = (a: AgentRow, s: AgentSlot, f: CoverageFilters) => (a.role === 'skeptic' ? !!f.verification : s.accepted === true || !!f.attempts);
 
+/** The shards of an agent the agent, dimension and shard filters select, whatever became of them. */
+const selectedSlots = (a: AgentRow, f: CoverageFilters): AgentSlot[] =>
+  inSelection(a, f) ? slotsOf(a).filter((s) => f.agent !== undefined || f.dim === undefined || s.dim === f.dim) : [];
+
 /** The shards of an agent every filter keeps. Only a pair can have one kept and one not: by the dimension filter, or one half that was not accepted. */
-export function eligibleSlots(a: AgentRow, f: CoverageFilters): AgentSlot[] {
-  if (!inSelection(a, f)) return [];
-  return slotsOf(a).filter((s) => (f.agent !== undefined || f.dim === undefined || s.dim === f.dim) && keeps(a, s, f));
-}
+export const eligibleSlots = (a: AgentRow, f: CoverageFilters): AgentSlot[] => selectedSlots(a, f).filter((s) => keeps(a, s, f));
+
+/** Whether the role or attempt filter alone leaves out a shard of this agent: all it did, or one half of a pair, whose other half still counts. */
+const isLeftOut = (a: AgentRow, f: CoverageFilters): boolean => selectedSlots(a, f).some((s) => !keeps(a, s, f));
 
 /** The role, attempt, dimension and shard filters. */
 export const eligible = (a: AgentRow, f: CoverageFilters): boolean => eligibleSlots(a, f).length > 0;
@@ -166,13 +170,11 @@ export function select(runs: Ingested[], anchor: Ingested | null, filters: Cover
     const events = groupBy(rows.events, (ev) => ev.agent_id);
     const inRunScope = new Set(scopeOf(rows, filters.dim).map((f) => f.file_id));
     for (const agent of rows.agents) {
-      if (!eligible(agent, filters)) {
-        if (inSelection(agent, filters)) {
-          if (agent.role === 'skeptic') left.skeptics += 1;
-          else left.retries += 1;
-        }
-        continue;
+      if (isLeftOut(agent, filters)) {
+        if (agent.role === 'skeptic') left.skeptics += 1;
+        else left.retries += 1;
       }
+      if (!eligible(agent, filters)) continue;
       const id = `${e} ${agent.agent_id}`;
       for (const ev of events.get(agent.agent_id) ?? []) {
         if (ev.outcome === 'failed') failedCalls += 1;

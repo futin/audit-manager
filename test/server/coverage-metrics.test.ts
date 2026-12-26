@@ -484,6 +484,12 @@ describe('a paired auditor', () => {
     expect(lines(half, { dim: 'bugs' })).toBe(30);
     expect(lines(half, { dim: 'bugs', attempts: true })).toBe(100 + 70 + 50 + 30);
     expect(summarize(half, { dim: 'bugs' }).excluded.retryAgents).toBe(1);
+    // Without a dimension its other half still counts, so the agent is both read from and named as a retry left out.
+    expect(summarize(half, {}).excluded.retryAgents).toBe(1);
+    expect(summarize(half, { agent: 'pair' }).excluded.retryAgents).toBe(1);
+    expect(summarize(half, { dim: 'architecture' }).excluded.retryAgents).toBe(0);
+    expect(summarize(half, { attempts: true }).excluded.retryAgents).toBe(0);
+    expect(summarize(both, {}).excluded.retryAgents).toBe(0);
     // c is only on the list of the half that was not accepted, so no accepted read of it exists.
     expect([lines(half, {}), lines(half, { attempts: true })]).toEqual([100 + 100 + 50 + 30, 350]);
     expect(of(half, 'outside_assignment').map(at)).toEqual([['d.ts', 'architecture', 1]]);
@@ -498,6 +504,18 @@ describe('a paired auditor', () => {
     expect(of(f, 'overlap').map((s) => [s.path, s.dim, s.reason, s.count])).toEqual([['a.ts', dim, 'read', 100]]);
   });
 
+  it('is in one reader group with another pair of its dimensions, whichever half of that one was accepted', () => {
+    const second = { role: 'auditor', attempt: 1, accepted: true, status: 'captured', input_tokens: 1, cache_read: 1, cache_creation: 1, output_tokens: 1 };
+    const halves = [{ dim: 'architecture', k: 2, pair_dim: 'bugs', pair_k: 1 }, { dim: 'bugs', k: 1, pair_dim: 'architecture', pair_k: 2 }];
+    for (const [i, half] of halves.entries()) {
+      const f = facts(pairedRun((rows) => {
+        rows.agents.push({ ...second, ...half, agent_id: 'pair-2', session_id: 's-pair-2', pair_accepted: i === 0 });
+        readWhole(rows, 'pair-2', 'a.ts');
+      }));
+      expect(totalsOf(f)).toMatchObject({ repeated: 100, repeats: { withinAgent: 0, betweenAgents: 100, acrossDimensions: 0, acrossRuns: 0 } });
+    }
+  });
+
   it('raises a file it read twice once, under its first shard the file counts for', () => {
     const twice = (path: string) => of(facts(pairedRun((rows) => readWhole(rows, 'pair', path))), 'repeated_within_agent').map((s) => [...at(s), s.count]);
     expect(twice('a.ts')).toEqual([['a.ts', 'architecture', 1, 100]]);
@@ -507,6 +525,8 @@ describe('a paired auditor', () => {
   it('has one label, naming both shards', () => {
     const pair = { role: 'auditor', dim: 'architecture', k: 1, pair_dim: 'bugs', pair_k: 2 };
     expect(readerLabel({ ...pair, attempt: 1 })).toBe('architecture · 1 + bugs · 2');
+    // Stored the other way round when only the bugs half was accepted; still the same reader.
+    expect(readerLabel({ role: 'auditor', dim: 'bugs', k: 2, pair_dim: 'architecture', pair_k: 1, attempt: 1 })).toBe('architecture · 1 + bugs · 2');
     expect(readerLabel({ ...pair, attempt: 2 })).toBe('architecture · 1 + bugs · 2 · retry 2');
   });
 });
