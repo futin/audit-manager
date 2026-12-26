@@ -297,8 +297,8 @@ const groups = processGroups();
 // Runs one command through the shell in `cwd`; its stdout and stderr both go to our stderr so a suite never pollutes the report on stdout. The shell
 // leads its own process group (`detached`), so a timeout reaches the test runner and its workers too, not only the shell: SIGTERM to the group at
 // `timeoutMs`, SIGKILL after a grace if the shell has not closed, and SIGKILL once it closes to whatever in the group outlived it. Resolves
-// `{ status, signal, timedOut }` exactly once; status is null when the command could not start.
-export function runShell(command, cwd, timeoutMs) {
+// `{ status, signal, timedOut }` exactly once; status is null when the command could not start. `env` replaces the inherited environment.
+function runShell(command, cwd, timeoutMs, env = process.env) {
   return new Promise((resolve) => {
     let child;
     let timedOut = false;
@@ -315,7 +315,7 @@ export function runShell(command, cwd, timeoutMs) {
       groups.terminate(child?.pid, GRACE_MS);
     }, timeoutMs);
     try {
-      child = spawn(command, { shell: true, cwd, stdio: ["ignore", 2, 2], detached: true });
+      child = spawn(command, { shell: true, cwd, env, stdio: ["ignore", 2, 2], detached: true });
     } catch {
       return done(null, null);
     }
@@ -325,15 +325,48 @@ export function runShell(command, cwd, timeoutMs) {
   });
 }
 
+/** The temp folders in use now: the CLI removes them when it is itself told to stop, since no `finally` runs then. */
+const tempDirs = new Set();
+
+/** A fresh folder in the temp folder, for `removeTempDir` to take away. */
+export function makeTempDir(prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.add(dir);
+  return dir;
+}
+
+/** Removes a `makeTempDir` folder. One that cannot be removed must not turn a green suite red; the retries cover a process still writing while it dies. */
+export function removeTempDir(dir) {
+  tempDirs.delete(dir);
+  try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  } catch (error) {
+    console.error(`tests-sync: could not remove ${dir}: ${error.message}`);
+  }
+}
+
+/**
+ * `runShell` for a test suite: its `TMPDIR` is a fresh folder that is removed, with everything in it, once the suite has ended. Test suites leave their
+ * fixtures in the temp folder, and on a tmpfs /tmp a few dozen runs used up every inode. A plan's `setup` is no suite and keeps the real temp folder.
+ */
+export async function runSuiteShell(command, cwd, timeoutMs) {
+  const dir = makeTempDir("tests-sync-tmp-");
+  try {
+    return await runShell(command, cwd, timeoutMs, { ...process.env, TMPDIR: dir });
+  } finally {
+    removeTempDir(dir);
+  }
+}
+
 // Why a shell command failed: the timeout, else its exit code or signal.
 export const failureOf = (r, timeoutMs) => (r.timedOut ? `timed out after ${minutesOf(timeoutMs)}` : `exit ${r.status ?? r.signal ?? "error"}`);
 
 // Runs one suite into a fresh temp dir and reads its lcov back; the dir is always removed.
 async function runSuite(suite, root, timeoutMs) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tests-sync-"));
+  const dir = makeTempDir("tests-sync-");
   try {
     const file = path.join(dir, "lcov.info");
-    const r = await runShell(suite.command.split("{lcov}").join(shellQuote(file)), root, timeoutMs);
+    const r = await runSuiteShell(suite.command.split("{lcov}").join(shellQuote(file)), root, timeoutMs);
     if (r.status !== 0 || r.timedOut) return { result: { name: suite.name, ok: false, reason: failureOf(r, timeoutMs) } };
     if (!fs.existsSync(file)) return { result: { name: suite.name, ok: false, reason: "no lcov written" } };
     const text = fs.readFileSync(file, "utf8");
@@ -341,7 +374,7 @@ async function runSuite(suite, root, timeoutMs) {
     if (!/^SF:/m.test(text)) return { result: { name: suite.name, ok: false, reason: "unparsable lcov" } };
     return { result: { name: suite.name, ok: true }, parsed: parseLcov(text, root) };
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeTempDir(dir);
   }
 }
 
@@ -558,7 +591,7 @@ export async function main(argv) {
   if (command === "check") return checkMain(rest);
   // Dynamic: worklist.mjs imports this file, so a static import would be a cycle.
   if (command === "worklist") return (await import("./worklist.mjs")).worklistMain(rest);
-  // Same for fix.mjs, which imports runShell from here.
+  // Same for fix.mjs, which imports this file too.
   if (command === "run-tests") return (await import("./fix.mjs")).runTestsMain(rest);
   if (command === "gain") return (await import("./fix.mjs")).gainMain(rest);
   if (command === "guard") return (await import("./fix.mjs")).guardMain(rest);
@@ -583,6 +616,7 @@ if (isMain(import.meta.url)) {
   for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
     process.once(signal, () => {
       groups.killAll();
+      for (const dir of tempDirs) removeTempDir(dir);
       process.exit(code);
     });
   }
