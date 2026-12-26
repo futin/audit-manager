@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { ADDRESS_EVERY_MS, useReplaceHash } from '../../client/src/hooks/useReplaceHash';
 
 const hash = () => window.location.hash;
@@ -100,9 +100,9 @@ describe('useReplaceHash', () => {
     const { result } = mounted();
     result.current.replace('#/a');
     window.location.hash = '#/elsewhere';
-    await told();
+    await act(told);
     window.location.hash = '#/a';
-    await told();
+    await act(told);
     expect(result.current.isOwn()).toBe(false);
   });
 
@@ -111,11 +111,30 @@ describe('useReplaceHash', () => {
     result.current.replace('#/a');
     result.current.replace('#/b');
     window.location.hash = '#/elsewhere';
-    await told();
+    await act(told);
     window.location.hash = '#/a';
-    await told();
+    await act(told);
     pass(ADDRESS_EVERY_MS);
     expect(hash()).toBe('#/a');
+  });
+
+  it('counts the moves of others, whether or not a write was held, and none of its own', async () => {
+    const { result } = mounted();
+    await act(told);
+    const before = result.current.moves;
+    result.current.replace('#/a');
+    await act(told);
+    pass(ADDRESS_EVERY_MS);
+    expect(result.current.moves).toBe(before);
+    window.location.hash = '#/elsewhere';
+    await act(told);
+    expect(result.current.moves).toBe(before + 1);
+    result.current.replace('#/b');
+    result.current.replace('#/c');
+    await act(told);
+    window.location.hash = '#/elsewhere';
+    await act(told);
+    expect(result.current.moves).toBe(before + 2);
   });
 
   it('knows its own address when the browser encodes it differently', () => {

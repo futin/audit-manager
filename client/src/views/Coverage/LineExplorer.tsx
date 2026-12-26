@@ -153,21 +153,24 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, l
 
   // The active line and the selection are held here as well as in the address, which is written a few times a second at most: every repeat of a held key
   // has to start from the one before it.
-  const { replace, isOwn } = useReplaceHash();
+  const { replace, isOwn, moves } = useReplaceHash();
   const [active, setActive] = useState<number | null>(at.line ?? null);
   const [chosen, setChosen] = useState(() => rangeOf(at));
+  const [drag, setDrag] = useState<Selection | null>(null);
+  const anchor = useRef<number | null>(at.lo ?? null);
   useEffect(() => {
     // This viewer's own write coming back late: the reader may be lines ahead of it by now.
     if (isOwn()) return;
     setActive(at.line ?? null);
     setChosen(rangeOf(at));
+    // Where Shift extends from may be a line the address never got to: then it starts anew at the active one. A drag under way keeps its own start.
+    if (!drag && anchor.current !== at.lo && anchor.current !== at.hi && anchor.current !== at.line) anchor.current = null;
+    // `moves`: a filter changed while a write was held names the same line and selection as before, and the viewer is past them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [at.line, at.lo, at.hi, isOwn]);
+  }, [at.line, at.lo, at.hi, isOwn, moves]);
   const selection = inFile(chosen);
   /** The selection the reads are listed for: the address's, so a held Shift+Arrow does not ask for them on every repeat. */
   const addressed = inFile(rangeOf(at));
-  const [drag, setDrag] = useState<Selection | null>(null);
-  const anchor = useRef<number | null>(at.lo ?? null);
   const shown = drag ?? selection;
 
   const viewer = useRef<HTMLDivElement>(null);

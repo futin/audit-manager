@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 /** The least time between two writes of the address. Chromium accepts 200 in 10 s and silently ignores the rest; a held key repeats 30 times a second. */
 export const ADDRESS_EVERY_MS = 200;
@@ -12,11 +12,17 @@ export function useReplaceHash(): {
   replace(href: string): void;
   /** Whether the address is still the one this hook wrote last, so a caller that is ahead of it does not take it for a move. */
   isOwn(): boolean;
+  /**
+   * How often someone else has changed the address. A caller that is ahead of the address goes back to it whenever this grows: a filter changes the address
+   * and may name the line from before, so comparing the lines would show no move.
+   */
+  moves: number;
 } {
   // The address as read back after the newest write: the browser may encode it differently from the `href`.
   const written = useRef<string | null>(null);
   const waiting = useRef<{ href: string; over: string }>();
   const timer = useRef<number>();
+  const [moves, setMoves] = useState(0);
 
   const isOwn = useCallback(() => window.location.hash === written.current, []);
   const replace = useCallback((href: string) => {
@@ -41,6 +47,7 @@ export function useReplaceHash(): {
       // Coming back to the written address later is a move as well.
       written.current = null;
       waiting.current = undefined;
+      setMoves((n) => n + 1);
     };
     window.addEventListener('hashchange', onHash);
     return () => {
@@ -51,5 +58,5 @@ export function useReplaceHash(): {
     };
   }, [isOwn]);
 
-  return { replace, isOwn };
+  return { replace, isOwn, moves };
 }
