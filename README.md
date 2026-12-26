@@ -47,7 +47,7 @@ Update the plugin and the board together: a board older than the plugin rejects 
 ## Layout
 
 - `agents/` — `auditor.md`, the agent `/audit` dispatches its auditors as
-- `skills/audit/` — `SKILL.md`, `references/` (auditor templates), zero-dependency Node scripts, `test/`
+- `skills/audit/` — `SKILL.md`, `references/` (auditor templates, and the step files `SKILL.md` points at), zero-dependency Node scripts, `test/`
 - `skills/docs-sync/` — `SKILL.md`, `references/`, `tools/provenance.mjs` (the zero-dependency checker), `tools/md-links.mjs` (the markdown-link parser
   the checker and `/audit` share) and their tests
 - `skills/tests-sync/` — `SKILL.md`, `tools/` (the zero-dependency coverage checker: `measure`, `check`) and `test/`
