@@ -16,7 +16,8 @@ import { amHome } from "./am-home.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { coverageDir, sweepStaging } from "./evidence-package.mjs";
 import { UUID } from "./evidence-schema.mjs";
-import { RETENTION_DAYS, readProcess, sweepStates } from "./state-owner.mjs";
+import { readProcess } from "./process-identity.mjs";
+import { RETENTION_DAYS, sweepStates } from "./state-owner.mjs";
 
 export { RETENTION_DAYS };
 

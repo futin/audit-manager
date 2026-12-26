@@ -23,6 +23,13 @@ const RULES = [
     allowed: { "audit/evidence-package.mjs": "publishes a whole staged directory, not a file" },
   },
   { what: "a list of the plan's buckets", pattern: /["'`]changed["'`],\s*["'`]dependents["'`],\s*["'`]unread["'`]/, home: "audit/budget.mjs", allowed: {} },
+  {
+    // A start date moves with the system clock, so two of them never decide alone. A test for the field being there (`undefined`, `typeof`) is let through.
+    what: "a comparison of process start times",
+    pattern: /(?<!\btypeof\s+[\w$.?]*)\b(?:lstart|startId|pidStart|pidStartId)\b\s*[!=]={1,2}(?!=|\s*undefined\b)|(?<!\bundefined\s*)[!=]={1,2}\s*(?:[\w$]+(?:\([^()]*\))?\??\.)*(?:lstart|startId|pidStart|pidStartId)\b/,
+    home: "audit/process-identity.mjs",
+    allowed: {},
+  },
   { what: 'the "quick tier" reason', pattern: /["'`]quick tier["'`]/, home: "audit/dimensions.mjs", allowed: {} },
 ];
 

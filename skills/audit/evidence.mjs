@@ -34,7 +34,8 @@ import { UUID, absoluteLocations, stableJson, upgradeProblem } from "./evidence-
 import { identityOf } from "./identity.mjs";
 import { serializeLedger, writeLedgerFile } from "./ledger.mjs";
 import { readPlan } from "./plan-facts.mjs";
-import { claimRecovery, physicalPath, readProcess, releaseRecovery, stateClaimCheck } from "./state-owner.mjs";
+import { readProcess } from "./process-identity.mjs";
+import { claimRecovery, physicalPath, releaseRecovery, stateClaimCheck } from "./state-owner.mjs";
 import { trySweep } from "./sweep.mjs";
 
 export { assembleBatch } from "./evidence-batch.mjs";

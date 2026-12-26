@@ -6,8 +6,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import "../../audit/test/tmp-cleanup.mjs";
-import { readProcess } from "../../audit/state-owner.mjs";
-import { amHome, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, readPctOf, validateLoop, writeLoop } from "../loop-state.mjs";
+import { readProcess } from "../../audit/process-identity.mjs";
+import { amHome, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, readPctOf, setDriver, validateLoop, writeLoop } from "../loop-state.mjs";
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "loop-"));
@@ -138,6 +138,43 @@ test("isRunning: the real ps recognises this process by its start time", () => {
   const { lstart } = readProcess(process.pid);
   assert.equal(isRunning(loop({ pid: process.pid, pidStart: lstart })), true);
   assert.equal(isRunning(loop({ pid: process.pid, pidStart: STARTED_AT })), false);
+});
+
+/** The driver as `ps` and /proc give it on Linux; `reused` is another process with its number, started two hours later. */
+const DRIVER_PROC = { ppid: 1, comm: "node", lstart: STARTED_AT, startedMs: Date.parse("2026-12-04T09:05:07Z"), startId: "linux:boot:500" };
+const STEPPED_PROC = { ...DRIVER_PROC, lstart: "Fri Dec  4 09:05:08 2026", startedMs: DRIVER_PROC.startedMs + 1000 };
+const REUSED_PROC = { ...DRIVER_PROC, lstart: "Fri Dec  4 11:05:07 2026", startedMs: DRIVER_PROC.startedMs + 2 * 60 * 60_000, startId: "linux:boot:720500" };
+
+test("isRunning: a clock step that moves the driver's start time leaves it running, for a record with pidStartId and for an older one with a beat", () => {
+  const beat = "2026-12-04T09:30:00.000Z";
+  for (const [name, over] of Object.entries({ new: { pidStart: STARTED_AT, pidStartId: "linux:boot:500" }, old: { pidStart: STARTED_AT } })) {
+    const driver = loop({ ...over, beat });
+    assert.equal(isRunning(driver, { kill: () => true, readProc: () => STEPPED_PROC }), true, `${name}: stepped`);
+    assert.equal(isRunning(driver, { kill: () => true, readProc: () => REUSED_PROC }), false, `${name}: reused pid`);
+  }
+});
+
+test("isRunning: an older record without a beat was last seen at startedAt", () => {
+  const driver = loop({ pidStart: STARTED_AT, startedAt: "2026-12-04T09:05:30.000Z" });
+  assert.equal(isRunning(driver, { kill: () => true, readProc: () => STEPPED_PROC }), true);
+  assert.equal(isRunning(driver, { kill: () => true, readProc: () => REUSED_PROC }), false);
+});
+
+test("setDriver writes pidStartId with pidStart, and a dead driver's never stays beside a new pid", () => {
+  const first = setDriver(loop(), 7, () => DRIVER_PROC);
+  assert.deepEqual([first.pid, first.pidStart, first.pidStartId], [7, STARTED_AT, "linux:boot:500"]);
+  const { startId, ...noId } = REUSED_PROC;
+  const next = setDriver(first, 8, () => noId);
+  assert.deepEqual([next.pid, next.pidStart, "pidStartId" in next], [8, REUSED_PROC.lstart, false]);
+  for (const unknown of [() => null, () => { throw new Error("spawn ps ENOENT"); }]) {
+    const l = setDriver(setDriver(loop(), 7, () => DRIVER_PROC), 9, unknown);
+    assert.deepEqual([l.pid, "pidStart" in l, "pidStartId" in l], [9, false, false]);
+  }
+});
+
+test("validateLoop: pidStartId is a string when present", () => {
+  assert.deepEqual(validateLoop(loop({ pidStart: STARTED_AT, pidStartId: "linux:boot:500" })), []);
+  assert.match(validateLoop(loop({ pidStartId: 5 })).join("\n"), /pidStartId must be a string/);
 });
 
 test("validateLoop: pidStart is a string when present", () => {
