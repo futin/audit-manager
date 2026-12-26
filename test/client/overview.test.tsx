@@ -303,6 +303,53 @@ describe('OverviewView', () => {
     expect(window.location.hash).toBe('#/r/b');
   });
 
+  describe('a row leaves its link’s own click and key to the link', () => {
+    const CTRL = ['Ctrl', { ctrlKey: true }] as const;
+    const CMD = ['Cmd', { metaKey: true }] as const;
+    const SHIFT = ['Shift', { shiftKey: true }] as const;
+    const ALT = ['Alt', { altKey: true }] as const;
+    const NOTHING = ['nothing', {}] as const;
+    const beta = () => screen.getByRole('row', { name: /beta/ });
+    const link = () => within(beta()).getByRole('link', { name: 'beta' });
+    // jsdom follows a clicked link one task later whatever keys are held, so the address is read directly after the event and that task is called off.
+    const stay = (e: Event) => e.preventDefault();
+    beforeEach(() => {
+      window.location.hash = '#/';
+      document.addEventListener('click', stay);
+      renderView(fixture);
+    });
+    afterEach(() => document.removeEventListener('click', stay));
+
+    it.each([CTRL, CMD, SHIFT, NOTHING])('leaves a click on the repo name to the link, with %s held', (_, held) => {
+      fireEvent.click(link(), held);
+      expect(window.location.hash).toBe('#/');
+    });
+
+    it.each([CTRL, CMD, NOTHING])('leaves Enter on the repo name to the link, with %s held', (_, held) => {
+      fireEvent.keyDown(link(), { key: 'Enter', ...held });
+      expect(window.location.hash).toBe('#/');
+    });
+
+    it.each([CTRL, CMD, SHIFT, ALT])('does nothing on a click or Enter with %s held beside the repo name', (_, held) => {
+      fireEvent.click(within(beta()).getAllByRole('cell')[1], held);
+      fireEvent.keyDown(beta(), { key: 'Enter', ...held });
+      expect(window.location.hash).toBe('#/');
+    });
+
+    it('does nothing on another key, or on a click already answered', () => {
+      fireEvent.keyDown(beta(), { key: ' ' });
+      expect(window.location.hash).toBe('#/');
+      document.addEventListener('click', stay, { capture: true, once: true });
+      fireEvent.click(beta());
+      expect(window.location.hash).toBe('#/');
+    });
+
+    it('opens the row on a plain Enter', () => {
+      fireEvent.keyDown(beta(), { key: 'Enter' });
+      expect(window.location.hash).toBe('#/r/b');
+    });
+  });
+
   it('shows the empty state', () => {
     renderView([]);
     expect(screen.getByText('No repos yet. A repo appears here after its first /audit.')).toBeInTheDocument();
