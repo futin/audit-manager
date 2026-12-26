@@ -80,7 +80,7 @@ file's own `<dim>` or `<dim>-<k>of<m>` and A comes first in dimension order. It 
   dispatch file by itself, so 15 lines per dimension or `No findings.`, and nothing before, between or after them.
 
 `agents/auditor.md` gains one rule for this: a pair file may name two dispatch files, both may be read although they are outside the repo, and the pair file's
-budget and reply shape win over theirs. The orchestrator's prose goes to a new `references/pairs.md`, because `SKILL.md` is about 2,000 characters under its
+budget and reply shape win over theirs. The orchestrator's prose goes to a new `references/pairs.md`, because `SKILL.md` is about 2,770 characters under its
 size limit.
 
 ## Sending and resuming
