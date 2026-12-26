@@ -563,6 +563,8 @@ export function slugify(heading) {
 // slug comes from the original line, because a heading's inline code span is part of its GitHub slug (`## The \`foo\` option` → `the-foo-option`).
 // A slug already taken in this doc gets GitHub's `-1`, `-2`, … suffix, skipping any suffixed form that is itself taken (`## Notes` twice → `notes`,
 // `notes-1`).
+// Known gap (#380): only `#` headings at the margin count, so `checkLinks` reports an anchor to a setext heading or to an explicit `<a id="…">` as dead,
+// though it works on GitHub.
 export function headingsOf(text) {
   const lf = toLf(text)
   const raw = lf.split('\n')
