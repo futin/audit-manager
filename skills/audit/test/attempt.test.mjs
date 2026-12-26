@@ -8,12 +8,12 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import "./tmp-cleanup.mjs";
 import { captureAttempt, loadAttempts, missingEvidence, persistAttempt } from "../attempt.mjs";
 import { saveDispatch } from "../dispatch-facts.mjs";
 import { writePlan } from "../plan-facts.mjs";
 import { readSpans } from "../reads.mjs";
 import { validateBatch } from "../evidence-schema.mjs";
+import "./tmp-cleanup.mjs";
 
 const ATTEMPT_CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "attempt.mjs");
 const PATHS = ["src/a.ts", "src/b.ts", "src/big.ts", "src/empty.ts"];
