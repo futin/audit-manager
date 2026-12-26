@@ -100,6 +100,27 @@ test("runTests: a run past the time limit is red with a timed out reason", { tim
   assert.deepEqual(r.runs, [{ suite: "hang", ok: false, reason: `timed out after ${500 / 60_000} min` }]);
 });
 
+test("runTests removes what a scoped run leaves in its temp folder", async () => {
+  const dir = tmp();
+  const root = path.join(dir, "root");
+  fs.mkdirSync(root);
+  const seen = path.join(dir, "seen");
+  const scoped = `mkdir "$TMPDIR/fixture-x" && echo "$TMPDIR" > ${shellQuote(seen)} # {files}`;
+  const litter = { name: "unit", command: "true {lcov}", tests: ["test/**/*.test.mjs"], scoped };
+  const repo = makeRepo({ "test/any.test.mjs": "" });
+  const before = process.env.TMPDIR;
+  process.env.TMPDIR = root;
+  try {
+    const r = await runTests(repo, planOf(litter), ["test/any.test.mjs"]);
+    assert.equal(r.exitCode, 0);
+  } finally {
+    if (before === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = before;
+  }
+  assert.equal(path.dirname(fs.readFileSync(seen, "utf8").trim()), root);
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
 test("coverageGain compares hit counts and reports an absent path", () => {
   const rows = (lines, branches) => ({ files: [{ path: "a.mjs", loaded: true, lines, branches }] });
   assert.deepEqual(coverageGain(rows([5, 10], [2, 4]), rows([6, 10], [2, 4]), "a.mjs"), { lines: "up", branches: "same", gained: true });
