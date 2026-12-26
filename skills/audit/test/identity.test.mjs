@@ -80,3 +80,50 @@ test("a worktree of a bare repo is unchanged", () => {
   git(bare, "worktree", "add", "-q", wt, "-b", "side");
   assert.equal(identityOf(wt), fs.realpathSync(wt));
 });
+
+/** A repo with one submodule per name, each with a linked worktree outside the repo: `{ parent, worktrees }`, all realpath'd. */
+function submodules(...names) {
+  const parent = fs.realpathSync(makeTmpRepo({ git: true }).dir);
+  const worktrees = names.map((name) => {
+    const src = fs.realpathSync(makeTmpRepo({ git: true }).dir);
+    fs.mkdirSync(path.join(src, "sub"));
+    fs.writeFileSync(path.join(src, "sub", "x.txt"), "x");
+    git(src, "add", "-A");
+    git(src, "commit", "-m", "sub");
+    git(parent, "-c", "protocol.file.allow=always", "submodule", "add", "-q", src, name);
+    const wt = path.join(tmp("identity-subwt-"), "wt");
+    git(path.join(parent, name), "worktree", "add", "-q", wt, "-b", "side");
+    return fs.realpathSync(wt);
+  });
+  return { parent, worktrees };
+}
+
+test("a worktree of a submodule maps to the submodule's checkout, and its sub-directory to the same one there", () => {
+  const { parent, worktrees: [wt] } = submodules("vendor");
+  assert.equal(identityOf(wt), path.join(parent, "vendor"));
+  assert.equal(identityOf(path.join(wt, "sub")), path.join(parent, "vendor", "sub"));
+});
+
+test("worktrees of two submodules of one repo have two identities", () => {
+  const { parent, worktrees } = submodules("one", "two");
+  assert.deepEqual(worktrees.map(identityOf), [path.join(parent, "one"), path.join(parent, "two")]);
+});
+
+test("a worktree of a --separate-git-dir repo is unchanged: git does not record where the main checkout is", () => {
+  const root = tmp("identity-sep-");
+  const work = path.join(root, "work");
+  execFileSync("git", ["init", "-q", "--separate-git-dir", path.join(root, "repo.git"), work], { stdio: "ignore" });
+  fs.writeFileSync(path.join(work, "a.txt"), "a");
+  git(work, "add", "-A");
+  git(work, "commit", "-m", "a");
+  const wt = path.join(root, "wt");
+  git(work, "worktree", "add", "-q", wt, "-b", "side");
+  assert.equal(identityOf(wt), wt);
+});
+
+test("a submodule whose core.worktree names an unrelated repo does not hand its worktrees that repo's identity", () => {
+  const { parent, worktrees: [wt] } = submodules("vendor");
+  const unrelated = fs.realpathSync(makeTmpRepo({ git: true }).dir);
+  git(parent, "config", "--file", path.join(parent, ".git", "modules", "vendor", "config"), "core.worktree", unrelated);
+  assert.equal(identityOf(wt), wt);
+});

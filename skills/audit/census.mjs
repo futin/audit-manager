@@ -299,24 +299,25 @@ export function shouldSkipFile(relPosixPath) {
   return false;
 }
 
+/** True when `abs` is a regular file on disk. Any lstat error means it is not there, ENOTDIR (a parent folder that is now a file) included. */
+function isRegularFile(abs) {
+  try {
+    return fs.lstatSync(abs).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /**
- * File source for a git work tree: tracked files present in the work tree, skip list still applied. `ls-files` lists the index, so a file removed
- * with plain `rm` (not yet staged) is dropped via `ls-files --deleted`; staged additions stay, untracked files stay out. A tracked symlink is not listed,
- * as in the walk below: the checkout is untrusted, and its link could show a file outside the repo, or an untracked one inside it, as repo content.
+ * File source for a git work tree: the regular files on disk that git tracks, skip list still applied. `ls-files` lists the index, which also names what
+ * is no such file: one removed with plain `rm`, one a sparse checkout left out, a submodule's folder, a path that is now a directory. Staged additions
+ * stay, untracked files stay out. A tracked symlink is not listed, as in the walk below: the checkout is untrusted, and its link could show a file
+ * outside the repo, or an untracked one inside it, as repo content.
  */
 function listFilesGit(repoPath) {
-  const lsFiles = (...extra) =>
-    gitSafe(repoPath, ["ls-files", "-z", ...extra], {
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-    })
-      .split("\0")
-      .filter((p) => p.length > 0);
-  const deleted = new Set(lsFiles("--deleted"));
-  return lsFiles()
-    .filter((p) => !deleted.has(p))
-    .filter((p) => !shouldSkipFile(p))
-    .filter((p) => !fs.lstatSync(path.join(repoPath, ...p.split("/")), { throwIfNoEntry: false })?.isSymbolicLink());
+  return gitSafe(repoPath, ["ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+    .split("\0")
+    .filter((p) => p.length > 0 && !shouldSkipFile(p) && isRegularFile(path.join(repoPath, ...p.split("/"))));
 }
 
 /**
@@ -772,16 +773,17 @@ function testsSyncState(ctx) {
 }
 
 /**
- * Committer time (ms) of the last commit touching repo-relative `relPath`, or null (untracked, outside the repo, git failure, budget spent). Cached per
- * ctx. All calls in one run share a wall-clock budget (docsGitBudgetMs), started by the first call that spawns git: each call may use only what is left,
- * and once the budget is spent or a call times out, the breaker trips — one stderr line says so, and every later call returns null without spawning, so
- * its callers (analyzeDoc, computeManifestAgeDays) fall back to mtimes for the rest of the run.
+ * Committer time (ms) of the last commit touching `relPath` (relative to the audited folder), or null (untracked, outside the repo, git failure, budget
+ * spent). A `../` path is asked too: from an audited package it is usually still inside the repo, and git fails on one that is not. Cached per ctx. All
+ * calls in one run share a wall-clock budget (docsGitBudgetMs), started by the first call that spawns git: each call may use only what is left, and once
+ * the budget is spent or a call times out, the breaker trips — one stderr line says so, and every later call returns null without spawning, so its
+ * callers (analyzeDoc, computeManifestAgeDays) fall back to mtimes for the rest of the run.
  */
 function lastCommitMs(ctx, relPath) {
   if (!ctx.commitMsCache) ctx.commitMsCache = new Map();
   if (ctx.commitMsCache.has(relPath)) return ctx.commitMsCache.get(relPath);
   let value = null;
-  if (!relPath.startsWith("../") && !ctx.docsGitTripped) {
+  if (!ctx.docsGitTripped) {
     if (ctx.docsGitDeadline === undefined) {
       ctx.docsGitBudgetMs = docsGitBudgetMs();
       ctx.docsGitDeadline = Date.now() + ctx.docsGitBudgetMs;
@@ -1022,27 +1024,15 @@ function buildSecurity(ctx) {
   };
 }
 
-/** True when normalized repo-relative path `rel` stays inside the repo root
- * — i.e. isn't exactly ".." and doesn't start with "../". `path.posix
- * .normalize` fully resolves every ".." it can, so any leading ".." left
- * over after normalizing is a genuine escape past the root, and always
- * appears at the very start of the string (either the whole string, or
- * "../..."). Manifest main/module/bin values are attacker-controlled
- * content — a package.json in an audited repo is not trusted input — so
- * this is the containment guard for that source specifically; the
- * file-name-scan source never needs it, since everything it returns is
- * already drawn from `ctx.files`. */
-function isContainedRelPath(rel) {
-  return rel !== ".." && !rel.startsWith("../");
-}
-
-/** main/module/bin values from every package.json in the repo, resolved
- * relative to that manifest's own directory and filtered to ones that stay
- * inside the repo root. `bin` may be a string or an object mapping command
- * names to paths — both shapes are handled. Returns resolved paths, not yet
- * filtered by existence. */
-function manifestEntryPointCandidates(ctx) {
-  const candidates = [];
+/**
+ * The files the main/module/bin values of every package.json in the repo name. `bin` may be a string or an object mapping command names to paths; both
+ * shapes are handled. A value resolves as an import written in that manifest would (an extension may be left out, a directory means its index file), and
+ * only against `ctx.files`: the manifest of an audited repo is not trusted input, and this way a value outside the repo, a symlink, an ignored bundle or a
+ * name the evidence cannot hold is no entry point, by the listing's own rules.
+ */
+function manifestEntryPoints(ctx) {
+  const found = [];
+  const fileSet = new Set(ctx.files);
 
   for (const rel of ctx.files) {
     const base = rel.slice(rel.lastIndexOf("/") + 1);
@@ -1059,7 +1049,6 @@ function manifestEntryPointCandidates(ctx) {
     }
     if (manifest === null || typeof manifest !== "object") continue;
 
-    const manifestDir = path.posix.dirname(rel);
     for (const field of MANIFEST_ENTRY_FIELDS) {
       const value = manifest[field];
       const rawValues =
@@ -1069,15 +1058,14 @@ function manifestEntryPointCandidates(ctx) {
             ? Object.values(value).filter((v) => typeof v === "string")
             : [];
       for (const raw of rawValues) {
-        if (raw.length === 0) continue; // "main": "" resolves to a bare dir; not a candidate.
-        const resolved = path.posix.normalize(path.posix.join(manifestDir, raw));
-        if (!isContainedRelPath(resolved)) continue;
-        candidates.push(resolved);
+        if (raw.length === 0) continue; // "main": "" names nothing; resolving it would give the folder's index file.
+        const resolved = resolveRelativeImport(rel, raw, fileSet);
+        if (resolved !== null) found.push(resolved);
       }
     }
   }
 
-  return candidates;
+  return found;
 }
 
 /** Files named "index.*", "main.*", or "app.*" at depth <= ENTRY_POINT_MAX_DEPTH
@@ -1096,18 +1084,12 @@ function scanEntryPointFiles(ctx, roots) {
   return found;
 }
 
-/** Manifest main/module/bin values that exist on disk, unioned with
- * conventionally-named entry files under the FE/BE roots, deduped. A manifest
- * value never went through the listing, so the path rule applies here too. */
+/** The listed files that manifest main/module/bin values resolve to, unioned with conventionally-named entry files under the FE/BE roots, deduped. */
 function buildEntryPoints(ctx) {
-  const fromManifests = manifestEntryPointCandidates(ctx).filter((rel) =>
-    isRecordablePath(rel) && fs.existsSync(path.join(ctx.repoPath, ...rel.split("/"))),
-  );
-
   const { feDirs, beDirs } = detectFeBeDirs(ctx);
   const fromFileNames = scanEntryPointFiles(ctx, [...feDirs, ...beDirs]);
 
-  return [...new Set([...fromManifests, ...fromFileNames])].sort();
+  return [...new Set([...manifestEntryPoints(ctx), ...fromFileNames])].sort();
 }
 
 /** Direct children of audits/ matching *.md, sorted descending by name. */
@@ -1180,9 +1162,26 @@ function pnpmWorkspacePackages(dir) {
 }
 
 /**
- * Monorepo/workspace marker detection, checked in this order: pnpm -> lerna -> cargo -> go. A pnpm-workspace.yaml counts only when it names at least one
- * package. Only the pnpm branch has a documented package-list extraction; the brief gives no extraction heuristic for the other three, so they report
- * packages as [].
+ * The package globs `dir`'s package.json lists under `workspaces`, as npm, yarn and bun read it: a list, or an object with the list in `packages`. Items that
+ * are no non-empty string are dropped. Null when none is left, when the field has another form, and when the file is missing, too large or not JSON.
+ */
+function packageJsonWorkspaces(dir) {
+  let workspaces;
+  try {
+    workspaces = JSON.parse(readFileIfSmall(dir, "package.json"))?.workspaces;
+  } catch {
+    return null;
+  }
+  const list = Array.isArray(workspaces) ? workspaces : workspaces?.packages;
+  if (!Array.isArray(list)) return null;
+  const globs = list.filter((glob) => typeof glob === "string" && glob !== "");
+  return globs.length > 0 ? globs : null;
+}
+
+/**
+ * Monorepo/workspace marker detection, checked in this order: pnpm -> lerna -> package.json -> cargo -> go. A pnpm-workspace.yaml or a package.json counts
+ * only when it names at least one package. A package.json list is type `npm`, whichever of npm, yarn and bun reads it. Only pnpm and package.json have a
+ * package-list extraction; the other three report packages as [].
  */
 function buildWorkspaces(ctx) {
   const pnpmPackages = pnpmWorkspacePackages(ctx.repoPath);
@@ -1191,6 +1190,9 @@ function buildWorkspaces(ctx) {
   if (fs.existsSync(path.join(ctx.repoPath, "lerna.json"))) {
     return { type: "lerna", packages: [] };
   }
+
+  const npmPackages = packageJsonWorkspaces(ctx.repoPath);
+  if (npmPackages !== null) return { type: "npm", packages: npmPackages };
 
   const cargoContent = readFileIfSmall(ctx.repoPath, "Cargo.toml");
   if (cargoContent !== null && /\[workspace\]/.test(cargoContent)) {
@@ -1204,7 +1206,7 @@ function buildWorkspaces(ctx) {
   return { type: null, packages: [] };
 }
 
-/** git log --name-only tally over the last 500 commits, top 20 by commit
+/** git log --name-only tally over the last 500 commits that touch the audited directory, top 20 by commit
  * count (ties broken by path). Empty when the repo isn't a git work tree.
  * Churn is restricted to the census's own file list (`ctx.files`): a path that was deleted or moved keeps its history in the log, and counting it
  * would hand the quick tier a file that no longer exists and push a live one out of the top 20, so the filter runs before the slice. Renames are not
@@ -1212,8 +1214,8 @@ function buildWorkspaces(ctx) {
  * Uses gitSafe with an argv array — never a shell string — since
  * repoPath ultimately comes from user input (CLI arg / caller).
  *
- * Two git quirks `listFilesGit` above doesn't have to deal with (it reads
- * tree state, not history) show up here and both need explicit opt-outs:
+ * Three git quirks `listFilesGit` above doesn't have to deal with (it reads
+ * tree state, not history) show up here and each needs an explicit argument:
  *   - `-c core.quotePath=false` — without it, any path with a non-ASCII
  *     byte, a `"`, a `\`, or a control char comes back C-quoted (e.g.
  *     `"docs/caf\303\251.md"`), which breaks the repo-relative-POSIX
@@ -1227,8 +1229,9 @@ function buildWorkspaces(ctx) {
  *     auditing a subdirectory of a larger repo yields unresolvable
  *     `sub/dir/...`-prefixed paths plus churn entries for sibling
  *     directories outside the audited scope; `--relative` (bare, no `=path`)
- *     both re-bases the output to `-C`'s directory and restricts the log
- *     walk to that subtree, matching `ls-files -C <dir>` exactly. */
+ *     re-bases the printed names to `-C`'s directory and leaves out the others.
+ *   - `-- .` — `--relative` only filters what is printed; the walk still counts every commit of the whole repo towards `-n`, so in a busy monorepo
+ *     the last 500 may hold none of the audited package. The pathspec limits the walk to commits that touch `-C`'s directory. */
 function computeChurnTop(ctx) {
   if (!ctx.git) return [];
 
@@ -1245,6 +1248,8 @@ function computeChurnTop(ctx) {
         "--pretty=format:",
         "-n",
         "500",
+        "--",
+        ".",
       ],
       {
         encoding: "utf8",
@@ -1507,15 +1512,9 @@ function realpathOr(dir) {
   }
 }
 
-/** True when `dir` holds a pnpm-workspace.yaml that names at least one package, or a package.json with `workspaces`. */
+/** True when `dir` holds a pnpm-workspace.yaml or a package.json that names at least one package. */
 function hasWorkspacesManifest(dir) {
-  if (pnpmWorkspacePackages(dir) !== null) return true;
-  try {
-    const manifest = JSON.parse(readFileIfSmall(dir, "package.json"));
-    return manifest !== null && typeof manifest === "object" && manifest.workspaces !== undefined;
-  } catch {
-    return false;
-  }
+  return pnpmWorkspacePackages(dir) !== null || packageJsonWorkspaces(dir) !== null;
 }
 
 /**

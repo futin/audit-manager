@@ -30,6 +30,13 @@ const RULES = [
     home: "audit/process-identity.mjs",
     allowed: {},
   },
+  { what: "a test for a relative import specifier", pattern: /\.startsWith\(\s*["'`]\.\/["'`]\s*\)/, home: "audit/source-paths.mjs", allowed: {} },
+  {
+    what: "the name of a directory's index file, built from an extension",
+    pattern: /["'`]index["'`]\s*\+|`index\$\{/,
+    home: "audit/source-paths.mjs",
+    allowed: {},
+  },
   { what: 'the "quick tier" reason', pattern: /["'`]quick tier["'`]/, home: "audit/dimensions.mjs", allowed: {} },
 ];
 
