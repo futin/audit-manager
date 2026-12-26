@@ -93,6 +93,8 @@ export type Run = {
   date: string;
   tier?: 'quick' | 'deep';
   serial?: boolean;
+  /** How many auditors filled the shards of two dimensions; absent when none did. */
+  paired?: number;
   mode?: Record<string, { mode: 'delta' | 'full'; reason?: string }>;
   dims: { run: string[]; skipped: { dim: string; reason: string }[] };
   priorReport?: string | null;
