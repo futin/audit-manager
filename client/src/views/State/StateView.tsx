@@ -77,13 +77,14 @@ export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = t
   if (!row) return <p className="rv-state">No such repo.</p>;
   const header = <RepoHeader row={row} active="state" />;
 
-  // A row with no valid record or no folder has no state: the Run view's empty state for that row state, from the rows list or the answer.
+  // Only an `ok` row has a state: the Run view's empty state for any other row state, from the rows list or the answer. The list's `unreadable` entries are
+  // not the cause of a failure the answer met after it.
   const bareState = row.state !== 'ok' ? row.state : current && 'loaded' in current && current.loaded.state === null ? current.loaded.rowState : null;
   if (bareState && bareState !== 'ok') {
     return (
       <section className="rv" data-view="state">
         {header}
-        <p className="rv-state muted">{bareRowText({ ...row, state: bareState })}</p>
+        <p className="rv-state muted">{bareRowText(row.state === bareState ? row : { ...row, state: bareState, unreadable: [] })}</p>
       </section>
     );
   }

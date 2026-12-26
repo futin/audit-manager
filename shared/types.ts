@@ -143,7 +143,11 @@ export type Mode = { tier: string | null; label: 'incremental' | 'full' | null; 
 /** `regraded` is set when the board recomputed the scores (the record had none); `printed` is the letter the record itself carried. */
 export type RunRecord = { file: string; runDay: string; run: Run; regraded?: { printed: string | null } };
 
-export type RowState = 'ok' | 'no-run-record' | 'folder-not-found';
+/**
+ * `unreadable`: the repo folder, its `audits/` or every record in it is there and could not be read (permissions, too many open files), so nothing is known
+ * about its records; the row's `unreadable` list says which and why. A record that was read and is not valid leaves `no-run-record`.
+ */
+export type RowState = 'ok' | 'no-run-record' | 'folder-not-found' | 'unreadable';
 
 /** The overall result as the API serves it: letter and score, the dimension that capped it, and the printed letter when the board regraded the record. */
 export type OverallView = { grade: string | null; score: number | null; heldBy: string | null; regraded: { printed: string | null } | null };
@@ -202,7 +206,7 @@ export type Measurement = {
   delta: number | null;
 };
 
-/** `GET /api/rows/:id/state`: what the State view draws; `state` is null for a row with no valid record or no folder. */
+/** `GET /api/rows/:id/state`: what the State view draws; `state` is null for every `rowState` but `ok`. */
 export type StateView = {
   rowState: RowState;
   state: null | {

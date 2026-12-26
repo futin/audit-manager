@@ -233,6 +233,19 @@ describe('launch routes', () => {
       expect(() => launches()).toThrow();
     });
 
+    it.each([
+      ['answers 500', { status: 500 }],
+      ['drops the connection', { drop: true }]
+    ])('a dashboard that is up and %s for its project list is agents-down, not an unknown project, and leaves no launch record', async (_name, reply) => {
+      routes['GET /api/configs'] = reply;
+      expect((await http().post(`/api/rows/${id}/launches`).send(measure).expect(409)).body).toEqual({
+        message: 'The dashboard on this machine did not list its projects, so nothing can be started from here. Retry, or copy the command and type it instead.',
+        code: 'agents-down'
+      });
+      expect(() => launches()).toThrow();
+      expect(stub.seen.filter((s) => s.url === '/api/spawn')).toEqual([]);
+    });
+
     it('the permission ceiling passes when the dashboard names none, and when it is above auto', async () => {
       routes['GET /api/health'] = { body: { spawnAvailable: true, desktopAvailable: true } };
       await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);

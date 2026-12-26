@@ -18,10 +18,10 @@ function worst(a: RowSummary, b: RowSummary): number {
 
 const newest = (a: RowSummary, b: RowSummary) => (b.latest?.runId ?? '').localeCompare(a.latest?.runId ?? '') || byName(a, b);
 
-/** `ok` rows in the chosen order, then `no-run-record` rows, then `folder-not-found` rows, the last two by name. Returns a new array. */
+/** `ok` rows in the chosen order, then `no-run-record` and `unreadable` rows, then `folder-not-found` rows, the last two groups by name. Returns a new list. */
 export function sortRows(rows: RowSummary[], sort: OverviewSort): RowSummary[] {
   const okRows = rows.filter((r) => r.state === 'ok').sort(sort === 'worst' ? worst : sort === 'newest' ? newest : byName);
-  const noRecord = rows.filter((r) => r.state === 'no-run-record').sort(byName);
+  const noRecord = rows.filter((r) => r.state === 'no-run-record' || r.state === 'unreadable').sort(byName);
   const missing = rows.filter((r) => r.state === 'folder-not-found').sort(byName);
   return [...okRows, ...noRecord, ...missing];
 }
@@ -50,9 +50,15 @@ export function staleLabel(row: RowSummary, staleDays: number, today: string): s
   return stale.length === measured ? 'all stale' : `${stale.length} stale`;
 }
 
-/** What a board row says in place of a run: `folder not found — <path>`, or the registered text for a row with no run record. */
+/**
+ * What a board row says in place of a run: `folder not found — <path>`, what could not be read and why, or the registered text for a row with no run record.
+ */
 export function bareRowText(row: RowSummary): string {
   if (row.state === 'folder-not-found') return `folder not found — ${row.path}`;
+  if (row.state === 'unreadable') {
+    const first = row.unreadable[0];
+    return first ? `registered · ${first.file}: ${first.cause}` : 'registered · its run records could not be read';
+  }
   if (row.mdOnly > 0) return `registered · ${row.mdOnly} markdown-only report${row.mdOnly === 1 ? '' : 's'}, no run record — shows here after its next /audit`;
   return 'registered · no run record — shows here after its next /audit';
 }

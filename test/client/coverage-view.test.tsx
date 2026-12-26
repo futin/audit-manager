@@ -575,6 +575,14 @@ describe('in place of the page', () => {
     expect(api.fetchMock).not.toHaveBeenCalled();
   });
 
+  it('a repo whose audits/ cannot be read says so, not that it has no deep audits, and requests nothing', async () => {
+    const unreadable = [{ file: 'audits/', cause: 'could not read the folder — EACCES' }];
+    const api = open('coverage-no-audits', { row: okRow({ state: 'unreadable', latest: null, runCount: 0, unreadable }) });
+    expect(await screen.findByText('registered · audits/: could not read the folder — EACCES')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'No deep audits yet' })).not.toBeInTheDocument();
+    expect(api.fetchMock).not.toHaveBeenCalled();
+  });
+
   it('coverage-no-history', async () => {
     open('coverage-no-history');
     expect(await screen.findByRole('heading', { name: 'No local read history' })).toBeInTheDocument();

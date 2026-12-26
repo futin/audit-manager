@@ -47,6 +47,9 @@ export type SpawnRequest = {
 
 export type HealthAnswer = AgentsHealth & { spawnMaxPermission: string | null };
 
+/** The dashboard's project for a repo; `no-match`: its whole list came back without the repo; `lookup-failed`: no list came back, so nothing is known. */
+export type ProjectAnswer = { dirName: string } | 'no-match' | 'lookup-failed';
+
 const OFF: HealthAnswer = { reachable: false, spawnAvailable: false, desktopAvailable: false, spawnMaxPermission: null };
 /** The dashboard's permission modes, lowest first. */
 export const MODES = ['plan', 'acceptEdits', 'auto', 'bypassPermissions'];
@@ -76,13 +79,13 @@ export class AgentsClient {
     return { reachable: true, spawnAvailable: body.spawnAvailable === true, desktopAvailable: body.desktopAvailable === true, spawnMaxPermission: ceiling };
   }
 
-  /** The dashboard project (its `dirName`) whose path is `repoPath`; null when none matches or the dashboard did not answer. */
-  async projectFor(repoPath: string): Promise<string | null> {
+  /** The dashboard project whose path is `repoPath`. */
+  async projectFor(repoPath: string): Promise<ProjectAnswer> {
     const res = await this.call('GET', '/api/configs');
-    if (!res || !res.ok) return null;
-    const body = res.json as { projects?: { dirName?: unknown; path?: unknown }[] } | null;
-    const hit = (body?.projects ?? []).find((p) => typeof p.path === 'string' && typeof p.dirName === 'string' && p.path === repoPath);
-    return hit ? (hit.dirName as string) : null;
+    const projects = res?.ok ? (res.json as { projects?: unknown } | null)?.projects : undefined;
+    if (!Array.isArray(projects)) return 'lookup-failed';
+    const hit = (projects as ({ dirName?: unknown; path?: unknown } | null)[]).find((p) => typeof p?.dirName === 'string' && p.path === repoPath);
+    return hit ? { dirName: hit.dirName as string } : 'no-match';
   }
 
   async spawn(req: SpawnRequest): Promise<SpawnAnswer> {

@@ -7,6 +7,7 @@ const names = (rows: RowSummary[]) => rows.map((r) => r.name).join(' · ');
 export function Kpis({ rows, staleDays, today }: { rows: RowSummary[]; staleDays: number; today: string }) {
   const audited = rows.filter((r) => r.latest);
   const noRecord = rows.filter((r) => r.state === 'no-run-record');
+  const unread = rows.filter((r) => r.state === 'unreadable');
   const missing = rows.filter((r) => r.state === 'folder-not-found');
   const withCrit = audited.filter((r) => r.latest!.open.C > 0);
   const withImp = audited.filter((r) => r.latest!.open.I > 0);
@@ -19,6 +20,7 @@ export function Kpis({ rows, staleDays, today }: { rows: RowSummary[]; staleDays
 
   const unaudited: string[] = [];
   if (noRecord.length) unaudited.push(`${names(noRecord)} ${noRecord.length === 1 ? 'has' : 'have'} no run record yet`);
+  if (unread.length) unaudited.push(`${names(unread)} could not be read`);
   if (missing.length) unaudited.push(`${names(missing)} folder not found`);
 
   return (

@@ -298,7 +298,7 @@ export function CoverageView({ rows, rowId, query, next = false, plan = {}, file
     </section>
   );
 
-  if (row.state === 'folder-not-found') return page(<p className="cv-state muted">{bareRowText(row)}</p>);
+  if (row.state === 'folder-not-found' || row.state === 'unreadable') return page(<p className="cv-state muted">{bareRowText(row)}</p>);
   if (row.state === 'no-run-record') return page(noAudits);
   if (runs && 'error' in runs) return page(<LoadError error={runs.error} onRetry={runs.retry} />);
   if (!runs) return page(null);

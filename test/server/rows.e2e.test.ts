@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
@@ -147,6 +147,24 @@ describe('rows API', () => {
     expect(tb).toMatchObject({ unreadable: 1, total: 1 });
   });
 
+  it('a repo whose audits/ cannot be listed keeps its row: the list and the state route say unreadable', async () => {
+    const p = makeRepo(root, 'a', [{ file: '2026-11-29-audit.json', run: baseRun() }]);
+    writeRegistry(home, [entry(p)]);
+    const real = fs.readdirSync as (...args: unknown[]) => unknown;
+    const spy = jest.spyOn(fs, 'readdirSync').mockImplementation(((...args: unknown[]) => {
+      if (args[0] === join(p, 'audits')) throw Object.assign(new Error('EACCES: planted'), { code: 'EACCES' });
+      return real.apply(fs, args);
+    }) as never);
+    try {
+      const [row] = (await get('/api/rows').expect(200)).body.rows;
+      expect(row).toMatchObject({ state: 'unreadable', latest: null, repoState: null, runCount: 0, unreadable: [{ file: 'audits/', cause: 'could not read the folder — EACCES' }] });
+      expect((await get(`/api/rows/${rowId(p)}/state`).expect(200)).body).toEqual({ rowState: 'unreadable', state: null });
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await get('/api/rows').expect(200)).body.rows[0]).toMatchObject({ state: 'ok', runCount: 1 });
+  });
+
   describe('run routes', () => {
     let p: string;
     let id: string;
@@ -197,6 +215,37 @@ describe('rows API', () => {
       expect(res.text).toBe('# the report\n');
       rmSync(join(p, 'audits', '2026-11-29-audit.md'));
       await get(`/api/rows/${id}/runs/${baseRun().runId}/report`).expect(404, { message: "This run's markdown report is missing.", code: 'report-missing' });
+    });
+
+    // Root reads a file whatever its mode, so there is no failed read to see.
+    (process.getuid?.() === 0 ? it.skip : it)('a report that is there and cannot be read is a 500 that says so, and the run still links it', async () => {
+      const md = join(p, 'audits', '2026-11-29-audit.md');
+      const url = `/api/rows/${id}/runs/${baseRun().runId}`;
+      chmodSync(md, 0o000);
+      expect((await get(url).expect(200)).body.hasReport).toBe(true);
+      await get(`${url}/report`).expect(500, { message: "This run's markdown report could not be read — EACCES.", code: 'report-unreadable' });
+      chmodSync(md, 0o644);
+      expect((await get(`${url}/report`).expect(200)).text).toBe('# the report\n');
+    });
+
+    it('a report that cannot be looked at (EIO) keeps its link and answers the same 500', async () => {
+      const md = join(p, 'audits', '2026-11-29-audit.md');
+      const real = fs.lstatSync as (...args: unknown[]) => unknown;
+      const spy = jest.spyOn(fs, 'lstatSync').mockImplementation(((...args: unknown[]) => {
+        if (args[0] === md) throw Object.assign(new Error('EIO: planted'), { code: 'EIO' });
+        return real.apply(fs, args);
+      }) as never);
+      const reading = jest.spyOn(fs, 'readFileSync');
+      try {
+        const url = `/api/rows/${id}/runs/${baseRun().runId}`;
+        expect((await get(url).expect(200)).body.hasReport).toBe(true);
+        await get(`${url}/report`).expect(500, { message: "This run's markdown report could not be read — EIO.", code: 'report-unreadable' });
+        // What the path is was never seen, so it is not opened: it could be a link that leads outside audits/.
+        expect(reading.mock.calls.filter(([f]) => f === md)).toEqual([]);
+      } finally {
+        spy.mockRestore();
+        reading.mockRestore();
+      }
     });
 
     it('report does not follow a symlinked md', async () => {

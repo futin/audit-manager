@@ -156,7 +156,13 @@ export class LaunchesService {
         });
       }
       const project = await this.agents.projectFor(entry.path);
-      if (project === null) throw new ConflictException({ message: 'open this repo once in Claude Code, or pin it in the dashboard', code: ERROR_CODES.projectUnknown });
+      if (project === 'lookup-failed') {
+        throw new ConflictException({
+          message: 'The dashboard on this machine did not list its projects, so nothing can be started from here. Retry, or copy the command and type it instead.',
+          code: ERROR_CODES.agentsDown
+        });
+      }
+      if (project === 'no-match') throw new ConflictException({ message: 'open this repo once in Claude Code, or pin it in the dashboard', code: ERROR_CODES.projectUnknown });
 
       const now = new Date();
       const launchId = lib.newLaunchId(now, randomBytes(3).toString('hex'));
@@ -176,7 +182,7 @@ export class LaunchesService {
         updatedAt: now.toISOString()
       });
       if (defaulted) this.logger.warn(`launch ${launchId} uses default settings: the saved ones have not loaded from the database`);
-      return { launchId, file, project, command };
+      return { launchId, file, project: project.dirName, command };
     });
 
     const spawned = await this.agents.spawn({
