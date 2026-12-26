@@ -1,6 +1,7 @@
 import { bands, readerLabel, strip, summarize, unknownBands, type Span } from '../../server/src/coverage/metrics';
 import { type AgentRow, type DecisionRow, type EvidenceRows, type FileRow, type SelectedFacts, signals } from '../../server/src/coverage/signals';
 import { type Band, bucketOf, type CoverageFilters, type Signal, type SignalCode } from '../../shared/coverage';
+import { pairedRun, readWhole } from '../paired-evidence';
 
 // ---- fixtures -------------------------------------------------------------------------------------------------------------------------------------
 
@@ -389,7 +390,7 @@ describe('dimension and shard rows', () => {
     const every: CoverageFilters[] = [{}, { dim: 'bugs' }, { dim: 'security', shard: 1 }, { agent: 'one' }, { verification: true, attempts: true }];
     for (const filters of every) expect(summarize(v, filters).verificationAgents.map((a) => a.agentId)).toEqual(['sk-2', 'sk-1']);
     expect(summarize(v, {}).verificationAgents[0]).toEqual({
-      agentId: 'sk-2', role: 'skeptic', attempt: 1, accepted: false, status: 'captured', sessionId: 's-sk-2',
+      agentId: 'sk-2', role: 'skeptic', attempt: 1, accepted: false, status: 'captured', sessionId: 's-sk-2', pairedWith: null,
       tokens: { input: 10, cacheRead: 10, cacheCreation: 10, output: 10 },
     });
     const [shard] = summarize(v, { verification: true }).dimensions.find((d) => d.dim === 'security')!.shards;
@@ -413,6 +414,120 @@ describe('dimension and shard rows', () => {
     // A second dimension picks a file the first one picked: three picks, still two files.
     rows.decisions.push({ phase: 'next', dim: 'bugs', file_id: 1, bucket: 'changed' });
     expect(summarize(g, {}).preview).toMatchObject({ files: 2, totals: { changed: 1, sample: 1, unread: 1 } });
+  });
+});
+
+// ---- paired auditors ------------------------------------------------------------------------------------------------------------------------------
+
+describe('a paired auditor', () => {
+  const both = facts(pairedRun());
+  const half = facts(pairedRun((rows) => (rows.agents[0].pair_accepted = false)));
+  /** The shard cards, as `dim k`. */
+  const cards = (f: SelectedFacts, filters: CoverageFilters = {}) =>
+    new Map(summarize(f, filters).dimensions.flatMap((d) => d.shards).map((s) => [`${s.dim} ${s.k}`, s]));
+  const at = (s: Signal) => [s.path, s.dim, s.shard];
+  /** The unique lines, which tell the files apart by their lengths: a 100, b 100, c 70, d 50, e 30. */
+  const lines = (f: SelectedFacts, filters: CoverageFilters) => totalsOf(f, filters).uniqueLines + summarize(f, filters).outsideScope.uniqueLines;
+
+  it('fills both of its shards', () => {
+    const summary = summarize(both, {});
+    expect(summary.status).toBe('ok');
+    expect(of(both, 'missing_evidence')).toEqual([]);
+    expect([...cards(both)].map(([key, s]) => [key, s.trace, s.uniqueLines, s.incidentalLines, s.repeated, s.missedTargets])).toEqual([
+      ['architecture 1', 'complete', 200, 50, 0, 0], ['bugs 1', 'complete', 30, 0, 0, 0], ['bugs 2', 'complete', 170, 50, 0, 0],
+    ]);
+    expect(summary.dimensions.map((d) => [d.dim, d.uniqueLines])).toEqual([['architecture', 200], ['bugs', 200]]);
+  });
+
+  it('names the other shard on each card', () => {
+    const found = cards(both);
+    expect(found.get('architecture 1')!.agent).toMatchObject({ agentId: 'pair', accepted: true, pairedWith: { dim: 'bugs', k: 2 } });
+    expect(found.get('bugs 2')!.agent).toMatchObject({ agentId: 'pair', accepted: true, pairedWith: { dim: 'architecture', k: 1 } });
+    expect(found.get('bugs 1')!.agent).toMatchObject({ agentId: 'bugs-1', pairedWith: null });
+  });
+
+  it('counts its lines and its tokens once in the run', () => {
+    const { totals, outsideScope, usage } = summarize(both, {});
+    expect(totals).toMatchObject({
+      uniqueLines: 300, occurrences: 300, repeated: 0, agents: 2, repeats: { withinAgent: 0, betweenAgents: 0, acrossDimensions: 0, acrossRuns: 0 },
+    });
+    expect(outsideScope).toMatchObject({ files: 1, uniqueLines: 50, occurrences: 50 });
+    expect(usage).toMatchObject({ input: 20, cacheRead: 40, cacheCreation: 60, output: 80, agents: 2 });
+  });
+
+  it('is outside its assignment only for a file on neither list', () => {
+    expect(of(both, 'outside_assignment').map(at)).toEqual([['d.ts', 'architecture', 1], ['d.ts', 'bugs', 2]]);
+  });
+
+  it('leaves the files only its other dimension lists out of a filtered count', () => {
+    expect(lines(both, { dim: 'bugs' })).toBe(100 + 70 + 50 + 30);
+    expect(lines(both, { dim: 'bugs', shard: 2 })).toBe(100 + 70 + 50);
+    expect(lines(both, { dim: 'bugs', shard: 1 })).toBe(30);
+    expect(lines(both, { dim: 'architecture' })).toBe(100 + 100 + 50);
+    expect(lines(both, { agent: 'pair' })).toBe(100 + 100 + 70 + 50);
+    expect([...cards(both, { agent: 'pair' })].map(([key, s]) => [key, s.uniqueLines])).toEqual([['architecture 1', 200], ['bugs 1', 0], ['bugs 2', 170]]);
+  });
+
+  it('shows the signals of both shards under its agent filter', () => {
+    const f = facts(pairedRun((rows) => (rows.agents[0].status = 'missing')));
+    expect(summarize(f, { agent: 'pair' })).toMatchObject({ status: 'partial', signals: { missing_evidence: 4 } });
+    expect(totalsOf(f, { agent: 'pair' }).shards).toEqual({ expected: 2, complete: 0 });
+    expect(summarize(f, { agent: 'bugs-1' })).toMatchObject({ status: 'ok', signals: { missing_evidence: 0 } });
+  });
+
+  it('is another attempt of the shard whose half was not accepted', () => {
+    expect(of(half, 'missing_evidence').map(at)).toEqual([['a.ts', 'bugs', 2], ['c.ts', 'bugs', 2]]);
+    const found = cards(half);
+    expect(found.get('architecture 1')).toEqual(cards(both).get('architecture 1'));
+    expect(found.get('bugs 2')).toMatchObject({ trace: 'missing', agent: null, uniqueLines: 0, incidentalLines: 0 });
+    expect(found.get('bugs 2')!.otherAttempts).toMatchObject([{ agentId: 'pair', accepted: false, pairedWith: { dim: 'architecture', k: 1 } }]);
+    expect(lines(half, { dim: 'bugs' })).toBe(30);
+    expect(lines(half, { dim: 'bugs', attempts: true })).toBe(100 + 70 + 50 + 30);
+    expect(summarize(half, { dim: 'bugs' }).excluded.retryAgents).toBe(1);
+    // Without a dimension its other half still counts, so the agent is both read from and named as a retry left out.
+    expect(summarize(half, {}).excluded.retryAgents).toBe(1);
+    expect(summarize(half, { agent: 'pair' }).excluded.retryAgents).toBe(1);
+    expect(summarize(half, { dim: 'architecture' }).excluded.retryAgents).toBe(0);
+    expect(summarize(half, { attempts: true }).excluded.retryAgents).toBe(0);
+    expect(summarize(both, {}).excluded.retryAgents).toBe(0);
+    // c is only on the list of the half that was not accepted, so no accepted read of it exists.
+    expect([lines(half, {}), lines(half, { attempts: true })]).toEqual([100 + 100 + 50 + 30, 350]);
+    expect(of(half, 'outside_assignment').map(at)).toEqual([['d.ts', 'architecture', 1]]);
+  });
+
+  it.each(['architecture', 'bugs'])('is a reader group of its own beside an ordinary auditor of %s', (dim) => {
+    const f = facts(pairedRun((rows) => {
+      Object.assign(rows.agents[1], { dim, k: dim === 'bugs' ? 1 : 2 });
+      readWhole(rows, 'bugs-1', 'a.ts');
+    }));
+    expect(totalsOf(f)).toMatchObject({ repeated: 100, repeats: { withinAgent: 0, betweenAgents: 0, acrossDimensions: 100, acrossRuns: 0 } });
+    expect(of(f, 'overlap').map((s) => [s.path, s.dim, s.reason, s.count])).toEqual([['a.ts', dim, 'read', 100]]);
+  });
+
+  it('is in one reader group with another pair of its dimensions, whichever half of that one was accepted', () => {
+    const second = { role: 'auditor', attempt: 1, accepted: true, status: 'captured', input_tokens: 1, cache_read: 1, cache_creation: 1, output_tokens: 1 };
+    const halves = [{ dim: 'architecture', k: 2, pair_dim: 'bugs', pair_k: 1 }, { dim: 'bugs', k: 1, pair_dim: 'architecture', pair_k: 2 }];
+    for (const [i, half] of halves.entries()) {
+      const f = facts(pairedRun((rows) => {
+        rows.agents.push({ ...second, ...half, agent_id: 'pair-2', session_id: 's-pair-2', pair_accepted: i === 0 });
+        readWhole(rows, 'pair-2', 'a.ts');
+      }));
+      expect(totalsOf(f)).toMatchObject({ repeated: 100, repeats: { withinAgent: 0, betweenAgents: 100, acrossDimensions: 0, acrossRuns: 0 } });
+    }
+  });
+
+  it('raises a file it read twice once, under its first shard the file counts for', () => {
+    const twice = (path: string) => of(facts(pairedRun((rows) => readWhole(rows, 'pair', path))), 'repeated_within_agent').map((s) => [...at(s), s.count]);
+    expect(twice('a.ts')).toEqual([['a.ts', 'architecture', 1, 100]]);
+    expect(twice('c.ts')).toEqual([['c.ts', 'bugs', 2, 70]]);
+  });
+
+  it('has one label, naming both shards', () => {
+    const pair = { role: 'auditor', dim: 'architecture', k: 1, pair_dim: 'bugs', pair_k: 2 };
+    expect(readerLabel({ ...pair, attempt: 1 })).toBe('architecture · 1 + bugs · 2');
+    // Stored the other way round when only the bugs half was accepted; still the same reader.
+    expect(readerLabel({ role: 'auditor', dim: 'bugs', k: 2, pair_dim: 'architecture', pair_k: 1, attempt: 1 })).toBe('architecture · 1 + bugs · 2');
+    expect(readerLabel({ ...pair, attempt: 2 })).toBe('architecture · 1 + bugs · 2 · retry 2');
   });
 });
 

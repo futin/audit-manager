@@ -23,6 +23,9 @@ files and their dependents first, then files not read yet or last read under oth
 rest. Each dimension has a read budget of 36,000 lines a run; what does not fit is deferred to a later run and named in the report. `/audit deep full` puts
 every file up for reading again under the same budget, and the ledger keeps the still valid reads of the files it defers.
 
+`/audit deep paired` sends one auditor instead of two where a shard of one of `architecture`, `fe-be` and `bugs` lists the same or nearly the same files as a
+shard of another, so those files are read once. It is off by default until a comparison run shows that it finds as much.
+
 The `dependencies` dimension covers pnpm repos only (a `pnpm-lock.yaml` at the audited root) and uses no agent: a script runs `pnpm audit` and `pnpm outdated`
 and files the vulnerable, deprecated and outdated packages. **Both commands send the repo's package names and versions to the registry it is configured for**,
 and they run only when the dimension is part of the audit and the checkout is trusted. When the check cannot run, the last score stands.
@@ -34,7 +37,8 @@ claude plugin marketplace add futin/audit-manager --sparse .claude-plugin skills
 claude plugin install audit-manager@audit-manager-marketplace
 ```
 
-Update the plugin and the board together: a board older than the plugin rejects a run record that names a dimension it does not know.
+Update the plugin and the board together: a board older than the plugin rejects a run record that names a dimension it does not know, and the evidence of a
+run with paired auditors (it stays in `coverage/rejected/` under the audit-manager home).
 
 ## What it writes in the audited repo
 

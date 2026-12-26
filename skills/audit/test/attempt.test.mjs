@@ -8,7 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { captureAttempt, loadAttempts, missingEvidence, persistAttempt } from "../attempt.mjs";
+import { attemptKeys, attemptNumber, captureAttempt, loadAttempts, missingEvidence, persistAttempt } from "../attempt.mjs";
 import { saveDispatch } from "../dispatch-facts.mjs";
 import { writePlan } from "../plan-facts.mjs";
 import { readSpans } from "../reads.mjs";
@@ -283,6 +283,67 @@ test("missingEvidence names the dispatched shards no accepted attempt covers, an
   assert.deepEqual(missingEvidence(fs.mkdtempSync(path.join(w.dir, "empty-"))).map((g) => g.code), ["dispatch_facts_missing"]);
 });
 
+/** An attempt of one agent for two shards, saved in the world's state: `accepted` is [first key's flag, second key's flag]. */
+function savePair(w, agentId, [first, second], [accepted, pairAccepted], attempt = 1) {
+  const a = capture(w, jsonl(read(w, "src/a.ts", { limit: 3 })), { agentId, dispatchKey: first, accepted, pairKey: second, pairAccepted, attempt });
+  persistAttempt(w.state, a);
+  return a;
+}
+const pairRow = ({ agent }) => [agent.dim, agent.k, agent.accepted, agent.pair_dim, agent.pair_k, agent.pair_accepted];
+
+test("a paired attempt names both shards on its one agent row, an accepted half first, and an unpaired one gains nothing", (t) => {
+  const w = world(t);
+  const both = savePair(w, "p1", ["architecture", "bugs-2of3"], [true, true]);
+  assert.deepEqual(pairRow(both), ["architecture", null, true, "bugs", 2, true]);
+  assert.deepEqual([both.dispatchKey, both.pairKey], ["architecture", "bugs-2of3"]);
+  assert.deepEqual(attemptKeys(both), [{ key: "architecture", accepted: true }, { key: "bugs-2of3", accepted: true }]);
+  assert.deepEqual(pairRow(savePair(w, "p2", ["architecture", "bugs-2of3"], [true, false])), ["architecture", null, true, "bugs", 2, false]);
+  const second = savePair(w, "p3", ["architecture", "bugs-2of3"], [false, true]);
+  assert.deepEqual(pairRow(second), ["bugs", 2, true, "architecture", null, false]);
+  assert.deepEqual(attemptKeys(second), [{ key: "bugs-2of3", accepted: true }, { key: "architecture", accepted: false }]);
+  assert.deepEqual(pairRow(savePair(w, "p4", ["architecture", "bugs-2of3"], [false, false])), ["architecture", null, false, "bugs", 2, false]);
+
+  const plain = capture(w, jsonl(read(w, "src/a.ts", { limit: 3 })));
+  assert.deepEqual([...Object.keys(plain), ...Object.keys(plain.agent)].filter((k) => k.startsWith("pair")), []);
+  assert.deepEqual(attemptKeys(plain), [{ key: "db-1of2", accepted: true }]);
+  assert.deepEqual(attemptKeys(capture(w, null, { role: "skeptic", dispatchKey: undefined, accepted: false })), []);
+  assert.throws(() => capture(w, null, { role: "skeptic", dispatchKey: "architecture", pairKey: "bugs" }), /pair/);
+  const rows = { runs: [{ e: both.e, run_id: "r", scope: "." }], files: PATHS.map((p, i) => ({ file_id: i + 1, path: p })), agents: [both.agent], events: both.events,
+    event_files: both.event_files, spans: both.spans, issues: [] };
+  assert.doesNotThrow(() => validateBatch(rows));
+});
+
+test("missingEvidence: a pair with both halves accepted fills both shards; with one accepted, the other shard is missing", (t) => {
+  const w = world(t);
+  saveDispatch(w.state, { version: 1, dispatches: {
+    "dispatch-architecture.md": { dim: "architecture", k: 1, m: 1, state: "created" }, "dispatch-bugs-1of2.md": { dim: "bugs", k: 1, m: 2, state: "created" },
+  }, missing: [], censusFiled: [], issues: [] });
+  const gaps = () => missingEvidence(w.state).map((g) => [g.code, g.dim, g.k]);
+  savePair(w, "p1", ["architecture", "bugs-1of2"], [true, true]);
+  assert.deepEqual(gaps(), []);
+  savePair(w, "p1", ["architecture", "bugs-1of2"], [false, true]);
+  assert.deepEqual(gaps(), [["evidence_missing", "architecture", null]]);
+  savePair(w, "p1", ["architecture", "bugs-1of2"], [false, false]);
+  assert.deepEqual(gaps(), [["evidence_missing", "architecture", null], ["evidence_missing", "bugs", 1]]);
+});
+
+test("attemptNumber counts every attempt that covers a key, a pair's two halves included, and an agent already saved keeps its number", (t) => {
+  const w = world(t);
+  assert.equal(attemptNumber(w.state, "bugs-1of2", "a1"), 1);
+  persistAttempt(w.state, capture(w, null, { agentId: "a1", dispatchKey: "bugs-1of2" }));
+  persistAttempt(w.state, capture(w, null, { agentId: "sk", role: "skeptic", dispatchKey: "bugs-1of2" }));
+  assert.equal(attemptNumber(w.state, "architecture+bugs-1of2", "p1"), 2, "the larger count of the two keys, plus one; a skeptic never counts");
+  savePair(w, "p1", ["architecture", "bugs-1of2"], [true, true], 2);
+  assert.equal(attemptNumber(w.state, "bugs-1of2", "a1"), 1);
+  assert.equal(attemptNumber(w.state, "architecture+bugs-1of2", "p1"), 2);
+
+  const w2 = world(t);
+  savePair(w2, "p1", ["architecture", "bugs-1of2"], [true, false]);
+  assert.equal(attemptNumber(w2.state, "bugs-1of2", "a2"), 2, "the half that failed");
+  assert.equal(attemptNumber(w2.state, "architecture", "a2"), 2, "the half that was accepted");
+  assert.equal(attemptNumber(w2.state, "bugs-2of2", "a2"), 1);
+});
+
 function runCli(w, args) {
   return spawnSync(process.execPath, [ATTEMPT_CLI, ...args], { encoding: "utf8", env: { ...process.env, HOME: w.dir, AM_HOME: path.join(w.dir, "am-home") } });
 }
@@ -311,6 +372,23 @@ test("CLI resolves the transcript itself, records a missing one as a gap and ref
   assert.equal(runCli(w, ["--state", w.state, "--agent", "abc123", "--role", "auditor", "--attempt", "0"]).status, 2);
   assert.equal(runCli(w, ["--state", w.state, "--agent", "abc123", "--role", "auditor", "--attempt", "1"]).status, 2, "--repo is required");
   assert.equal(runCli(w, []).status, 2);
+});
+
+test("CLI --dim with a pair key records both shards: neither accepted without --accepted, both with it; an unusable pair key is a usage error", (t) => {
+  const w = world(t);
+  plant(w, "pair1", jsonl(read(w, "src/a.ts", { limit: 3 })));
+  const run = (dim, ...more) => runCli(w, ["--state", w.state, "--agent", "pair1", "--attempt", "1", "--dim", dim, "--repo", w.repo, ...more]);
+  const row = () => pairRow(loadAttempts(w.state)[0]);
+  assert.equal(run("architecture+bugs-1of2", "--role", "auditor").status, 0);
+  assert.deepEqual(row(), ["architecture", null, false, "bugs", 1, false]);
+  assert.equal(run("architecture+bugs-1of2", "--role", "auditor", "--accepted").status, 0);
+  assert.deepEqual(row(), ["architecture", null, true, "bugs", 1, true]);
+  for (const bad of ["architecture+", "bugs-1of2+bugs-2of2", "architecture+fe-be+bugs"]) {
+    const r = run(bad, "--role", "auditor");
+    assert.equal(r.status, 2, bad);
+    assert.match(r.stderr, /^usage: attempt\.mjs/);
+  }
+  assert.equal(run("architecture+bugs-1of2", "--role", "skeptic").status, 2, "a skeptic has no shard, let alone two");
 });
 
 test("a state with no evidence id is refused, never given a new one", (t) => {

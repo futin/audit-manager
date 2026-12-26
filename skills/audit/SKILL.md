@@ -25,9 +25,11 @@ and cite it. **Stay read-only in the audited repo:** step 6's report is the only
 | "audit this repo", "find weaknesses", "health check the codebase" | quick | recon picks |
 | `/audit serial` · `/audit deep serial security` | as above | as above, dispatched one agent at a time |
 | `/audit deep full` · `/audit deep full security` | deep | as above, ignoring the coverage ledger |
+| `/audit deep paired` · `/audit deep paired architecture,bugs` | deep | as above, one auditor for two dimensions whose shards list the same files |
 
 Parse: the bare token `deep` anywhere sets the tier (default `quick`); the bare token `serial` anywhere turns on one-at-a-time
-dispatch (step 3). The bare token `full` ignores prior coverage when picking deep files. A comma-separated list overrides the dimensions.
+dispatch (step 3). The bare token `full` ignores prior coverage when picking deep files. The bare token `paired`
+anywhere turns on paired auditors (step 3; nothing pairs on the quick tier). A comma-separated list overrides the dimensions.
 The nine names are `architecture`,
 `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`, `dependencies`. Any other token — ask, don't guess.
 `dependencies` is **script-filed**: a script asks pnpm and files the findings, no auditor ever runs for it, and it is graded like any other dimension.
@@ -55,6 +57,7 @@ This file is the program; the parts a run needs late, or only on a branch, live 
 | `census-fallback.md` | step 1 without a census, and step 3's directory shards | `census.mjs` fails, or a deep dimension's `shards` is null |
 | `scope-buckets.md` | step 2: how `scope.mjs` picks, caps and defers files | only to explain a pick or a deferral |
 | `conventions-brief.md` | step 3: what goes into `conventions.md` | before writing that file |
+| `pairs.md` | step 3 with `paired`: which files to send, how a pair's reply is checkpointed | `paired` is on and step 3 starts |
 | `merge.md` | steps 4 and 5: parse, dedupe, reconcile, verify, rank, grade | step 4 starts |
 | `report.md` | steps 6 and 7: the destination claim, the report commands, the chat output, the cleanup | step 6 starts |
 | `edge-cases.md` | what to do in the situations *Edge cases* names | one of them comes up |
@@ -109,7 +112,7 @@ scratchpad either: that path is session-scoped, and the session dying is the cas
 Write it at the end of step 2, once the dimension set is settled:
 
     {"invokedAt":"<abs path the user pointed at>","repo":"<abs path actually censused>",
-     "tier":"quick|deep","dimensions":["architecture", ...],"full":true|false,"serial":true|false,"date":"YYYY-MM-DD","testsOverride":true|false}
+     "tier":"quick|deep","dimensions":["architecture", ...],"full":true|false,"serial":true|false,"paired":true|false,"date":"YYYY-MM-DD","testsOverride":true|false}
 
 `testsOverride` is `true` when the user named `tests` and `false` when `tests` runs unnamed; leave the key out when `tests` is not in this run. It is not part of
 the four-field resume identity (never compare it), and `scope.mjs` reads it to tell a census-filed `tests` dimension from an unknown one.
@@ -118,8 +121,8 @@ the four-field resume identity (never compare it), and `scope.mjs` reads it to t
 
 `full` is the **requested** mode — whether the `full` token was typed — because it is all that is known before the census. The effective mode of each
 dimension (delta, or full and why) lives only in `$STATE/scope.json`, which step 2's `scope.mjs` writes once; a resume reuses that file and never
-recomputes it, so its buckets stay the ones the dispatch files were built from. `serial` is not part of the identity: on a resume, rewrite it to this
-invocation's value (`runjson.mjs` reads it for the report header).
+recomputes it, so its buckets stay the ones the dispatch files were built from. `serial` and `paired` are not part of the identity: on a resume, rewrite both to
+this invocation's values (`runjson.mjs` reads `serial` for the report header, `dispatch.mjs` reads `paired`).
 
 The two paths differ only on a monorepo, where step 2 asks which package and re-censuses it.
 Match on `invokedAt` — that is what the user typed both times — then take `repo` from the
@@ -422,6 +425,9 @@ read-only — no edits, no writes." Quick and deep tiers, parallel and `serial` 
 Omit `--prior` on a first audit. Pass `--census-filed tests` only when step 2 filed the no-test-infrastructure finding itself. A user-named
 `tests` or a failed census section (`errors.tests`) still gets an auditor.
 
+**With `paired` on**, read `$CLAUDE_SKILL_DIR/references/pairs.md` in full before you run it: the `pair` lines it then prints change what you send
+and how that reply is checkpointed. Without `paired` it prints none, and you never read that file.
+
 `dispatch.mjs` also keeps a private `dispatch-facts.json` (what it wrote, kept or could not write, with digests only); no step reads it.
 
 Read stderr on failure and re-run after fixing the cause. Exit 2 means correct the invocation. On exit 1, restore a missing or invalid input
@@ -567,8 +573,9 @@ calls read) as `$STATE/spans/<agentId>.json`; step 6 turns them into coverage. T
 
 It reads the reply out of the subagent's own transcript and appends it verbatim, so the
 reply enters this context once, as the Agent result, instead of a second time as a heredoc you emit — the 2026-10-24 backlog-manager deep run paid
-for every reply twice, once in context and once as output tokens. Only when it exits non-zero (no transcript, no reply found) fall back to writing
-the block by hand — never for an agent that failed on a usage limit (step 3's stop rule); a transcript ending on a limit notice exits non-zero. A
+for every reply twice, once in context and once as output tokens. Only when it exits 1 (no transcript, no reply found) fall back to writing
+the block by hand — never for an agent that failed on a usage limit (step 3's stop rule); a transcript ending on a limit notice exits 1 too. Exit 2 is a
+wrong command: correct it and run it again. A
 hand-written block records no spans, so that auditor's files earn no new coverage: no transcript, no coverage. Still add its
 id to `agents.json`.
 

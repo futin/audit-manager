@@ -36,6 +36,7 @@ function ShardFacts({ shard, query, agentsUrl }: { shard: ShardRow; query: Reads
   // What was not traced is unknown, not zero.
   const seen = (n: number | null, one: string, more?: string) => (n === null || untraced(shard) ? `? ${more ?? `${one}s`}` : many(n, one, more));
   const used = shard.agent?.tokens;
+  const pair = shard.agent?.pairedWith;
   return (
     <div className="rd-shard">
       <div className="rd-row sm">
@@ -43,6 +44,11 @@ function ShardFacts({ shard, query, agentsUrl }: { shard: ShardRow; query: Reads
           {shard.dim} · shard {shard.k}
         </b>
         <span className={`pill${dot(shard.trace)}`}>{TRACE[shard.trace]}</span>
+        {pair && (
+          <span className="muted">
+            paired with {pair.dim} · shard {pair.k}
+          </span>
+        )}
         <span className="cv-sp" />
         {shard.agent?.sessionId ? (
           <SessionLink base={agentsUrl} id={shard.agent.sessionId}>
@@ -59,7 +65,7 @@ function ShardFacts({ shard, query, agentsUrl }: { shard: ShardRow; query: Reads
         <Fact value={seen(shard.repeated, 'line')} label="repeated" />
         <Fact value={seen(shard.incidentalLines, 'line')} label="outside its files" />
         <Fact value={seen(shard.missedTargets, 'file')} label="assigned, not read" warn={(shard.missedTargets ?? 0) > 0} />
-        <Fact value={used ? [used.input, used.cacheRead, used.cacheCreation, used.output].map((n) => (n === null ? '?' : tokens(n))).join(' · ') : 'unknown'} label="tokens: in · cache read · cache write · out" />
+        <Fact value={used ? [used.input, used.cacheRead, used.cacheCreation, used.output].map((n) => (n === null ? '?' : tokens(n))).join(' · ') : 'unknown'} label={`tokens${pair ? ', shared by both shards' : ''}: in · cache read · cache write · out`} />
         <Fact {...otherAttempts(shard, query)} />
       </div>
     </div>

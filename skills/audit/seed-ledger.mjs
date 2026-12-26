@@ -18,6 +18,8 @@ import { scopePathOf } from "./scope-plan.mjs";
 
 const DIM_ALT = DIMENSIONS.map((d) => d.replace(/[-]/g, "\\-")).join("|");
 const DISPATCH_RE = new RegExp(`dispatch-(${DIM_ALT})(?:-(\\d+)of(\\d+))?\\.md`);
+// One agent here is one dimension's reader; a paired auditor (pairs.mjs) read for two, and which files for which is not in its prompt.
+const PAIR_RE = new RegExp(`pair-(?:${DIM_ALT})(?:-\\d+of\\d+)?\\+(?:${DIM_ALT})(?:-\\d+of\\d+)?\\.md`);
 const DESCRIPTION_RE = new RegExp(`^audit (${DIM_ALT})(?: (\\d+)/(\\d+))?\\b`);
 
 /** The session's `subagents` directory under any project, or null. */
@@ -52,8 +54,12 @@ function firstPrompt(jsonl) {
   return { ts: null, text: "" };
 }
 
-/** `{ dim, shard }` from the dispatch file the prompt names, else the `audit <dim> k/m` description; null when neither names a dimension. */
+/**
+ * `{ dim, shard }` from the dispatch file the prompt names, else the `audit <dim> k/m` description; null when neither names a dimension, and for a prompt
+ * that names a pair file.
+ */
 export function agentDimension(prompt, description) {
+  if (PAIR_RE.test(prompt ?? "")) return null;
   const d = DISPATCH_RE.exec(prompt ?? "");
   if (d) return { dim: d[1], shard: d[2] ? `${d[2]}of${d[3]}` : "1of1" };
   const m = DESCRIPTION_RE.exec(description ?? "");

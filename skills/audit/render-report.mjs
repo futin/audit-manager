@@ -71,7 +71,7 @@ function header(run) {
   return [
     `# Audit — ${path.basename(run.repo ?? "repo")} — ${run.date}`,
     "",
-    `- **Tier:** ${run.tier}${run.serial ? " · serial" : ""}`,
+    `- **Tier:** ${run.tier}${run.serial ? " · serial" : ""}${run.paired ? ` · ${run.paired} paired auditor${run.paired === 1 ? "" : "s"}` : ""}`,
     modeLine(run),
     `- **Dimensions run:** ${run.dims.run.join(", ")} · **skipped:** ${skipped}`,
     `- **Census:** ${num(c.files)} files, ${num(c.loc?.total)} LOC${langs ? ` · ${langs}` : ""}`,

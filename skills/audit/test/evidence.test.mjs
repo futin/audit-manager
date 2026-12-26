@@ -304,6 +304,29 @@ test("join: one Read showing lines 1 and 50 of a 100-line file is 2 observed lin
   assert.deepEqual(codes(facts).filter((c) => c.startsWith("ledger_")), []);
 });
 
+test("join: a paired attempt is one agent row with each read once, and reports the shard of every half that was accepted", (t) => {
+  const w = world(t, { dims: ["architecture", "bugs"] });
+  const pair = (...more) => {
+    w.node("attempt.mjs", ["--state", w.state, "--agent", AGENT, "--role", "auditor", "--attempt", "1", "--dim", "architecture+bugs", "--repo", w.repo, ...more]);
+    return baseBatch(batchArgs(w));
+  };
+  const status = (batch) => Object.fromEntries(batch.shards.filter((s) => s.phase === "actual").map((s) => [s.dim, s.status]));
+  const both = pair("--accepted");
+  assert.deepEqual(both.agents.map((a) => [a.dim, a.pair_dim, a.pair_accepted]), [["architecture", "bugs", true]]);
+  assert.equal(both.events.filter((e) => e.tool_kind === "read").length, READS.length);
+  assert.equal(both.spans.length, READS.length);
+  assert.deepEqual(status(both), { architecture: "reported", bugs: "reported" });
+  assert.deepEqual(codes(both).filter((c) => c.startsWith("evidence_")), []);
+  assert.doesNotThrow(() => validateBatch(both));
+
+  const file = path.join(w.state, "attempts", `${AGENT}.json`);
+  const saved = JSON.parse(readText(file));
+  fs.writeFileSync(file, JSON.stringify({ ...saved, agent: { ...saved.agent, pair_accepted: false } }));
+  const half = baseBatch(batchArgs(w));
+  assert.deepEqual(status(half), { architecture: "reported", bugs: "dispatched" });
+  assert.deepEqual(half.issues.filter((i) => i.code === "evidence_missing").map((i) => i.dim), ["bugs"]);
+});
+
 test("join: a credited outcome altered after the fact is detected as ledger_outcome_mismatch", (t) => {
   const w = world(t);
   const c = computeRecord(w.repo, w.state);

@@ -21,7 +21,10 @@ const TABLES: Record<Exclude<keyof EvidenceRows, 'run'>, [columns: string, order
   ],
   shards: ['phase, dim, k, dispatch_bytes, status', 'phase, dim, k'],
   assignments: ['phase, dim, k, file_id, position', 'phase, dim, k, position'],
-  agents: ['agent_id, role, dim, k, attempt, accepted, status, session_id, input_tokens, cache_read, cache_creation, output_tokens', 'agent_id'],
+  agents: [
+    'agent_id, role, dim, k, attempt, accepted, status, session_id, input_tokens, cache_read, cache_creation, output_tokens, pair_dim, pair_k, pair_accepted',
+    'agent_id'
+  ],
   events: ['agent_id, tool_id, ordinal, tool_kind, outcome, timestamp', 'agent_id, ordinal'],
   event_files: ['agent_id, tool_id, file_id, kind', 'agent_id, tool_id, file_id, kind'],
   spans: ['agent_id, tool_id, fragment, file_id, lo, hi, confidence', 'agent_id, tool_id, fragment'],

@@ -165,3 +165,152 @@ test("CLI --state without --dim is a usage error", () => {
   const r = runCli(home, ["abc123", path.join(home, "o.md"), "--state", home]);
   assert.equal(r.status, 2);
 });
+
+// ---- a pair key ----------------------------------------------------------------------------------------------------------------------------------------
+
+const ARCH = "### architecture";
+const BUGS = "### bugs · shard 2/2";
+const PAIR = "architecture+bugs-2of2";
+
+/**
+ * A home with one auditor whose reply is `reply`, after a full read of each repo file, and a state whose scope.json plans `architecture` over a.ts and b.ts
+ * and `bugs` shard 2 of 2 over a.ts and c.ts; d.ts is on neither list. `run(id, args)` is the checkpoint CLI over it.
+ */
+function pairWorld(reply, { id = "pair1" } = {}) {
+  const home = makeHome(id, null);
+  const repo = path.join(home, "repo");
+  const state = path.join(home, "state");
+  fs.mkdirSync(repo);
+  fs.mkdirSync(state);
+  const rels = ["a.ts", "b.ts", "c.ts", "d.ts"];
+  for (const rel of rels) fs.writeFileSync(path.join(repo, rel), "x\n");
+  fs.writeFileSync(path.join(state, "evidence-id.txt"), "6f1c2a40-8d3e-4b7a-9c55-0123456789ab\n");
+  fs.writeFileSync(path.join(state, "scope.json"), JSON.stringify({
+    tier: "deep", dims: { architecture: { shards: [["a.ts", "b.ts"]] }, bugs: { shards: [["e.ts"], ["a.ts", "c.ts"]] } },
+  }));
+  const write = (agentId, message) => {
+    const reads = rels.flatMap((rel, i) => [
+      { type: "assistant", message: { id: `m${i}`, role: "assistant", content: [{ type: "tool_use", id: `t${i}`, name: "Read", input: { file_path: path.join(repo, rel) } }] } },
+      { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: `t${i}`, content: "     1\tx" }] } },
+    ]);
+    const lines = [...reads.map((r) => JSON.stringify(r)), ...(message === null ? [] : [assistant(handback(message))])];
+    fs.writeFileSync(path.join(home, ".claude", "projects", "-repo", "session-1", "subagents", `agent-${agentId}.jsonl`), `${lines.join("\n")}\n`);
+  };
+  write(id, reply);
+  const out = path.join(home, "findings-raw.md");
+  const w = {
+    home, repo, state, out, write,
+    run: (dim = PAIR, agent = id, more = []) => runCli(home, [agent, out, "--spans", path.join(state, "spans"), "--dim", dim, "--repo", repo, "--state", state, ...more]),
+    raw: () => (fs.existsSync(out) ? fs.readFileSync(out, "utf8") : null),
+    spans: () => (fs.existsSync(path.join(state, "spans")) ? fs.readdirSync(path.join(state, "spans")).sort() : []),
+    files: (name) => Object.keys(JSON.parse(fs.readFileSync(path.join(state, "spans", name), "utf8")).files),
+    attempt: (agent = id) => {
+      const { agent: a } = JSON.parse(fs.readFileSync(path.join(state, "attempts", `${agent}.json`), "utf8"));
+      return [a.dim, a.k, a.accepted, a.pair_dim, a.pair_k, a.pair_accepted, a.attempt];
+    },
+  };
+  return w;
+}
+
+test("pair key, both headers once with a body: two blocks, two spans files without the partner's own files, one attempt with both halves accepted, exit 0", () => {
+  const w = pairWorld(`${ARCH}\nI | architecture | a.ts:1 | c | e\n\n${BUGS}\nNo findings.\n`);
+  fs.writeFileSync(w.out, "### docs\nNo findings.\n");
+  const r = w.run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(w.raw(), `### docs\nNo findings.\n${ARCH}\nI | architecture | a.ts:1 | c | e\n${BUGS}\nNo findings.\n`);
+  assert.deepEqual(w.spans(), ["pair1.architecture.json", "pair1.bugs-2of2.json"]);
+  assert.deepEqual(w.files("pair1.architecture.json"), ["a.ts", "b.ts", "d.ts"]);
+  assert.deepEqual(w.files("pair1.bugs-2of2.json"), ["a.ts", "c.ts", "d.ts"]);
+  const { agentId, dim } = JSON.parse(fs.readFileSync(path.join(w.state, "spans", "pair1.bugs-2of2.json"), "utf8"));
+  assert.deepEqual([agentId, dim], ["pair1", "bugs-2of2"], "record.mjs reads the key from the file, so the ledger credits shard 2");
+  assert.deepEqual(w.attempt(), ["architecture", null, true, "bugs", 2, true, 1]);
+  assert.doesNotMatch(r.stdout, /send alone/);
+});
+
+test("pair key, blocks in the other order are filed under their own headers", () => {
+  const w = pairWorld(`${BUGS}\nM | bugs | c.ts:1 | c | e\n${ARCH}\nNo findings.`);
+  assert.equal(w.run().status, 0);
+  assert.equal(w.raw(), `${ARCH}\nNo findings.\n${BUGS}\nM | bugs | c.ts:1 | c | e\n`);
+});
+
+test("pair key, one half unusable: the good block and its spans file, an attempt with that half accepted, exit 3 and the key to send alone", () => {
+  const good = `${BUGS}\nM | bugs | c.ts:1 | c | e\n`;
+  const cases = {
+    "header missing": good,
+    "header repeated": `${ARCH}\nfirst\n${good}${ARCH}\nsecond`,
+    "body empty": `${ARCH}\n\n${good}`,
+    "a header of another shard": `### architecture · shard 1/2\nI | architecture | b.ts:1 | c | e\n${good}`,
+    "a wrong header after the good block": `${good}### Architecture\nI | architecture | b.ts:1 | c | e`,
+  };
+  for (const [name, reply] of Object.entries(cases)) {
+    const w = pairWorld(reply);
+    const r = w.run();
+    assert.equal(r.status, 3, name);
+    assert.equal(w.raw(), good, name);
+    assert.deepEqual(w.spans(), ["pair1.bugs-2of2.json"], name);
+    assert.deepEqual(w.files("pair1.bugs-2of2.json"), ["a.ts", "c.ts", "d.ts"], name);
+    assert.deepEqual(w.attempt(), ["bugs", 2, true, "architecture", null, false, 1], name);
+    assert.deepEqual(r.stdout.split("\n").filter((l) => l.startsWith("send alone")), ["send alone: architecture"], name);
+  }
+  const w = pairWorld(`${ARCH}\nNo findings.`);
+  assert.equal(w.run().status, 3);
+  assert.deepEqual(w.attempt(), ["architecture", null, true, "bugs", 2, false, 1]);
+  assert.deepEqual(w.files("pair1.architecture.json"), ["a.ts", "b.ts", "d.ts"]);
+});
+
+test("pair key, no usable header: no block, no spans file, an attempt with neither half accepted, exit 3 and both keys", () => {
+  const w = pairWorld("I | architecture | a.ts:1 | c | e");
+  const r = w.run();
+  assert.equal(r.status, 3);
+  assert.equal(w.raw(), null);
+  assert.deepEqual(w.spans(), []);
+  assert.deepEqual(w.attempt(), ["architecture", null, false, "bugs", 2, false, 1]);
+  assert.deepEqual(r.stdout.split("\n").filter((l) => l.startsWith("send alone")), ["send alone: architecture", "send alone: bugs-2of2"]);
+  assert.match(r.stderr, /I \| architecture \| a\.ts:1/);
+});
+
+test("pair key: text before the first header, or under a header that is neither half's, goes to stderr and into no file", () => {
+  const w = pairWorld(`Here is what I found.\n${ARCH}\nNo findings.\n### notes\nstray line\n${BUGS}\nNo findings.`);
+  const r = w.run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(w.raw(), `${ARCH}\nNo findings.\n${BUGS}\nNo findings.\n`);
+  assert.match(r.stderr, /Here is what I found\./);
+  assert.match(r.stderr, /stray line/);
+});
+
+test("pair key: a re-run for the same agent replaces its spans files and its attempt, and the lone retry of a failed half is attempt 2", () => {
+  const w = pairWorld(`${ARCH}\nNo findings.\n${BUGS}\nNo findings.`);
+  assert.equal(w.run().status, 0);
+  w.write("pair1", `${ARCH}\nNo findings.`);
+  assert.equal(w.run().status, 3);
+  assert.deepEqual(w.spans(), ["pair1.architecture.json"], "the spans file of the half that no longer reports is gone");
+  assert.deepEqual(w.attempt(), ["architecture", null, true, "bugs", 2, false, 1]);
+  w.write("solo1", "No findings.");
+  const solo = w.run("bugs-2of2", "solo1", ["--header", "bugs · shard 2/2"]);
+  assert.equal(solo.status, 0, solo.stderr);
+  assert.deepEqual(w.attempt("solo1"), ["bugs", 2, true, undefined, undefined, undefined, 2]);
+  assert.deepEqual(w.spans(), ["pair1.architecture.json", "solo1.json"]);
+});
+
+test("pair key: no transcript or no reply is exit 1 with nothing written", () => {
+  const w = pairWorld(null);
+  assert.equal(w.run().status, 1);
+  assert.equal(w.run(PAIR, "missing").status, 1);
+  assert.deepEqual([w.raw(), w.spans(), fs.existsSync(path.join(w.state, "attempts"))], [null, [], false]);
+});
+
+test("pair key: --header, no --state, no --spans, a malformed key, or a key scope.json does not plan → exit 2, nothing written", () => {
+  const w = pairWorld(`${ARCH}\nNo findings.\n${BUGS}\nNo findings.`);
+  const spans = ["--spans", path.join(w.state, "spans")];
+  const state = ["--state", w.state];
+  const run = (...args) => runCli(w.home, ["pair1", w.out, "--repo", w.repo, ...args]);
+  const cases = [
+    ["--dim", PAIR, ...spans, ...state, "--header", "architecture"], ["--dim", PAIR, ...spans], ["--dim", PAIR, ...state], ["--dim", PAIR],
+    ["--dim", "architecture+", ...spans, ...state], ["--dim", "architecture+fe-be+bugs-2of2", ...spans, ...state],
+    ["--dim", "architecture+bugs-2of3", ...spans, ...state], ["--dim", "architecture+bugs", ...spans, ...state],
+  ];
+  for (const args of cases) assert.equal(run(...args).status, 2, args.join(" "));
+  fs.rmSync(path.join(w.state, "scope.json"));
+  assert.equal(w.run().status, 2, "no scope.json: which files are whose cannot be told");
+  assert.deepEqual([w.raw(), w.spans(), fs.existsSync(path.join(w.state, "attempts"))], [null, [], false]);
+});

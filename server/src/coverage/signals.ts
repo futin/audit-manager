@@ -29,6 +29,8 @@ export type AssignmentRow = { phase: string; dim: string; k: number; file_id: nu
 export type AgentRow = {
   agent_id: string; role: string | null; dim: string | null; k: number | null; attempt: number | null; accepted: boolean | null; status: string | null;
   session_id: string | null; input_tokens: number | null; cache_read: number | null; cache_creation: number | null; output_tokens: number | null;
+  /** The second shard of a paired auditor and whether its findings were accepted; null for every other agent. `dim`, `k` and `accepted` are the first. */
+  pair_dim?: string | null; pair_k?: number | null; pair_accepted?: boolean | null;
 };
 export type EventRow = { agent_id: string; tool_id: string; ordinal: number; tool_kind: string | null; outcome: string | null; timestamp?: string | null };
 export type EventFileRow = { agent_id: string; tool_id: string; file_id: number; kind: string };
@@ -73,8 +75,34 @@ export function distinctRuns(runs: RunFacts[]): RunFacts[] {
 export const isConfirmed = (f: FileRow) => f.version_state === 'confirmed' && f.byte_sha256 !== null;
 export const versionKey = (f: FileRow) => `${f.path}\0${f.byte_sha256}`;
 export const fileKey = (e: string, fileId: number) => `${e}:${fileId}`;
-/** An unsharded dispatch carries no shard number; its shard row is 1. */
-export const shardOf = (a: AgentRow) => a.k ?? 1;
+/** One shard an agent was given and whether its findings for it were accepted. */
+export type AgentSlot = { dim: string | null; k: number; accepted: boolean | null };
+/** The shards of an agent: two for a paired auditor, first the one stored first, else one. An unsharded dispatch has no number; its shard row is 1. */
+export function slotsOf(a: Pick<AgentRow, 'dim' | 'k' | 'accepted' | 'pair_dim' | 'pair_k' | 'pair_accepted'>): AgentSlot[] {
+  const first = { dim: a.dim, k: a.k ?? 1, accepted: a.accepted };
+  return a.pair_dim == null ? [first] : [first, { dim: a.pair_dim, k: a.pair_k ?? 1, accepted: a.pair_accepted ?? null }];
+}
+/** What a reader is called by: its shards in dimension order. A pair is stored with its accepted half first, so the stored order says nothing about who read. */
+export const namedSlots = (a: Pick<AgentRow, 'dim' | 'k' | 'pair_dim' | 'pair_k'>) =>
+  slotsOf({ ...a, accepted: null, pair_accepted: null }).sort((x, y) => byText(x.dim ?? '', y.dim ?? ''));
+/** The agent's shard of one dimension, and of one number when it is given. */
+export const slotIn = (a: AgentRow, dim: string | undefined, k?: number): AgentSlot | undefined =>
+  slotsOf(a).find((s) => (dim === undefined || s.dim === dim) && (k === undefined || (a.role === 'skeptic' ? a.k : s.k) === k));
+export const acceptedSlots = (a: AgentRow) => slotsOf(a).filter((s) => s.accepted === true);
+
+/**
+ * Whether an agent's read of a file counts for one of its shards. A paired auditor read some files for its other shard alone: those only that shard was
+ * assigned. A file on neither list counts for both, as an unassigned file does for an ordinary auditor.
+ */
+export function readCounts(rows: EvidenceRows): (agent: AgentRow, own: AgentSlot, fileId: number) => boolean {
+  const listed = new Set(rows.assignments.filter((a) => a.phase === 'actual').map((a) => `${slot(a.dim, a.k)}\0${a.file_id}`));
+  const lists = (s: AgentSlot, fileId: number) => listed.has(`${slot(s.dim, s.k)}\0${fileId}`);
+  return (agent, own, fileId) => {
+    const other = slotsOf(agent).find((s) => s.dim !== own.dim);
+    return other === undefined || lists(own, fileId) || !lists(other, fileId);
+  };
+}
+
 export const slot = (dim: string | null, k: number | null) => `${dim}\0${k}`;
 export const isPicked = (d: DecisionRow) => !!d.bucket && d.bucket !== 'deferred' && d.bucket !== 'skipped';
 
@@ -162,7 +190,7 @@ export function agentTrace(rows: EvidenceRows, agent: AgentRow): TraceState {
 
 /** The accepted auditors of one shard and whether any of them left a complete trace. */
 export function shardTrace(rows: EvidenceRows, dim: string, k: number): { trace: TraceState; agents: AgentRow[] } {
-  const agents = rows.agents.filter((a) => a.role === 'auditor' && a.accepted === true && a.dim === dim && shardOf(a) === k);
+  const agents = rows.agents.filter((a) => a.role === 'auditor' && slotIn(a, dim, k)?.accepted === true);
   const traces = agents.map((a) => agentTrace(rows, a));
   const trace = agents.length === 0 ? 'missing' : traces.includes('complete') ? 'complete' : traces[0];
   return { trace, agents };
@@ -207,7 +235,7 @@ export function expectedEvidence(rows: EvidenceRows) {
     units.push({ dim, k, files: [], targets: [], ...shardTrace(rows, dim, k) });
   };
   for (const i of rows.issues) if (UNIT_GAPS.has(i.code)) unsharded(i.dim, i.k ?? 1);
-  for (const a of rows.agents) if (a.role === 'auditor' && a.accepted === true) unsharded(a.dim, shardOf(a));
+  for (const a of rows.agents) if (a.role === 'auditor') for (const s of acceptedSlots(a)) unsharded(s.dim, s.k);
 
   const gaps: { dim: string | null; code: string }[] = [...new Set(rows.issues.map((i) => i.code))]
     .filter((code) => RUN_GAPS.has(code))
@@ -229,7 +257,8 @@ function runSignals(rows: EvidenceRows, add: Add) {
   const files = new Map(rows.files.map((f) => [f.file_id, f]));
   const reads = readsOf(rows);
   const actual = rows.decisions.filter((d) => d.phase === 'actual');
-  const auditors = rows.agents.filter((a) => a.role === 'auditor' && a.accepted === true);
+  const auditors = rows.agents.filter((a) => a.role === 'auditor' && acceptedSlots(a).length > 0);
+  const counts = readCounts(rows);
   const assignments = rows.assignments.filter((a) => a.phase === 'actual');
   const assignedTo = groupBy(assignments, (a) => `${a.dim}\0${a.file_id}`);
   const decisionOf = new Map(actual.map((d) => [`${d.dim}\0${d.file_id}`, d]));
@@ -264,25 +293,33 @@ function runSignals(rows: EvidenceRows, add: Add) {
   );
   const shardReads = new Map<string, { dim: string; fileId: number; byShard: Map<number, SpanRow[]> }>();
   for (const agent of auditors) {
-    const at = { dim: agent.dim, shard: agent.dim === null ? null : shardOf(agent), agentId: agent.agent_id };
+    const own = acceptedSlots(agent);
+    const at = (s: AgentSlot) => ({ dim: s.dim, shard: s.dim === null ? null : s.k, agentId: agent.agent_id });
     for (const [fileId, spans] of observed.get(agent.agent_id)!) {
       const file = files.get(fileId)!;
       if (!isConfirmed(file)) continue;
+      const counted = own.filter((s) => counts(agent, s, fileId));
+      if (counted.length === 0) continue;
+      // One transcript read the lines again, so a pair's repeat is one signal, on the first shard the file counts for.
       const repeated = lengthOf(spans) - lengthOf(merged(spans));
-      if (repeated > 0) add({ code: 'repeated_within_agent', reason: 'same_lines', count: repeated, ...at }, file);
-      if (agent.dim === null) continue;
-      const key = `${agent.dim}\0${fileId}`;
-      const entry = shardReads.get(key) ?? { dim: agent.dim, fileId, byShard: new Map<number, SpanRow[]>() };
-      entry.byShard.set(shardOf(agent), [...(entry.byShard.get(shardOf(agent)) ?? []), ...spans]);
-      shardReads.set(key, entry);
+      if (repeated > 0) add({ code: 'repeated_within_agent', reason: 'same_lines', count: repeated, ...at(counted[0]) }, file);
+      for (const { dim, k } of counted) {
+        if (dim === null) continue;
+        const key = `${dim}\0${fileId}`;
+        const entry = shardReads.get(key) ?? { dim, fileId, byShard: new Map<number, SpanRow[]>() };
+        entry.byShard.set(k, [...(entry.byShard.get(k) ?? []), ...spans]);
+        shardReads.set(key, entry);
+      }
     }
-    if (agent.dim === null) continue;
-    for (const fileId of reads.get(agent.agent_id)!.files) {
-      const shards = assignedTo.get(`${agent.dim}\0${fileId}`) ?? [];
-      if (shards.some((a) => a.k === shardOf(agent))) continue;
-      const decision = decisionOf.get(`${agent.dim}\0${fileId}`);
-      const reason = shards.length > 0 ? 'other_shard' : decision?.bucket === 'deferred' || decision?.bucket === 'skipped' ? decision.bucket : 'outside_scope';
-      add({ code: 'outside_assignment', reason, ...at }, files.get(fileId));
+    for (const s of own) {
+      if (s.dim === null) continue;
+      for (const fileId of reads.get(agent.agent_id)!.files) {
+        const shards = assignedTo.get(`${s.dim}\0${fileId}`) ?? [];
+        if (shards.some((a) => a.k === s.k) || !counts(agent, s, fileId)) continue;
+        const bucket = decisionOf.get(`${s.dim}\0${fileId}`)?.bucket;
+        const reason = shards.length > 0 ? 'other_shard' : bucket === 'deferred' || bucket === 'skipped' ? bucket : 'outside_scope';
+        add({ code: 'outside_assignment', reason, ...at(s) }, files.get(fileId));
+      }
     }
   }
   for (const { dim, fileId, byShard } of shardReads.values()) {

@@ -4,11 +4,13 @@
 //
 // CLI: node runjson.mjs --state <dir> --out <audits/…-audit.json>
 //   reads scope.json, coverage-stats.json, priors-routed.json, findings.json, grades.json, census.json, manifest.json, report-extras.json and
-//   agents.json from <dir>, sums token cost from the transcripts of the agent ids in agents.json (and of the sessions that dispatched them), validates,
-//   and writes <out>. Exits 1 without writing when the run is invalid or a routed prior finding is missing from findings.json (every prior lands somewhere — spec "Dropped findings").
+//   agents.json from <dir>, counts the paired auditors in its attempts/, sums token cost from the transcripts of the agent ids in agents.json (and of the
+//   sessions that dispatched them), validates, and writes <out>. Exits 1 without writing when the run is invalid or a routed prior finding is missing from
+//   findings.json (every prior lands somewhere — spec "Dropped findings").
 import fs from "node:fs";
 import path from "node:path";
 
+import { attemptKeys, loadAttempts } from "./attempt.mjs";
 import { writeAuditsFile } from "./audits-write.mjs";
 import { findTranscript } from "./checkpoint.mjs";
 import { isMain, parseCli } from "./cli.mjs";
@@ -75,7 +77,7 @@ function runFinding(f, { versions, firstSeenOf, date }) {
 }
 
 /** The run.json object from the $STATE pieces (see the CLI header). */
-export function buildRun({ scope, stats, routed, findings, grades, census, manifest, extras, cost, evidenceId }) {
+export function buildRun({ scope, stats, routed, findings, grades, census, manifest, extras, cost, evidenceId, paired }) {
   const ran = byDimensionOrder(Object.keys(scope.dims));
   const withIds = assignIds(findings, scope.runId);
   const firstSeenOf = new Map(routed.filter((r) => r.firstSeen).map((r) => [r.id, r.firstSeen]));
@@ -107,7 +109,7 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
   for (const dim of DIMENSIONS) if (!(dim in scope.dims) && !(dim in skippedDims)) skippedDims[dim] = NOT_REQUESTED;
   return {
     schema: SCHEMA, runId: scope.runId, ...(evidenceId !== undefined ? { evidenceId } : {}), repo: typeof manifest.repo === "string" ? identityOf(manifest.repo) : manifest.repo, scope: scope.scopePath ?? ".", commit: scope.commit, date: scope.date, tier: manifest.tier,
-    serial: manifest.serial === true,
+    serial: manifest.serial === true, ...(paired ? { paired } : {}),
     mode: Object.fromEntries(ran.map((dim) => [dim, { mode: scope.dims[dim].mode, ...(scope.dims[dim].reason ? { reason: scope.dims[dim].reason } : {}) }])),
     dims: { run: ran, skipped: byDimensionOrder(Object.keys(skippedDims)).map((dim) => ({ dim, reason: skippedDims[dim] })) },
     priorReport: extras.priorReport ?? null, reportPath: extras.reportPath ?? null,
@@ -118,6 +120,11 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
     census: censusSummary(census), notCovered, unparsed: extras.unparsed ?? [],
     dimensions, findings: runFindings, cost,
   };
+}
+
+/** How many auditors filled the shards of two dimensions, both accepted. Counted from what was saved: the manifest only says what was asked for. */
+function pairedAuditors(state) {
+  return loadAttempts(state).filter((a) => a.agent.role === "auditor" && a.pairKey && attemptKeys(a).every((k) => k.accepted)).length;
 }
 
 /**
@@ -257,7 +264,7 @@ function main(argv) {
     scope, stats: read("coverage-stats.json", {}), routed: read("priors-routed.json", []), findings: read("findings.json", []),
     grades: read("grades.json", {}), census: rawCensus, manifest: read("manifest.json", {}), extras: read("report-extras.json", {}),
     cost: agentCost(read("agents.json", {})),
-    evidenceId: evidenceIdOfState(state, read("manifest.json", {})),
+    evidenceId: evidenceIdOfState(state, read("manifest.json", {})), paired: pairedAuditors(state),
   });
   // A retry that wrote another report path leaves its earlier self in the folder: that record is the same run, so it never counts as a sibling.
   const repoState = applyRun(stateOf(siblingRecords(out).filter((s) => s.run.runId !== run.runId)), regradeRun(run).run);

@@ -442,3 +442,11 @@ test("Mode: a script dimension's own reason does not hide that the run was reque
   assert.equal(modeLineOf(run({ docs: full("requested"), dependencies: full("script-filed") })), "- **Mode:** full (requested)");
   assert.equal(modeLineOf(run({ dependencies: full("script-filed") })), "- **Mode:** full — script-filed");
 });
+
+test("the tier line counts paired auditors after serial, and is unchanged without them", () => {
+  const tierLine = (extra) => renderReport({ ...fixture(), tier: "deep", serial: false, ...extra }).split("\n").find((l) => l.startsWith("- **Tier:**"));
+  assert.equal(tierLine({ paired: 8 }), "- **Tier:** deep · 8 paired auditors");
+  assert.equal(tierLine({ paired: 1 }), "- **Tier:** deep · 1 paired auditor");
+  assert.equal(tierLine({ paired: 8, serial: true }), "- **Tier:** deep · serial · 8 paired auditors");
+  assert.equal(tierLine({}), "- **Tier:** deep");
+});

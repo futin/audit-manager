@@ -133,6 +133,36 @@ afterAll(async () => {
   rmSync(ROOT, { recursive: true, force: true });
 });
 
+describe('a paired auditor', () => {
+  const pairOf = async (e: string) =>
+    (await sql.query('SELECT dim, k, accepted, pair_dim, pair_k, pair_accepted FROM evidence.agents WHERE e = $1', [e])).rows;
+
+  it('a paired package is stored with its three values, and the same package twice is unchanged', async () => {
+    await createSchema();
+    const facts = batchFor(E1);
+    Object.assign(facts.agents[0], { pair_dim: 'architecture', pair_k: 2, pair_accepted: false });
+    const again = () => stage.stagePackage(home, { kind: 'run', name: `run-${E1}`, projectKey: KEY(), scope: '.', facts }, { now: NOW });
+    again();
+    expect(await ingest(`run-${E1}`)).toBe('inserted');
+    expect(await pairOf(E1)).toEqual([{ dim: 'bugs', k: 1, accepted: true, pair_dim: 'architecture', pair_k: 2, pair_accepted: false }]);
+    again();
+    expect(await ingest(`run-${E1}`)).toBe('unchanged');
+  });
+
+  it('a package staged before the columns existed is accepted: its facts and digest are the ones an unpaired run has today', async () => {
+    await createSchema();
+    const name = stageRun(E1);
+    // What a package of the version before held: no agent row names a pair column, and the digest is over the columns that existed then.
+    const facts = readJson(join(pendingDir(name), 'facts.json')) as { agents: Record<string, unknown>[] };
+    expect(Object.keys(facts.agents[0])).toEqual([
+      'e', 'agent_id', 'role', 'dim', 'k', 'attempt', 'accepted', 'status', 'session_id', 'input_tokens', 'cache_read', 'cache_creation', 'output_tokens',
+      'peak_context', 'messages'
+    ]);
+    expect(await ingest(name)).toBe('inserted');
+    expect(await pairOf(E1)).toEqual([{ dim: 'bugs', k: 1, accepted: true, pair_dim: null, pair_k: null, pair_accepted: null }]);
+  });
+});
+
 describe('schema', () => {
   it('schema created once: created in an empty database, then left as it is', async () => {
     expect(await createSchema()).toBe('created');
@@ -140,7 +170,7 @@ describe('schema', () => {
     stageRun(E1);
     expect(await ingest(`run-${E1}`)).toBe('inserted');
     expect(await createSchema()).toBe('ready');
-    expect((await sql.query('SELECT version FROM evidence.schema_version')).rows).toEqual([{ version: 3 }]);
+    expect((await sql.query('SELECT version FROM evidence.schema_version')).rows).toEqual([{ version: 4 }]);
     expect(await count('evidence.runs')).toBe(1);
 
     const runColumns = (
@@ -661,7 +691,7 @@ describe('IngestService', () => {
 
   it('a newer schema stops ingestion with unsupported-schema and leaves the queue alone', async () => {
     await createSchema();
-    await db.exec('UPDATE evidence.schema_version SET version = 4');
+    await db.exec('UPDATE evidence.schema_version SET version = 5');
     const name = stageRun(E1);
     const before = snapshot(pendingDir(name));
     const error = jest.fn();

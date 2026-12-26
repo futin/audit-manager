@@ -716,3 +716,40 @@ test("state: a 'not checked: ' skip reason is written unchanged and leaves no st
   assert.ok(!("dependencies" in run.state.dims));
   assert.deepEqual(validateRun(run), []);
 });
+
+// ---- paired auditors ----
+
+/** Saves one Attempt per entry of `halves` ([accepted, pair_accepted]; no second value for an ordinary auditor) in the fixture's $STATE. */
+function saveAttempts(fx, halves) {
+  const e = "0b0e6a52-3f4b-4c1e-9d2a-5a1f4f1f0c11";
+  fs.writeFileSync(path.join(fx.state, "evidence-id.txt"), `${e}\n`);
+  fs.mkdirSync(path.join(fx.state, "attempts"));
+  halves.forEach(([accepted, pair_accepted], i) => {
+    const pair = pair_accepted === undefined ? {} : { pairKey: `bugs-${i + 1}of9`, pair: { pair_dim: "bugs", pair_k: i + 1, pair_accepted } };
+    const agent = { agent_id: `a${i}`, role: "auditor", dim: "architecture", k: i + 1, accepted, ...pair.pair };
+    fs.writeFileSync(path.join(fx.state, "attempts", `a${i}.json`),
+      JSON.stringify({ version: 1, e, dispatchKey: `architecture-${i + 1}of9`, ...(pair.pairKey ? { pairKey: pair.pairKey } : {}), agent }));
+  });
+}
+const pairedOf = (fx) => {
+  const r = runCli(fx);
+  assert.equal(r.status, 0, r.stderr);
+  const run = JSON.parse(fs.readFileSync(fx.out, "utf8"));
+  assert.deepEqual(validateRun(run), []);
+  return run;
+};
+
+test("CLI: paired counts the auditors whose two halves were both accepted, and nothing else", () => {
+  const fx = stateFixture();
+  saveAttempts(fx, [...Array(8).fill([true, true]), [true, false], [false, false], [true]]);
+  assert.equal(pairedOf(fx).paired, 8);
+});
+
+test("CLI: no paired key when no pair was fully accepted, also when the manifest says paired", () => {
+  const fx = stateFixture();
+  const manifest = path.join(fx.state, "manifest.json");
+  fs.writeFileSync(manifest, JSON.stringify({ ...JSON.parse(fs.readFileSync(manifest, "utf8")), paired: true }));
+  saveAttempts(fx, [[true, false], [true]]);
+  assert.ok(!("paired" in pairedOf(fx)));
+  assert.ok(!("paired" in pairedOf(stateFixture())), "a state without attempts");
+});

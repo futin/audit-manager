@@ -165,10 +165,14 @@ export type AgentRow = {
   agentId: string;
   role: string | null;
   attempt: number | null;
+  /** For the shard whose card it is on: a pair can have one half accepted and the other not. */
   accepted: boolean | null;
   status: string | null;
   sessionId: string | null;
+  /** The whole agent's, so both cards of a pair show the same ones. */
   tokens: { input: number | null; cacheRead: number | null; cacheCreation: number | null; output: number | null };
+  /** The other shard of a paired auditor, seen from the card it is on. */
+  pairedWith: { dim: string; k: number } | null;
 };
 
 export type ShardRow = {
