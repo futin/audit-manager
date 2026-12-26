@@ -18,6 +18,7 @@ import { writeAtomic } from "./atomic-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { loadDispatch } from "./dispatch-facts.mjs";
 import { countLines } from "./lines.mjs";
+import { parseKey } from "./pairs.mjs";
 import { readPlan } from "./plan-facts.mjs";
 import { readSpans, transcriptUsage } from "./reads.mjs";
 import { UUID } from "./evidence-schema.mjs";
@@ -38,12 +39,6 @@ function existingEvidenceId(state) {
 }
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
-
-/** `{ dim, k }` of a dispatch key: `db-2of3` is dimension db, shard 2; a plain `docs` is the whole dimension (k null). */
-function parseKey(key) {
-  const m = /^(.+)-(\d+)of(\d+)$/.exec(key);
-  return m ? { dim: m[1], k: Number(m[2]) } : { dim: key, k: null };
-}
 
 /** The first `sessionId` a transcript names, or null. */
 function sessionOf(jsonl) {
