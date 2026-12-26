@@ -80,3 +80,138 @@ test("a worktree of a bare repo is unchanged", () => {
   git(bare, "worktree", "add", "-q", wt, "-b", "side");
   assert.equal(identityOf(wt), fs.realpathSync(wt));
 });
+
+/** A repo with one submodule per name, each with a linked worktree outside the repo: `{ parent, worktrees }`, all realpath'd. */
+function submodules(...names) {
+  const parent = fs.realpathSync(makeTmpRepo({ git: true }).dir);
+  const worktrees = names.map((name) => {
+    const src = fs.realpathSync(makeTmpRepo({ git: true }).dir);
+    fs.mkdirSync(path.join(src, "sub"));
+    fs.writeFileSync(path.join(src, "sub", "x.txt"), "x");
+    git(src, "add", "-A");
+    git(src, "commit", "-m", "sub");
+    git(parent, "-c", "protocol.file.allow=always", "submodule", "add", "-q", src, name);
+    const wt = path.join(tmp("identity-subwt-"), "wt");
+    git(path.join(parent, name), "worktree", "add", "-q", wt, "-b", "side");
+    return fs.realpathSync(wt);
+  });
+  return { parent, worktrees };
+}
+
+test("a worktree of a submodule maps to the submodule's checkout, and its sub-directory to the same one there", () => {
+  const { parent, worktrees: [wt] } = submodules("vendor");
+  assert.equal(identityOf(wt), path.join(parent, "vendor"));
+  assert.equal(identityOf(path.join(wt, "sub")), path.join(parent, "vendor", "sub"));
+});
+
+test("worktrees of two submodules of one repo have two identities", () => {
+  const { parent, worktrees } = submodules("one", "two");
+  assert.deepEqual(worktrees.map(identityOf), [path.join(parent, "one"), path.join(parent, "two")]);
+});
+
+test("a worktree of a --separate-git-dir repo is unchanged: git does not record where the main checkout is", () => {
+  const root = tmp("identity-sep-");
+  const work = path.join(root, "work");
+  execFileSync("git", ["init", "-q", "--separate-git-dir", path.join(root, "repo.git"), work], { stdio: "ignore" });
+  fs.writeFileSync(path.join(work, "a.txt"), "a");
+  git(work, "add", "-A");
+  git(work, "commit", "-m", "a");
+  const wt = path.join(root, "wt");
+  git(work, "worktree", "add", "-q", wt, "-b", "side");
+  assert.equal(identityOf(wt), wt);
+});
+
+test("a submodule whose core.worktree names an unrelated repo does not hand its worktrees that repo's identity", () => {
+  const { parent, worktrees: [wt] } = submodules("vendor");
+  const unrelated = fs.realpathSync(makeTmpRepo({ git: true }).dir);
+  git(parent, "config", "--file", path.join(parent, ".git", "modules", "vendor", "config"), "core.worktree", unrelated);
+  assert.equal(identityOf(wt), wt);
+});
+
+// The repo's own config must not move an identity. With `extensions.worktreeConfig` on, git also obeys `core.worktree` in a linked worktree: the one in its
+// own config.worktree and the one in the common config. Each case sets one key and must leave the realpath.
+const plainWorktree = () => {
+  const { main, wt } = linked();
+  git(main, "config", "extensions.worktreeConfig", "true");
+  return { main, wt, commonDir: path.join(main, ".git"), inner: path.join("packages", "a") };
+};
+const submoduleWorktree = () => {
+  const { parent, worktrees: [wt] } = submodules("vendor");
+  return { main: path.join(parent, "vendor"), wt, commonDir: path.join(parent, ".git", "modules", "vendor"), inner: "sub" };
+};
+
+/** The top level git prints in `dir`, to show that git obeys the setting the case is about. */
+const topOf = (dir) => execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: dir, encoding: "utf8" }).trim();
+
+for (const [kind, make] of [["plain", plainWorktree], ["submodule's", submoduleWorktree]]) {
+  test(`a ${kind} worktree whose config.worktree names a folder inside it keeps the realpath, beside that folder and in it`, () => {
+    const { wt, inner } = make();
+    git(wt, "config", "extensions.worktreeConfig", "true");
+    git(wt, "config", "--worktree", "core.worktree", path.join(wt, inner));
+    fs.mkdirSync(path.join(wt, "other"));
+    fs.mkdirSync(path.join(wt, inner, "deep"));
+    assert.equal(topOf(wt), path.join(wt, inner));
+    for (const p of [wt, path.join(wt, "other"), path.join(wt, inner, "deep")]) assert.equal(identityOf(p), p);
+  });
+
+  test(`a ${kind} worktree whose config.worktree names a folder above it keeps the realpath`, () => {
+    const { wt } = make();
+    git(wt, "config", "extensions.worktreeConfig", "true");
+    git(wt, "config", "--worktree", "core.worktree", path.dirname(wt));
+    assert.equal(topOf(wt), path.dirname(wt));
+    assert.equal(identityOf(wt), wt);
+  });
+
+  test(`a copy of a ${kind} worktree keeps the realpath when config.worktree names the original: the path is outside that top level`, () => {
+    const { wt } = make();
+    const copy = path.join(path.dirname(wt), "deep", "copy");
+    fs.cpSync(wt, copy, { recursive: true });
+    git(wt, "config", "extensions.worktreeConfig", "true");
+    // Git runs in the copy and prints the original, whose .git file does name this worktree.
+    git(wt, "config", "--worktree", "core.worktree", wt);
+    assert.equal(topOf(copy), wt);
+    assert.equal(identityOf(copy), copy);
+  });
+}
+
+test("a plain worktree keeps the realpath when the common config's core.worktree names a folder of the main checkout", () => {
+  const { main, wt, inner } = plainWorktree();
+  git(main, "config", "core.worktree", path.join(main, inner));
+  assert.equal(topOf(wt), path.join(main, inner));
+  assert.equal(identityOf(wt), wt);
+});
+
+test("a submodule's worktree keeps the realpath when the common config names the checkout and its config.worktree another folder", () => {
+  const { main, wt, commonDir } = submoduleWorktree();
+  git(main, "config", "--file", path.join(commonDir, "config"), "extensions.worktreeConfig", "true");
+  git(main, "config", "--file", path.join(commonDir, "config"), "core.worktree", main);
+  git(main, "config", "--file", path.join(commonDir, "config.worktree"), "core.worktree", path.join(wt, "sub"));
+  assert.equal(topOf(wt), main);
+  assert.equal(topOf(commonDir), path.join(wt, "sub"));
+  assert.equal(identityOf(wt), wt);
+});
+
+for (const [name, target] of [
+  ["another worktree of the submodule", ({ main }) => {
+    const other = path.join(tmp("identity-subwt-"), "wt");
+    git(main, "worktree", "add", "-q", other, "-b", "other");
+    return other;
+  }],
+  ["a folder of the worktree itself", ({ wt }) => path.join(wt, "sub")],
+  ["a folder of the submodule's checkout", ({ main }) => path.join(main, "sub")],
+]) {
+  test(`a submodule whose core.worktree names ${name}, not its checkout, leaves its worktrees their realpath`, () => {
+    const repo = submoduleWorktree();
+    git(repo.main, "config", "--file", path.join(repo.commonDir, "config"), "core.worktree", target(repo));
+    assert.equal(identityOf(repo.wt), repo.wt);
+  });
+}
+
+test("a submodule's worktree still maps to its checkout after core.worktree moved to config.worktree, as git's own documentation asks", () => {
+  const { main, wt, commonDir } = submoduleWorktree();
+  const file = (name, ...args) => git(main, "config", "--file", path.join(commonDir, name), ...args);
+  file("config", "extensions.worktreeConfig", "true");
+  file("config.worktree", "core.worktree", main);
+  file("config", "--unset", "core.worktree");
+  assert.equal(identityOf(path.join(wt, "sub")), path.join(main, "sub"));
+});

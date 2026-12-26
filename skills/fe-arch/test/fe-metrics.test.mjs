@@ -162,6 +162,19 @@ test("a folder import resolves to its index file's layer; index.ts is a barrel",
   assert.equal(m.totals.barrelFiles, 1);
 });
 
+test("a directory specifier resolves to that directory's index file, never to the file beside it", () => {
+  const dir = tree({
+    "src.ts": "",
+    "src/index.ts": "",
+    "src/board.ts": "",
+    "src/board/index.ts": "",
+    "src/board/b.ts": "import a from '..'\nimport b from '../'\nimport c from './..'\nimport d from '.'\n",
+  });
+  const m = scan(path.join(dir, "src"));
+  assert.equal(m.totals.imports, 4);
+  assert.deepEqual(m.edges.map(({ from, to, count }) => ({ from, to, count })), [{ from: "board", to: "(app)", count: 3 }]);
+});
+
 test("index.js and index.jsx count as barrels like index.ts and index.tsx; other index names and extensions do not", () => {
   const m = scan(
     tree({
@@ -357,6 +370,11 @@ test("a tsconfig with comments and trailing commas parses", () => {
     "tsconfig.json": '{\n  // paths\n  "compilerOptions": { /* x */ "paths": { "@/*": ["src/*",], }, },\n}\n',
   });
   assert.ok(edge(m, "components/board", "lib"));
+});
+
+test("a tsconfig that starts with a byte order mark parses", () => {
+  const { R, m } = aliasScan({ ...usesX, "tsconfig.json": '\uFEFF{ "compilerOptions": { "paths": { "@/*": ["src/*"] } } }' });
+  assert.equal(m.aliasSource, `tsconfig ${path.join(R, "tsconfig.json")}`);
 });
 
 test("an unparseable tsconfig warns on stderr and scans without aliases", () => {

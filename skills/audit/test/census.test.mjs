@@ -864,11 +864,20 @@ test("meta.workspaces: go.work gives a go workspace; no marker gives none", () =
   assert.deepEqual(runCensus(workspaceRepo({})).meta.workspaces, { type: null, packages: [] });
 });
 
-test("meta.workspaces: markers are checked in the order pnpm, lerna, cargo, go", () => {
-  const all = { "lerna.json": "{}", "Cargo.toml": "[workspace]\n", "go.work": "go 1.21\n" };
-  assert.equal(runCensus(workspaceRepo(all)).meta.workspaces.type, "lerna");
-  delete all["lerna.json"];
-  assert.equal(runCensus(workspaceRepo(all)).meta.workspaces.type, "cargo");
+test("meta.workspaces: markers are checked in the order pnpm, lerna, package.json, cargo, go", () => {
+  const all = {
+    "pnpm-workspace.yaml": "packages:\n  - client\n",
+    "lerna.json": "{}",
+    "package.json": '{ "workspaces": ["packages/*"] }',
+    "Cargo.toml": "[workspace]\n",
+    "go.work": "go 1.21\n",
+  };
+  for (const [marker, type] of [
+    ["pnpm-workspace.yaml", "pnpm"], ["lerna.json", "lerna"], ["package.json", "npm"], ["Cargo.toml", "cargo"], ["go.work", "go"],
+  ]) {
+    assert.equal(runCensus(workspaceRepo(all)).meta.workspaces.type, type);
+    delete all[marker];
+  }
 });
 
 const SETTINGS_ONLY_PNPM = "allowBuilds:\n  esbuild: true\n";
@@ -906,9 +915,11 @@ test("meta.workspaces: a pnpm list in a form the census does not read is still a
   }
 });
 
-test("meta.workspaces: a settings-only pnpm-workspace.yaml does not hide lerna.json", () => {
+test("meta.workspaces: a settings-only pnpm-workspace.yaml does not hide lerna.json, nor a package.json list", () => {
   const dir = workspaceRepo({ "pnpm-workspace.yaml": SETTINGS_ONLY_PNPM, "lerna.json": "{}" });
   assert.equal(runCensus(dir).meta.workspaces.type, "lerna");
+  const npm = workspaceRepo({ "pnpm-workspace.yaml": SETTINGS_ONLY_PNPM, "package.json": '{ "workspaces": ["packages/*"] }' });
+  assert.deepEqual(runCensus(npm).meta.workspaces, { type: "npm", packages: ["packages/*"] });
 });
 
 for (const [name, text, packages] of [
@@ -928,6 +939,11 @@ for (const [name, text, packages] of [
     assert.deepEqual(runCensus(workspaceRepo({ "pnpm-workspace.yaml": text })).meta.workspaces, { type: "pnpm", packages });
   });
 }
+
+test("meta.workspaces: a package.json may start with a byte order mark", () => {
+  const dir = workspaceRepo({ "package.json": '\uFEFF{ "workspaces": ["packages/*"] }' });
+  assert.deepEqual(runCensus(dir).meta.workspaces, { type: "npm", packages: ["packages/*"] });
+});
 
 test("fail-open: a section that throws lands in census.errors[name] while the other sections still build", () => {
   const { dir } = makeTmpRepo({
@@ -1010,14 +1026,31 @@ test("meta.churnTop is relative to and scoped to the audited subdirectory", () =
   assert.deepEqual(census.meta.churnTop, [{ path: "a.ts", commits: 1 }]);
 });
 
+test("meta.churnTop counts the last 500 commits that touch the audited subdirectory, not the last 500 of the whole repo", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-busy-"));
+  writeAt(dir, "packages/a/x.ts", "1\n");
+  writeAt(dir, "packages/b/y.ts", "0\n");
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir });
+  commitAllIn(dir, "one");
+  writeAt(dir, "packages/a/x.ts", "2\n");
+  commitAllIn(dir, "two");
+  // 500 later commits on the sibling package, through fast-import: 500 `git commit` runs would take far longer.
+  const stream = Array.from({ length: 500 }, (_, i) => {
+    const from = i === 0 ? "from refs/heads/main^0\n" : "";
+    const body = `${i}\n`;
+    return `commit refs/heads/main\ncommitter t <t@t> ${1800000000 + i} +0000\ndata 1\nb\n${from}M 100644 inline packages/b/y.ts\ndata ${body.length}\n${body}`;
+  }).join("");
+  execFileSync("git", ["fast-import", "--quiet", "--force"], { cwd: dir, input: stream });
+  execFileSync("git", ["reset", "-q", "--hard"], { cwd: dir });
+  assert.deepEqual(runCensus(path.join(dir, "packages", "a")).meta.churnTop, [{ path: "x.ts", commits: 2 }]);
+});
+
 test("meta.entryPoints drops a manifest main value that traverses outside the repo", () => {
   const { dir } = makeTmpRepo();
 
-  // A real file one level above the audited repo — proves the guard is an
-  // actual containment check, not one that happens to pass because the
-  // traversal target doesn't exist. Without the guard, this file's
-  // existence is exactly what would let the traversing path survive
-  // buildEntryPoints' existsSync filter.
+  // A real file one level above the audited repo — proves the value is
+  // dropped for lying outside the file list, not because the traversal
+  // target doesn't exist.
   const sentinelName = `audit-outside-secret-${path.basename(dir)}.txt`;
   const sentinelPath = path.join(path.dirname(dir), sentinelName);
   fs.writeFileSync(sentinelPath, "must never be reachable from inside the repo\n");
@@ -1481,6 +1514,48 @@ test("a pnpm-workspace.yaml with its list in flow form above the censused dir is
   assert.equal(args[args.indexOf("--workspace") + 1], "pkg");
 });
 
+// One rule, two readers: what meta.workspaces reports for the root, and whether knip runs from that root for a census of one package.
+for (const [name, workspaces, packages] of [
+  ["a list", ["packages/*"], ["packages/*"]],
+  ["an object with a packages list", { packages: ["packages/*"], nohoist: ["x"] }, ["packages/*"]],
+  ["a list whose other items are no globs", ["", 1, null, "packages/*"], ["packages/*"]],
+  ["an empty list", [], null],
+  ["an object without a packages list", { nohoist: ["x"] }, null],
+  ["an object whose packages is a string", { packages: "packages/*" }, null],
+  ["a string", "packages/*", null],
+  ["null", null, null],
+  ["no field", undefined, null],
+]) {
+  test(`package.json workspaces, ${name}: ${packages ? "an npm workspace and knip's root" : "no workspace, and knip runs in the package"}`, () => {
+    const dir = writeRepo({
+      "package.json": JSON.stringify({ name: "root", workspaces }),
+      "packages/a/package.json": '{ "name": "a" }\n',
+      "packages/a/x.ts": "export const x = 1;\n",
+    });
+    assert.deepEqual(runCensus(dir).meta.workspaces, packages ? { type: "npm", packages } : { type: null, packages: [] });
+    const pathDir = isolatedPathDir();
+    fakeBin(pathDir, "knip");
+    const record = tmpRecord();
+    discoverCensus(path.join(dir, "packages", "a"), pathDir, { FAKE_KNIP_RECORD: record });
+    assert.equal(firstRecord(record).cwd, fs.realpathSync(packages ? dir : path.join(dir, "packages", "a")));
+  });
+}
+
+test("a package.json with workspaces that starts with a byte order mark, above the censused dir, is a workspace root for knip", () => {
+  const dir = writeRepo({
+    "package.json": '\uFEFF{ "workspaces": ["packages/*"] }',
+    "packages/a/package.json": '{ "name": "a" }\n',
+    "packages/a/x.ts": "export const x = 1;\n",
+  });
+  const pathDir = isolatedPathDir();
+  fakeBin(pathDir, "knip");
+  const record = tmpRecord();
+  discoverCensus(path.join(dir, "packages", "a"), pathDir, { FAKE_KNIP_RECORD: record });
+  const { cwd, args } = firstRecord(record);
+  assert.equal(cwd, fs.realpathSync(dir));
+  assert.equal(args[args.indexOf("--workspace") + 1], "packages/a");
+});
+
 test("census of the workspace root passes no workspace flag", () => {
   const { dir } = makeTmpRepo({ git: true });
   const pathDir = isolatedPathDir();
@@ -1674,6 +1749,84 @@ test("docs staleAgainst in git compares last-commit dates, not mtimes", () => {
   fs.utimesSync(path.join(dir, "docs", "x.md"), now, now);
   const doc = runCensus(dir).docs.docs.find((d) => d.path === "docs/x.md");
   assert.deepEqual(doc.staleAgainst, ["lib/d.ts"]);
+});
+
+/**
+ * A repo whose `packages/a/README.md` links to `../../docs/setup.md`, each file in a commit of its own: the one named first in January 2026, the other in
+ * February. The file committed first has the newer mtime, so mtimes and commit dates disagree.
+ */
+function crossPackageLinkRepo(first, second) {
+  const dir = writeRepo({ "packages/a/README.md": "[s](../../docs/setup.md)\n", "docs/setup.md": "setup\n" }, { git: false });
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  for (const [rel, date, mtime] of [[first, "2026-01-01T00:00:00Z", new Date()], [second, "2026-02-01T00:00:00Z", new Date("2020-01-01T00:00:00Z")]]) {
+    execFileSync("git", ["add", rel], { cwd: dir });
+    execFileSync("git", [...GIT_ID, "commit", "-q", "-m", rel], { cwd: dir, env: { ...process.env, GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date } });
+    fs.utimesSync(path.join(dir, ...rel.split("/")), mtime, mtime);
+  }
+  return dir;
+}
+
+test("docs staleAgainst in a package census compares commit dates for a link that leaves the package but not the repo", () => {
+  const staleIn = (dir) => runCensus(path.join(dir, "packages", "a")).docs.docs[0].staleAgainst;
+  assert.deepEqual(staleIn(crossPackageLinkRepo("docs/setup.md", "packages/a/README.md")), []);
+  assert.deepEqual(staleIn(crossPackageLinkRepo("packages/a/README.md", "docs/setup.md")), ["../../docs/setup.md"]);
+});
+
+test("docs staleAgainst falls back to mtimes for a linked file outside the repo", () => {
+  const outer = fs.mkdtempSync(path.join(os.tmpdir(), "audit-outside-"));
+  writeAt(outer, "setup.md", "setup\n");
+  const dir = path.join(outer, "repo");
+  writeRepo({ "README.md": "[s](../setup.md)\n" }, { dir });
+  const old = new Date("2020-01-01T00:00:00Z");
+  fs.utimesSync(path.join(dir, "README.md"), old, old);
+  assert.deepEqual(runCensus(dir).docs.docs[0].staleAgainst, ["../setup.md"]);
+});
+
+/** A repo whose manifest names a gitignored bundle (on disk only with `built`), a directory, a symlink out of the repo, a file and an extensionless file. */
+function entryPointRepo({ built }) {
+  const outer = fs.mkdtempSync(path.join(os.tmpdir(), "audit-entry-"));
+  writeAt(outer, "outside.js", "x\n");
+  const dir = path.join(outer, "repo");
+  const manifest = { main: "dist/index.js", module: "./lib", bin: { l: "link.js", ok: "src/index.ts", noext: "src/cli" } };
+  for (const [rel, text] of Object.entries({
+    ".gitignore": "dist\n", "package.json": JSON.stringify(manifest), "lib/index.js": "1\n", "src/cli.js": "1\n", "src/index.ts": "1\n",
+  })) writeAt(dir, rel, text);
+  fs.symlinkSync("../outside.js", path.join(dir, "link.js"));
+  if (built) writeAt(dir, "dist/index.js", "1\n");
+  return writeRepo({}, { dir });
+}
+
+for (const built of [true, false]) {
+  test(`meta.entryPoints: a manifest value counts only as the listed file it resolves to, ${built ? "with" : "without"} the build output on disk`, () => {
+    const census = runCensus(entryPointRepo({ built }));
+    assert.deepEqual(census.meta.entryPoints, ["lib/index.js", "src/cli.js", "src/index.ts"]);
+    assert.deepEqual(census.scope.runtime.files, ["lib/index.js", "src/cli.js", "src/index.ts"]);
+  });
+}
+
+test("meta.entryPoints is empty when the manifest names only an ignored bundle that is on disk", () => {
+  const dir = writeRepo({ "package.json": '{ "main": "dist/index.js" }', ".gitignore": "dist\n", "dist/index.js": "1\n" });
+  assert.deepEqual(runCensus(dir).meta.entryPoints, []);
+});
+
+test("meta.entryPoints: a package.json may start with a byte order mark", () => {
+  const dir = writeRepo({ "package.json": '\uFEFF{ "main": "lib/start.js" }', "lib/start.js": "1\n" });
+  assert.deepEqual(runCensus(dir).meta.entryPoints, ["lib/start.js"]);
+});
+
+test("meta.entryPoints: an empty manifest value names nothing, not the folder's index file", () => {
+  const dir = writeRepo({ "package.json": '{ "main": "", "bin": { "x": "" } }', "index.js": "1\n" });
+  assert.deepEqual(runCensus(dir).meta.entryPoints, []);
+});
+
+test("a sparse checkout: files git left out of the work tree are in no count, no test dir and no scope", () => {
+  const dir = writeRepo({ "package.json": "{}\n", "packages/a/x.ts": "1\n", "packages/b/y.ts": "1\n", "other/z.ts": "1\n" });
+  execFileSync("git", ["sparse-checkout", "set", "packages/a"], { cwd: dir, stdio: "ignore" });
+  assert.equal(fs.existsSync(path.join(dir, "other")), false, "git kept other/ on disk, so this checkout is not sparse");
+  const census = runCensus(dir);
+  assert.equal(census.inventory.fileCount, 2);
+  assert.deepEqual(census.tests.zeroTestDirs, ["packages"]);
+  assert.deepEqual(census.scope.bugs.files, ["packages/a/x.ts"]);
 });
 
 // The docs pass's `git log -1` calls share one wall-clock budget per run (AUDIT_GIT_BUDGET_MS in tests). Fixture: README → docs/a.md, and docs/a|b|c.md
@@ -2185,7 +2338,7 @@ test("unrecordable: every refused form is dropped and every allowed look-alike s
   assert.deepEqual(census.unrecordable, REFUSED);
 });
 
-test("unrecordable: a manifest entry point is read from disk, past the listing, and is held to the same rule", () => {
+test("unrecordable: a manifest entry point the listing refuses is not an entry point", () => {
   const manifest = JSON.stringify({ main: "~main.js", bin: { ok: "ok.js" } });
   const census = runCensus(writeRepo({ "package.json": manifest, "~main.js": "1\n", "ok.js": "1\n" }));
   assert.deepEqual(census.meta.entryPoints, ["ok.js"]);

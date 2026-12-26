@@ -1,6 +1,6 @@
 // Census gaps: the shared skip predicate, runner detection from pytest/go markers, the symlink rule of both file sources, and the size rule.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,6 +15,12 @@ const CENSUS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "ce
 function writeAt(dir, rel, content) {
   fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
   fs.writeFileSync(path.join(dir, rel), content);
+}
+
+/** Stages `src/link.ts` as a symlink to `target`. */
+function linkAt(dir, git, target) {
+  fs.symlinkSync(target, path.join(dir, "src/link.ts"));
+  git("add", "-A");
 }
 
 for (const [name, rel, expected] of [
@@ -92,6 +98,43 @@ test("in a git repo a tracked symlink is not a census file, wherever it points; 
   assert.deepEqual(listed.filter((p) => /^src\/(real|outside|inside|dangling)\.ts$/.test(p)), ["src/real.ts"]);
   assert.deepEqual(census.security.grepHits["eval("].map((h) => h.path).filter((p) => p.startsWith("src/")), ["src/real.ts"]);
 });
+
+// The index names more than the work tree holds. Each row leaves `src/x.ts`, or the path it names, in the index with no regular file behind it on disk.
+for (const [name, unlisted, arrange] of [
+  ["removed with rm", "src/x.ts", (dir) => fs.rmSync(path.join(dir, "src/x.ts"))],
+  ["left out by a sparse checkout", "src/x.ts", (dir, git) => git("sparse-checkout", "set", "keep")],
+  ["a symlink inside the repo", "src/link.ts", (dir, git) => linkAt(dir, git, "../keep/real.ts")],
+  ["a symlink out of the repo", "src/link.ts", (dir, git) => linkAt(dir, git, CENSUS)],
+  ["a dangling symlink", "src/link.ts", (dir, git) => linkAt(dir, git, "gone.ts")],
+  ["a submodule's folder", "libs/foo", (dir, git) => {
+    fs.mkdirSync(path.join(dir, "libs/foo"), { recursive: true });
+    git("update-index", "--add", "--cacheinfo", `160000,${"1".repeat(40)},libs/foo`);
+  }],
+  ["a file replaced by a directory", "src/x.ts", (dir) => {
+    fs.rmSync(path.join(dir, "src/x.ts"));
+    fs.mkdirSync(path.join(dir, "src/x.ts"));
+  }],
+  ["a file whose parent folder is now a file", "src/x.ts", (dir) => {
+    fs.rmSync(path.join(dir, "src"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "src"), "1\n");
+  }],
+]) {
+  test(`an index entry that is no regular file on disk is not a census file: ${name}`, () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-index-"));
+    const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir, encoding: "utf8", stdio: "pipe" });
+    writeAt(dir, "keep/real.ts", "1\n");
+    writeAt(dir, "src/x.ts", "1\n");
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-q", "-m", "c");
+    arrange(dir, git);
+    assert.ok(git("ls-files").split("\n").includes(unlisted), `${unlisted} is not in the index, so this row proves nothing`);
+    let listed;
+    runCensus(dir, { onInventory: ({ paths }) => (listed = paths) });
+    assert.ok(listed.includes("keep/real.ts"), JSON.stringify(listed));
+    assert.ok(!listed.includes(unlisted), JSON.stringify(listed));
+  });
+}
 
 test("a workspace manifest that is a symlink is not read: none of its target's text reaches meta.workspaces", () => {
   const outside = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "outside-")), "other.yaml");
