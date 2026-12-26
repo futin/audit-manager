@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cleanTarget, linkTargets, parseLinks, resolveLinkTarget, stripCode } from "./md-links.mjs";
+import { cleanTarget, linkTargets, linkText, parseLinks, resolveLinkTarget, stripCode } from "./md-links.mjs";
 
 test("cleanTarget: trims, drops scheme and anchor-only links, cuts anchors, unwraps <…>, decodes", () => {
   const cases = [
@@ -113,6 +113,34 @@ test("stripCode: a closing fence with trailing text does not close the fence", (
 
 test("stripCode: a code span does not run across a blank line", () => {
   assert.deepEqual(linkTargets("a `open\n\n[x](x.md) `b`"), ["x.md"]);
+});
+
+test("stripCode: unclosed runs of two lengths around a closed one: only the closed run is a span", () => {
+  assert.equal(stripCode("a ` b ``` c ``d`` e"), "a ` b ``` c       e");
+  // An unclosed run says nothing about the next paragraph, where a run of its length does close.
+  assert.equal(stripCode("a ` b\n\nc `d` e"), "a ` b\n\nc     e");
+});
+
+test("linkTargets: <…> targets and (…) titles end where CommonMark ends them", () => {
+  const cases = [
+    ["[a](<b c.md>)", ["b c.md"]],
+    ["[a](x.md (t))", ["x.md"]],
+    ["[a](<b\\>c.md>)", ["b>c.md"]],
+    ["[a](x.md (t\\)u))", ["x.md"]],
+    ["[a](x (t(u)))", []],
+    ["[a](<b\nc.md>)", []],
+  ];
+  for (const [content, want] of cases) assert.deepEqual(linkTargets(content), want, JSON.stringify(content));
+});
+
+test("linkText: an inline link gives its text, a nested one too, and what is no link stays", () => {
+  const cases = [
+    ["See [a](x.md) and [b](<c d.md> \"t\").", "See a and b."],
+    ["[![alt](src.png)](t.md)", "!alt"],
+    ["[a](x y)", "[a](x y)"],
+    ["no link", "no link"],
+  ];
+  for (const [text, want] of cases) assert.equal(linkText(text), want, JSON.stringify(text));
 });
 
 test("parseLinks: line, raw, path and anchor per inline link; <…> keeps spaces; a title is dropped", () => {

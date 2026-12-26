@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 import { readRepoFile } from '../../audit/repo-file.mjs'
-import { parseLinks, resolveLinkTarget, stripCode } from './md-links.mjs'
+import { linkText, parseLinks, resolveLinkTarget, stripCode } from './md-links.mjs'
 
 const FENCE = /^---\n([\s\S]*?)\n---\n/
 
@@ -409,7 +409,11 @@ export function readPlan(repo) {
 }
 
 export function normalizeSource(s) {
-  return s.replace(/^\.\//, '').replace(/\/+$/, '')
+  const bare = s.replace(/^\.\//, '')
+  // Not `/\/+$/`: a stamp can hold a long run of slashes that is not at the end, and the regex reads it again from each slash.
+  let end = bare.length
+  while (end > 0 && bare[end - 1] === '/') end--
+  return bare.slice(0, end)
 }
 
 // Prefix containment at a path boundary: src/ covers src/lib/a.ts, while
@@ -540,9 +544,8 @@ export function planDrift(repo, plan, docs, run = git) {
 }
 
 export function slugify(heading) {
-  return heading
-    // GitHub slugs the rendered text: a markdown link contributes its text, never its URL.
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+  // GitHub slugs the rendered text: a markdown link contributes its text, never its URL.
+  return linkText(heading)
     // The markdown parser trims the heading and drops a closing `#` run before the slugger sees it. Nothing is trimmed after the removal below: GitHub
     // keeps the space an emoji leaves behind, so `## 🚀 Go` anchors as `-go`.
     .trim()
@@ -564,13 +567,19 @@ export function headingsOf(text) {
   const lf = toLf(text)
   const raw = lf.split('\n')
   const seen = new Set()
+  const nextSuffix = new Map() // base slug → the first suffix not tried yet, so many equal headings do not each count from 1
   return stripCode(lf)
     .split('\n')
     .flatMap((line, i) => {
       if (!/^#{1,6}\s/.test(line)) return []
       const base = slugify(raw[i].replace(/^#+\s+/, ''))
       let slug = base
-      for (let n = 1; seen.has(slug); n++) slug = `${base}-${n}`
+      if (seen.has(base)) {
+        let n = nextSuffix.get(base) ?? 1
+        while (seen.has(`${base}-${n}`)) n++
+        slug = `${base}-${n}`
+        nextSuffix.set(base, n + 1)
+      }
       seen.add(slug)
       return [slug]
     })
@@ -579,14 +588,15 @@ export function headingsOf(text) {
 // Dead links and anchors in one doc, read through md-links.mjs's parser (code spans and fenced blocks are not links). A leading `/` is the repo root;
 // anything else is tried doc-relative first, then repo-relative, since docs here are written both ways. `target` is the link as written.
 export function checkLinks(repo, docPath, text) {
-  const own = headingsOf(text)
+  const own = new Set(headingsOf(text))
+  const targetHeadings = new Map() // target file → its slugs, so many links to one doc read and parse it once
   const docRel = docPath.split(path.sep).join('/')
   const dead = []
 
   for (const link of parseLinks(text)) {
     const at = { line: link.line, target: link.raw }
     if (link.path === null) {
-      if (link.anchor !== null && !own.includes(link.anchor)) dead.push({ ...at, reason: 'no such heading in this doc' })
+      if (link.anchor !== null && !own.has(link.anchor)) dead.push({ ...at, reason: 'no such heading in this doc' })
       continue
     }
     const resolved = resolveLinkTarget(docRel, link.path)
@@ -612,8 +622,8 @@ export function checkLinks(repo, docPath, text) {
         dead.push({ ...at, reason: 'not a file' })
         continue
       }
-      const headings = headingsOf(fs.readFileSync(found, 'utf8'))
-      if (!headings.includes(link.anchor)) dead.push({ ...at, reason: 'no such heading in the target doc' })
+      if (!targetHeadings.has(found)) targetHeadings.set(found, new Set(headingsOf(fs.readFileSync(found, 'utf8'))))
+      if (!targetHeadings.get(found).has(link.anchor)) dead.push({ ...at, reason: 'no such heading in the target doc' })
     }
   }
 

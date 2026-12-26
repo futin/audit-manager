@@ -1,0 +1,135 @@
+// The guard for every scanner that reads text from a checkout or from GitHub: its work must grow with the length of the text, not with its square. The
+// scanners live in three skills, so the guard is this one table. A new scanner of untrusted text gets a row here.
+//
+// Each row runs in a child process, because a scanner that rescans blocks the event loop and only killing the process can end it. The inputs are large
+// enough that a quadratic scan runs for minutes, while a linear one needs a second or two, so the limit does not depend on the machine's speed. Every row
+// also checks the result: a scanner that gives up early is fast, and wrong.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { cliEnv, makeTmpRepo } from "./helpers.mjs";
+
+const SKILLS = new URL("../../", import.meta.url);
+const CENSUS = fileURLToPath(new URL("audit/census.mjs", SKILLS));
+const TIMEOUT_MS = 20_000;
+
+function runChild(args) {
+  const r = spawnSync(process.execPath, args, {
+    encoding: "utf8", timeout: TIMEOUT_MS, killSignal: "SIGKILL", maxBuffer: 64 * 1024 * 1024, env: cliEnv(),
+  });
+  assert.equal(r.signal, null, `still running after ${TIMEOUT_MS / 1000} s`);
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+/** A temp repo that holds `files` (path → content) on top of the shared fixture. */
+function repoWith(files) {
+  return makeTmpRepo({
+    mutate: (dir) => {
+      for (const [rel, content] of Object.entries(files)) fs.writeFileSync(path.join(dir, rel), content);
+    },
+  }).dir;
+}
+
+const MD_LINKS = "docs-sync/tools/md-links.mjs";
+const PROVENANCE = "docs-sync/tools/provenance.mjs";
+const HISTORY = "recurring/tools/history.mjs";
+
+const filesOfIssue = (body) => `
+  const issue = { number: 1, title: "t", body: ${body}, state: "OPEN", stateReason: null, createdAt: "2026-12-01T10:00:00Z", closedAt: null };
+  return m.buildEntries([issue], []).entries.map((e) => e.files);`;
+
+// `body` is the body of a function of the module `m` and the temp repo `repo`. It builds its own input, which would be too long for an argument.
+for (const { name, module, body, files = {}, expected } of [
+  { name: "linkTargets: `<` targets that never close", module: MD_LINKS, body: 'return m.linkTargets("[a](<".repeat(200_000)).length;', expected: 0 },
+  { name: "linkTargets: `(` titles that never close", module: MD_LINKS, body: 'return m.linkTargets("[a](x (".repeat(143_000)).length;', expected: 0 },
+  {
+    name: "stripCode: backtick runs that are each of another length",
+    module: MD_LINKS,
+    body: `
+      const runs = [];
+      for (let n = 1, size = 0; size < 16 * 1024 * 1024; size += n + 1, n++) runs.push("\`".repeat(n), "a");
+      const text = "a" + runs.join("");
+      return m.stripCode(text) === text;`,
+    expected: true,
+  },
+  {
+    name: "stripCode: a fence line with a lone carriage return",
+    module: MD_LINKS,
+    body: 'const text = "`".repeat(500_000) + "a".repeat(500_000) + "\\rb"; return m.stripCode(text) === text;',
+    expected: true,
+  },
+  {
+    name: "headingsOf: a heading of opening brackets",
+    module: PROVENANCE,
+    body: 'return m.headingsOf("# " + "[".repeat(1_000_000));',
+    expected: [""],
+  },
+  {
+    name: "headingsOf: a heading of links that never close",
+    module: PROVENANCE,
+    body: 'return m.headingsOf("# " + "[a](".repeat(250_000)).map((slug) => slug.length);',
+    expected: [250_000],
+  },
+  {
+    name: "headingsOf: many identical headings",
+    module: PROVENANCE,
+    body: 'return m.headingsOf("# a\\n".repeat(250_000)).at(-1);',
+    expected: "a-249999",
+  },
+  {
+    name: "checkLinks: many links into a doc of many headings",
+    module: PROVENANCE,
+    body: `
+      const headings = Array.from({ length: 440_000 }, (_, i) => "# h" + i + "\\n");
+      return m.checkLinks(repo, "a.md", "[a](#zz)\\n".repeat(440_000) + headings.join("")).length;`,
+    expected: 440_000,
+  },
+  {
+    name: "checkLinks: many links to one large doc",
+    module: PROVENANCE,
+    files: { "big.md": Array.from({ length: 10_000 }, (_, i) => `# h${i}\n`).join("") },
+    body: 'return m.checkLinks(repo, "a.md", "[a](big.md#zz)\\n".repeat(20_000)).length;',
+    expected: 20_000,
+  },
+  {
+    name: "overlapWarnings: a source of slashes",
+    module: PROVENANCE,
+    body: `
+      const doc = (path, source) => ({ path, meta: { sources: [source], verified: null, kind: "subsystem" } });
+      return m.overlapWarnings([doc("docs/a.md", "/".repeat(1_000_000) + "x"), doc("docs/b.md", "src/b.ts")]);`,
+    expected: [],
+  },
+  { name: "buildEntries: a run of closing brackets", module: HISTORY, body: filesOfIssue('")".repeat(1_000_000) + "a"'), expected: [[]] },
+  { name: "buildEntries: a run that could be a URL scheme", module: HISTORY, body: filesOfIssue('"a.".repeat(500_000)'), expected: [[]] },
+  { name: "buildEntries: a run of line numbers", module: HISTORY, body: filesOfIssue('":1".repeat(500_000) + "x"'), expected: [[]] },
+]) {
+  test(`linear: ${name}`, () => {
+    const repo = repoWith(files);
+    const script = `
+      const m = await import(${JSON.stringify(new URL(module, SKILLS).href)});
+      const run = (repo) => {${body}};
+      process.stdout.write(JSON.stringify(run(${JSON.stringify(repo)})));`;
+    assert.deepEqual(runChild(["--input-type=module", "-e", script]), expected);
+  });
+}
+
+test("linear: census: files of SELECTs with no FROM", () => {
+  const names = ["q1.ts", "q2.ts", "q3.ts", "q4.ts"];
+  const census = runChild([CENSUS, repoWith(Object.fromEntries(names.map((name) => [name, "select x;".repeat(116_000)])))]);
+  assert.deepEqual(census.db.queryHits.filter((hit) => names.includes(hit.path)), []);
+});
+
+for (const [name, yaml] of [
+  ["after the packages key", `packages:${" #".repeat(500_000)}\rx`],
+  ["with no packages key", `a:${" #".repeat(500_000)}\rx`],
+  ["in a list item", `packages:\n  - ${" ".repeat(500_000)}a\rx`],
+]) {
+  test(`linear: census: a pnpm-workspace.yaml line with a lone carriage return, ${name}`, () => {
+    assert.ok(runChild([CENSUS, repoWith({ "pnpm-workspace.yaml": yaml })]).meta);
+  });
+}

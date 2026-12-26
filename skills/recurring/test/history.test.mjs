@@ -322,6 +322,11 @@ test("line numbers and duplicates are removed, and a URL is not a path", () => {
   assert.deepEqual(filesOf("`<runDir>/loop.json` and ~/.am/run.json"), ["~/.am/run.json"]);
 });
 
+test("a list of line numbers is cut with the punctuation after it, and anything else after a colon is no path", () => {
+  assert.deepEqual(filesOf("src/a.ts:12-14:3)."), ["src/a.ts"]);
+  assert.deepEqual(filesOf("src/a.ts:12x"), []);
+});
+
 test("the file list keeps whole paths up to 300 characters and ends at the first that does not fit", () => {
   const p = (name, length) => `${name}/`.padEnd(length - 3, "x") + ".ts";
   const [a, b, c, d] = [p("a", 140), p("b", 140), p("c", 40), p("d", 10)];

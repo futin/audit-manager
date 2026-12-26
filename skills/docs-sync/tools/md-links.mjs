@@ -8,15 +8,20 @@ import path from "node:path";
 // matches too; the "!" sits outside the match. The text may nest brackets, so a linked image (`[![alt](src)](target)`) is two links. A `<…>` target may
 // hold spaces; a bare one holds no whitespace and only balanced parentheses: as in CommonMark, `[a](x y.md)` and `[a](b(c.md)` are not links at all. A
 // backslash escapes the next character. The regexes are sticky, so each reads at one index only.
-const ANGLE_TARGET_RE = /<([^>\n]*)>/y;
-const LINK_END_RE = /(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?\s*\)/y;
+//
+// The docs come from checkouts nobody vouches for, so the whole module does work proportional to the length of the text: an attempt that fails must stop
+// near where the next one starts. `skills/audit/test/linear-scan.test.mjs` holds each scanner to that.
 const LINK_START_RE = /\(\s*/y;
+const LINK_END_RE = /(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/y;
+const PAREN_TITLE_START_RE = /\s+(?=\()/y;
+const PAREN_TITLE_LINK_END_RE = /\s*\)/y;
 // CommonMark lets a parser cap the nesting; the cap also keeps an untrusted doc of repeated `[a](` from rescanning to its end at each one.
 const MAX_PARENS = 32;
 const ESCAPE_RE = /\\([!-/:-@[-`{-~])/g;
 // An RFC 3986 scheme (`https:`, `git+ssh:`, `x-man-page:`, `s3:`), but not a `path:<line>` editor hint such as `a.ts:12` or `README.md:3#h`.
 const SCHEME_RE = /^[a-z][a-z0-9+.-]*:(?!\d+(?:#|$))/i;
-const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})([^\r]*)\r?$/;
+// The run is read whole (`(?!`)`): with a shorter one tried after each failure, a lone `\r` later in the line would make a long run quadratic.
+const FENCE_OPEN_RE = /^ {0,3}(`{3,}(?!`)|~{3,}(?!~))([^\r]*)\r?$/;
 const FENCE_CLOSE_RE = /^ {0,3}(`{3,}|~{3,})[ \t\r]*$/;
 // A newline that ends a paragraph: the next line holds only whitespace (or the text ends). Sticky, so it tests at one index.
 const BLANK_LINE_RE = /\n[ \t\r]*(?:\n|$)/y;
@@ -28,6 +33,9 @@ function stripSpans(text) {
   const out = [];
   let i = 0;
   let from = 0;
+  // What the last scan that found no closing run saw: where its paragraph ends, and the start of the last run of each length in it.
+  let scannedTo = -1;
+  let lastRuns = new Map();
   while (i < text.length) {
     if (text[i] !== "`") {
       i++;
@@ -36,8 +44,14 @@ function stripSpans(text) {
     let j = i;
     while (text[j] === "`") j++;
     const run = j - i;
+    if (i < scannedTo && !(lastRuns.get(run) >= j)) {
+      i = j;
+      continue;
+    }
     let close = -1;
-    for (let k = j; k < text.length; ) {
+    let k = j;
+    const runs = new Map();
+    while (k < text.length) {
       if (text[k] === "`") {
         let m = k;
         while (text[m] === "`") m++;
@@ -45,6 +59,7 @@ function stripSpans(text) {
           close = k;
           break;
         }
+        runs.set(m - k, k);
         k = m;
         continue;
       }
@@ -55,6 +70,8 @@ function stripSpans(text) {
       k++;
     }
     if (close < 0) {
+      scannedTo = k;
+      lastRuns = runs;
       i = j;
       continue;
     }
@@ -128,16 +145,36 @@ function bareTargetEnd(text, from) {
   return depth === 0 ? i : -1;
 }
 
+/** The index past the first unescaped `close` after the `open` at index `at`; -1 when there is no `open`, or a newline or another unescaped one is first. */
+function delimitedEnd(text, at, open, close) {
+  if (text[at] !== open) return -1;
+  for (let i = at + 1; i < text.length && text[i] !== "\n" && text[i] !== open; i++) {
+    if (text[i] === close) return i + 1;
+    if (text[i] === "\\" && text[i + 1] !== "\n") i++;
+  }
+  return -1;
+}
+
+/** The index past a link's closing `)`, with its title if it has one, from the end of its target at `at`; -1 when the link does not end there. */
+function linkEnd(text, at) {
+  const plain = matchAt(LINK_END_RE, text, at);
+  if (plain) return at + plain[0].length;
+  const gap = matchAt(PAREN_TITLE_START_RE, text, at);
+  const titleEnd = gap ? delimitedEnd(text, at + gap[0].length, "(", ")") : -1;
+  const close = titleEnd < 0 ? null : matchAt(PAREN_TITLE_LINK_END_RE, text, titleEnd);
+  return close ? titleEnd + close[0].length : -1;
+}
+
 /** The `(target "title")` part at index `at`, just past a link text's `]`: `{ target, end }`, `end` past the closing `)`; null when it is not one. */
 function readTarget(text, at) {
   const open = matchAt(LINK_START_RE, text, at);
   if (!open) return null;
   const from = at + open[0].length;
-  const angle = matchAt(ANGLE_TARGET_RE, text, from);
-  const to = angle ? from + angle[0].length : bareTargetEnd(text, from);
+  const angleEnd = delimitedEnd(text, from, "<", ">");
+  const to = angleEnd < 0 ? bareTargetEnd(text, from) : angleEnd;
   if (to <= from) return null;
-  const close = matchAt(LINK_END_RE, text, to);
-  return close && { target: angle ? angle[1] : text.slice(from, to), end: to + close[0].length };
+  const end = linkEnd(text, to);
+  return end < 0 ? null : { target: angleEnd < 0 ? text.slice(from, to) : text.slice(from + 1, to - 1), end };
 }
 
 /** The index of each `[` in `text` mapped to that of its matching `]`: nested pairs counted, backslash-escaped brackets skipped. */
@@ -152,7 +189,10 @@ function bracketPairs(text) {
   return pairs;
 }
 
-/** Every inline link in `text` as `{ index, target }`, by start offset. A link's text is scanned for links of its own; its target is not. */
+/**
+ * Every inline link in `text` as `{ index, target, close, end }`, by start offset: `close` is the index of its text's `]`, `end` the one past its closing
+ * `)`. A link's text is scanned for links of its own; its target is not.
+ */
 function scanLinks(text) {
   const pairs = bracketPairs(text);
   const links = [];
@@ -161,7 +201,7 @@ function scanLinks(text) {
     const close = pairs.get(i);
     const link = close === undefined ? null : readTarget(text, close + 1);
     if (link) {
-      links.push({ index: i, target: link.target });
+      links.push({ index: i, target: link.target, close, end: link.end });
       targetEnds.set(close, link.end);
     }
     i = targetEnds.get(i) ?? i + 1;
@@ -196,6 +236,19 @@ export function parseLinks(content) {
     out.push({ line, raw, path: cleanTarget(target), anchor });
   }
   return out;
+}
+
+/** `text` with every inline link, nested ones too, replaced by its link text. Code is not looked for: `text` is one heading, not a document. */
+export function linkText(text) {
+  const cuts = scanLinks(text).flatMap(({ index, close, end }) => [[index, index + 1], [close, end]]).sort((a, b) => a[0] - b[0]);
+  const out = [];
+  let from = 0;
+  for (const [start, end] of cuts) {
+    out.push(text.slice(from, start));
+    from = end;
+  }
+  out.push(text.slice(from));
+  return out.join("");
 }
 
 /** Every inline-link target in `content` outside code, in document order with duplicates kept: the non-null `path`s of `parseLinks(content)`. */

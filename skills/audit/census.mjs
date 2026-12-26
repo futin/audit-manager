@@ -143,7 +143,8 @@ const DATA_FILE_MAX_DEPTH = 6;
 const DATA_FILE_CAP = 20;
 // Tool indexes and nested checkouts hold .db files that say nothing about app data.
 const DATA_DIR_SKIP = new Set([".codegraph", ".worktrees"]);
-const QUERY_HIT_PATTERNS = [/\bSELECT\s.+?\sFROM\s/gi, /\.aggregate\(/g, /\.find\(\{/g];
+// A SELECT looks for its FROM only up to the next SELECT: read to the end of the line from each one, a long line of them is quadratic.
+const QUERY_HIT_PATTERNS = [/\bSELECT\s(?:(?!\bSELECT\s).)+?\sFROM\s/gi, /\.aggregate\(/g, /\.find\(\{/g];
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -1121,13 +1122,19 @@ function buildPriorAudits(ctx) {
   return audits;
 }
 
+/** `text`, one line of YAML, up to its comment: the first `#` that starts it or follows whitespace, with that whitespace character. */
+function cutYamlComment(text) {
+  const at = text.search(/(?:^|\s)#/);
+  return at < 0 ? text : text.slice(0, at);
+}
+
 /**
  * One `- item` value of a YAML list, comment removed: a quoted value runs to its closing quote, an unquoted one to the first `#` that starts the text or
  * follows whitespace. "" when nothing is left.
  */
 function yamlItemValue(text) {
   const quoted = text.match(/^(["'])(.*?)\1/);
-  return quoted ? quoted[2] : text.replace(/(^|\s)#.*$/, "").trim();
+  return quoted ? quoted[2] : cutYamlComment(text).trim();
 }
 
 /**
@@ -1141,16 +1148,17 @@ function parsePnpmWorkspacePackages(content) {
   const isKey = /^(["']?)packages\1\s*:(?=\s|$)/;
   const start = lines.findIndex((line) => isKey.test(line));
   // A `packages` key anywhere else may still be the one: the root mapping can be indented, or be one flow mapping as JSON is.
-  if (start === -1) return lines.some((line) => /(^|[{,\s])["']?packages["']?\s*:/.test(line.replace(/(^|\s)#.*$/, ""))) ? [] : null;
+  if (start === -1) return lines.some((line) => /(^|[{,\s])["']?packages["']?\s*:/.test(cutYamlComment(line))) ? [] : null;
 
   // What follows the key on its own line, without a comment and without an anchor or a tag, which may stand before a list on the next lines.
-  const inline = lines[start].replace(isKey, "").replace(/\s#.*$/, "").trim().replace(/^[&!]\S*\s*/, "");
+  const inline = cutYamlComment(lines[start].replace(isKey, "")).trim().replace(/^[&!]\S*\s*/, "");
   if (inline !== "") return /^(\[\s*\]|~|null)$/.test(inline) ? null : [];
 
   const packages = [];
   for (const line of lines.slice(start + 1)) {
     if (/^\s*(#|$)/.test(line)) continue;
-    const item = line.match(/^\s*-(?:\s+(.*))?$/);
+    // `(?!\s)`: the whitespace is read whole. With a shorter run tried after each failure, a lone `\r` in the value would make a long run quadratic.
+    const item = line.match(/^\s*-(?:\s+(?!\s)(.*))?$/);
     if (!item) {
       if (packages.length === 0 && /^\s/.test(line)) return [];
       break;
