@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CoverageCurrent, CoverageFile, CoverageFiles, CoverageNext, CoverageStatus, CoverageSummary } from '../../../shared/coverage';
-import { ApiError, getCoverage, isAbort } from '../lib/api';
+import { ApiError, getCoverage, isAbort, isRefusal } from '../lib/api';
 import { queryString } from '../lib/route';
+import { useRetryWhenVisible } from './useRetryWhenVisible';
 
 export type CoverageKind = 'summary' | 'files' | 'file' | 'next';
 /** The request's query: unset, empty and false fields are not sent, `true` is sent as 1. */
@@ -17,7 +18,10 @@ export type CoverageLoad<T> = {
   data: T | null;
   error: Error | null;
   loadingMore: boolean;
-  /** Appends the next page: of the files list, of a file's events, or of the plan's transitions. */
+  /**
+   * Appends the next page: of the files list, of a file's events, or of the plan's transitions. A list whose own re-read failed or is still under way is out
+   * of date, so no page is joined to it: that re-read is asked for again, or waited for, and starts the list again.
+   */
   loadMore(): void;
   /** Asks again for what failed: the next page if that is what was refused, else the request itself, keeping what it holds meanwhile. */
   retry(): void;
@@ -53,9 +57,17 @@ function joined<T extends Paged>(first: T, page: T): T {
 
 const asError = (e: unknown) => (e instanceof Error ? e : new Error(String(e)));
 
+/** How long after an answer that is still on its way (`pending`, a 503) landed it is asked for again. */
+export const COVERAGE_REASK_MS = 5000;
+
 /**
  * One coverage GET. A new request (row, run, filters) hides the old answer at once and aborts it, so a late answer never lands. `refresh` refetches without
  * hiding what is shown (a new audit of the repo), and starts a files list again from its first page.
+ *
+ * An answer that will be another one shortly is asked for again by itself: `COVERAGE_REASK_MS` after a `pending` or a 503 landed, and at once when the tab
+ * becomes visible, as after any other failure (`useRetryWhenVisible`). A held `pending` goes on being asked for when a re-ask fails, unless it is refused (a
+ * 4xx). Such a request is quiet: what is drawn, a notice and its error included, stays until the new answer lands. It never starts while another request of
+ * the hook is in flight nor in a hidden tab, and a request of the reader's takes its place.
  */
 export function useCoverage<K extends CoverageKind, R extends (K extends 'next' ? string : string | null)>(
   kind: K, rowId: string, runId: R, filters: CoverageParams = {}, { enabled = true, refresh = '' }: { enabled?: boolean; refresh?: string } = {}
@@ -63,48 +75,104 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
   type T = CoverageAnswer<K, R>;
   const url = coveragePath(kind, rowId, runId, filters);
   const [held, setHeld] = useState<Held<T> | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  // The current request's controller: a further page belongs to it and dies with it.
-  const live = useRef<AbortController | null>(null);
+  // The requests in flight, each null once it settles, and never both: a further page is asked for only once `first` has settled, and a new `first` aborts it.
+  const first = useRef<AbortController | null>(null);
+  const further = useRef<AbortController | null>(null);
 
-  useEffect(() => {
+  const ask = (quiet: boolean) => {
     if (!enabled) return;
+    first.current?.abort();
+    further.current?.abort();
+    further.current = null;
     const ctl = new AbortController();
-    live.current = ctl;
-    setHeld((h) => (h?.url === url && worthKeeping(h.data) ? { ...h, error: null, more: false, failedMore: false } : null));
+    first.current = ctl;
+    if (!quiet) setHeld((h) => (h?.url === url && worthKeeping(h.data) ? { ...h, error: null, more: false, failedMore: false } : null));
     getCoverage<T>(url, { signal: ctl.signal }).then(
-      (data) => !ctl.signal.aborted && setHeld({ url, data, error: null, more: false, failedMore: false }),
-      (e: unknown) => !ctl.signal.aborted && !isAbort(e) &&
-        setHeld((h) => ({ url, data: h?.url === url ? h.data : null, error: asError(e), more: false, failedMore: false }))
-    );
-    return () => ctl.abort();
-  }, [url, enabled, refresh, attempt]);
-
-  const current = enabled && held?.url === url ? held : null;
-
-  const loadMore = () => {
-    const ctl = live.current;
-    const first = current?.data as Paged | null | undefined;
-    if (kind === 'summary' || !ctl || !first || current!.more) return;
-    const next = coveragePath(kind, rowId, runId, { ...filters, offset: listOf(first).length });
-    setHeld({ ...current!, error: null, more: true, failedMore: false });
-    // The page joins only the items its offset was counted from: a refresh or a Retry that answered meanwhile has started the list again.
-    const settle = (then: Omit<Held<T>, 'url' | 'more'>) =>
-      setHeld((h) => (h?.url === url && h.data === first ? { url, more: false, ...then } : h));
-    getCoverage<typeof first>(next, { signal: ctl.signal }).then(
-      (page) => {
+      (data) => {
         if (ctl.signal.aborted) return;
-        // A page the server could not read replaces the list with its typed state: its empty items must not pass for the end of it.
-        const data = (isReadable(page.status) ? joined(first, page) : page) as T;
-        settle({ data, error: null, failedMore: false });
+        first.current = null;
+        setHeld({ url, data, error: null, more: false, failedMore: false });
       },
       (e: unknown) => {
-        if (!ctl.signal.aborted && !isAbort(e)) settle({ data: first as T, error: asError(e), failedMore: true });
+        if (ctl.signal.aborted || isAbort(e)) return;
+        first.current = null;
+        setHeld((h) => ({ url, data: h?.url === url ? h.data : null, error: asError(e), more: false, failedMore: false }));
       }
     );
   };
 
-  const retry = () => (current?.failedMore ? loadMore() : setAttempt((n) => n + 1));
+  useEffect(() => {
+    ask(false);
+    return () => {
+      first.current?.abort();
+      further.current?.abort();
+      first.current = further.current = null;
+    };
+    // `ask` reads only what `url` and `enabled` say, so it is left out on purpose.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, enabled, refresh]);
 
-  return { data: current?.data ?? null, error: current?.error ?? null, loadingMore: current?.more ?? false, loadMore, retry };
+  const current = enabled && held?.url === url ? held : null;
+
+  const askMore = (quiet: boolean) => {
+    const loaded = current?.data as Paged | null | undefined;
+    if (kind === 'summary' || !loaded || current!.more) return;
+    further.current?.abort();
+    const ctl = new AbortController();
+    further.current = ctl;
+    const next = coveragePath(kind, rowId, runId, { ...filters, offset: listOf(loaded).length });
+    if (!quiet) setHeld({ ...current!, error: null, more: true, failedMore: false });
+    // Not aborted, so no refresh or Retry has begun meanwhile: what is held is still the list the page's offset was counted from.
+    const settle = (then: Omit<Held<T>, 'url' | 'more'>) => {
+      further.current = null;
+      setHeld({ url, more: false, ...then });
+    };
+    getCoverage<typeof loaded>(next, { signal: ctl.signal }).then(
+      (page) => {
+        if (ctl.signal.aborted) return;
+        // A page the server could not read replaces the list with its typed state: its empty items must not pass for the end of it.
+        const data = (isReadable(page.status) ? joined(loaded, page) : page) as T;
+        settle({ data, error: null, failedMore: false });
+      },
+      (e: unknown) => {
+        if (!ctl.signal.aborted && !isAbort(e)) settle({ data: loaded as T, error: asError(e), failedMore: true });
+      }
+    );
+  };
+
+  const loadMore = () => {
+    if (kind === 'summary' || !current?.data || current.more) return;
+    if (current.error && !current.failedMore) ask(false);
+    if (first.current) setHeld((h) => (h?.url === url ? { ...h, more: true } : h));
+    else askMore(false);
+  };
+
+  const again = (quiet: boolean) => (current?.failedMore ? askMore(quiet) : ask(quiet));
+  const askQuietly = () => {
+    if (!first.current && !further.current) again(true);
+  };
+
+  const pending = (current?.data as { status: CoverageStatus } | null | undefined)?.status === 'pending';
+  // A failure that is no answer (an unreachable API, a 500) leaves a held `pending` as it was; a refusal is one, and waits for the reader.
+  const waiting = current?.error ? isUnavailable(current.error) || (pending && !isRefusal(current.error)) : pending;
+  useRetryWhenVisible(waiting || (current?.error ?? null) !== null, askQuietly);
+
+  const quietly = useRef(askQuietly);
+  quietly.current = askQuietly;
+  useEffect(() => {
+    if (!waiting) return;
+    // One shot per answer: `current` is a new object whenever one lands, so the next wait is counted from there.
+    const timer = setTimeout(() => {
+      if (document.visibilityState !== 'hidden') quietly.current();
+    }, COVERAGE_REASK_MS);
+    return () => clearTimeout(timer);
+  }, [current, waiting]);
+
+  return {
+    data: current?.data ?? null,
+    error: current?.error ?? null,
+    loadingMore: current?.more ?? false,
+    loadMore,
+    retry: () => again(false)
+  };
 }

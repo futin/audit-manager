@@ -949,6 +949,24 @@ describe('the edges of one audit’s page', () => {
     expect(await region('Summary')).toBeInTheDocument();
   });
 
+  it.each([
+    ['a JSON 500', () => ({ status: 500, body: { message: 'The cards broke.' } }), 'The cards broke.'],
+    ['a rejected fetch', () => Promise.reject(new TypeError('Failed to fetch')), 'The board API is not reachable.']
+  ] as [string, () => Reply | Promise<Reply>, string][])('an unfiltered summary that meets %s offers Retry where the cards go, which asks for it alone', async (_, failure, message) => {
+    let broken = true;
+    const api = open('reads-complete', { query: 'dim=security', answer: (url) => (broken && url.endsWith(`/coverage/${RUN}`) ? failure() : undefined) });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    expect(await region('Summary')).toBeInTheDocument();
+    expect(await loadedRows()).not.toHaveLength(0);
+    broken = false;
+    const before = api.coverage().length;
+    await click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await card('security')).toBeInTheDocument();
+    expect(api.coverage().slice(before)).toEqual([api.base]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('a shard no card has is still named in its box, and “all” clears it', async () => {
     open('reads-complete', { query: 'dim=security&shard=9' });
     await waitFor(async () => expect((await optionLabels()).length).toBeGreaterThan(2));
@@ -967,6 +985,21 @@ describe('the edges of one audit’s page', () => {
     expect(await screen.findByText('No answer.')).toBeInTheDocument();
     await change('Dimension', '');
     expect(await region('Summary')).toBeInTheDocument();
+  });
+
+  it('a filtered summary that breaks keeps the filter row, and its Retry draws the page', async () => {
+    let broken = true;
+    open('reads-complete', {
+      query: 'dim=security',
+      answer: (url) => (broken && url.includes(`/coverage/${RUN}?dim=security`) ? { status: 500, body: { message: 'No answer.' } } : undefined)
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('No answer.');
+    expect(await select('Dimension')).toBeInTheDocument();
+    broken = false;
+    await click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await region('Summary')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('no line returned reads “—” for Repeats', async () => {

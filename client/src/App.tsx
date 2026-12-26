@@ -9,7 +9,7 @@ import { ReleasesDrawer } from './components/ReleasesDrawer';
 import { SideRail } from './components/SideRail';
 import { DisplaySettingsProvider } from './hooks/useDisplaySettings';
 import { useBoardSettings } from './hooks/useBoardSettings';
-import { getJson, isAbort } from './lib/api';
+import { getJson, isAbort, isRefusal } from './lib/api';
 import { OverviewSortContext, pageKey, parseRoute, routeHref, useRoute } from './lib/route';
 import { sortRows, type OverviewSort } from './lib/rows';
 import { CoverageView } from './views/Coverage/CoverageView';
@@ -29,7 +29,8 @@ function Shell() {
   const route = useRoute();
   const board = useBoardSettings();
   const [data, setData] = useState<Data | null>(null);
-  // Why the newest load failed; null once one succeeds.
+  // Why the newest load failed; null once one succeeds. It takes the page's place only while there is no board to show, or when the API refused the load (a
+  // 4xx), as in `useRowLoad`: any other failed refresh leaves the page as it is, open dialog included, and the next navigation or tab return asks again.
   const [failure, setFailure] = useState<Error | null>(null);
   // `null` until the reader picks one: the Overview starts from the saved setting, and changing it there never writes it back. A pick also goes into the
   // hash (`#/?sort=…`), as Trends keeps its range, so a reload or a copied URL opens on it. A sort read from the hash becomes the pick too, so it outlives
@@ -128,12 +129,12 @@ function Shell() {
           <div className="wrap wide">
             {data && !data.rows.registry.readable && <Banner cause={data.rows.registry.cause ?? 'unknown cause'} />}
             <ErrorBoundary resetKey={routeKey}>
-              {failure ? (
+              {failure && (!data || isRefusal(failure)) ? (
                 <LoadError error={failure} onRetry={() => void load()} />
               ) : data && route.view === 'overview' ? (
                 <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} sort={sort} onSort={pickSort} />
               ) : data && route.view === 'state' ? (
-                <StateView key={route.rowId} rows={data.rows.rows} meta={data.meta} rowId={route.rowId} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} />
+                <StateView key={route.rowId} rows={data.rows.rows} meta={data.meta} rowId={route.rowId} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} onRunMoved={refreshRows} />
               ) : data && route.view === 'run' ? (
                 <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} runId={route.runId} findingId={route.findingId} dim={route.dim} tab={route.tab} />
               ) : data && (route.view === 'reads' || route.view === 'reads-next' || route.view === 'reads-file') ? (

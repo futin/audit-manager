@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import type { CoverageStatus, RangeTooLarge } from '../../../../shared/coverage';
+import { LoadError } from '../../components/LoadError';
+import { isUnavailable } from '../../hooks/useCoverage';
 import { count } from './words';
 
 export const UNAFFECTED = 'Reports, grades and scheduling are unaffected.';
@@ -19,6 +21,19 @@ export function Notice({ title, children, onRetry, red, alert, action }: Props) 
         </button>
       )}
     </section>
+  );
+}
+
+/**
+ * A failed coverage request that takes the page's place: a 503 as the notice that says why the database cannot answer now, anything else as `LoadError`. An
+ * error does so only when it is a 503 or no readable answer is held for the request; otherwise the page stays, with a `LoadError inline`.
+ */
+export function CoverageLoadError({ error, onRetry, action }: { error: Error; onRetry: () => void; action?: ReactNode }) {
+  if (isUnavailable(error)) return <Notice alert title={error.message} onRetry={onRetry} action={action} />;
+  return (
+    <LoadError error={error} onRetry={onRetry}>
+      {action && <> {action}</>}
+    </LoadError>
   );
 }
 

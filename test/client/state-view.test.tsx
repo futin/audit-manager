@@ -86,10 +86,11 @@ function mockApi(view: StateViewData, live?: () => RunView | Promise<RunView>) {
   return fetchMock;
 }
 
-async function renderState(state: Data | null, o: { row?: RowSummary; staleDays?: number; live?: () => RunView | Promise<RunView> } = {}) {
+const noop = () => undefined;
+async function renderState(state: Data | null, o: { row?: RowSummary; staleDays?: number; live?: () => RunView | Promise<RunView>; onRunMoved?: () => void } = {}) {
   const row = o.row ?? okRow();
   const fetchMock = mockApi({ rowState: row.state, state }, o.live);
-  render(<StateView rows={[row]} meta={meta} rowId={ID} staleDays={o.staleDays ?? 14} firmReadPct={80} today={TODAY} />);
+  render(<StateView rows={[row]} meta={meta} rowId={ID} staleDays={o.staleDays ?? 14} firmReadPct={80} today={TODAY} onRunMoved={o.onRunMoved ?? noop} />);
   if (row.state === 'ok' && state) await screen.findByRole('region', { name: 'State summary' });
   return fetchMock;
 }
@@ -318,7 +319,7 @@ describe('StateView states', () => {
 
   it('an answer with no state shows the empty state for the row state it names', async () => {
     mockApi({ rowState: 'no-run-record', state: null });
-    render(<StateView rows={[okRow()]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today={TODAY} />);
+    render(<StateView rows={[okRow()]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today={TODAY} onRunMoved={noop} />);
     expect(await screen.findByText('registered · no run record — shows here after its next /audit')).toBeInTheDocument();
   });
 
@@ -326,7 +327,7 @@ describe('StateView states', () => {
     const fetchMock = mockApi({ rowState: 'ok', state: workedExample() });
     const answers = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation((url, init) => (url === `/api/rows/${ID}/state` ? Promise.reject<never>(new TypeError('Failed to fetch')) : answers(url, init)));
-    render(<StateView rows={[okRow()]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today={TODAY} />);
+    render(<StateView rows={[okRow()]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today={TODAY} onRunMoved={noop} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('The board API is not reachable.');
     expect(screen.getByRole('link', { name: 'State' })).toHaveClass('on');
 
@@ -338,7 +339,7 @@ describe('StateView states', () => {
 
   it('says No such repo. for an unknown row', () => {
     mockApi({ rowState: 'ok', state: null });
-    render(<StateView rows={[]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today={TODAY} />);
+    render(<StateView rows={[]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today={TODAY} onRunMoved={noop} />);
     expect(screen.getByText('No such repo.')).toBeInTheDocument();
   });
 });
@@ -389,8 +390,8 @@ describe('StateView live boxes', () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
     if (announce) document.dispatchEvent(new Event('visibilitychange'));
   };
-  async function show(v: RunView | (() => RunView | Promise<RunView>), o: { state?: Data } = {}) {
-    const fetchMock = await renderState(o.state ?? workedExample(), { live: typeof v === 'function' ? v : () => v });
+  async function show(v: RunView | (() => RunView | Promise<RunView>), o: { state?: Data; onRunMoved?: () => void } = {}) {
+    const fetchMock = await renderState(o.state ?? workedExample(), { live: typeof v === 'function' ? v : () => v, onRunMoved: o.onRunMoved });
     await tick();
     return fetchMock;
   }
@@ -537,17 +538,134 @@ describe('StateView live boxes', () => {
     expect(screen.queryByRole('group', { name: /run of tests$/ })).not.toBeInTheDocument();
   });
 
-  it.each([
-    [409, { message: 'tests is running on this repo: one run per dimension (tests)', code: 'run-live' }],
-    [404, { message: 'no such run' }]
-  ])('a dismissal the server answers %i keeps the box', async (status, body) => {
-    const fetchMock = await show(view({ tests: launchOnly() }, { live: false }));
+  /** The State page with the ended box of a failed launch on tests, whose dismissal `answers.dismiss` answers and whose run view `answers.live` does. */
+  async function refusedDismissal(dismiss: () => Promise<unknown>) {
+    const answers = { dismiss, live: view({ tests: launchOnly() }, { live: false }) };
+    const fetchMock = await show(() => answers.live);
     const base = fetchMock.getMockImplementation()!;
-    fetchMock.mockImplementation((url: string, init?: { method?: string }) => (url === `/api/rows/${ID}/live/dismiss` ? json(body, status) : base(url, init)));
+    fetchMock.mockImplementation((url: string, init?: { method?: string }) => (url === `/api/rows/${ID}/live/dismiss` ? (answers.dismiss() as ReturnType<typeof json>) : base(url, init)));
+    return { fetchMock, answers };
+  }
+  const clickDismiss = async () => {
     fireEvent.click(within(box('tests')).getByRole('button', { name: 'Dismiss' }));
     await tick();
+  };
+  const done = () => Promise.resolve({ ok: true, status: 204, headers: { get: () => null }, text: () => Promise.resolve('') });
+
+  it.each([
+    [409, { message: 'tests is running on this repo: one run per dimension (tests)', code: 'run-live' }],
+    [404, { message: 'no such run' }],
+    [403, { message: 'The board is read-only over the tailnet. Make changes on the machine it runs on.' }]
+  ])('a dismissal the server answers %i keeps the box, says why in it and reads the run view again', async (status, body) => {
+    const { fetchMock } = await refusedDismissal(() => json(body, status));
+    expect(liveCalls(fetchMock)).toBe(1);
+    await clickDismiss();
     expect(fetchMock).toHaveBeenCalledWith(`/api/rows/${ID}/live/dismiss`, expect.objectContaining({ method: 'POST' }));
-    expect(within(box('tests')).getByText('the dashboard answered 500')).toBeInTheDocument();
+    const reason = within(box('tests')).getByText('the dashboard answered 500');
+    expect(reason.nextElementSibling).toBe(within(box('tests')).getByRole('alert'));
+    expect(within(box('tests')).getByRole('alert').textContent).toBe(body.message);
+    expect(liveCalls(fetchMock)).toBe(2);
+  });
+
+  it('a dismissal that never reached the API says so in the box', async () => {
+    await refusedDismissal(() => Promise.reject(new TypeError('Failed to fetch')));
+    await clickDismiss();
+    expect(within(box('tests')).getByRole('alert').textContent).toBe('The board API is not reachable.');
+  });
+
+  it('the next click on × clears the message at once, and one that succeeds takes the box with it', async () => {
+    const { answers } = await refusedDismissal(() => json({ message: 'The board is read-only over the tailnet.' }, 403));
+    await clickDismiss();
+    expect(within(box('tests')).getByRole('alert')).toBeInTheDocument();
+    let release!: () => void;
+    answers.dismiss = () => new Promise((resolve) => (release = () => resolve(done())));
+    await clickDismiss();
+    expect(within(box('tests')).queryByRole('alert')).not.toBeInTheDocument();
+    release();
+    await tick();
+    expect(screen.queryByRole('group', { name: /run of tests$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('a run that is already gone leaves with the view read after its 404', async () => {
+    const { answers } = await refusedDismissal(() => json({ message: 'no such run' }, 404));
+    answers.live = view({}, { live: false });
+    await clickDismiss();
+    expect(screen.queryByRole('group', { name: /run of tests$/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('no such run')).not.toBeInTheDocument();
+  });
+
+  it('the message goes when the box is another run\'s', async () => {
+    const { answers } = await refusedDismissal(() => json({ message: 'The board is read-only over the tailnet.' }, 403));
+    await clickDismiss();
+    expect(within(box('tests')).getByRole('alert')).toBeInTheDocument();
+    answers.live = view({ tests: boxOf(launchRec({ launchId: 'L2', status: 'failed', reason: 'another failure' }), null, { state: 'ended' }) }, { live: false });
+    setVisibility('visible');
+    await tick();
+    expect(within(box('tests')).getByText('another failure')).toBeInTheDocument();
+    expect(within(box('tests')).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  describe('onRunMoved', () => {
+    /** An Improve loop on tests with these round scores, still running. */
+    const looping = (...scores: number[]) =>
+      boxOf(launchRec({ kind: 'improve' }), loopRec({ rounds: scores.map((score, i) => ({ n: i + 1, score })), step: { round: scores.length + 1, at: 'audit', session: 'S2' } }));
+
+    async function moving(first: RunView) {
+      const answers = { live: first };
+      const onRunMoved = jest.fn();
+      await show(() => answers.live, { onRunMoved });
+      expect(onRunMoved).not.toHaveBeenCalled();
+      const poll = async (next: RunView) => {
+        answers.live = next;
+        await tick(5000);
+        // An ended run is not polled: the tab coming back reads its view once more.
+        setVisibility('visible');
+        await tick();
+        return onRunMoved.mock.calls.length;
+      };
+      return poll;
+    }
+
+    it('is called once when the run ends, and never for the first view or a poll that changes nothing', async () => {
+      const poll = await moving(view({ tests: improving() }));
+      expect(await poll(view({ tests: improving() }))).toBe(0);
+      expect(await poll(view({ tests: reached() }, { live: false }))).toBe(1);
+      expect(await poll(view({ tests: reached() }, { live: false }))).toBe(1);
+    });
+
+    it('is called once when a round adds a score', async () => {
+      const poll = await moving(view({ tests: looping(84) }));
+      expect(await poll(view({ tests: looping(84, 91) }))).toBe(1);
+      expect(await poll(view({ tests: looping(84, 91) }))).toBe(1);
+    });
+
+    it('is called once when a box appears, on a card or on the summary', async () => {
+      const poll = await moving(view({}));
+      expect(await poll(view({ tests: improving() }))).toBe(1);
+      expect(await poll(view({ tests: improving() }, { repo: opened() }))).toBe(2);
+    });
+
+    it('is not called because the page moved to another repo', async () => {
+      const onRunMoved = jest.fn();
+      const other = { ...okRow('other'), id: 'oth' };
+      const fetchMock = await show(view({ tests: improving() }), { onRunMoved });
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((url: string, init?: { method?: string }) => {
+        if (url === '/api/rows/oth/state') return json({ rowState: 'ok', state: workedExample() });
+        if (url === '/api/rows/oth/live') return json(view({ docs: reached() }, { live: false }));
+        return base(url, init);
+      });
+      cleanup();
+      const page = (rowId: string) => <StateView rows={[okRow(), other]} meta={meta} rowId={rowId} staleDays={14} firmReadPct={80} today={TODAY} onRunMoved={onRunMoved} />;
+      const { rerender } = render(page(ID));
+      await tick();
+      expect(box('tests')).toBeInTheDocument();
+      rerender(page('oth'));
+      await tick();
+      expect(box('docs')).toBeInTheDocument();
+      expect(onRunMoved).not.toHaveBeenCalled();
+    });
   });
 
   it('a box with no word keeps the run live and still carries ×', async () => {
@@ -867,7 +985,7 @@ describe('StateView read share', () => {
   it('a non-80 threshold flows to the tick, the line, the hover, the legend and the overall', async () => {
     const mk = (share: number) => withShare(share);
     const fetchMock = mockApi({ rowState: 'ok', state: mk(0.65) });
-    render(<StateView rows={[okRow()]} meta={meta} rowId={ID} staleDays={14} firmReadPct={70} today={TODAY} />);
+    render(<StateView rows={[okRow()]} meta={meta} rowId={ID} staleDays={14} firmReadPct={70} today={TODAY} onRunMoved={noop} />);
     await screen.findByRole('region', { name: 'State summary' });
     expect(fetchMock).toHaveBeenCalled();
     const c = dimCard('architecture');
@@ -879,7 +997,7 @@ describe('StateView read share', () => {
     expect(summary().getByText(/ · 1 under 70% read$/)).toBeInTheDocument();
     cleanup();
     mockApi({ rowState: 'ok', state: mk(0.75) });
-    render(<StateView rows={[okRow()]} meta={meta} rowId={ID} staleDays={14} firmReadPct={70} today={TODAY} />);
+    render(<StateView rows={[okRow()]} meta={meta} rowId={ID} staleDays={14} firmReadPct={70} today={TODAY} onRunMoved={noop} />);
     await screen.findByRole('region', { name: 'State summary' });
     expect(within(dimCard('architecture')).queryByText('provisional')).toBeNull();
   });

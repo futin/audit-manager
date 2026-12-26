@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import type { Box, Meta, RowSummary, StateView as StateViewData } from '../../../../shared/types';
+import { useEffect, useRef, useState } from 'react';
+import type { Box, Meta, RowSummary, RunView, StateView as StateViewData } from '../../../../shared/types';
 import { useLiveRun } from '../../hooks/useLiveRun';
 import { useRowLoad } from '../../hooks/useRowLoad';
 import { dismissLive, getState } from '../../lib/api';
@@ -25,12 +25,21 @@ export type StateViewProps = {
   firmReadPct: number;
   /** The browser's local day; a prop so a test can pin it. */
   today?: string;
+  /** Called when a run moved on (it started, scored a round, ended, left): the rows list, and so this page's state, may have a new record. */
+  onRunMoved: () => void;
 };
 
 export type StateData = NonNullable<StateViewData['state']>;
 
+/** What says a run moved on: which boxes there are and, of each, its run, state, step and number of scores. An elapsed time or a quiet minute is not in it. */
+function boxesOf(view: RunView): string {
+  const of = (at: string, b: Box) => [at, b.launchId, b.state, b.stepAt, b.trail.filter((n) => n !== null).length];
+  const dims = Object.keys(view.dims).sort();
+  return JSON.stringify([...(view.repo ? [of('', view.repo)] : []), ...dims.map((dim) => of(dim, view.dims[dim]))]);
+}
+
 /** A repo's landing page (`State.dc.html`): every dimension's latest measurement, the overall they make, and the records that built it. */
-export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = todayLocal() }: StateViewProps) {
+export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = todayLocal(), onRunMoved }: StateViewProps) {
   const row = rows.find((r) => r.id === rowId);
   // Refetch when the row's run set changes (a new run, a removed one); never part of `key`, so the old state stays on screen until the new answer lands.
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
@@ -44,12 +53,25 @@ export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = t
   useEffect(() => {
     setNow(Date.now());
   }, [runView]);
-  const dismiss = (box: Box) => {
-    // A refused or failed dismissal leaves the box where it was; the next read restores whatever the board holds.
-    dismissLive(rowId, box.loopId ? { loopId: box.loopId } : { launchId: box.launchId }).then(
-      () => drop(box.launchId),
-      () => undefined
-    );
+  // The loop has the merged record in the checkout before the box shows the new round or the end, so the rows read here already hold it; the new row then
+  // changes `runSet`, which refetches the state. That reload answers the same boxes, so it goes round once.
+  const boxes = runView && boxesOf(runView);
+  const seen = useRef<{ rowId: string; boxes: string } | null>(null);
+  useEffect(() => {
+    if (boxes === null) return;
+    const moved = seen.current !== null && seen.current.rowId === rowId && seen.current.boxes !== boxes;
+    seen.current = { rowId, boxes };
+    if (moved) onRunMoved();
+  }, [rowId, boxes, onRunMoved]);
+  // Rejects when the dismissal failed, and the box says why. The run view is read again then: a run that is already gone (a 404) leaves with that answer.
+  const dismiss = async (box: Box) => {
+    try {
+      await dismissLive(rowId, box.loopId ? { loopId: box.loopId } : { launchId: box.launchId });
+    } catch (e) {
+      reload();
+      throw e;
+    }
+    drop(box.launchId);
   };
 
   if (!row) return <p className="rv-state">No such repo.</p>;

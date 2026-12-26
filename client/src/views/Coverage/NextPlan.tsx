@@ -1,14 +1,13 @@
 import { useRef, type ReactNode } from 'react';
 import type { CoverageNext, PlanBucket, Transition } from '../../../../shared/coverage';
 import type { RunListItem } from '../../../../shared/types';
-import { ApiDown } from '../../components/ApiDown';
 import { useCopy } from '../../components/copy';
+import { LoadError } from '../../components/LoadError';
 import { Segmented } from '../../components/Segmented';
 import { isReadable, isUnavailable, useCoverage } from '../../hooks/useCoverage';
-import { ApiDownError } from '../../lib/api';
 import type { PlanQuery } from '../../lib/route';
 import { DimensionChip, ShowMore } from './FileList';
-import { Notice, RunNotice } from './Notice';
+import { CoverageLoadError, RunNotice } from './Notice';
 import { count, dayName, modeText, planReasonText, previewReasonsText, previewReasonText, runName } from './words';
 import './Reads.css';
 import './NextPlan.css';
@@ -211,29 +210,24 @@ export function NextPlan(props: Props) {
   const { data, error } = answer;
   // The filters narrow only the list, so the plan's own part stays while a new one is on its way.
   const held = useRef<CoverageNext>();
-  if (data && isReadable(data.status)) held.current = data;
+  const unreadable = data !== null && !isReadable(data.status);
+  if (data && !unreadable) held.current = data;
+  const plan = held.current;
 
-  if (isUnavailable(error)) return <Notice alert title={error.message} onRetry={answer.retry} />;
-  if (error instanceof ApiDownError) return <ApiDown error={error} onRetry={answer.retry} />;
-  if (data && !isReadable(data.status)) return <RunNotice page="plan" answer={data} report={report} onRetry={answer.retry} />;
-  const plan = data ?? held.current;
-  if (!plan)
-    return (
-      error && (
-        <p className="cv-state" role="alert">
-          {error.message}
-        </p>
-      )
-    );
+  if (error && (isUnavailable(error) || unreadable || !plan)) return <CoverageLoadError error={error} onRetry={answer.retry} />;
+  if (unreadable) return <RunNotice page="plan" answer={data} report={report} onRetry={answer.retry} />;
+  if (!plan) return null;
 
   const { totals } = plan;
   const list = data?.transitions;
   const left = list ? list.total - list.items.length : 0;
+  const failure = error && <LoadError inline error={error} onRetry={answer.retry} />;
   // The whole plan's counts: under a dimension they would read as that dimension's.
   const tabCount = (t: Tab) => (totals && dim === undefined ? (t === 'picked' ? sum(totals, PICKED) : totals[t]) : null);
   return (
     <>
       <PlanHead plan={plan} props={props} />
+      {!totals && failure}
       {totals && (
         <section className="pane cv-pane" aria-label="Transitions">
           <div className="cv-title">
@@ -249,11 +243,7 @@ export function NextPlan(props: Props) {
           </div>
           {list && list.items.length > 0 && <TransitionTable items={list.items} />}
           {list && list.items.length === 0 && <p className="sm muted">No files match.</p>}
-          {error && (
-            <p className="sm" role="alert">
-              {error.message}
-            </p>
-          )}
+          {failure}
           {list && list.items.length > 0 && (
             <div className="cv-foot sm muted">
               <ShowMore left={left} loading={answer.loadingMore} onMore={answer.loadMore} />

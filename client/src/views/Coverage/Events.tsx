@@ -1,5 +1,6 @@
 import type { CoverageFile, FileEvent } from '../../../../shared/coverage';
 import type { RunListItem } from '../../../../shared/types';
+import { LoadError } from '../../components/LoadError';
 import { isReadable, useCoverage, type CoverageLoad, type CoverageParams } from '../../hooks/useCoverage';
 import { ShowMore } from './FileList';
 import type { Selection } from './lines';
@@ -48,14 +49,7 @@ export function Events({ rowId, runId, filters, v, selection, partial, runs, ref
           Clear selection
         </button>
       </div>
-      {load.error && (
-        <p className="sm" role="alert">
-          {load.error.message}{' '}
-          <button type="button" className="cv-link u" onClick={load.retry}>
-            Retry
-          </button>
-        </p>
-      )}
+      {load.error && <LoadError inline error={load.error} onRetry={load.retry} />}
       {refused && (
         <p className="sm" role="alert">
           These reads could not be read (<code className="cv-code">{refused.code ?? refused.status}</code>).{' '}

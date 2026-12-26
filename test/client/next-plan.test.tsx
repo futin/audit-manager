@@ -293,6 +293,62 @@ describe('next-available', () => {
     await waitFor(async () => expect(await rows()).toHaveLength(97));
   });
 
+  it('keeps the loaded rows when a further page breaks, and Retry asks for that page alone', async () => {
+    const next = nextOf('next-available');
+    let broken = true;
+    const api = open('next-available', {
+      answer: (url) => {
+        if (!url.split('?')[0].endsWith('/next')) return undefined;
+        if (!url.includes('offset=')) return ok({ ...next, transitions: { ...next.transitions, total: 97 } });
+        const last = [{ ...next.transitions.items[0], fileKey: 'last', path: 'last.ts' }];
+        return broken ? { status: 500, body: { message: 'The page broke.' } } : ok({ ...next, transitions: { items: last, total: 97, offset: 96, limit: 100 } });
+      }
+    });
+    await rows();
+    const pane = await region('Transitions');
+    await click(within(pane).getByRole('button', { name: 'Show 1 more' }));
+    const alert = await within(pane).findByRole('alert');
+    expect(alert).toHaveTextContent('The page broke.');
+    expect(await rows()).toHaveLength(96);
+    broken = false;
+    const before = api.nexts().length;
+    await click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(async () => expect(await rows()).toHaveLength(97));
+    expect(api.nexts().slice(before)).toEqual(['bucket=picked&offset=96']);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('a plan that breaks on its first load shows its message, and Retry draws it', async () => {
+    let broken = true;
+    open('next-available', {
+      answer: (url) => (broken && url.split('?')[0].endsWith('/next') ? { status: 500, body: { message: 'The plan broke.' } } : undefined)
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The plan broke.');
+    broken = false;
+    await click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await region('Next run')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a JSON 500', () => ({ status: 500, body: { message: 'The tab broke.' } }), 'The tab broke.'],
+    ['a rejected fetch', () => Promise.reject(new TypeError('Failed to fetch')), 'The board API is not reachable.']
+  ] as [string, () => Reply | Promise<Reply>, string][])('another tab that meets %s keeps the plan and offers Retry in its list', async (_, failure, message) => {
+    let broken = true;
+    open('next-available', { answer: (url) => (broken && url.includes('bucket=deferred') ? failure() : undefined) });
+    await rows();
+    await click(await tab('Deferred'));
+    const pane = await region('Transitions');
+    const alert = await within(pane).findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    expect(await region('Next run')).toBeInTheDocument();
+    broken = false;
+    await click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(await rows()).not.toHaveLength(0);
+  });
+
   it('words each mode, counting them where the dimensions differ and keeping an unknown code', async () => {
     const next = nextOf('next-available');
     const modeOf = ['delta', 'delta', 'full', 'sideways'];
@@ -383,6 +439,26 @@ describe('next-match and next-differs', () => {
     expect(screen.queryByRole('region', { name: 'Summary' })).not.toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /^17 Dec 2026 · \d\d:\d\d · deep · 6fbdf34$/ })).toBeInTheDocument();
     await waitFor(async () => expect(text(await region('Next run'))).toContain('3 shards · 7,420 units'));
+  });
+
+  it.each([
+    ['a JSON 500', () => ({ status: 500, body: { message: 'The summary broke.' } }), 'The summary broke.'],
+    ['a rejected fetch', () => Promise.reject(new TypeError('Failed to fetch')), 'The board API is not reachable.']
+  ] as [string, () => Reply | Promise<Reply>, string][])('a run summary that meets %s keeps the plan, and its Retry brings the shard count', async (_, failure, message) => {
+    let broken = true;
+    const summary = `/api/rows/${ID}/coverage/${RUN}`;
+    const api = open('next-match', { answer: (url) => (broken && url === summary ? failure() : undefined) });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    await rows();
+    expect(text(await region('Next run'))).toContain('7,420 units');
+    expect(text(await region('Next run'))).not.toContain('3 shards');
+    broken = false;
+    const before = api.coverage().length;
+    await click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(async () => expect(text(await region('Next run'))).toContain('3 shards · 7,420 units'));
+    expect(api.coverage().slice(before)).toEqual([summary]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('stays on the plan when a link names an agent without the toggle that counts it', async () => {
