@@ -361,6 +361,19 @@ test("db.queryHits does not fire on a `Select` identifier in an import", () => {
   );
 });
 
+for (const [name, source, count] of [
+  ["a subquery in the column list is one hit", "select a, (select b from c) from d", 1],
+  ["a union is two hits", "select a from b union select c from d", 2],
+  ["SELECT, a column and FROM on three lines is one hit", "SELECT\n  id\nFROM users", 1],
+  ["a SELECT cut off by the next one is none", "SELECT x SELECT FROM y", 0],
+]) {
+  test(`db.queryHits: ${name}`, () => {
+    const { dir } = makeTmpRepo({ mutate: (d) => fs.writeFileSync(path.join(d, "server", "query.ts"), `export const q = \`${source} \`;\n`) });
+    const hit = runCensus(dir).db.queryHits.find((h) => h.path === "server/query.ts");
+    assert.equal(hit?.count ?? 0, count);
+  });
+}
+
 test("db.queryHits ignores SQL-shaped prose in a markdown file", () => {
   const { dir } = makeTmpRepo({
     mutate: (repoDir) => {

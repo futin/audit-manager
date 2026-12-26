@@ -436,6 +436,12 @@ test('slugify anchors a heading containing a markdown link by its link text', ()
   assert.equal(slugify('Comparator ([indexComparison.ts](../src/indexComparison.ts))'), 'comparator-indexcomparisonts')
 })
 
+test('slugify reads a link as the link parser does: balanced parentheses, and no link without a valid target', () => {
+  assert.equal(slugify('[x](a(b).md)'), 'x')
+  assert.equal(slugify('See [a](x y)'), 'see-ax-y')
+  assert.equal(slugify('[a]()'), 'a')
+})
+
 test('slugify keeps non-ASCII letters and numbers, as GitHub does', () => {
   assert.equal(slugify('Café'), 'café')
   assert.equal(slugify('Über die Größe'), 'über-die-größe')
@@ -475,6 +481,11 @@ test('headingsOf suffixes a repeated slug -1, -2, as GitHub does', () => {
   assert.deepEqual(headingsOf('# Doc\n\n## Notes\n\n## Notes\n\n## Notes\n'), ['doc', 'notes', 'notes-1', 'notes-2'])
   // The suffixed slug is itself taken, so the counter moves past it.
   assert.deepEqual(headingsOf('## A\n\n## A-1\n\n## A\n'), ['a', 'a-1', 'a-2'])
+})
+
+test('headingsOf: three equal headings, and one whose suffixed slug is taken by a real heading', () => {
+  assert.deepEqual(headingsOf('# a\n# a\n# a\n'), ['a', 'a-1', 'a-2'])
+  assert.deepEqual(headingsOf('# a\n# a-1\n# a\n'), ['a', 'a-1', 'a-2'])
 })
 
 test('checkLinks resolves a non-ASCII anchor and the second of two same-named headings', () => {
@@ -547,6 +558,15 @@ test('checkLinks accepts an anchor that matches a heading in the target doc', ()
   r.write('docs/guide.md', '# Guide\n\n## Money rules\n')
   r.commit('init')
   assert.deepEqual(checkLinks(r.dir, 'README.md', 'See [rules](docs/guide.md#money-rules).\n'), [])
+})
+
+test('checkLinks judges two anchors into one target doc each on its own', () => {
+  const r = repoFixture()
+  r.write('docs/guide.md', '# Guide\n\n## Money rules\n')
+  r.commit('init')
+  assert.deepEqual(checkLinks(r.dir, 'README.md', '[a](docs/guide.md#cash-rules) [b](docs/guide.md#money-rules)\n'), [
+    { line: 1, target: 'docs/guide.md#cash-rules', reason: 'no such heading in the target doc' },
+  ])
 })
 
 test('checkLinks reports an anchor with no matching heading', () => {

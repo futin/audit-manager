@@ -104,15 +104,26 @@ function parseBody(body) {
 
 const sectionOf = (parsed, headings) => parsed.sections.get(headings.find((h) => parsed.sections.has(h))) ?? null;
 
-/** The file paths in `text`, in order and once each: a token with a folder and an extension, without its line numbers. URLs are not paths. */
+const CLOSING_PUNCTUATION = new Set(")]}*_.:!?");
+
+/** `token` without the punctuation that ends it, its `#…` part and its line numbers (`:12`, `:12-14:3`). Any other text after a `:` is kept. */
+function bareToken(token) {
+  let end = token.length;
+  while (end > 0 && CLOSING_PUNCTUATION.has(token[end - 1])) end--;
+  const [text] = token.slice(0, end).split("#", 1);
+  const colon = text.indexOf(":");
+  if (colon < 0) return text;
+  return text.slice(colon + 1).split(":").every((part) => /^\d+(-\d+)?$/.test(part)) ? text.slice(0, colon) : text;
+}
+
+/**
+ * The file paths in `text`, in order and once each: a token with a folder and an extension, without its line numbers. URLs are not paths. Anyone can open
+ * an issue, so the work grows with the length of the text: a URL's scheme is read up to 32 characters, and a token's end is found from its end.
+ */
 function pathsIn(text) {
   const found = new Set();
-  for (const raw of text.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, " ").split(/[\s`"'<>|,;—]+|\]\(/)) {
-    const token = raw
-      .replace(/^[([{]*(\*{1,2}(?=[^/*]))?/, "")
-      .replace(/[)\]}*_.:!?]+$/, "")
-      .replace(/#.*$/, "")
-      .replace(/(:\d+(-\d+)?)+$/, "");
+  for (const raw of text.replace(/\b[a-z][a-z0-9+.-]{0,31}:\/\/\S+/gi, " ").split(/[\s`"'<>|,;—]+|\]\(/)) {
+    const token = bareToken(raw.replace(/^[([{]*(\*{1,2}(?=[^/*]))?/, ""));
     if (/^[^:]+\/[^/:]*\.[a-z][a-z0-9]*$/i.test(token)) found.add(token);
   }
   return [...found];
