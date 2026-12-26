@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { isMain, parseCli } from "../../audit/cli.mjs";
+import { parseManifest } from "../../audit/repo-json.mjs";
 import { importCandidates, isRelativeSpecifier } from "../../audit/source-paths.mjs";
 
 const SOURCE_EXTS = [".ts", ".tsx", ".js", ".jsx"];
@@ -208,7 +209,7 @@ function loadAliases(root, stopAt) {
   }
   let config;
   try {
-    config = JSON.parse(stripComments(fs.readFileSync(file, "utf8")).replace(/,(\s*[}\]])/g, "$1"));
+    config = parseManifest(stripComments(fs.readFileSync(file, "utf8")).replace(/,(\s*[}\]])/g, "$1"));
   } catch (err) {
     process.stderr.write(`fe-metrics: cannot parse ${file} (${err.message}); scanning without aliases\n`);
     return none;

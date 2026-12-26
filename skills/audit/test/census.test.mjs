@@ -940,6 +940,11 @@ for (const [name, text, packages] of [
   });
 }
 
+test("meta.workspaces: a package.json may start with a byte order mark", () => {
+  const dir = workspaceRepo({ "package.json": '\uFEFF{ "workspaces": ["packages/*"] }' });
+  assert.deepEqual(runCensus(dir).meta.workspaces, { type: "npm", packages: ["packages/*"] });
+});
+
 test("fail-open: a section that throws lands in census.errors[name] while the other sections still build", () => {
   const { dir } = makeTmpRepo({
     git: true,
@@ -1536,6 +1541,21 @@ for (const [name, workspaces, packages] of [
   });
 }
 
+test("a package.json with workspaces that starts with a byte order mark, above the censused dir, is a workspace root for knip", () => {
+  const dir = writeRepo({
+    "package.json": '\uFEFF{ "workspaces": ["packages/*"] }',
+    "packages/a/package.json": '{ "name": "a" }\n',
+    "packages/a/x.ts": "export const x = 1;\n",
+  });
+  const pathDir = isolatedPathDir();
+  fakeBin(pathDir, "knip");
+  const record = tmpRecord();
+  discoverCensus(path.join(dir, "packages", "a"), pathDir, { FAKE_KNIP_RECORD: record });
+  const { cwd, args } = firstRecord(record);
+  assert.equal(cwd, fs.realpathSync(dir));
+  assert.equal(args[args.indexOf("--workspace") + 1], "packages/a");
+});
+
 test("census of the workspace root passes no workspace flag", () => {
   const { dir } = makeTmpRepo({ git: true });
   const pathDir = isolatedPathDir();
@@ -1787,6 +1807,11 @@ for (const built of [true, false]) {
 test("meta.entryPoints is empty when the manifest names only an ignored bundle that is on disk", () => {
   const dir = writeRepo({ "package.json": '{ "main": "dist/index.js" }', ".gitignore": "dist\n", "dist/index.js": "1\n" });
   assert.deepEqual(runCensus(dir).meta.entryPoints, []);
+});
+
+test("meta.entryPoints: a package.json may start with a byte order mark", () => {
+  const dir = writeRepo({ "package.json": '\uFEFF{ "main": "lib/start.js" }', "lib/start.js": "1\n" });
+  assert.deepEqual(runCensus(dir).meta.entryPoints, ["lib/start.js"]);
 });
 
 test("meta.entryPoints: an empty manifest value names nothing, not the folder's index file", () => {

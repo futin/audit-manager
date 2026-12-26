@@ -29,6 +29,7 @@ import { DIMENSIONS } from "./dimensions.mjs";
 import { isRecordablePath } from "./evidence-schema.mjs";
 import { findTool } from "./find-tool.mjs";
 import { countLines } from "./lines.mjs";
+import { parseManifest, stripBom } from "./repo-json.mjs";
 // Static, unlike the docs-sync checker loaded below: a missing docs-sync folder breaks the audit loudly, where a missing checker costs only the docs plan.
 import { linkTargets, resolveLinkTarget } from "../docs-sync/tools/md-links.mjs";
 import {
@@ -258,6 +259,17 @@ function readFileIfSmall(repoPath, relPath) {
     const stat = fs.lstatSync(abs);
     if (!stat.isFile() || stat.size > MAX_CONTENT_BYTES) return null;
     return fs.readFileSync(abs, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/** The parsed JSON of the manifest `relPath` (repo-relative, POSIX), or null when readFileIfSmall gives none or the text is not JSON. */
+function readManifest(repoPath, relPath) {
+  const content = readFileIfSmall(repoPath, relPath);
+  if (content === null) return null;
+  try {
+    return parseManifest(content);
   } catch {
     return null;
   }
@@ -1038,15 +1050,7 @@ function manifestEntryPoints(ctx) {
     const base = rel.slice(rel.lastIndexOf("/") + 1);
     if (base !== "package.json") continue;
 
-    const content = readFileIfSmall(ctx.repoPath, rel);
-    if (content === null) continue;
-
-    let manifest;
-    try {
-      manifest = JSON.parse(content);
-    } catch {
-      continue;
-    }
+    const manifest = readManifest(ctx.repoPath, rel);
     if (manifest === null || typeof manifest !== "object") continue;
 
     for (const field of MANIFEST_ENTRY_FIELDS) {
@@ -1126,7 +1130,7 @@ function yamlItemValue(text) {
  * list in any other form, such as the flow form (`packages: [a, b]`), is not read and gives []: it still says that this is a workspace.
  */
 function parsePnpmWorkspacePackages(content) {
-  const lines = content.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const lines = stripBom(content).split(/\r?\n/);
   const isKey = /^(["']?)packages\1\s*:(?=\s|$)/;
   const start = lines.findIndex((line) => isKey.test(line));
   // A `packages` key anywhere else may still be the one: the root mapping can be indented, or be one flow mapping as JSON is.
@@ -1166,12 +1170,7 @@ function pnpmWorkspacePackages(dir) {
  * are no non-empty string are dropped. Null when none is left, when the field has another form, and when the file is missing, too large or not JSON.
  */
 function packageJsonWorkspaces(dir) {
-  let workspaces;
-  try {
-    workspaces = JSON.parse(readFileIfSmall(dir, "package.json"))?.workspaces;
-  } catch {
-    return null;
-  }
+  const workspaces = readManifest(dir, "package.json")?.workspaces;
   const list = Array.isArray(workspaces) ? workspaces : workspaces?.packages;
   if (!Array.isArray(list)) return null;
   const globs = list.filter((glob) => typeof glob === "string" && glob !== "");

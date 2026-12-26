@@ -372,6 +372,11 @@ test("a tsconfig with comments and trailing commas parses", () => {
   assert.ok(edge(m, "components/board", "lib"));
 });
 
+test("a tsconfig that starts with a byte order mark parses", () => {
+  const { R, m } = aliasScan({ ...usesX, "tsconfig.json": '\uFEFF{ "compilerOptions": { "paths": { "@/*": ["src/*"] } } }' });
+  assert.equal(m.aliasSource, `tsconfig ${path.join(R, "tsconfig.json")}`);
+});
+
 test("an unparseable tsconfig warns on stderr and scans without aliases", () => {
   const writes = [];
   const orig = process.stderr.write;
