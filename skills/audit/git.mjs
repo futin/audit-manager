@@ -24,10 +24,15 @@
 // not `-c`: `-c` splits its argument at the first `=`, so a driver named `a=b` could not be addressed, while `--config-env` splits at the last.
 //
 // The overrides are only as good as the listing they come from, and the checkout controls what that listing prints and reads. So a listing that fails
-// for any reason but "no filter keys" (too long, too slow, a config git cannot parse, a git too old for `--show-scope`) stops the call: gitSafe throws
-// that error and the command never starts without its overrides. A repo with so many drivers that the overrides do not fit on a command line makes the
-// command itself throw `E2BIG`, which refuses the repo as well. Still open: a driver whose name is not valid UTF-8 is listed, but its name does not
-// survive the decoding, so the override addresses another name and the checkout's command runs.
+// for any reason but "no matching keys" (too long, too slow, a config git cannot parse, a git too old for `--show-scope`) stops the call: gitSafe throws
+// that error and the command never starts without its overrides. So does a repo driver whose name is not valid UTF-8 (code `EILSEQ`): Node passes
+// arguments as UTF-8, so no override could address it. A repo with so many drivers that the overrides do not fit on a command line makes the
+// command itself throw `E2BIG`, which refuses the repo as well.
+//
+// git also lists without failing when it skips the repo's config, as it does for a repo another user owns with no `safe.directory` entry. The command
+// refuses such a repo too, but the listing says nothing about its drivers, so it must not be remembered: the user may add the entry later in a
+// long-lived process. The listing therefore asks for `core.repositoryformatversion` as well, which `git init` writes to every repo's config, and an
+// answer without a single key of the repo's own is used for that one call only.
 //
 // Time: every gitSafe call ends. A config can name a file that never answers (`include.path` on a FIFO), so the caller's `timeout`, or TOTAL_TIMEOUT_MS
 // without one, covers the listing and the command together, and both are ended with SIGKILL. A process stuck in the kernel, as on a dead network mount,
@@ -38,6 +43,7 @@
 // only there gets no override. So no caller may let git look inside a submodule's work tree: scope-plan.mjs passes `--ignore-submodules=dirty` to its
 // status and diff, and merge-ledger.mjs only ever `add`s a path it has just written a regular file to. ls-files, log, show, hash-object, rev-parse
 // and cat-file never recurse.
+import { isUtf8 } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
@@ -49,12 +55,13 @@ const TOTAL_TIMEOUT_MS = 120_000;
 /** The most the driver listing may take of that, or of the caller's `timeout`. */
 const LISTING_TIMEOUT_MS = 10_000;
 const LISTING_MAX_BUFFER = 256 * 1024 * 1024;
+const LISTED_KEYS = "^(filter\\.|core\\.repositoryformatversion$)";
 const driverCache = new Map();
 
 /**
  * The filter driver names the repo at `repoRoot` defines in its own config, from one `git config --show-scope --get-regexp` (which reads no index and
- * runs nothing), memoised per resolved root. [] when it finds none; throws execFileSync's own error when the listing fails, and then remembers nothing,
- * so a long-lived caller can ask again.
+ * runs nothing), memoised per resolved root once git has shown it read that config. [] when it finds none; throws execFileSync's own error when the
+ * listing fails, or an `EILSEQ` one for a name that is not valid UTF-8, and then remembers nothing, so a long-lived caller can ask again.
  * @param {string} repoRoot
  * @param {{ timeout?: number }} [opts] `timeout` in ms, capped at LISTING_TIMEOUT_MS, which is also the default
  * @returns {string[]}
@@ -62,32 +69,38 @@ const driverCache = new Map();
 export function localFilterDrivers(repoRoot, { timeout } = {}) {
   const key = path.resolve(repoRoot);
   if (driverCache.has(key)) return driverCache.get(key);
-  let out = "";
+  let out = Buffer.alloc(0);
   try {
-    out = execFileSync("git", ["-C", key, "config", "--show-scope", "--name-only", "--get-regexp", "^filter\\."], {
-      encoding: "utf8",
+    out = execFileSync("git", ["-C", key, "config", "--show-scope", "--name-only", "--get-regexp", LISTED_KEYS], {
       stdio: ["ignore", "pipe", "ignore"],
       maxBuffer: LISTING_MAX_BUFFER,
       timeout: Math.min(timeout || LISTING_TIMEOUT_MS, LISTING_TIMEOUT_MS),
       killSignal: "SIGKILL",
     });
   } catch (err) {
-    if (err.status !== 1) throw err; // exit 1 = no filter keys at all
+    if (err.status !== 1) throw err; // exit 1 = no matching key at all
   }
   const drivers = new Set();
-  for (const line of out.split("\n")) {
+  let readRepoConfig = false;
+  // latin1 keeps every byte, so a name can be checked before it is decoded.
+  for (const line of out.toString("latin1").split("\n")) {
     const tab = line.indexOf("\t");
     if (tab === -1) continue;
     const scope = line.slice(0, tab);
-    const name = line.slice(tab + 1);
     if (scope !== "local" && scope !== "worktree") continue;
+    readRepoConfig = true;
+    const bytes = Buffer.from(line.slice(tab + 1), "latin1");
+    if (!isUtf8(bytes)) {
+      throw Object.assign(new Error(`${key}: its git config names a filter driver that is not valid UTF-8, so it cannot be turned off`), { code: "EILSEQ" });
+    }
+    const name = bytes.toString("utf8");
     const last = name.lastIndexOf(".");
     // `filter.clean` names no driver; `filter..clean` names the driver "", which git runs like any other.
     if (!name.startsWith("filter.") || last < "filter.".length) continue;
     drivers.add(name.slice("filter.".length, last));
   }
   const list = [...drivers].sort();
-  driverCache.set(key, list);
+  if (readRepoConfig) driverCache.set(key, list);
   return list;
 }
 

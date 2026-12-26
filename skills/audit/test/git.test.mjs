@@ -109,6 +109,35 @@ test("localFilterDrivers: the answer is memoised per root, so a driver added lat
   assert.deepEqual(localFilterDrivers(dir), []);
 });
 
+test("localFilterDrivers: a listing git made without reading the repo's config is not remembered, with or without global drivers in it", () => {
+  const global = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "git-global-")), "gitconfig");
+  for (const text of ["", '[filter "lfsish"]\n\tclean = cat\n', "[core]\n\trepositoryformatversion = 0\n"]) {
+    fs.writeFileSync(global, text);
+    const dir = repo();
+    cfg(dir, "filter.x.clean", "cat");
+    // git's own test switch for a repo another user owns: it then skips the repo's config, and the listing alone does not fail.
+    withEnv({ GIT_CONFIG_GLOBAL: global, GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" }, () => assert.deepEqual(localFilterDrivers(dir), []));
+    withEnv({ GIT_CONFIG_GLOBAL: global }, () => assert.deepEqual(localFilterDrivers(dir), ["x"]));
+  }
+});
+
+test("localFilterDrivers: a non-ASCII name that is valid UTF-8 is kept, U+FFFD itself included", () => {
+  const dir = repo();
+  appendConfig(dir, '[filter "é"]\n\tclean = cat\n[filter "\uFFFD"]\n\tclean = cat\n');
+  assert.deepEqual(localFilterDrivers(dir), ["é", "\uFFFD"]);
+});
+
+test("localFilterDrivers: a name that is not valid UTF-8 throws for the repo's own config and is ignored in the user's global one", () => {
+  const bad = Buffer.concat([Buffer.from('[filter "x'), Buffer.from([0xff]), Buffer.from('"]\n\tclean = cat\n')]);
+  const own = repo();
+  appendConfig(own, bad);
+  assert.throws(() => localFilterDrivers(own), { code: "EILSEQ" });
+  const dir = repo();
+  const global = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "git-global-")), "gitconfig");
+  fs.writeFileSync(global, bad);
+  withEnv({ GIT_CONFIG_GLOBAL: global }, () => assert.deepEqual(localFilterDrivers(dir), []));
+});
+
 test("localFilterDrivers: a path git cannot enter throws git's own failure instead of reading as no drivers", () => {
   const missing = path.join(os.tmpdir(), "git-nope-", "x");
   assert.throws(() => localFilterDrivers(missing), (err) => err.status === 128);

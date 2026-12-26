@@ -191,6 +191,32 @@ for (const field of ["clean", "process"]) {
   });
 }
 
+for (const field of ["clean", "process"]) {
+  test(`a local filter driver whose name is not valid UTF-8 stops the call before its ${field} command can run`, () => {
+    const { dir, marker, hook } = evilRepo(FILES);
+    const name = Buffer.from([0x78, 0xff]);
+    fs.appendFileSync(path.join(dir, ".git", "config"), Buffer.concat([Buffer.from('[filter "'), name, Buffer.from(`"]\n\t${field} = ${hook}\n`)]));
+    fs.writeFileSync(path.join(dir, ".git", "info", "attributes"), Buffer.concat([Buffer.from("* filter="), name, Buffer.from("\n")]));
+    // Control: plain git runs it. A `process` driver's protocol fails, as the hook only echoes; it has run by then.
+    try { execFileSync("git", ["hash-object", "README.md"], { cwd: dir, stdio: "ignore" }); } catch { /* the driver's failure is expected */ }
+    assert.ok(fs.existsSync(marker), "fixture did not trigger the filter driver");
+    fs.rmSync(marker);
+    // Twice: the refusal must not be remembered as an answer.
+    for (let i = 0; i < 2; i++) assert.throws(() => contentVersions(dir, ["README.md"], { git: true }), { code: "EILSEQ" });
+    assert.equal(fs.existsSync(marker), false, "the repo's filter driver ran");
+  });
+}
+
+test("a local filter driver never runs in a repo whose ownership git accepts only after a first, refused call", () => {
+  const { dir, marker, hook } = evilRepo(FILES);
+  git(dir, "config", "filter.x.clean", hook);
+  fs.writeFileSync(path.join(dir, ".git", "info", "attributes"), "* filter=x\n");
+  withEnv({ GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" }, () => {
+    assert.throws(() => gitSafe(dir, ["rev-parse", "--git-dir"], { stdio: "ignore" }), (err) => err.status === 128);
+  });
+  assertDriverNeverRuns(dir, marker);
+});
+
 test("a config that includes a FIFO does not hang the census: git is given up on and the files are walked", () => {
   const { dir } = evilRepo(FILES);
   const pipe = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-fifo-")), "pipe");
