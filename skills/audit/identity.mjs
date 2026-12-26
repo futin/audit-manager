@@ -10,21 +10,29 @@ const real = (p) => fs.realpathSync(p);
 const revParse = (dir, ...args) => gitSafe(dir, ["rev-parse", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n");
 
 /**
+ * True when `top`/.git is the git directory `gitDir` (a real path) or a file that names it. The top level git prints can come from `core.worktree`, a
+ * setting of the audited repo, which may name any folder; only this entry says that `top` is the checkout of `gitDir`. Throws when `top` has no such entry.
+ */
+const isCheckoutOf = (top, gitDir) => real(revParse(top, "--resolve-git-dir", path.join(top, ".git"))[0]) === gitDir;
+
+/**
  * The top level of the main checkout whose git directory is `commonDir` (a real path), or null when git does not know it. `<checkout>/.git` names it by
- * its place. A submodule's git directory sits in `<super>/.git/modules/` and names its checkout in `core.worktree`. That setting is the repo's own, so the
- * checkout counts only when its git directory is this one. May throw.
+ * its place. A submodule's git directory sits in `<super>/.git/modules/` and names its checkout in `core.worktree`; that counts only when the folder is a
+ * checkout of this very directory, which a linked worktree and a folder inside a checkout are not. May throw.
  */
 function mainCheckoutOf(commonDir) {
   if (path.basename(commonDir) === ".git") return path.dirname(commonDir);
   const top = real(revParse(commonDir, "--show-toplevel")[0]);
-  return real(revParse(top, "--path-format=absolute", "--git-common-dir")[0]) === commonDir ? top : null;
+  return isCheckoutOf(top, commonDir) ? top : null;
 }
 
 /**
  * The realpath of `p`, or for a path inside a linked worktree the main checkout's top level joined with `p`'s path relative to the worktree's top
  * level. A submodule's worktree maps to the submodule's own checkout. A plain checkout, a submodule, a worktree of a bare repo, a worktree of a
- * `--separate-git-dir` repo (git does not record where its main checkout is), a non-git directory and any git failure leave the realpath unchanged; a
- * path that does not exist gives `path.resolve(p)`. Never throws.
+ * `--separate-git-dir` repo (git does not record where its main checkout is), a non-git directory and any git failure leave the realpath unchanged. So
+ * does a `core.worktree` that names a folder which is no checkout of that git directory, so the repo's own config cannot point an identity at a folder
+ * outside its checkout. One layout cannot be told apart: a `--separate-git-dir` that is itself named `.git` makes its parent folder a checkout for git
+ * too, and its worktrees map there. A path that does not exist gives `path.resolve(p)`. Never throws.
  * @param {string} p
  * @returns {string}
  */
@@ -42,11 +50,16 @@ export function identityOf(p) {
     const [gitDir, printedCommonDir, topLevel] = revParse(dir, "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel");
     if (!gitDir || !printedCommonDir || !topLevel) return resolved;
     const commonDir = real(printedCommonDir);
-    if (real(gitDir) === commonDir) return resolved;
+    const ownGitDir = real(gitDir);
+    if (ownGitDir === commonDir) return resolved;
+    const top = real(topLevel);
+    const inside = path.relative(top, resolved);
+    // A copy of the worktree has the same git directory, so the checkout git names may be a real one and still not hold this path.
+    if (inside === ".." || inside.startsWith(`..${path.sep}`) || !isCheckoutOf(top, ownGitDir)) return resolved;
     // Linked only when the common dir belongs to a main checkout with a work tree; a bare repo's worktrees have none.
     if (revParse(commonDir, "--is-bare-repository")[0] !== "false") return resolved;
     const main = mainCheckoutOf(commonDir);
-    return main === null ? resolved : path.join(main, path.relative(real(topLevel), resolved));
+    return main === null ? resolved : path.join(main, inside);
   } catch {
     return resolved;
   }
