@@ -4,8 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { writeAtomic } from "../audit/atomic-write.mjs";
 import { BEAT_WINDOW } from "../audit/launch-record.mjs";
+import { readProcess, sameProcess } from "../audit/process-identity.mjs";
 import { registryFile } from "../audit/register.mjs";
-import { readProcess } from "../audit/state-owner.mjs";
 import { DEFAULT_READ_PCT } from "./read-share.mjs";
 
 export const SCHEMA = 1;
@@ -50,9 +50,10 @@ export function validateLoop(loop) {
   }
   if (!STATUSES.includes(loop.status)) errors.push(`status must be one of ${STATUSES.join(", ")}`);
   if (!Array.isArray(loop.rounds)) errors.push("rounds must be an array");
-  // Optional, absent from files an older driver wrote: the driver's start time, the heartbeat, the stop command, the session the driver is waiting on and its
-  // process group.
+  // Optional, absent from files an older driver wrote: the driver's start time and start id, the heartbeat, the stop command, the session the driver is waiting
+  // on and its process group.
   if (loop.pidStart !== undefined && typeof loop.pidStart !== "string") errors.push("pidStart must be a string");
+  if (loop.pidStartId !== undefined && typeof loop.pidStartId !== "string") errors.push("pidStartId must be a string");
   if (loop.beat !== undefined && typeof loop.beat !== "string") errors.push("beat must be an ISO time string");
   if (loop.stopCommand !== undefined && typeof loop.stopCommand !== "string") errors.push("stopCommand must be a string");
   if (loop.step?.session !== undefined && typeof loop.step.session !== "string") errors.push("step.session must be a string");
@@ -102,15 +103,17 @@ export function readLoop(dir) {
 }
 
 /**
- * Makes `pid` the loop's driver, with the start time `ps` gives it as `pidStart`. A dead driver's `pidStart` never stays beside a new pid: when `ps` cannot
- * say, the field goes and isRunning falls back to the beat.
+ * Makes `pid` the loop's driver, with the start time `ps` gives it as `pidStart` and, where the system has one, its `startId` as `pidStartId`. A dead driver's
+ * values never stay beside a new pid: when `ps` cannot say, both fields go and isRunning falls back to the beat.
  */
 export function setDriver(loop, pid, readProc = readProcess) {
   loop.pid = pid;
   delete loop.pidStart;
+  delete loop.pidStartId;
   try {
-    const start = readProc(pid)?.lstart;
-    if (start) loop.pidStart = start;
+    const proc = readProc(pid);
+    if (proc?.lstart) loop.pidStart = proc.lstart;
+    if (proc?.startId) loop.pidStartId = proc.startId;
   } catch {
     /* ps failed */
   }
@@ -119,8 +122,9 @@ export function setDriver(loop, pid, readProc = readProcess) {
 
 /**
  * Running: no `outcome` and the recorded pid is alive and still the driver. A pid the OS will not let us signal (EPERM) still exists. The OS reuses pids, so a
- * live one counts only when its start time is the recorded `pidStart`; when `ps` fails, the signal decides. A loop.json without `pidStart` needs a beat (else a
- * `startedAt`) within BEAT_WINDOW instead, past which the board calls the loop lost.
+ * live one counts only when it is the recorded process: `pidStartId` decides, which a clock step does not move, and an older file with `pidStart` alone goes by
+ * that date, else by its last beat (sameProcess). When `ps` fails, the signal decides. A loop.json without `pidStart` needs a beat (else a `startedAt`) within
+ * BEAT_WINDOW instead, past which the board calls the loop lost.
  */
 export function isRunning(loop, { kill = process.kill, readProc = readProcess, now = Date.now } = {}) {
   if (loop.outcome || !Number.isInteger(loop.pid)) return false;
@@ -131,7 +135,7 @@ export function isRunning(loop, { kill = process.kill, readProc = readProcess, n
   }
   if (loop.pidStart === undefined) return now() - Date.parse(loop.beat ?? loop.startedAt) <= BEAT_WINDOW;
   try {
-    return readProc(loop.pid)?.lstart === loop.pidStart;
+    return sameProcess({ lstart: loop.pidStart, startId: loop.pidStartId }, readProc(loop.pid), loop.beat ?? loop.startedAt);
   } catch {
     return true;
   }

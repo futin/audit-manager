@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, type Stats } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Global, Module } from '@nestjs/common';
@@ -51,6 +51,11 @@ export type StateModule = {
   validateState(run: Run): string[];
 };
 
+/** `skills/audit/read-cache.mjs`: the one stat-keyed read cache. A result marked `transient` (the file could not be read) is returned and never held. */
+export type ReadCacheModule = {
+  cachedRead<T extends object>(map: Map<string, unknown>, file: string, st: Stats, read: (file: string) => T): T;
+};
+
 /** `skills/audit/launch-record.mjs` as the board uses it: the launch record's one reader/writer, its liveness rule and the one-run-per-repo gate. */
 /** `newReadCache`'s: parsed launch records and loops by absolute path, opaque to the server. */
 export type ReadCache = { launches: Map<string, unknown>; loops: Map<string, unknown> };
@@ -61,7 +66,7 @@ export type LaunchRecordModule = {
   newReadCache(): ReadCache;
   newLaunchId(date: Date, hex6: string): string;
   launchFile(home: string, launchId: string): string;
-  readLaunch(file: string): { record: Record<string, unknown> } | { error: string };
+  readLaunch(file: string): { record: Record<string, unknown> } | { error: string; transient?: true };
   writeLaunch(file: string, record: Record<string, unknown>): void;
   listLaunches(home: string, repo?: string, cache?: ReadCache): { launches: { file: string; record: LaunchRec }[]; skipped: number; skippedFiles: string[] };
   listLoops(home: string, repo?: string, cache?: ReadCache): { id: string; file: string; loop: LoopRec }[];
@@ -123,6 +128,7 @@ export type Skill = {
   register: RegisterModule;
   grade: GradeModule;
   state: StateModule;
+  readCache: ReadCacheModule;
   launch: LaunchRecordModule;
   evidence: EvidenceSchemaModule;
   git: GitModule;
@@ -149,6 +155,7 @@ export function loadSkill(): Promise<Skill> {
     const reportName = await load('report-name.mjs');
     // After its four imports (grade, dimensions, run-schema, report-name), so each is already linked when state.mjs pulls it in.
     const state = await load('state.mjs');
+    const readCache = await load('read-cache.mjs');
     const launch = await load('launch-record.mjs');
     const evidence = await load('evidence-schema.mjs');
     const git = await load('git.mjs');
@@ -161,6 +168,7 @@ export function loadSkill(): Promise<Skill> {
       register: register as RegisterModule,
       grade: { gradeDimension: grade.gradeDimension, overallOf: grade.overallOf, BANDS: grade.BANDS } as GradeModule,
       state: state as StateModule,
+      readCache: readCache as ReadCacheModule,
       launch: launch as LaunchRecordModule,
       evidence: evidence as EvidenceSchemaModule,
       git: git as GitModule

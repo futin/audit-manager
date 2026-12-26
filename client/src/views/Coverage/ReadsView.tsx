@@ -2,12 +2,11 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { ERROR_CODES } from '../../../../shared/errors';
 import type { AgentRow, CoverageSummary, DimensionRow, FileSort } from '../../../../shared/coverage';
 import type { Meta, RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
-import { ApiDown } from '../../components/ApiDown';
 import { LoadError } from '../../components/LoadError';
 import { RepoHeader } from '../../components/RepoHeader';
 import { isReadable, isUnavailable, useCoverage } from '../../hooks/useCoverage';
 import { useRowLoad } from '../../hooks/useRowLoad';
-import { ApiDownError, ApiError, getJson } from '../../lib/api';
+import { ApiError, getJson } from '../../lib/api';
 import { todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { routeHref, type FileAt, type PlanQuery, type ReadsQuery } from '../../lib/route';
@@ -16,7 +15,7 @@ import { FileList } from './FileList';
 import { LineExplorer } from './LineExplorer';
 import { useListScroll } from './useListScroll';
 import { NextPlan } from './NextPlan';
-import { Notice, RunNotice } from './Notice';
+import { CoverageLoadError, Notice, RunNotice } from './Notice';
 import { PlanCards } from './PlanCards';
 import { readsColumns } from './readsColumns';
 import { ReadsFilters } from './ReadsFilters';
@@ -126,6 +125,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   if (!loaded) return page(null);
 
   const { detail, runs } = loaded.loaded;
+  const { stale } = loaded;
   const picker = (
     <RunHeader
       open={{ runId, runDay: detail.runDay, imported: detail.run.imported !== undefined, tier: detail.run.tier, commit: detail.run.commit }}
@@ -143,9 +143,12 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   );
   if (!enabled)
     return page(
-      <Notice title="Summary only" action={report}>
-        Quick and imported runs keep no record of which lines were read.
-      </Notice>,
+      <>
+        {stale && <LoadError inline error={stale.error} onRetry={stale.retry} />}
+        <Notice title="Summary only" action={report}>
+          Quick and imported runs keep no record of which lines were read.
+        </Notice>
+      </>,
       picker
     );
 
@@ -156,32 +159,43 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
     summary.retry();
     wide.retry();
     files.retry();
+    stale?.retry();
   };
 
   // A 503 wins over every other state, whichever request met it.
   const errors = [summary.error, wide.error, file ? null : files.error];
   const busy = errors.find(isUnavailable);
-  if (busy) return page(<Notice alert title={busy.message} onRetry={retry} />, picker);
-  const down = errors.find((e) => e instanceof ApiDownError);
-  if (down) return page(<ApiDown error={down} onRetry={retry} />, picker);
+  if (busy) return page(<CoverageLoadError error={busy} onRetry={retry} />, picker);
+  // The page stays when a summary fails: over the held numbers, over the plan without its shard count, and over the filter boxes without their other choices.
+  // The run itself and its summary mostly fail to refresh for the same reason, so they share one message, whose Retry asks for what failed.
+  const failed = summary.error ?? stale?.error;
+  const retryFailed = () => {
+    if (summary.error) summary.retry();
+    stale?.retry();
+  };
+  const summaryError = failed && <LoadError inline error={failed} onRetry={retryFailed} />;
+  const wideError = scoped && wide.error && <LoadError inline error={wide.error} onRetry={wide.retry} />;
   if (next)
     return page(
-      <NextPlan
-        key={audit}
-        rowId={rowId}
-        runId={runId}
-        runs={runs}
-        shards={summary.data?.preview?.shards ?? null}
-        back={{ href: routeHref({ ...query, view: 'reads', rowId, runId }), label: '‹ Reads' }}
-        filter={plan}
-        onFilter={(patch) => {
-          window.location.hash = routeHref({ ...query, view: 'reads-next', rowId, runId, bucket: plan.bucket, planDim: plan.planDim, ...patch });
-        }}
-        compare
-        report={report}
-        refresh={runSet}
-        today={today}
-      />,
+      <>
+        {summaryError}
+        <NextPlan
+          key={audit}
+          rowId={rowId}
+          runId={runId}
+          runs={runs}
+          shards={summary.data?.preview?.shards ?? null}
+          back={{ href: routeHref({ ...query, view: 'reads', rowId, runId }), label: '‹ Reads' }}
+          filter={plan}
+          onFilter={(patch) => {
+            window.location.hash = routeHref({ ...query, view: 'reads-next', rowId, runId, bucket: plan.bucket, planDim: plan.planDim, ...patch });
+          }}
+          compare
+          report={report}
+          refresh={runSet}
+          today={today}
+        />
+      </>,
       picker
     );
   const filterRow = (
@@ -194,19 +208,17 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
       go={go}
     />
   );
+  const data = summary.data;
+  const readable = data !== null && isReadable(data.status) && data.totals !== null;
   // The filter row stays, so the filter that met the error can be cleared.
-  if (summary.error)
+  if (summary.error && !readable)
     return page(
       <>
         {filterRow}
-        <p className="cv-state" role="alert">
-          {summary.error.message}
-        </p>
+        <CoverageLoadError error={summary.error} onRetry={retry} />
       </>,
       picker
     );
-  const data = summary.data;
-  const readable = data !== null && isReadable(data.status) && data.totals !== null;
   if (data && !readable) return page(<RunNotice page="reads" answer={data} report={report} onRetry={retry} />, picker);
   // Nothing of the run is known yet: it may turn out to have no numbers at all. A picked agent also waits until it is known to be counted.
   if ((!data && !shown) || needed || (agent !== undefined && !shown && !wide.error)) return page(null, picker);
@@ -232,6 +244,8 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
     return page(
       <>
         {filterRow}
+        {summaryError}
+        {wideError}
         {note}
         <LineExplorer
           key={`${audit}|${file.v}`}
@@ -251,6 +265,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   return page(
     <>
       {filterRow}
+      {summaryError}
       {note}
       {totalled && (
         // Hidden rather than gone: the old numbers hold the place without being read as the new filter’s.
@@ -258,24 +273,19 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
           <ReadsSummary summary={totalled} query={query} go={go} />
         </div>
       )}
-      {scoped && wide.error ? (
-        <p className="sm" role="alert">
-          {wide.error.message}
-        </p>
-      ) : (
-        shown && (
-          // Hidden like the summary while the numbers on them are still the old toggle's.
-          <div style={shown.counted === counted ? undefined : { visibility: 'hidden' }}>
-            <PlanCards
-              dimensions={shown.dimensions}
-              query={query}
-              parentSession={shown.parentSession}
-              agentsUrl={meta.agentsUrl}
-              picked={dim}
-              onPick={(d) => go({ dim: d === dim ? undefined : d, shard: undefined, agent: undefined })}
-            />
-          </div>
-        )
+      {wideError}
+      {shown && !(scoped && wide.error && !wide.data) && (
+        // Hidden like the summary while the numbers on them are still the old toggle's.
+        <div style={shown.counted === counted ? undefined : { visibility: 'hidden' }}>
+          <PlanCards
+            dimensions={shown.dimensions}
+            query={query}
+            parentSession={shown.parentSession}
+            agentsUrl={meta.agentsUrl}
+            picked={dim}
+            onPick={(d) => go({ dim: d === dim ? undefined : d, shard: undefined, agent: undefined })}
+          />
+        </div>
       )}
       <FileList
         columns={readsColumns((f) => fileAddress({ v: f.fileKey }), dim)}
@@ -292,16 +302,14 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
         sortWords={false}
         page={files.data}
         problem={
-          files.error ? (
-            <p className="sm" role="alert">
-              {files.error.message}
-            </p>
-          ) : files.data && !isReadable(files.data.status) ? (
+          files.data && !isReadable(files.data.status) ? (
             <p className="sm" role="alert">
               The files could not be read ({files.data.code ?? files.data.status}).
             </p>
           ) : undefined
         }
+        error={files.error}
+        onRetry={files.retry}
         loadingMore={files.loadingMore}
         onMore={files.loadMore}
         unknown={data?.totals?.lowerBound === true}

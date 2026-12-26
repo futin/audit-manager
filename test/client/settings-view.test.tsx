@@ -357,4 +357,69 @@ describe('Settings › Registered repos', () => {
     expect(await within(pane).findByRole('alert')).toHaveTextContent('Registry exploded.');
     expect(within(pane).queryByText('ixray')).not.toBeInTheDocument();
   });
+
+  const repos = () => within(screen.getByRole('region', { name: 'Registered repos' }));
+  /** Clicks Remove, then the confirming Remove, on the row of `name`. */
+  async function removeRepo(name: string) {
+    const row = (await screen.findByText(name)).closest('tr') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
+    await act(async () => {
+      fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
+    });
+  }
+  const BOTH: RegistryView = { readable: true, entries: [entry('a1', 'ixray', ''), entry('b2', 'brick', 'apps/web')] };
+  /** One registry answer per read, the last one repeated. */
+  function answering(...answers: (() => Promise<unknown>)[]) {
+    let n = 0;
+    return () => answers[Math.min(n++, answers.length - 1)]();
+  }
+  const unreachable = () => Promise.reject(new TypeError('Failed to fetch'));
+
+  it('a failed first read shows Retry in place of the table, and Retry draws the table', async () => {
+    mockApi({ registryGet: answering(unreachable, () => json(BOTH)) });
+    renderSettings();
+    expect(await repos().findByRole('alert')).toHaveTextContent('The board API is not reachable.');
+    expect(repos().queryByRole('table')).not.toBeInTheDocument();
+    fireEvent.click(repos().getByRole('button', { name: 'Retry' }));
+    expect(await repos().findByText('ixray')).toBeInTheDocument();
+    expect(repos().queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('a failed first read is asked again when the tab becomes visible', async () => {
+    mockApi({ registryGet: answering(unreachable, () => json(BOTH)) });
+    renderSettings();
+    await repos().findByRole('alert');
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await repos().findByText('ixray')).toBeInTheDocument();
+  });
+
+  it('a Remove whose re-read fails takes that row away, leaves the others and shows no message', async () => {
+    const onChanged = jest.fn();
+    const fetchMock = mockApi({ registryGet: answering(() => json(BOTH), unreachable) });
+    renderSettings(onChanged);
+    await removeRepo('ixray');
+    await waitFor(() => expect(repos().queryByText('ixray')).not.toBeInTheDocument());
+    expect(fetchMock.mock.calls.filter(([u]) => u === '/api/registry')).toHaveLength(2);
+    expect(repos().getByText('brick')).toBeInTheDocument();
+    expect(repos().queryByRole('alert')).not.toBeInTheDocument();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('a removed repo is listed again once a later answer holds it', async () => {
+    mockApi({ registryGet: answering(() => json(BOTH), unreachable, () => json({ ...BOTH, entries: [...BOTH.entries] })) });
+    renderSettings();
+    await removeRepo('ixray');
+    await waitFor(() => expect(repos().queryByText('ixray')).not.toBeInTheDocument());
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await repos().findByText('ixray')).toBeInTheDocument();
+  });
+
+  it('two removals in a row whose re-reads fail take both rows away', async () => {
+    mockApi({ registryGet: answering(() => json(BOTH), unreachable) });
+    renderSettings();
+    await removeRepo('ixray');
+    await removeRepo('brick');
+    await waitFor(() => expect(repos().queryByText('brick')).not.toBeInTheDocument());
+    expect(repos().queryByText('ixray')).not.toBeInTheDocument();
+  });
 });

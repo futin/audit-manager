@@ -519,6 +519,68 @@ test("with a cache, a file that vanishes between the listing and the stat is abs
   assert.equal(cache.loops.size, 0);
 });
 
+const ioError = (code) => Object.assign(new Error(`${code}: read failed`), { code });
+
+/** Runs `fn` with `fs[method]` failing with `code` for `file` only: the disk is healthy, the one call is not. */
+const failingFor = (method, file, code, fn) => {
+  const real = fs[method];
+  const spy = mock.method(fs, method, (f, ...rest) => {
+    if (f === file) throw ioError(code);
+    return real(f, ...rest);
+  });
+  try {
+    return fn();
+  } finally {
+    spy.mock.restore();
+  }
+};
+
+for (const method of ["readFileSync", "statSync"]) {
+  test(`with a cache, one failed ${method} of a launch record names it as skipped, and the next call returns it and holds the repo busy`, () => {
+    const home = tmpHome();
+    putLaunch(home, "a", { dim: "docs", surface: "desktop" });
+    const file = launchFile(home, "a");
+    const cache = newReadCache();
+    const failed = failingFor(method, file, "EMFILE", () => listLaunches(home, "/r", cache));
+    assert.deepEqual(failed, { launches: [], skipped: 1, skippedFiles: [file] });
+    assert.equal(isRepoBusy(home, "/r", T, { cache }).busy, true);
+    assert.deepEqual(listLaunches(home, "/r", cache), listLaunches(home, "/r"));
+    assert.equal(listLaunches(home, "/r", cache).launches.length, 1);
+  });
+
+  test(`with a cache, one failed ${method} of a loop.json leaves the loop out once, and the next call returns it and holds the repo busy`, () => {
+    const home = tmpHome();
+    putLoop(home, "lp", { repo: "/r", dimension: "docs", beat: ago(1) });
+    const file = path.join(home, "improve", "lp", "loop.json");
+    const cache = newReadCache();
+    assert.deepEqual(failingFor(method, file, "EMFILE", () => listLoops(home, "/r", cache)), []);
+    assert.equal(isRepoBusy(home, "/r", T, { cache }).busy, true);
+    assert.deepEqual(listLoops(home, "/r", cache).map((l) => l.id), ["lp"]);
+  });
+}
+
+test("a failed stat of a cached record leaves its entry: the next call reads nothing again", () => {
+  const home = tmpHome();
+  putLaunch(home, "a", {});
+  const cache = newReadCache();
+  listLaunches(home, undefined, cache);
+  failingFor("statSync", launchFile(home, "a"), "EIO", () => listLaunches(home, undefined, cache));
+  const again = readsUnder(launchesDir(home), () => listLaunches(home, undefined, cache));
+  assert.equal(again.value.launches.length, 1);
+  assert.deepEqual(again.reads, []);
+});
+
+test("a cached listLoops reads a loop.json of bad content once", () => {
+  const home = tmpHome();
+  for (const [id, body] of [["bad", "{"], ["list", "[]"]]) {
+    fs.mkdirSync(path.join(home, "improve", id), { recursive: true });
+    fs.writeFileSync(path.join(home, "improve", id, "loop.json"), body);
+  }
+  const cache = newReadCache();
+  assert.deepEqual(listLoops(home, undefined, cache), []);
+  assert.deepEqual(readsUnder(path.join(home, "improve"), () => listLoops(home, undefined, cache)), { value: [], reads: [] });
+});
+
 test("listLoops without a repo returns every repo's loops; a cache re-reads only a rewritten loop.json and drops a deleted one", () => {
   const home = tmpHome();
   putLoop(home, "l1", { repo: "/A", dimension: "docs" });

@@ -1979,6 +1979,20 @@ test("CLI resume on a running loop: exit 1, nothing spawned", async () => {
   assert.match(c.out[0], /running/);
 });
 
+test("resume refuses a live driver after a clock step", async () => {
+  const proc = { ppid: 1, comm: "node", lstart: "Fri Dec  4 09:05:08 2026", startedMs: Date.parse("2026-12-04T09:05:08Z"), startId: "linux:boot:500" };
+  for (const over of [{ pidStartId: "linux:boot:500" }, {}]) {
+    const h = cliHome({ pid: 4242, beat: "2026-12-04T09:30:00.000Z" });
+    writeLoop(h.dir, { ...readLoop(h.dir).loop, pidStart: "Fri Dec  4 09:05:07 2026", ...over });
+    const c = capture();
+    let spawned = 0;
+    const spawnDriver = () => (spawned++, { pid: 777, logFile: "x" });
+    assert.equal(await cliMain(["resume", "--loop", h.dir], { kill: () => true, readProc: () => proc, spawnDriver, ...c }), 1);
+    assert.deepEqual(c.out, [`loop ${LOOP_ID} is running (pid 4242)`]);
+    assert.equal(spawned, 0);
+  }
+});
+
 test("CLI resume on a finished loop: exit 1; on a dead one: spawns the driver", async () => {
   const done = cliHome({ outcome: "reached" });
   assert.equal(await cliMain(["resume", "--loop", done.dir], { kill: dead, spawnDriver: () => assert.fail("spawned"), ...capture() }), 1);

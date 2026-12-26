@@ -6,6 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { isMain, parseCli } from "../../audit/cli.mjs";
+import { parseManifest } from "../../audit/repo-json.mjs";
+import { importCandidates, isRelativeSpecifier } from "../../audit/source-paths.mjs";
 
 const SOURCE_EXTS = [".ts", ".tsx", ".js", ".jsx"];
 const EDGE_EXTS = new Set(["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
@@ -174,24 +176,13 @@ function walk(root) {
 }
 
 /**
- * Resolves `base` the way a bundler would: the exact file, then TypeScript's emitted-extension substitution (a `.js` specifier tries the stem with `.ts`
- * then `.tsx`, a `.jsx` one with `.tsx`, as TS ESM/NodeNext imports name the emitted file), then each source extension appended, then `index` with each.
- * The exact file comes first, so a real `.js` file still wins in an allowJs tree. `.mjs`/`.cjs` are not mapped: `walk` never lists `.mts`/`.cts`.
- * `found` is false when nothing exists, and `abs` is then `base` itself (the layer is still taken from it).
+ * The file an import of `spec` lands on, where `base` is the absolute path it names: the first of `importCandidates` that exists. The exact file comes
+ * first there, so a real `.js` file still wins over its `.ts` namesake in an allowJs tree. `.mjs`/`.cjs` are not mapped to a source: `walk` never lists
+ * `.mts`/`.cts`. `found` is false when nothing exists, and `abs` is then `base` itself (the layer is still taken from it).
  */
-function resolveFile(base, isFile) {
-  if (isFile(base)) return { abs: base, found: true };
-  const emitted = { ".js": [".ts", ".tsx"], ".jsx": [".tsx"] }[path.extname(base)];
-  if (emitted) {
-    const stem = base.slice(0, -path.extname(base).length);
-    for (const ext of emitted) if (isFile(stem + ext)) return { abs: stem + ext, found: true };
-  }
-  for (const ext of SOURCE_EXTS) if (isFile(base + ext)) return { abs: base + ext, found: true };
-  for (const ext of SOURCE_EXTS) {
-    const idx = path.join(base, `index${ext}`);
-    if (isFile(idx)) return { abs: idx, found: true };
-  }
-  return { abs: base, found: false };
+function resolveFile(base, spec, isFile) {
+  const abs = importCandidates(base, spec, SOURCE_EXTS).find(isFile);
+  return { abs: abs ?? base, found: abs !== undefined };
 }
 
 /**
@@ -218,7 +209,7 @@ function loadAliases(root, stopAt) {
   }
   let config;
   try {
-    config = JSON.parse(stripComments(fs.readFileSync(file, "utf8")).replace(/,(\s*[}\]])/g, "$1"));
+    config = parseManifest(stripComments(fs.readFileSync(file, "utf8")).replace(/,(\s*[}\]])/g, "$1"));
   } catch (err) {
     process.stderr.write(`fe-metrics: cannot parse ${file} (${err.message}); scanning without aliases\n`);
     return none;
@@ -299,10 +290,9 @@ export function scan(root, opts = {}) {
       totals.imports++;
       if (imp.typeOnly) totals.typeOnlyImports++;
       if (imp.spec.startsWith("../../../")) totals.deepRelativeImports++;
-      const relative = imp.spec === "." || imp.spec === ".." || imp.spec.startsWith("./") || imp.spec.startsWith("../");
-      const hit = relative ? { base: path.resolve(path.dirname(abs), imp.spec), fallback: false } : aliases.resolve(imp.spec);
+      const hit = isRelativeSpecifier(imp.spec) ? { base: path.resolve(path.dirname(abs), imp.spec), fallback: false } : aliases.resolve(imp.spec);
       if (hit === null) continue;
-      const target = resolveFile(hit.base, isFile);
+      const target = resolveFile(hit.base, imp.spec, isFile);
       if (hit.fallback && !target.found) continue;
       if (!EDGE_EXTS.has(path.extname(target.abs))) continue;
       const targetRel = path.relative(absRoot, target.abs).split(path.sep).join("/");

@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 
 import "./tmp-cleanup.mjs";
 import { withFileLock } from "../file-lock.mjs";
-import { processStartedAt, claimDestination, claimState as claimStateAt, cleanupState, findOwner as findOwnerAt, main, ownerStatus, physicalPath, readProcess, releaseClaim, releaseRun } from "../state-owner.mjs";
+import { readProcess } from "../process-identity.mjs";
+import { processStartedAt, claimDestination, claimState as claimStateAt, cleanupState, findOwner as findOwnerAt, main, ownerStatus, physicalPath, releaseClaim, releaseRun, claimRecovery, sweepStates } from "../state-owner.mjs";
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "state-owner.mjs");
 const T0 = "Mon Dec 21 09:00:00 2026";
@@ -95,7 +96,7 @@ test("the real ps reader sees this process, and nothing at an unused pid", () =>
 });
 
 test("the start time ps prints does not depend on the caller's time zone", () => {
-  const code = `import { readProcess } from ${JSON.stringify(path.join(path.dirname(CLI), "state-owner.mjs"))}; process.stdout.write(readProcess(${process.pid}).lstart);`;
+  const code = `import { readProcess } from ${JSON.stringify(path.join(path.dirname(CLI), "process-identity.mjs"))}; process.stdout.write(readProcess(${process.pid}).lstart);`;
   const seen = ["Pacific/Auckland", "America/Los_Angeles"].map((TZ) => spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", env: { ...process.env, TZ } }).stdout);
   assert.equal(seen[0], readProcess(process.pid).lstart);
   assert.equal(seen[1], seen[0]);
@@ -189,6 +190,83 @@ test("re-entry needs the same start time as well as the same pid: a new session 
   assert.notEqual(second.token, first.token);
   assert.deepEqual(second.owner, { pid: 100, lstart: T1, comm: "claude" });
 });
+
+// ---- a clock step, and a reused pid, for a claim with the owner's startId and for one an older copy wrote without it ----
+
+const NOON = Date.parse("2026-12-21T12:00:00Z");
+/** The hosts and shells of `procs` as Linux gives them. */
+const linuxProcs = () => {
+  const ids = { 100: 900, 101: 1_979_900, 200: 900_900, 201: 1_979_901 };
+  return Object.fromEntries(Object.entries(procs()).map(([pid, p]) => [pid, { ...p, startedMs: Date.parse(`${p.lstart} UTC`), startId: `linux:boot:${ids[pid]}` }]));
+};
+const T0_STEPPED = "Mon Dec 21 09:00:01 2026";
+/** The same processes after the clock stepped one second forward. */
+const stepped = () => ({ ...linuxProcs(), 100: { ...linuxProcs()[100], lstart: T0_STEPPED, startedMs: Date.parse(`${T0_STEPPED} UTC`) } });
+/** Pid 100 as another process, started at T1 (11:30). */
+const reused = () => ({ ...linuxProcs(), 100: { ...linuxProcs()[200], startId: "linux:boot:900901" } });
+const claimedOn = (s, over = {}) => claim(s, { startedAt: NOON, ...over });
+const claimFilesOf = (home, kind) => fs.readdirSync(path.join(home, "claims")).filter((f) => f.startsWith(`${kind}-`)).map((f) => path.join(home, "claims", f));
+/** Dates every claim under `home` to 10:00, and with `old` drops the owner's startId, as an older copy of the skills wrote them. */
+function dateClaims(home, { old }) {
+  for (const f of [...claimFilesOf(home, "state"), ...claimFilesOf(home, "dest")]) {
+    const rec = JSON.parse(fs.readFileSync(f, "utf8"));
+    if (old) delete rec.owner.startId;
+    fs.writeFileSync(f, JSON.stringify({ ...rec, claimedAt: "2026-12-21T10:00:00.000Z" }));
+  }
+}
+
+test("a claim records the owner's startId when the process has one", () => {
+  const s = { ...setup(), table: linuxProcs() };
+  claimedOn(s);
+  const rec = JSON.parse(fs.readFileSync(claimFilesOf(s.home, "state")[0], "utf8"));
+  assert.deepEqual(rec.owner, { pid: 100, lstart: T0, comm: "claude", startId: "linux:boot:900" });
+});
+
+for (const old of [false, true]) {
+  const which = old ? "an older claim without a startId" : "a claim with a startId";
+  test(`${which}: after a clock step its owner still holds it against a second session and gets its own token back`, () => {
+    const s = { ...setup(), table: linuxProcs() };
+    const first = claimedOn(s);
+    dateClaims(s.home, { old });
+    s.table = stepped();
+    const other = claimedOn(s, { ppid: 201 });
+    assert.deepEqual([other.ok, other.reason], [false, "live"]);
+    const again = claimedOn(s);
+    assert.deepEqual([again.ok, again.token, again.reclaimed], [true, first.token, false]);
+  });
+
+  test(`${which}: after its owner's pid was reused it is taken over, by a second session and by the process that has the pid now`, () => {
+    for (const ppid of [201, 101]) {
+      const s = { ...setup(), table: linuxProcs() };
+      const first = claimedOn(s);
+      dateClaims(s.home, { old });
+      s.table = reused();
+      const next = claimedOn(s, { ppid });
+      assert.deepEqual([next.ok, next.reclaimed], [true, true], `from ${ppid}`);
+      assert.notEqual(next.token, first.token);
+    }
+  });
+
+  test(`${which}: a destination, a report slot, a ledger recovery and the sweep all see its owner live after a clock step`, () => {
+    const s = { ...setup(), table: linuxProcs() };
+    const pkg = mkdtemp("so-pkg-");
+    const slot = path.join(pkg, "audits", "2026-12-21-audit.md");
+    const { token } = claimedOn(s);
+    assert.equal(claimDestination({ home: s.home, state: s.state, token, destination: pkg, slot, readProc: table(s.table) }).ok, true);
+    const b = path.join(s.home, "audit-state", "repo-b");
+    fs.mkdirSync(b);
+    const second = claimedOn(s, { state: b, ppid: 201 });
+    dateClaims(s.home, { old });
+    const readProc = table(stepped());
+    const claimB = (over) => claimDestination({ home: s.home, state: b, token: second.token, destination: pkg, readProc, ...over });
+    assert.equal(claimB().reason, "live", "the destination");
+    assert.equal(claimRecovery({ home: s.home, destination: pkg, e: "e", ppid: 201, readProc, startedAt: NOON }).reason, "live", "a ledger recovery");
+    fs.rmSync(s.repo, { recursive: true }); // the checkout gone: only a live owner still holds the state
+    assert.equal(sweepStates({ home: s.home, readProc, dryRun: true }).kept.find((k) => k.path === s.state)?.reason, "its audit session is live", "the sweep");
+    fs.rmSync(claimFilesOf(s.home, "dest")[0]); // only the reservation is left
+    assert.equal(claimB({ slot }).reason, "slot-taken", "the slot");
+  });
+}
 
 test("a stale token cannot clean up or release after succession, and the successor's state stays", () => {
   const s = setup();

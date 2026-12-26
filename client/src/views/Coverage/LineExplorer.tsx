@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { bucketOf, type Band, type CoverageFile, type MissingRun } from '../../../../shared/coverage';
 import type { RunListItem } from '../../../../shared/types';
-import { ApiDown } from '../../components/ApiDown';
+import { LoadError } from '../../components/LoadError';
 import { isReadable, isUnavailable, useCoverage, type CoverageParams } from '../../hooks/useCoverage';
-import { ApiDownError } from '../../lib/api';
+import { useReplaceHash } from '../../hooks/useReplaceHash';
 import { queryString, routeHref, type FileAt } from '../../lib/route';
 import { Events } from './Events';
 import { bandAt, between, columns, countText, lineTip, parseGoTo, passages, tally, TINT, type Selection } from './lines';
 import { NoCode, PICKABLE } from './NoCode';
-import { Notice } from './Notice';
+import { CoverageLoadError, Notice } from './Notice';
 import { Rail } from './Rail';
 import { useLocalSource } from './useLocalSource';
 import { useSource } from './useSource';
@@ -58,9 +58,8 @@ export function LineExplorer(props: LineExplorerProps) {
     </a>
   );
   if (at.v === undefined) return <Notice title="No file is named in this address." action={backLink} />;
-  if (isUnavailable(load.error)) return <Notice alert title={load.error.message} onRetry={load.retry} action={backLink} />;
-  if (load.error instanceof ApiDownError) return <ApiDown error={load.error} onRetry={load.retry} />;
-  if (!file && load.error) return <Notice alert title={load.error.message} onRetry={load.retry} action={backLink} />;
+  if (load.error && (isUnavailable(load.error) || !file || !isReadable(file.status)))
+    return <CoverageLoadError error={load.error} onRetry={load.retry} action={backLink} />;
   if (file && !isReadable(file.status))
     return <Notice title={<>This file could not be read (<code className="cv-code">{file.code ?? file.status}</code>).</>} onRetry={load.retry} action={backLink} />;
   const shown = file ?? held.current;
@@ -96,6 +95,12 @@ type ViewerProps = LineExplorerProps & {
 };
 
 const NO_BANDS: Band[] = [];
+
+/** The address's selection as it stands there, before the file's length is known. */
+const rangeOf = ({ lo, hi }: FileAt): Selection | null => {
+  const from = lo ?? hi;
+  return from === undefined ? null : { lo: from, hi: hi ?? from };
+};
 
 function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, loading, stale, retry, backLink }: ViewerProps) {
   const bands = loading ? NO_BANDS : file.bands;
@@ -144,18 +149,28 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, l
   const lines = file.lines ?? code?.lines.length ?? 0;
   const clamp = (n: number) => Math.min(Math.max(n, 1), Math.max(lines, 1));
 
-  const selection: Selection | null = useMemo(() => {
-    const lo = at.lo ?? at.hi;
-    return lo === undefined || lines === 0 ? null : between(clamp(lo), clamp(at.hi ?? lo));
-    // `clamp` reads only `lines`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [at.lo, at.hi, lines]);
+  const inFile = (r: Selection | null) => (r === null || lines === 0 ? null : between(clamp(r.lo), clamp(r.hi)));
 
-  // The active line is held here as well as in the address, which catches up a task later: a second jump has to start from the first.
+  // The active line and the selection are held here as well as in the address, which is written a few times a second at most: every repeat of a held key
+  // has to start from the one before it.
+  const { replace, isOwn, moves } = useReplaceHash();
   const [active, setActive] = useState<number | null>(at.line ?? null);
-  useEffect(() => setActive(at.line ?? null), [at.line]);
+  const [chosen, setChosen] = useState(() => rangeOf(at));
   const [drag, setDrag] = useState<Selection | null>(null);
   const anchor = useRef<number | null>(at.lo ?? null);
+  useEffect(() => {
+    // This viewer's own write coming back late: the reader may be lines ahead of it by now.
+    if (isOwn()) return;
+    setActive(at.line ?? null);
+    setChosen(rangeOf(at));
+    // Where Shift extends from may be a line the address never got to: then it starts anew at the active one. A drag under way keeps its own start.
+    if (!drag && anchor.current !== at.lo && anchor.current !== at.hi && anchor.current !== at.line) anchor.current = null;
+    // `moves`: a filter changed while a write was held names the same line and selection as before, and the viewer is past them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [at.line, at.lo, at.hi, isOwn, moves]);
+  const selection = inFile(chosen);
+  /** The selection the reads are listed for: the address's, so a held Shift+Arrow does not ask for them on every repeat. */
+  const addressed = inFile(rangeOf(at));
   const shown = drag ?? selection;
 
   const viewer = useRef<HTMLDivElement>(null);
@@ -220,7 +235,8 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, l
 
   const write = (line: number | null, range: Selection | null) => {
     setActive(line);
-    window.location.replace(href({ v: at.v, line: line ?? undefined, lo: range?.lo, hi: range?.hi }));
+    setChosen(range);
+    replace(href({ v: at.v, line: line ?? undefined, lo: range?.lo, hi: range?.hi }));
   };
   const goTo = (line: number) => {
     scrollTo(line);
@@ -367,14 +383,11 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, l
   return (
     <div className="lx">
       {stale && (
-        <div className="lx-note sm" role="alert">
+        <div className="lx-note sm">
           <span className="dot cv-amber" />
-          <span>
-            <b>These counts may be out of date.</b> {stale.message}
-          </span>
-          <button type="button" className="cv-link u" onClick={retry}>
-            Retry
-          </button>
+          <div>
+            <b>These counts may be out of date.</b> <LoadError inline error={stale} onRetry={retry} />
+          </div>
         </div>
       )}
       {why.length > 0 && (
@@ -490,13 +503,13 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, l
           <span className="xs muted">Drag over line numbers, or click one and Shift-click another, to list their reads</span>
         </div>
       </section>
-      {selection && (
+      {addressed && (
         <Events
           rowId={rowId}
           runId={runId}
           filters={filters}
           v={at.v!}
-          selection={selection}
+          selection={addressed}
           // Until this filter's answer says what is missing, no read found is not yet none.
           partial={partial || loading}
           runs={runs}

@@ -61,6 +61,12 @@ export function cliEnv(extra = {}) {
   return env;
 }
 
+/**
+ * Env vars under which git takes every repo for another user's and refuses it. The first is git's own test switch. The other two keep the machine's
+ * config out: a `safe.directory = *` in it, which GitHub's runners have in the system file, makes git accept the repo after all.
+ */
+export const OTHER_OWNER = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: os.devNull };
+
 function copyDir(src, dest) {
   fs.mkdirSync(dest, { recursive: true });
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {

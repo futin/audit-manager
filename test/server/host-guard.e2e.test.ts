@@ -12,6 +12,7 @@ import { bootApp, makeHome, makeRepo, writeRegistry } from '../fixtures';
 const BLOCKED = 'Blocked request: Host not allowed';
 /** JSON, because the board shows a refusal's `message`. */
 const REMOTE_WRITE = { message: 'The board is read-only over the tailnet. Make changes on the machine it runs on.' };
+const FOREIGN_PAGE = { message: 'This change was sent by a page that is not the board, so it was refused.' };
 
 describe('Host guard', () => {
   let app: NestExpressApplication;
@@ -54,6 +55,28 @@ describe('Host guard', () => {
     await request(app.getHttpServer()).delete(`/api/registry/${id}`).set('Host', 'evil.example').expect(403);
     await request(app.getHttpServer()).put('/api/settings').set('Host', 'evil.example').send({ staleDays: 60 }).expect(403);
     expect(await snapshot()).toEqual(before);
+  });
+
+  describe('writes from a page', () => {
+    const HOST = 'localhost:5179';
+    const row = () => rowId(repoPath);
+
+    it.each<[string, () => request.Test]>([
+      ['POST /api/rows/:id/launches', () => request(app.getHttpServer()).post(`/api/rows/${row()}/launches`).send({})],
+      ['POST /api/rows/:id/live/dismiss', () => request(app.getHttpServer()).post(`/api/rows/${row()}/live/dismiss`).send({})],
+      ['DELETE /api/registry/:id', () => request(app.getHttpServer()).delete(`/api/registry/${row()}`)],
+      ['PUT /api/settings', () => request(app.getHttpServer()).put('/api/settings').send({ staleDays: 60 })]
+    ])('refuses %s from another localhost port, leaving the registry and the settings untouched', async (_name, send) => {
+      const before = await snapshot();
+      const res = await send().set({ Host: HOST, Origin: 'http://localhost:3000' }).expect(403);
+      expect(res.body).toEqual(FOREIGN_PAGE);
+      expect(await snapshot()).toEqual(before);
+    });
+
+    it('accepts PUT /api/settings from the board page', async () => {
+      await request(app.getHttpServer()).put('/api/settings').set({ Host: HOST, Origin: `http://${HOST}` }).send({ staleDays: 60 }).expect(200);
+      expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body.staleDays).toBe(60);
+    });
   });
 
   describe('tailnet writes', () => {

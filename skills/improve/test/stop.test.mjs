@@ -113,3 +113,13 @@ test("resume whose new driver ps cannot name drops the dead driver's start time"
   assert.equal(await cliMain(["resume", "--loop", dir], { ...deps, readProc, spawnDriver: () => ({ pid: 777, logFile: "x" }) }), 0);
   assert.deepEqual([readLoop(dir).loop.pid, "pidStart" in readLoop(dir).loop], [777, false]);
 });
+
+test("abandon signals a live driver after a clock step", async () => {
+  const proc = { ppid: 1, comm: "node", lstart: "Fri Dec  4 09:05:08 2026", startedMs: Date.parse("2026-12-04T09:05:08Z"), startId: "linux:boot:500" };
+  for (const over of [{ pidStartId: "linux:boot:500" }, {}]) {
+    const { dir, deps, out, signalled } = reusedPid(over);
+    assert.equal(await cliMain(["abandon", "--loop", dir], { ...deps, readProc: () => proc, abandonWaitMs: 0 }), 0, out.join("\n"));
+    assert.deepEqual(signalled(), [[PID, "SIGTERM"]]);
+    assert.match(readLoop(dir).loop.reason, /^abandoned while running/);
+  }
+});

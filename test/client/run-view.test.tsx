@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom';
 import * as React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { COVERAGE_REASK_MS } from '../../client/src/hooks/useCoverage';
 import { REQUEST_TIMEOUT_MS } from '../../client/src/lib/api';
 import { tabRows } from '../../client/src/lib/findings';
 import { gradeClass } from '../../client/src/lib/grades';
@@ -1333,6 +1334,35 @@ describe('RunView row refresh', () => {
   });
 });
 
+describe('RunView while the run records cannot be read', () => {
+  const message = "This repo's run records could not be read (audits/: could not read the folder — EMFILE).";
+  const unreadable = { runStatus: 500, runMessage: message, runCode: 'records-unreadable' };
+  const view = (runCount: number) => <RunView firmReadPct={80} rows={[{ ...okRow('r1'), runCount }]} meta={meta} rowId={ID} runId="r1" today={TODAY} />;
+
+  it('keeps the loaded run, with the error and a Retry that clears it', async () => {
+    mockApi({ detail: detailOf(runAt('r1')) });
+    const { rerender } = render(view(3));
+    await loaded();
+    mockApi(unreadable);
+    rerender(view(4));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    expect(summary()).toBeInTheDocument();
+    mockApi({ detail: detailOf(runAt('r1')) });
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(summary()).toBeInTheDocument();
+  });
+
+  it('a first load shows the error with Retry, and no way out to another run', async () => {
+    mockApi(unreadable);
+    render(view(3));
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Latest run' })).not.toBeInTheDocument();
+  });
+});
+
 describe('RunView states', () => {
   it('says No such run. with a link to the latest', async () => {
     mockApi({ runStatus: 404, runMessage: 'No such run.', runCode: 'no-such-run' });
@@ -1517,6 +1547,25 @@ describe('the reads tile', () => {
     openTile(id);
     await waitFor(async () => expect(tipOf(await tile())).toBe(why));
     expect((await tile()).textContent).toBe('–reads ›');
+  });
+
+  it('goes from pending to the share by itself, on the same link', async () => {
+    const pending = loadFrame('run-reads-pending').responses.summary;
+    const complete = loadFrame('run-reads-complete').responses.summary;
+    jest.useFakeTimers();
+    try {
+      let asked = 0;
+      openTile('run-reads-pending', () => json(asked++ === 0 ? pending : complete));
+      await act(() => jest.advanceTimersByTimeAsync(50));
+      const link = screen.getByRole('link', { name: /reads ›$/ });
+      expect(link.textContent).toBe('–reads ›');
+      expect(tipOf(link)).toBe('Evidence waiting to be ingested');
+      await act(() => jest.advanceTimersByTimeAsync(COVERAGE_REASK_MS));
+      expect(link.textContent).toBe('61% of linesreads ›');
+      expect(screen.getByRole('link', { name: /reads ›$/ })).toBe(link);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   // No Run frame draws these two, so they are the missing frame's answer under another status.

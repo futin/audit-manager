@@ -1,14 +1,16 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 
 import { isDay, modeOf, openCounts } from '../../../shared/derive';
 import { ERROR_CODES } from '../../../shared/errors';
 import type { OverallView, RegistryEntry, RunRecord, RowsResponse, RowSummary, RunDetail, RunListItem, StateView, TrendsResponse } from '../../../shared/types';
 import type { CoverageContext, ReportRef, WindowContext } from '../coverage/reader';
+import { errorCode, isAbsent } from '../fs-absent';
 import { amHome } from '../paths';
 import { RegistryService } from '../registry/registry.service';
 import { readRow, readRows, type RowData } from '../records/reader';
+import { readable, recordsUnreadable } from '../records/unreadable';
 import { SKILL, type Skill } from '../skill/skill';
 import { RepoStateReader, stateAfterRun, stateSummary, stateView } from './repo-state';
 import { buildTrends, type TrendRange } from './trends';
@@ -49,10 +51,16 @@ export class RowsService {
     };
   }
 
-  private row(id: string): RowData {
+  /** The row in whatever state it is in. Only `state()`, which passes that state on, reads it: everything else asks `row()`. */
+  private anyRow(id: string): RowData {
     const entry: RegistryEntry | undefined = this.registry.read().entries.find((e) => e.id === id);
     if (!entry) throw new NotFoundException({ message: 'No such repo.', code: ERROR_CODES.noSuchRepo });
     return readRow(entry, this.skill);
+  }
+
+  /** The row to answer from: a 500 that names the cause when its records could not be read, so no route takes that for a repo without runs. */
+  private row(id: string): RowData {
+    return readable(this.anyRow(id));
   }
 
   /**
@@ -63,10 +71,12 @@ export class RowsService {
     return this.skill.state.distinctRecords(row.runs);
   }
 
+  /** One run of the row. When it is not among the records read and one could not be, it may be that one, so that is a 500 too, never a 404. */
   private find(id: string, runId: string): { row: RowData; records: RunRecord[]; index: number } {
     const row = this.row(id);
     const records = this.records(row);
     const index = records.findIndex((r) => r.run.runId === runId);
+    if (index < 0 && row.failedRead) throw recordsUnreadable(row.failedRead);
     if (index < 0) throw new NotFoundException({ message: 'No such run.', code: ERROR_CODES.noSuchRun });
     return { row, records, index };
   }
@@ -98,9 +108,9 @@ export class RowsService {
     });
   }
 
-  /** `GET rows/:id/state`: a row with no valid record (or no folder) answers with its row state and no state. */
+  /** `GET rows/:id/state`: every row but an `ok` one answers with its row state and no state. */
   state(id: string): StateView {
-    const row = this.row(id);
+    const row = this.anyRow(id);
     return { rowState: row.state, state: row.state === 'ok' ? stateView(row.runs, this.skill) : null };
   }
 
@@ -134,33 +144,34 @@ export class RowsService {
       open: openCounts(run.findings),
       mode: modeOf(run, this.skill.DIMENSIONS),
       regraded: record.regraded ?? null,
-      hasReport: this.reportPath(row, record) !== null,
+      hasReport: this.reportFile(row, record) !== null,
       stateAfter: stateAfterRun(row.runs, runId, this.skill)
     };
   }
 
   /**
-   * The absolute path of the `.md` beside the record's own file when it is a regular file, else null; `run.reportPath` is never consulted. `detail()` and
-   * `report()` both ask here, so the board's link and the route it opens never disagree.
+   * The `.md` beside the record's own file: its absolute path when it is a regular file, `unreadable` when it is there and could not be looked at, else null;
+   * `run.reportPath` is never consulted. `detail()` and `report()` both ask here, so the board's link and the route it opens never disagree.
    */
-  private reportPath(row: RowData, record: RunRecord): string | null {
-    const p = join(row.entry.path, 'audits', record.file.replace(/\.json$/, '.md'));
+  private reportFile(row: RowData, record: RunRecord): { path: string } | { unreadable: string } | null {
+    const path = join(row.entry.path, 'audits', record.file.replace(/\.json$/, '.md'));
     try {
       // lstat, not stat: a symlinked .md could point outside audits/, and the reader skips symlinked records the same way.
-      return lstatSync(p).isFile() ? p : null;
-    } catch {
-      return null;
+      return lstatSync(path).isFile() ? { path } : null;
+    } catch (e) {
+      return isAbsent(e) ? null : { unreadable: errorCode(e) };
     }
   }
 
   report(id: string, runId: string): string {
     const { row, records, index } = this.find(id, runId);
-    const p = this.reportPath(row, records[index]);
+    const file = this.reportFile(row, records[index]);
+    if (file === null) throw reportMissing();
+    if ('unreadable' in file) throw reportUnreadable(file.unreadable);
     try {
-      if (p === null) throw new Error('no regular .md');
-      return readFileSync(p, 'utf8');
-    } catch {
-      throw new NotFoundException({ message: "This run's markdown report is missing.", code: ERROR_CODES.reportMissing });
+      return readFileSync(file.path, 'utf8');
+    } catch (e) {
+      throw isAbsent(e) ? reportMissing() : reportUnreadable(errorCode(e));
     }
   }
 
@@ -170,6 +181,10 @@ export class RowsService {
     return buildTrends(row.runs, range, this.skill, row.mdOnly, row.unreadable.length);
   }
 }
+
+const reportMissing = () => new NotFoundException({ message: "This run's markdown report is missing.", code: ERROR_CODES.reportMissing });
+const reportUnreadable = (cause: string) =>
+  new InternalServerErrorException({ message: `This run's markdown report could not be read — ${cause}.`, code: ERROR_CODES.reportUnreadable });
 
 function overallView({ run, regraded }: RunRecord): OverallView {
   return { grade: run.overall?.grade ?? null, score: run.overall?.score ?? null, heldBy: run.overall?.heldBy ?? null, regraded: regraded ?? null };

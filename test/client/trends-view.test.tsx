@@ -220,6 +220,26 @@ describe('TrendsView load failures', () => {
   });
 });
 
+describe('TrendsView while the run records cannot be read', () => {
+  it('keeps the loaded table, with the error and a Retry that clears it, and never says there are no runs', async () => {
+    const f = mockApi(response());
+    const answers = f.getMockImplementation()!;
+    const view = (runCount: number) => <TrendsView rows={[{ ...okRow(), runCount }]} meta={meta} rowId={ID} defaultRange="last10" today={TODAY} />;
+    const { rerender } = render(view(7));
+    await loaded();
+    f.mockImplementation(() => json({ message: "This repo's run records could not be read (audits/: could not read the folder — EMFILE).", code: 'records-unreadable' }, 500));
+    rerender(view(8));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('could not read the folder — EMFILE');
+    expect(screen.getByRole('region', { name: 'Dimensions across runs' })).toBeInTheDocument();
+    expect(screen.queryByText('No runs in this range.')).not.toBeInTheDocument();
+    f.mockImplementation(answers);
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(screen.getByRole('region', { name: 'Dimensions across runs' })).toBeInTheDocument();
+  });
+});
+
 describe('TrendsView row refresh', () => {
   const urls = (f: jest.Mock) => f.mock.calls.map((c) => c[0] as string);
   const trendsCalls = (f: jest.Mock) => urls(f).filter((u) => u.startsWith(`/api/rows/${ID}/trends?`)).length;

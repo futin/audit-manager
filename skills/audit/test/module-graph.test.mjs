@@ -1,6 +1,6 @@
 // The board loads the skill modules server/src/skill/skill.ts names; their static import graphs reach none of the transcript, ledger, record or census
-// code, so a failure there can never stop the board from booting. dimensions.mjs, evidence-schema.mjs, lines.mjs, report-name.mjs and run-schema.mjs
-// are leaves, and state.mjs imports only four of them.
+// code, so a failure there can never stop the board from booting. dimensions.mjs, evidence-schema.mjs, lines.mjs, read-cache.mjs, report-name.mjs and
+// run-schema.mjs are leaves, and state.mjs imports only four of them.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -44,10 +44,10 @@ test("the import scan follows multi-line import lists (evidence.mjs imports evid
   assert.ok(relativeImports("evidence.mjs").includes("evidence-journal.mjs"));
 });
 
-test("skill.ts loads exactly run-schema, dimensions, register, grade, report-name, state, launch-record, evidence-schema and git", () => {
+test("skill.ts loads exactly run-schema, dimensions, register, grade, report-name, state, read-cache, launch-record, evidence-schema and git", () => {
   assert.deepEqual(boardRoots().sort(), [
-    "dimensions.mjs", "evidence-schema.mjs", "git.mjs", "grade.mjs", "launch-record.mjs", "register.mjs", "report-name.mjs", "run-schema.mjs",
-    "state.mjs",
+    "dimensions.mjs", "evidence-schema.mjs", "git.mjs", "grade.mjs", "launch-record.mjs", "read-cache.mjs", "register.mjs", "report-name.mjs",
+    "run-schema.mjs", "state.mjs",
   ]);
 });
 
@@ -63,8 +63,8 @@ test("the scan reaches runjson's own imports from runjson.mjs (it is not blind)"
   assert.ok(reached.has("checkpoint.mjs") && reached.has("record.mjs") && reached.has("run-schema.mjs"));
 });
 
-test("dimensions.mjs, evidence-schema.mjs, lines.mjs, report-name.mjs and run-schema.mjs import nothing", () => {
-  for (const f of ["dimensions.mjs", "evidence-schema.mjs", "lines.mjs", "report-name.mjs", "run-schema.mjs"]) assert.doesNotMatch(fs.readFileSync(path.join(SKILL_DIR, f), "utf8"), /^\s*(?:import\b|export\b[^;]*?\bfrom\b)/m, f);
+test("dimensions.mjs, evidence-schema.mjs, lines.mjs, read-cache.mjs, report-name.mjs and run-schema.mjs import nothing", () => {
+  for (const f of ["dimensions.mjs", "evidence-schema.mjs", "lines.mjs", "read-cache.mjs", "report-name.mjs", "run-schema.mjs"]) assert.doesNotMatch(fs.readFileSync(path.join(SKILL_DIR, f), "utf8"), /^\s*(?:import\b|export\b[^;]*?\bfrom\b)/m, f);
 });
 
 test("the import scan follows a ../ specifier (the docs-sync md-links edge of census.mjs)", () => {
@@ -119,7 +119,7 @@ test("the /improve driver reaches merge-rules.mjs and none of the census, scope,
 });
 
 const IMPROVE_DIR = path.join(SKILL_DIR, "..", "improve");
-const IMPROVE_AUDIT_IMPORTS = ["atomic-write", "grade", "dimensions", "run-schema", "report-name", "cli", "git", "identity", "register", "launch-record", "merge-rules", "process-group", "state", "state-owner", "sweep"].map((n) => `../audit/${n}.mjs`);
+const IMPROVE_AUDIT_IMPORTS = ["atomic-write", "grade", "dimensions", "run-schema", "report-name", "cli", "git", "identity", "register", "launch-record", "merge-rules", "process-group", "process-identity", "state", "sweep"].map((n) => `../audit/${n}.mjs`);
 
 /** Every static `import … from` / `export … from` specifier of a source text, relative or bare. */
 const specifiers = (src) => [...src.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']/gm)].map((m) => m[1] ?? m[2]);

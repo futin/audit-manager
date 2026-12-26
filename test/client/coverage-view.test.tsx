@@ -68,6 +68,9 @@ function open(id: string, opts: Parameters<typeof serve>[1] & { row?: RowSummary
   return { frame, newAudit, ...api };
 }
 
+/** What every route of a repo answers while its `audits/` cannot be read. */
+const UNREADABLE = { status: 500, body: { message: "This repo's run records could not be read (audits/: could not read the folder — EMFILE).", code: 'records-unreadable' } };
+
 function deferred() {
   let release!: (reply: Reply) => void;
   const reply = new Promise<Reply>((resolve) => (release = resolve));
@@ -82,6 +85,11 @@ const drawnText = (el: Element) => {
 };
 const board = new DOMParser().parseFromString(readFileSync(join(__dirname, '../../docs/design/mockups/html/Coverage.html'), 'utf8'), 'text/html');
 const drawn = (id: string, part: string) => drawnText(board.getElementById(id)!.querySelector(part)!);
+
+/** The tab comes back to the front. */
+const showTab = () => act(() => void fireEvent(document, new Event('visibilitychange')));
+/** What a request that never reached the board answers. */
+const unreachable = (): Promise<Reply> => Promise.reject(new TypeError('Failed to fetch'));
 
 const region = (name: string) => screen.findByRole('region', { name });
 const fileRows = async () => within(await screen.findByRole('table', { name: 'Files' })).getAllByRole('row').slice(1);
@@ -211,6 +219,98 @@ describe('coverage-now', () => {
     await screen.findByRole('link', { name: 'late.ts' });
     expect(await fileRows()).toHaveLength(101);
     expect(api.coverage().filter((u) => u === `${BASE}/files`)).toHaveLength(1);
+  });
+
+  it.each([
+    ['a JSON 500', () => ({ status: 500, body: { message: 'The page broke.' } }), 'The page broke.'],
+    ['a rejected fetch', unreachable, 'The board API is not reachable.']
+  ] as [string, () => Reply | Promise<Reply>, string][])('“Show 100 more” that meets %s keeps the page, the rows and the button, and Retry asks for that page alone', async (_, failure, message) => {
+    const first = loadFrame('coverage-now').responses.files![0];
+    let broken = true;
+    const api = open('coverage-now', {
+      answer: (url) => {
+        if (url !== `${BASE}/files?offset=100`) return undefined;
+        return broken ? failure() : ok({ ...first, offset: 100, items: [{ ...first.items[0], fileKey: 'x', path: 'late.ts' }] });
+      }
+    });
+    await loadedRows();
+    const files = await region('Files');
+    fireEvent.click(within(files).getByRole('button', { name: 'Show 100 more' }));
+    const alert = await within(files).findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    expect(await fileRows()).toHaveLength(100);
+    expect(text(files)).toContain('100 of 530');
+    expect(within(files).getByRole('button', { name: 'Show 100 more' })).toBeEnabled();
+    expect(screen.getByRole('region', { name: 'Read so far' })).toBeInTheDocument();
+    broken = false;
+    const before = api.coverage().length;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await screen.findByRole('link', { name: 'late.ts' });
+    expect(await fileRows()).toHaveLength(101);
+    expect(api.coverage().slice(before)).toEqual([`${BASE}/files?offset=100`]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('a list that cannot be loaded shows its error alone: no rows, not the old ones either, and no “No files match.”', async () => {
+    let broken = false;
+    open('coverage-now', { answer: (url) => (broken && url.startsWith(`${BASE}/files`) ? { status: 500, body: { message: 'The list broke.' } } : undefined) });
+    await loadedRows();
+    broken = true;
+    const files = await region('Files');
+    fireEvent.click(within(files).getByRole('button', { name: /^Lines/ }));
+    const alert = await within(files).findByRole('alert');
+    expect(alert).toHaveTextContent('The list broke.');
+    expect(files.querySelector('table')).toBeNull();
+    expect(files).not.toHaveTextContent('No files match.');
+    expect(screen.getByRole('region', { name: 'Read so far' })).toBeInTheDocument();
+    broken = false;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await loadedRows()).toHaveLength(100);
+  });
+
+  it('keeps the page when a refresh of the summary fails, with one message and its Retry', async () => {
+    let broken = false;
+    const api = open('coverage-now', { answer: (url) => (broken && url === BASE ? { status: 500, body: { message: 'The summary broke.' } } : undefined) });
+    await loadedRows();
+    broken = true;
+    await act(async () => api.newAudit());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The summary broke.');
+    expect(await region('Read so far')).toBeInTheDocument();
+    expect(await loadedRows()).toHaveLength(100);
+    broken = false;
+    const before = api.coverage().length;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(api.coverage().slice(before)).toEqual([BASE]);
+  });
+
+  it.each([
+    ['the runs list alone', (url: string) => url === `/api/rows/${ID}/runs`],
+    ['the runs list and the summary', (url: string) => url === `/api/rows/${ID}/runs` || url === BASE]
+  ])('keeps the page when the run records cannot be read for %s, with one message whose Retry clears it', async (_, meets) => {
+    let broken = false;
+    const api = open('coverage-now', { answer: (url) => (broken && meets(url) ? UNREADABLE : undefined) });
+    await loadedRows();
+    broken = true;
+    await act(async () => api.newAudit());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(UNREADABLE.body.message);
+    expect(await region('Read so far')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'No deep audits yet' })).not.toBeInTheDocument();
+    broken = false;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(await region('Read so far')).toBeInTheDocument();
+  });
+
+  it('says so beside “No deep audits yet” when the runs list that said it could not be read again', async () => {
+    let broken = false;
+    const api = open('coverage-no-audits', { runs: [], answer: (url) => (broken && url === `/api/rows/${ID}/runs` ? UNREADABLE : undefined) });
+    await screen.findByRole('heading', { name: 'No deep audits yet' });
+    broken = true;
+    await act(async () => api.newAudit());
+    expect(within(await screen.findByRole('alert')).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 });
 
@@ -506,6 +606,14 @@ describe('in place of the page', () => {
     expect(api.fetchMock).not.toHaveBeenCalled();
   });
 
+  it('a repo whose audits/ cannot be read says so, not that it has no deep audits, and requests nothing', async () => {
+    const unreadable = [{ file: 'audits/', cause: 'could not read the folder — EACCES' }];
+    const api = open('coverage-no-audits', { row: okRow({ state: 'unreadable', latest: null, runCount: 0, unreadable }) });
+    expect(await screen.findByText('registered · audits/: could not read the folder — EACCES')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'No deep audits yet' })).not.toBeInTheDocument();
+    expect(api.fetchMock).not.toHaveBeenCalled();
+  });
+
   it('coverage-no-history', async () => {
     open('coverage-no-history');
     expect(await screen.findByRole('heading', { name: 'No local read history' })).toBeInTheDocument();
@@ -590,6 +698,34 @@ describe('in place of the page', () => {
     open('coverage-now', { answer: (url) => (url === BASE ? { status: 500, body: undefined } : undefined) });
     expect(await screen.findByText('The board API is not reachable.')).toBeInTheDocument();
     expect(retry()).toBeInTheDocument();
+  });
+
+  it('a first summary that breaks shows its message, and Retry draws the page', async () => {
+    let broken = true;
+    open('coverage-now', { answer: (url) => (broken && url === BASE ? { status: 500, body: { message: 'The summary broke.' } } : undefined) });
+    expect(await screen.findByRole('alert')).toHaveTextContent('The summary broke.');
+    nothingBelow();
+    broken = false;
+    fireEvent.click(retry()!);
+    expect(await region('Read so far')).toBeInTheDocument();
+  });
+
+  it('a refused summary has no Retry, and is asked for again when the tab becomes visible', async () => {
+    let refused = true;
+    open('coverage-now', { answer: (url) => (refused && url === BASE ? { status: 400, body: { message: 'Unknown filter.' } } : undefined) });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unknown filter.');
+    expect(retry()).not.toBeInTheDocument();
+    refused = false;
+    showTab();
+    expect(await region('Read so far')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('run records that cannot be read are an error with Retry, not “No deep audits yet”', async () => {
+    open('coverage-now', { answer: (url) => (url === `/api/rows/${ID}/runs` ? UNREADABLE : undefined) });
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNREADABLE.body.message);
+    expect(retry()).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'No deep audits yet' })).not.toBeInTheDocument();
   });
 
   it('a failed runs list shows its error, and Retry draws the page', async () => {
@@ -684,6 +820,27 @@ describe('the files list across a new audit', () => {
     await t.landPage();
     await t.landRefresh();
     expect(await paths()).toEqual(NEW);
+  });
+
+  it('“Show more” after a refresh that failed asks for the first page again, not for more of the old list', async () => {
+    let state: 'old' | 'broken' | 'new' = 'old';
+    const api = open('coverage-now', {
+      answer: (url) => {
+        if (url === `${BASE}/files`) return state === 'broken' ? { status: 500, body: { message: 'The list broke.' } } : ok(named(state, 0));
+        return url === `${BASE}/files?offset=2` ? ok(named('old-next', 2)) : undefined;
+      }
+    });
+    await loadedRows();
+    state = 'broken';
+    await act(async () => api.newAudit());
+    expect(await within(await region('Files')).findByRole('alert')).toHaveTextContent('The list broke.');
+    expect(await paths()).toEqual(['old/0.ts', 'old/1.ts']);
+    state = 'new';
+    const before = api.coverage().length;
+    await act(async () => showMore());
+    expect(api.coverage().slice(before)).toEqual([`${BASE}/files`]);
+    expect(await paths()).toEqual(NEW);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

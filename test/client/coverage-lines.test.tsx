@@ -487,24 +487,81 @@ describe('the page’s own upkeep', () => {
     await waitFor(() => expect(list).toHaveTextContent('No read of these lines.'));
   });
 
-  it('says when a refresh fails that the counts are from before, until Retry answers', async () => {
-    let gone = false;
-    const answer = (url: string) => (gone && url.includes('/file?') ? { status: 404, body: { message: 'No such file.' } } : undefined);
+  /** A file page whose counts are asked for again after a new audit, with `failure` as the answer until `heal`. */
+  async function refreshed(failure: () => Reply | Promise<Reply>) {
+    let failing = false;
     window.location.hash = `#/r/${ID}/coverage/file?v=${V}`;
-    const api = serve(golden(), { answer });
+    const api = serve(golden(), { answer: (url) => (failing && url.includes('/file?') ? failure() : undefined) });
     const { rerender } = render(<Page />);
     await drawn();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    gone = true;
+    failing = true;
     rerender(<Page of={{ ...row, runCount: 13 }} />);
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('These counts may be out of date. No such file.');
+    return { api, alert, heal: () => void (failing = false) };
+  }
+
+  it.each([
+    ['a JSON 500', () => ({ status: 500, body: { message: 'The counts broke.' } }), 'The counts broke.'],
+    ['a rejected fetch', () => Promise.reject(new TypeError('Failed to fetch')), 'The board API is not reachable.']
+  ] as [string, () => Reply | Promise<Reply>, string][])('says when a refresh meets %s that the counts are from before, until Retry answers', async (_, failure, message) => {
+    const { api, alert, heal } = await refreshed(failure);
+    expect(alert.closest('.lx-note')!.textContent!.replace(/\s+/g, ' ')).toContain(`These counts may be out of date. ${message}`);
     expect(countCell(1).textContent).toBe('2×');
-    gone = false;
+    heal();
     const before = api.asked('/file').length;
     fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(page()).not.toContain('These counts may be out of date.');
     expect(api.asked('/file')).toHaveLength(before + 1);
+  });
+
+  it('says the same of a refused refresh, with no Retry', async () => {
+    const { alert } = await refreshed(() => ({ status: 404, body: { message: 'No such file.' } }));
+    expect(alert).toHaveTextContent('No such file.');
+    expect(page()).toContain('These counts may be out of date.');
+    expect(countCell(1).textContent).toBe('2×');
+    expect(within(alert).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  /** A file of the audit in `reads-complete`, whose unfiltered summary meets a failure until `heal`. */
+  async function withoutCards(query: string, failure: () => Reply | Promise<Reply>) {
+    let failing = true;
+    const cards = `/api/rows/${ID}/coverage/${RUN}`;
+    const frame = golden();
+    const api = fromReads({ ...frame, responses: { ...frame.responses, summary: loadFrame('reads-complete').responses.summary } }, query, {
+      answer: (url) => (failing && url === cards ? failure() : undefined)
+    });
+    const alert = await screen.findByRole('alert');
+    await drawn();
+    return { api, alert, cards, heal: () => void (failing = false) };
+  }
+  const choices = (name: string) => screen.getByRole<HTMLSelectElement>('combobox', { name }).options.length;
+
+  it.each([
+    ['a JSON 500', () => ({ status: 500, body: { message: 'The cards broke.' } }), 'The cards broke.'],
+    ['a rejected fetch', () => Promise.reject(new TypeError('Failed to fetch')), 'The board API is not reachable.']
+  ] as [string, () => Reply | Promise<Reply>, string][])('says when the run’s agents meet %s, and Retry turns on the toggle the named one needs', async (_, failure, message) => {
+    const { alert, heal } = await withoutCards('&agent=a-check-3', failure);
+    expect(alert).toHaveTextContent(message);
+    expect(hashParams()).not.toHaveProperty('verification');
+    heal();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(hashParams()).toMatchObject({ agent: 'a-check-3', verification: '1' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('says why the filter boxes hold no other choice, and Retry, which asks for the unfiltered summary alone, brings them back', async () => {
+    const { api, alert, cards, heal } = await withoutCards('&dim=security', () => Promise.reject(new TypeError('Failed to fetch')));
+    expect(alert).toHaveTextContent('The board API is not reachable.');
+    const few = [choices('Dimension'), choices('Shard / agent')];
+    heal();
+    const before = api.urls().length;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    await waitFor(() => expect(choices('Dimension')).toBeGreaterThan(few[0]));
+    expect(choices('Shard / agent')).toBeGreaterThan(few[1]);
+    expect(api.urls().slice(before)).toEqual([cards]);
   });
 
   it('says when the selection’s reads cannot be read, not that there are none', async () => {
@@ -580,6 +637,19 @@ describe('source', () => {
     expect(signal.aborted).toBe(true);
     await act(async () => release(plain('late code\n')));
     expect(page()).not.toContain('late code');
+  });
+
+  it('asks again for code that failed to load when the tab becomes visible', async () => {
+    let broken = true;
+    const api = fromReads(golden(), '', { answer: (url) => (broken && url.includes('/file/source') ? { status: 500, body: { message: 'The code broke.' } } : undefined) });
+    expect(await screen.findByRole('alert')).toHaveTextContent('The code broke.');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(countCell(1).textContent).toBe('2×');
+    broken = false;
+    act(() => void fireEvent(document, new Event('visibilitychange')));
+    await withSource();
+    expect(api.asked('/file/source')).toHaveLength(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('shows the server’s message with Retry when the database cannot answer', async () => {
@@ -1217,6 +1287,227 @@ describe('selection', () => {
     fireEvent.click(await within(list).findByRole('button', { name: 'Show 1 more' }));
     await waitFor(() => expect(within(list).getAllByRole('row')).toHaveLength(3));
     expect(within(list).queryByRole('button', { name: /Show/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('a held arrow key', () => {
+  const REPEAT_MS = 33;
+  const box = () => (screen.getByRole('textbox', { name: 'Go to line' }) as HTMLInputElement).value;
+  // jsdom queues `hashchange` on Node's own timers, which the fake clock does not move: each step gives it a real task to arrive in.
+  const realTimeout = setTimeout;
+  const pass = (ms: number) =>
+    act(async () => {
+      jest.advanceTimersByTime(ms);
+      await new Promise((resolve) => realTimeout(resolve, 0));
+    });
+
+  /** The page on line 1 of a long file, with the clock in the test's hands. */
+  async function onLineOne() {
+    const api = fromReads(fileFrame([band(1, 4000, 1)], 4000), '&line=1');
+    await withSource();
+    jest.useFakeTimers();
+    return api;
+  }
+  /** Sends `times` repeats, and gives the active line and the address after each repeat and after each wait between two. */
+  async function hold(times: number, init: { key: string; shiftKey?: boolean }) {
+    const lines: number[] = [];
+    const addresses = new Set<string>();
+    const look = () => {
+      lines.push(Number(activeLine()));
+      addresses.add(window.location.hash);
+    };
+    for (let n = 0; n < times; n++) {
+      if (n > 0) {
+        await pass(REPEAT_MS);
+        look();
+      }
+      fireEvent.keyDown(scroller(), init);
+      look();
+    }
+    return { lines, addresses };
+  }
+  const neverBack = (lines: number[]) => expect(lines).toEqual([...lines].sort((a, b) => a - b));
+
+  afterEach(() => jest.useRealTimers());
+
+  it('moves the active line by every repeat of ArrowDown, and the address a few times a second', async () => {
+    await onLineOne();
+    const { lines, addresses } = await hold(60, { key: 'ArrowDown' });
+    expect(activeLine()).toBe('61');
+    neverBack(lines);
+    // 59 waits of 33 ms are just under 2 s, at 5 a second.
+    expect(addresses.size).toBeLessThanOrEqual(11);
+    await pass(200);
+    expect(hashParams().line).toBe('61');
+    expect(activeLine()).toBe('61');
+  });
+
+  it('grows the selection by every repeat of Shift+ArrowDown, before the address has caught up', async () => {
+    await onLineOne();
+    const { lines } = await hold(60, { key: 'ArrowDown', shiftKey: true });
+    expect(box()).toBe('1-61');
+    const rows = [...scroller().querySelectorAll('[data-line]')];
+    expect(rows.filter((r) => r.classList.contains('sel')).map((r) => r.getAttribute('data-line')))
+      .toEqual(rows.map((r) => r.getAttribute('data-line')).filter((n) => Number(n) <= 61));
+    expect(Number(hashParams().hi)).toBeLessThan(61);
+    neverBack(lines);
+    await pass(200);
+    expect(hashParams()).toMatchObject({ line: '61', lo: '1', hi: '61' });
+    expect(box()).toBe('1-61');
+    expect(activeLine()).toBe('61');
+  });
+
+  it('does not step back when the address tells of an earlier repeat', async () => {
+    await onLineOne();
+    // The first is written at once; the second is pressed before the page hears of it.
+    fireEvent.keyDown(scroller(), { key: 'ArrowDown', shiftKey: true });
+    fireEvent.keyDown(scroller(), { key: 'ArrowDown', shiftKey: true });
+    await pass(0);
+    expect(hashParams()).toMatchObject({ line: '2', lo: '1', hi: '2' });
+    expect(activeLine()).toBe('3');
+    expect(box()).toBe('1-3');
+  });
+
+  it('asks for the selection’s reads as often as the address moves, ending on the final selection', async () => {
+    const api = await onLineOne();
+    await hold(60, { key: 'ArrowDown', shiftKey: true });
+    await pass(200);
+    const asked = api.asked('/file').filter((u) => u.includes('&lo='));
+    expect(asked.length).toBeLessThanOrEqual(12);
+    expect(asked.at(-1)).toContain('&lo=1&hi=61');
+  });
+
+  it('goes to the line and selection of an address set from outside', async () => {
+    await onLineOne();
+    await hold(3, { key: 'ArrowDown' });
+    const outside = async (at: string) => {
+      window.location.hash = `#/r/${ID}/run/${RUN}/reads/file?v=${V}${at}`;
+      await pass(400);
+    };
+    await outside('&line=20&lo=18&hi=20');
+    expect(activeLine()).toBe('20');
+    expect(box()).toBe('18-20');
+    expect(hashParams().line).toBe('20');
+    await outside('&line=5');
+    expect(activeLine()).toBe('5');
+    expect(box()).toBe('');
+  });
+
+  it('stays on the files list when left within 200 ms of a key press', async () => {
+    await onLineOne();
+    await hold(3, { key: 'ArrowDown' });
+    const files = screen.getByRole('link', { name: '‹ Files' }).getAttribute('href')!;
+    act(() => {
+      window.location.hash = files;
+    });
+    await pass(400);
+    expect(window.location.hash).toBe(files);
+  });
+
+  describe('while something else rewrites the address of the same file', () => {
+    /** The highlighted line, the box, the selected rows and the reads pane say what the address says. */
+    const agree = (line: number, lo?: number, hi?: number) => {
+      const { line: l, lo: from, hi: to } = hashParams();
+      expect([l, from, to]).toEqual([line, lo, hi].map((n) => n?.toString()));
+      expect(activeLine()).toBe(`${line}`);
+      expect(box()).toBe(lo === undefined ? '' : `${lo}-${hi}`);
+      const sel = [...scroller().querySelectorAll('.lx-row.sel')].map((r) => Number(r.getAttribute('data-line')));
+      expect(sel).toEqual(lo === undefined ? [] : Array.from({ length: hi! - lo + 1 }, (_, i) => lo + i));
+      const pane = screen.queryByRole('region', { name: 'Reads of the selected lines' });
+      if (lo === undefined) expect(pane).toBeNull();
+      else expect(pane).toHaveTextContent(`Reads of lines ${lo}–${hi}`);
+    };
+    const choose = (name: string, value: string) => fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } });
+    const tick = (name: string) => fireEvent.click(screen.getByRole('checkbox', { name }));
+    /** What a link or the address bar does. */
+    const visit = (change: (hash: string) => string) => act(() => void (window.location.hash = change(window.location.hash)));
+
+    it.each<[string, () => void, Record<string, string>]>([
+      ['“+ retries”', () => tick('+ retries'), { attempts: '1' }],
+      ['“+ verification”', () => tick('+ verification'), { verification: '1' }],
+      ['“Dimension”', () => choose('Dimension', 'bugs'), { dim: 'bugs' }],
+      ['“Shard / agent”', () => choose('Shard / agent', 'shard:bugs:2'), { dim: 'bugs', shard: '2' }],
+      ['“Reads”', () => choose('Reads', 'both'), { confidence: 'both' }],
+      ['a link', () => visit((h) => `${h}&confidence=both`), { confidence: 'both' }]
+    ])('agrees with it after %s during a held Shift+ArrowDown', async (_, change, filter) => {
+      await onLineOne();
+      // The first repeat is written at once and the seventh 198 ms later, so all but the first are held.
+      await hold(7, { key: 'ArrowDown', shiftKey: true });
+      expect(hashParams()).toMatchObject({ line: '2', lo: '1', hi: '2' });
+      expect(box()).toBe('1-8');
+      change();
+      await pass(0);
+      expect(hashParams()).toMatchObject(filter);
+      agree(2, 1, 2);
+      await pass(400);
+      expect(hashParams()).toMatchObject(filter);
+      agree(2, 1, 2);
+      // The keys go on from there.
+      fireEvent.keyDown(scroller(), { key: 'ArrowDown', shiftKey: true });
+      await pass(0);
+      expect(hashParams()).toMatchObject(filter);
+      agree(3, 1, 3);
+    });
+
+    it('agrees with it after a filter during a held ArrowDown, and a selection starts from the line it says', async () => {
+      await onLineOne();
+      await hold(4, { key: 'ArrowDown' });
+      expect(activeLine()).toBe('5');
+      tick('+ retries');
+      await pass(400);
+      agree(2);
+      fireEvent.keyDown(scroller(), { key: 'ArrowDown', shiftKey: true });
+      await pass(0);
+      agree(3, 2, 3);
+    });
+
+    it('agrees with it after a filter in the same task as a written key press', async () => {
+      await onLineOne();
+      // Nothing is held: the write is out, but the page, and so the filter's address, does not know of it yet.
+      fireEvent.keyDown(scroller(), { key: 'ArrowDown', shiftKey: true });
+      expect(hashParams().line).toBe('2');
+      tick('+ retries');
+      await pass(400);
+      expect(hashParams()).toMatchObject({ line: '1', attempts: '1' });
+      agree(1);
+    });
+
+    it('agrees with it after a move away and back', async () => {
+      await onLineOne();
+      await hold(4, { key: 'ArrowDown', shiftKey: true });
+      const before = window.location.hash;
+      visit((h) => `${h}&confidence=both`);
+      await pass(0);
+      visit(() => before);
+      await pass(400);
+      expect(window.location.hash).toBe(before);
+      agree(2, 1, 2);
+    });
+
+    it('leaves a drag under way its own start', async () => {
+      await onLineOne();
+      fireEvent.mouseDown(gutter(4));
+      tick('+ retries');
+      await pass(0);
+      fireEvent.mouseOver(lineEl(6)!);
+      fireEvent.mouseUp(window);
+      await pass(0);
+      expect(hashParams().attempts).toBe('1');
+      agree(6, 4, 6);
+    });
+
+    it('agrees with it from Coverage too', async () => {
+      const frame = fileFrame([band(1, 4000, 1)], 4000);
+      fromCoverage({ ...frame, responses: { ...frame.responses, current: loadFrame('file-selection').responses.current } }, '&line=1');
+      await withSource();
+      jest.useFakeTimers();
+      await hold(4, { key: 'ArrowDown', shiftKey: true });
+      expect(box()).toBe('1-5');
+      visit((h) => `${h}&dim=bugs`);
+      await pass(400);
+      expect(hashParams().dim).toBe('bugs');
+      agree(2, 1, 2);
+    });
   });
 });
 

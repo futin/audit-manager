@@ -75,10 +75,10 @@ function serve(frame: CoverageFrame, opts: Opts = {}) {
   };
 }
 
-function Page() {
+function Page({ row = okRow }: { row?: RowSummary }) {
   const route = useRoute();
   if (route.view !== 'reads' && route.view !== 'reads-next' && route.view !== 'reads-file') return null;
-  return <ReadsView rows={[okRow]} meta={meta} rowId={ID} runId={route.runId} query={route} today={TODAY} />;
+  return <ReadsView rows={[row]} meta={meta} rowId={ID} runId={route.runId} query={route} today={TODAY} />;
 }
 
 function open(id: string, opts: Opts & { query?: string } = {}) {
@@ -86,8 +86,10 @@ function open(id: string, opts: Opts & { query?: string } = {}) {
   const query = opts.query ?? frame.query;
   window.location.hash = `#/r/${ID}/run/${frame.run}/reads${query ? `?${query}` : ''}`;
   const api = serve(frame, opts);
-  render(<Page />);
-  return { frame, ...api };
+  const view = render(<Page />);
+  // A further audit of the repo, as the rows refetch brings it: what makes the page ask again.
+  const newAudit = () => view.rerender(<Page row={{ ...okRow, runCount: 13 }} />);
+  return { frame, newAudit, ...api };
 }
 
 function deferred() {
@@ -606,6 +608,25 @@ describe('a failed run load', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['its run', '/runs'],
+    ['its run and its summary', '']
+  ])('keeps the page when the run records cannot be read for %s, with one message whose Retry clears it', async (_, under) => {
+    let broken = false;
+    const unreadable = { status: 500, body: { message: "This repo's run records could not be read (audits/: could not read the folder — EMFILE).", code: 'records-unreadable' } };
+    const api = open('reads-complete', { answer: (url) => (broken && url.startsWith(`/api/rows/${ID}${under}`) && !url.includes('/files') ? unreadable : undefined) });
+    await region('Summary');
+    broken = true;
+    await act(async () => api.newAudit());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(unreadable.body.message);
+    expect(await region('Summary')).toBeInTheDocument();
+    broken = false;
+    click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(await region('Summary')).toBeInTheDocument();
+  });
+
   it('a run that is not there links to the latest one, with no Retry', async () => {
     const gone = { status: 404, body: { message: 'No such run.', code: 'no-such-run' } };
     open('reads-complete', { answer: (url) => (url.startsWith(`/api/rows/${ID}/runs/`) ? gone : undefined) });
@@ -949,6 +970,24 @@ describe('the edges of one audit’s page', () => {
     expect(await region('Summary')).toBeInTheDocument();
   });
 
+  it.each([
+    ['a JSON 500', () => ({ status: 500, body: { message: 'The cards broke.' } }), 'The cards broke.'],
+    ['a rejected fetch', () => Promise.reject(new TypeError('Failed to fetch')), 'The board API is not reachable.']
+  ] as [string, () => Reply | Promise<Reply>, string][])('an unfiltered summary that meets %s offers Retry where the cards go, which asks for it alone', async (_, failure, message) => {
+    let broken = true;
+    const api = open('reads-complete', { query: 'dim=security', answer: (url) => (broken && url.endsWith(`/coverage/${RUN}`) ? failure() : undefined) });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    expect(await region('Summary')).toBeInTheDocument();
+    expect(await loadedRows()).not.toHaveLength(0);
+    broken = false;
+    const before = api.coverage().length;
+    await click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await card('security')).toBeInTheDocument();
+    expect(api.coverage().slice(before)).toEqual([api.base]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('a shard no card has is still named in its box, and “all” clears it', async () => {
     open('reads-complete', { query: 'dim=security&shard=9' });
     await waitFor(async () => expect((await optionLabels()).length).toBeGreaterThan(2));
@@ -967,6 +1006,21 @@ describe('the edges of one audit’s page', () => {
     expect(await screen.findByText('No answer.')).toBeInTheDocument();
     await change('Dimension', '');
     expect(await region('Summary')).toBeInTheDocument();
+  });
+
+  it('a filtered summary that breaks keeps the filter row, and its Retry draws the page', async () => {
+    let broken = true;
+    open('reads-complete', {
+      query: 'dim=security',
+      answer: (url) => (broken && url.includes(`/coverage/${RUN}?dim=security`) ? { status: 500, body: { message: 'No answer.' } } : undefined)
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('No answer.');
+    expect(await select('Dimension')).toBeInTheDocument();
+    broken = false;
+    await click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await region('Summary')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('no line returned reads “—” for Repeats', async () => {

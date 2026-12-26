@@ -231,7 +231,7 @@ describe('RunModal: opened from the State page', () => {
     const base = mockApi();
     const fetchMock = jest.fn((url: string, init?: { method?: string }) => (url === `/api/rows/${ID}/state` ? json({ rowState: 'ok', state: stateWith() }) : base(url, init)));
     (global as unknown as { fetch: unknown }).fetch = fetchMock;
-    render(<StateView rows={[row]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today="2026-12-03" />);
+    render(<StateView rows={[row]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today="2026-12-03" onRunMoved={() => undefined} />);
     await screen.findByRole('region', { name: 'State summary' });
   }
 

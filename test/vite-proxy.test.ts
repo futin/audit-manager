@@ -57,4 +57,8 @@ describe('vite dev server', () => {
     const api = (loadConfig({}).proxy as Record<string, { xfwd?: boolean }>)['/api'];
     expect(api.xfwd).toBeFalsy();
   });
+
+  it('answers no cross-origin request, so a page on another localhost port cannot read the board', () => {
+    expect(loadConfig({}).cors).toBe(false);
+  });
 });

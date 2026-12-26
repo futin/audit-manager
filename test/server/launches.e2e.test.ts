@@ -233,6 +233,40 @@ describe('launch routes', () => {
       expect(() => launches()).toThrow();
     });
 
+    it.each([
+      ['answers 500', { status: 500 }],
+      ['drops the connection', { drop: true }]
+    ])('a dashboard that is up and %s for its project list is agents-down, not an unknown project, and leaves no launch record', async (_name, reply) => {
+      routes['GET /api/configs'] = reply;
+      expect((await http().post(`/api/rows/${id}/launches`).send(measure).expect(409)).body).toEqual({
+        message: 'The dashboard on this machine did not list its projects, so nothing can be started from here. Retry, or copy the command and type it instead.',
+        code: 'agents-down'
+      });
+      expect(() => launches()).toThrow();
+      expect(stub.seen.filter((s) => s.url === '/api/spawn')).toEqual([]);
+    });
+
+    it('a repo whose audits/ cannot be listed: a launch is a 500 that names the cause, not "no score yet", and the run view still answers', async () => {
+      const improve = { kind: 'improve', surface: 'dashboard', dim: 'tests', target: 90, rounds: 2 };
+      const real = fs.readdirSync as (...args: unknown[]) => unknown;
+      const spy = jest.spyOn(fs, 'readdirSync').mockImplementation(((...args: unknown[]) => {
+        if (args[0] === join(repo, 'audits')) throw Object.assign(new Error('EMFILE: planted'), { code: 'EMFILE' });
+        return real.apply(fs, args);
+      }) as never);
+      try {
+        const res = await http().post(`/api/rows/${id}/launches`).send(improve);
+        expect({ status: res.status, body: res.body }).toEqual({
+          status: 500,
+          body: { message: "This repo's run records could not be read (audits/: could not read the folder — EMFILE).", code: 'records-unreadable' }
+        });
+        await http().get(`/api/rows/${id}/live`).expect(200);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(() => launches()).toThrow();
+      await http().post(`/api/rows/${id}/launches`).send(improve).expect(200);
+    });
+
     it('the permission ceiling passes when the dashboard names none, and when it is above auto', async () => {
       routes['GET /api/health'] = { body: { spawnAvailable: true, desktopAvailable: true } };
       await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);

@@ -1,6 +1,6 @@
 // source-paths.mjs — path and import predicates over repo-relative paths: what counts as source or as a doc, a file's stem, where a relative import
-// lands, and how the report prints a path. Shared by the census, scope and reconcile, so a census that fails to load leaves the other two
-// working. Its one relative import is test-paths.mjs (module-graph.test.mjs pins it); these are not in that file because tests-sync loads it and
+// lands, and how the report prints a path. Shared by the census, scope, reconcile and /fe-arch's fe-metrics.mjs, so a census that fails to load leaves
+// the others working. Its one relative import is test-paths.mjs (module-graph.test.mjs pins it); these are not in that file because tests-sync loads it and
 // test-paths.test.mjs pins it to none.
 
 import path from "node:path";
@@ -70,7 +70,12 @@ export function sourceStem(rel) {
   return ext ? base.slice(0, -ext.length) : base;
 }
 
-/** Pulls every relative (`./` or `../`) import/require specifier out of a
+/** True when an import specifier is relative: `.`, `..`, or anything that starts with `./` or `../`. */
+export function isRelativeSpecifier(spec) {
+  return spec === "." || spec === ".." || spec.startsWith("./") || spec.startsWith("../");
+}
+
+/** Pulls every relative import/require specifier (`isRelativeSpecifier`) out of a
  * source file's text. */
 export function extractRelativeSpecifiers(content) {
   const specifiers = [];
@@ -78,32 +83,37 @@ export function extractRelativeSpecifiers(content) {
     pattern.lastIndex = 0;
     let match;
     while ((match = pattern.exec(content)) !== null) {
-      const spec = match[1];
-      if (spec.startsWith("./") || spec.startsWith("../")) {
-        specifiers.push(spec);
-      }
+      if (isRelativeSpecifier(match[1])) specifiers.push(match[1]);
     }
   }
   return specifiers;
 }
 
 /**
- * Resolves a relative import `specifier` written in `fromRelPath` against `fileSet` (the full repo-relative file list). In order: the path exactly as
- * written; TypeScript's emitted-extension substitution (`./foo.js` for a `foo.ts` or `foo.tsx`, `./foo.jsx` for a `foo.tsx`); each of
- * IMPORT_RESOLUTION_EXTS appended to the full path; then `index` with each. No other extension is ever cut: in `./agents.client` the `.client` is part of
- * the name. Returns the resolved repo-relative path, or null. `resolveFile` in skills/fe-arch/tools/fe-metrics.mjs is its twin over absolute paths: keep
- * the two orders in step.
+ * The paths an import of `specifier` may stand for, best first, where `base` is the path the specifier names: `base` exactly as written; TypeScript's
+ * emitted-extension substitution (`./foo.js` for a `foo.ts` or `foo.tsx`, `./foo.jsx` for a `foo.tsx`); each of `exts` appended to the full path; then
+ * `index` with each. No other extension is ever cut: in `./agents.client` the `.client` is part of the name. A specifier that ends in `/`, or whose last
+ * segment is `.` or `..`, names a directory, so only the index files are candidates: `..` is never the `src.ts` beside `src/`.
+ * @param {string} base
+ * @param {string} specifier
+ * @param {string[]} [exts]
+ * @returns {string[]}
+ */
+export function importCandidates(base, specifier, exts = IMPORT_RESOLUTION_EXTS) {
+  const indexFiles = exts.map((e) => path.posix.join(base, "index" + e));
+  if (/(^|\/)\.{0,2}$/.test(specifier)) return indexFiles;
+  const ext = path.posix.extname(base);
+  const emitted = (EMITTED_EXT_SOURCES[ext] ?? []).map((e) => base.slice(0, -ext.length) + e);
+  return [base, ...emitted, ...exts.map((e) => base + e), ...indexFiles];
+}
+
+/**
+ * Resolves a relative import `specifier` written in `fromRelPath` against `fileSet` (the full repo-relative file list): the first of `importCandidates`
+ * that is listed, or null.
  */
 export function resolveRelativeImport(fromRelPath, specifier, fileSet) {
-  const joined = path.posix.join(path.posix.dirname(fromRelPath), specifier);
-  const ext = path.posix.extname(joined);
-
-  const candidates = [joined];
-  for (const e of EMITTED_EXT_SOURCES[ext] ?? []) candidates.push(joined.slice(0, -ext.length) + e);
-  for (const e of IMPORT_RESOLUTION_EXTS) candidates.push(joined + e);
-  for (const e of IMPORT_RESOLUTION_EXTS) candidates.push(path.posix.join(joined, "index" + e));
-
-  return candidates.find((candidate) => fileSet.has(candidate)) || null;
+  const base = path.posix.join(path.posix.dirname(fromRelPath), specifier);
+  return importCandidates(base, specifier).find((candidate) => fileSet.has(candidate)) ?? null;
 }
 
 // Keep each path in a single Markdown code span, even when it contains backticks or line breaks.

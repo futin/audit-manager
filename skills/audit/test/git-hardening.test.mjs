@@ -2,7 +2,7 @@
 // config), log.showSignature's gpg.program and a partial clone's lazy fetch are all closed by git.mjs or its callers, and knip runs only on a
 // trusted checkout. Every test plants a hook that writes a marker under its own tmpdir and asserts the marker never appears.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,7 +15,7 @@ import { DIMENSIONS } from "../dimensions.mjs";
 import { gitSafe, hardening } from "../git.mjs";
 import { contentVersions, templateHash } from "../ledger.mjs";
 import { computeScope } from "../scope-plan.mjs";
-import { makeTmpRepo, withEnv } from "./helpers.mjs";
+import { cliEnv, makeTmpRepo, OTHER_OWNER, withEnv } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SKILL_DIR = path.join(__dirname, "..");
@@ -159,6 +159,139 @@ test("a local filter driver whose name holds '=' is neutralised too", () => {
   const sha = gitSafe(dir, ["hash-object", "--stdin-paths"], { input: `${path.join(dir, "README.md")}\n`, encoding: "utf8" }).trim();
   assert.equal(fs.existsSync(marker), false, "the repo's filter driver ran");
   assert.equal(sha, execFileSync("git", ["hash-object", "--no-filters", "README.md"], { cwd: dir, encoding: "utf8" }).trim());
+});
+
+/** Control, then the assertion: plain git runs the driver planted for README.md, contentVersions does not and still gives the unfiltered version. */
+function assertDriverNeverRuns(dir, marker) {
+  // A `process` driver's protocol fails, as the hook only echoes; it has run by then.
+  try { execFileSync("git", ["hash-object", "README.md"], { cwd: dir, stdio: "ignore" }); } catch { /* the driver's failure is expected */ }
+  assert.ok(fs.existsSync(marker), "fixture did not trigger the filter driver");
+  fs.rmSync(marker);
+  const versions = contentVersions(dir, ["README.md"], { git: true });
+  assert.equal(fs.existsSync(marker), false, "the repo's filter driver ran");
+  assert.equal(versions.get("README.md"), execFileSync("git", ["hash-object", "--no-filters", "README.md"], { cwd: dir, encoding: "utf8" }).trim());
+}
+
+test("a local filter driver behind more than 1 MiB of padding filter keys never runs", () => {
+  const { dir, marker, hook } = evilRepo(FILES);
+  const padding = Array.from({ length: 70_000 }, (_, i) => `\tk${i} = 1\n`).join("");
+  fs.appendFileSync(path.join(dir, ".git", "config"), `[filter "pad"]\n${padding}[filter "x"]\n\tclean = ${hook}\n`);
+  fs.writeFileSync(path.join(dir, ".git", "info", "attributes"), "* filter=x\n");
+  const listing = execFileSync("git", ["config", "--show-scope", "--name-only", "--get-regexp", "^filter\\."], { cwd: dir, maxBuffer: 64 * 1024 * 1024 });
+  assert.ok(listing.length > 1_048_576, `fixture: the listing is ${listing.length} bytes`);
+  assertDriverNeverRuns(dir, marker);
+});
+
+for (const field of ["clean", "process"]) {
+  test(`a local filter driver with an empty name never runs its ${field} command`, () => {
+    const { dir, marker, hook } = evilRepo(FILES);
+    fs.appendFileSync(path.join(dir, ".git", "config"), `[filter ""]\n\t${field} = ${hook}\n`);
+    fs.writeFileSync(path.join(dir, ".git", "info", "attributes"), "* filter=\n");
+    assertDriverNeverRuns(dir, marker);
+  });
+}
+
+for (const field of ["clean", "process"]) {
+  test(`a local filter driver whose name is not valid UTF-8 stops the call before its ${field} command can run`, () => {
+    const { dir, marker, hook } = evilRepo(FILES);
+    const name = Buffer.from([0x78, 0xff]);
+    fs.appendFileSync(path.join(dir, ".git", "config"), Buffer.concat([Buffer.from('[filter "'), name, Buffer.from(`"]\n\t${field} = ${hook}\n`)]));
+    fs.writeFileSync(path.join(dir, ".git", "info", "attributes"), Buffer.concat([Buffer.from("* filter="), name, Buffer.from("\n")]));
+    // Control: plain git runs it. A `process` driver's protocol fails, as the hook only echoes; it has run by then.
+    try { execFileSync("git", ["hash-object", "README.md"], { cwd: dir, stdio: "ignore" }); } catch { /* the driver's failure is expected */ }
+    assert.ok(fs.existsSync(marker), "fixture did not trigger the filter driver");
+    fs.rmSync(marker);
+    // Twice: the refusal must not be remembered as an answer.
+    for (let i = 0; i < 2; i++) assert.throws(() => contentVersions(dir, ["README.md"], { git: true }), { code: "EILSEQ" });
+    assert.equal(fs.existsSync(marker), false, "the repo's filter driver ran");
+  });
+}
+
+test("a local filter driver never runs in a repo whose ownership git accepts only after a first, refused call", () => {
+  const { dir, marker, hook } = evilRepo(FILES);
+  git(dir, "config", "filter.x.clean", hook);
+  fs.writeFileSync(path.join(dir, ".git", "info", "attributes"), "* filter=x\n");
+  withEnv(OTHER_OWNER, () => {
+    assert.throws(() => gitSafe(dir, ["rev-parse", "--git-dir"], { stdio: "ignore" }), (err) => err.status === 128);
+  });
+  assertDriverNeverRuns(dir, marker);
+});
+
+/** A repo whose README.md goes through a local `clean` driver that would leave the marker; the control has shown that it does under plain git. */
+function drivenRepo() {
+  const { dir, marker, hook } = evilRepo(FILES);
+  git(dir, "config", "filter.x.clean", hook);
+  fs.writeFileSync(path.join(dir, ".git", "info", "attributes"), "* filter=x\n");
+  execFileSync("git", ["hash-object", "README.md"], { cwd: dir, stdio: "ignore" });
+  assert.ok(fs.existsSync(marker), "fixture did not trigger the filter driver");
+  fs.rmSync(marker);
+  return { dir, marker };
+}
+
+test("an exported GIT_CONFIG, which only `git config` obeys, does not hide a local filter driver", () => {
+  const empty = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-config-")), "empty");
+  fs.writeFileSync(empty, "");
+  for (const value of [empty, `${empty}-missing`, ""]) {
+    const inProcess = drivenRepo();
+    withEnv({ GIT_CONFIG: value }, () => gitSafe(inProcess.dir, ["add", "README.md"], { stdio: "ignore" }));
+    assert.equal(fs.existsSync(inProcess.marker), false, `the repo's filter driver ran with GIT_CONFIG=${value} in the process`);
+    const inOpts = drivenRepo();
+    gitSafe(inOpts.dir, ["add", "README.md"], { stdio: "ignore", env: { ...process.env, GIT_CONFIG: value } });
+    assert.equal(fs.existsSync(inOpts.marker), false, `the repo's filter driver ran with GIT_CONFIG=${value} in opts.env`);
+  }
+});
+
+test("a filter driver git reads only under the caller's env is overridden, whatever the process's own env or an earlier call showed", () => {
+  // The process's env has git refuse the repo, and so skip its config; the caller's has git accept it.
+  const owned = drivenRepo();
+  withEnv(OTHER_OWNER, () => {
+    gitSafe(owned.dir, ["add", "README.md"], { stdio: "ignore", env: { ...process.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: "0" } });
+  });
+  assert.equal(fs.existsSync(owned.marker), false, "the driver of a repo only the caller's env accepts ran");
+  // The caller's env names another git directory for a root whose own drivers are already remembered.
+  const { dir } = evilRepo(FILES);
+  gitSafe(dir, ["rev-parse", "--git-dir"], { stdio: "ignore" });
+  const other = drivenRepo();
+  gitSafe(dir, ["add", "README.md"], { stdio: "ignore", env: { ...process.env, GIT_DIR: path.join(other.dir, ".git"), GIT_WORK_TREE: dir } });
+  assert.equal(fs.existsSync(other.marker), false, "the driver of the GIT_DIR in the caller's env ran");
+});
+
+test("a filter driver git reads only because of the caller's own -c is overridden", () => {
+  const { dir, marker } = drivenRepo();
+  withEnv(OTHER_OWNER, () => {
+    // Without the option git refuses the repo and skips its config.
+    assert.throws(() => gitSafe(dir, ["add", "README.md"], { stdio: "ignore" }), (err) => err.status === 128);
+    gitSafe(dir, ["-c", "safe.directory=*", "add", "README.md"], { stdio: "ignore" });
+  });
+  assert.equal(fs.existsSync(marker), false, "the repo's filter driver ran");
+});
+
+test("the driver listing and the command run in the same directory, however the root is spelled", () => {
+  const top = (root, opts) => gitSafe(root, ["rev-parse", "--show-toplevel"], { encoding: "utf8", ...opts }).trim();
+  // Resolved by the system, <plain>/link/.. is the driven repo; resolved as text, as path.join does everywhere in the skill, it is <plain>.
+  const { dir, marker } = drivenRepo();
+  const plain = evilRepo(FILES).dir;
+  fs.symlinkSync(path.join(dir, "src"), path.join(plain, "link"));
+  const root = `${plain}/link/..`;
+  assert.equal(top(root), plain);
+  gitSafe(root, ["add", "README.md"], { stdio: "ignore" });
+  assert.equal(fs.existsSync(marker), false, "the driver of a repo that was not listed ran");
+  // `cwd` moves neither of the two.
+  const relative = path.relative(process.cwd(), dir);
+  assert.equal(top(relative, { cwd: plain }), dir);
+  gitSafe(relative, ["add", "README.md"], { stdio: "ignore", cwd: plain });
+  assert.equal(fs.existsSync(marker), false, "the repo's filter driver ran");
+});
+
+test("a config that includes a FIFO does not hang the census: git is given up on and the files are walked", () => {
+  const { dir } = evilRepo(FILES);
+  const pipe = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-fifo-")), "pipe");
+  execFileSync("mkfifo", [pipe]);
+  fs.appendFileSync(path.join(dir, ".git", "config"), `[include]\n\tpath = ${pipe}\n`);
+  const r = spawnSync(process.execPath, [path.join(SKILL_DIR, "census.mjs"), dir], { encoding: "utf8", env: cliEnv(), timeout: 60_000, killSignal: "SIGKILL" });
+  assert.equal(r.signal, null, "the census had to be killed");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).git, false);
 });
 
 test("a filter driver defined only in a submodule's own config never runs during scope's status and diff", () => {

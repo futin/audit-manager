@@ -12,7 +12,7 @@ export const LIVE_POLL_MS = 5000;
  * `trigger`, on the tab becoming visible and by `reload` supersedes one in flight, since each is a fresh demand. A failed read keeps what was shown: the run
  * view is an addition to the page, not a reason to blank it; it is retried every 5 s until one lands, even while idle (but not while the tab is hidden), and a
  * superseded (aborted) read is not a failure. `drop` removes the boxes of a dismissed run at once, before the next read confirms it. `reload` reads at once: a
- * launch that just succeeded needs it, since an idle view does not poll.
+ * launch that just succeeded needs it, since an idle view does not poll, and so does a dismissal that failed, since the run may be gone already.
  */
 export function useLiveRun(rowId: string, enabled: boolean, trigger: string): { view: RunView | null; drop: (launchId: string) => void; reload: () => void } {
   const [held, setHeld] = useState<{ rowId: string; view: RunView } | null>(null);
