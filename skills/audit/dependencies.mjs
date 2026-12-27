@@ -11,7 +11,8 @@
 // pnpm runs only with `--trusted`, the census's rule for knip: it can execute the checkout's `.pnpmfile.cjs` and switches to the version `packageManager`
 // names. It sends package names and versions to the registry the repo is configured for.
 //
-// CLI: node dependencies.mjs <repo> --state <dir> [--trusted]     exit 0 for both results, 2 for bad usage
+// CLI: node dependencies.mjs <repo> --state <dir> [--trusted]     exit 0 for both results, 2 for bad usage, 130, 143 or 129
+//      when SIGINT, SIGTERM or SIGHUP stopped it
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -21,7 +22,7 @@ import { isMain, parseCli } from "./cli.mjs";
 import { buildDepsFindings, isAuditShape, isOutdatedShape } from "./deps-findings.mjs";
 import { findTool } from "./find-tool.mjs";
 import { parsePnpmLock, UnsupportedLock } from "./pnpm-lock.mjs";
-import { STOP_SIGNALS, processGroups } from "./process-group.mjs";
+import { endGroupsOnStop, processGroups } from "./process-group.mjs";
 
 const USAGE = "usage: dependencies.mjs <repo> --state <dir> [--trusted]\n";
 const RESULT_FILE = "dependencies.json";
@@ -187,13 +188,7 @@ async function main() {
     process.exitCode = 2;
     return;
   }
-  // The groups are detached: stopped from outside, this process must take them along itself.
-  for (const signal of Object.keys(STOP_SIGNALS)) {
-    process.once(signal, () => {
-      groups.killAll();
-      process.exit(1);
-    });
-  }
+  endGroupsOnStop(groups);
   const file = path.join(cli.values.state, RESULT_FILE);
   let result = existing(file);
   if (!result) {

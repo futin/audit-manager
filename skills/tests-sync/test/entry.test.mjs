@@ -1,5 +1,6 @@
 // tests-sync.mjs is the one entry point of its tools, and told to stop it ends the suites it started: they run in process groups of their own, so no signal
-// from the terminal reaches them. The scans fail when a second entry point, or a second list of the signals to stop on, comes back.
+// from the terminal reaches them. The scans fail when a second entry point, or a second list of the signals to stop on, comes back, and when a script starts
+// such groups without the shared stop handler.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -19,21 +20,53 @@ test("tests-sync.mjs is the only tool with an entry block", () => {
   assert.deepEqual(entries, ["tests-sync.mjs"]);
 });
 
+/** Every source file the scans look at, by its path from the root; tests are left out. */
+const SCANNED = ["skills", "server/src", "bin", "test"].flatMap((dir) =>
+  fs.readdirSync(path.join(ROOT, dir), { recursive: true })
+    .map((f) => `${dir}/${f.split(path.sep).join("/")}`)
+    .filter((f) => /\.(?:[cm]?[jt]s|tsx)$/.test(f) && !/\.test\.\w+$/.test(f) && !f.split("/").includes("node_modules")),
+);
+const sourceOf = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+
 test("the signals to stop on are listed only in skills/audit/process-group.mjs", () => {
   const home = "skills/audit/process-group.mjs";
   const byHand = "run by hand; whether its Docker cleanup finishes once the terminal has closed only a run with Docker can show";
   const allowed = { "test/coverage-benchmark.mjs": byHand, "test/coverage-ingest-smoke.mjs": byHand };
-  // The name as a string, or as the key of a table like STOP_SIGNALS.
+  // The name as a string, or as the key of a table.
   const pattern = /["'`]SIGINT["'`]|\bSIGINT\s*:/;
-  const files = ["skills", "server/src", "bin", "test"].flatMap((dir) =>
-    fs.readdirSync(path.join(ROOT, dir), { recursive: true })
-      .map((f) => `${dir}/${f.split(path.sep).join("/")}`)
-      .filter((f) => /\.(?:[cm]?[jt]s|tsx)$/.test(f) && !/\.test\.\w+$/.test(f) && !f.split("/").includes("node_modules")),
-  );
-  const matching = files.filter((f) => pattern.test(fs.readFileSync(path.join(ROOT, f), "utf8")));
+  const matching = SCANNED.filter((f) => pattern.test(sourceOf(f)));
   assert.ok(matching.includes(home), `${home} no longer matches the pattern: the scan would pass by looking at nothing`);
   for (const [file, why] of Object.entries(allowed)) assert.ok(matching.includes(file), `${file} no longer needs its exception (${why})`);
-  assert.deepEqual(matching.filter((f) => f !== home && !(f in allowed)), [], `import STOP_SIGNALS from ${home}`);
+  assert.deepEqual(matching.filter((f) => f !== home && !(f in allowed)), [], `call endGroupsOnStop from ${home}`);
+});
+
+const DETACHED = /\bdetached\s*:\s*true\b/;
+const STOPS = "endGroupsOnStop(";
+/** The files that start process groups of their own without the shared stop handler, each with the reason. */
+const OWN_STOP = {
+  "skills/improve/loop.mjs": "starts the driver, which is meant to outlive it",
+  "skills/improve/process.mjs": "a library; the driver that uses it settles loop.json on SIGTERM",
+  "test/coverage-benchmark.mjs": "run by hand, with a Docker teardown of its own",
+};
+/** The files that start detached groups and do not call the handler; `read` gives a file's text. */
+const withoutHandler = (read) => SCANNED.filter((f) => DETACHED.test(read(f)) && !read(f).includes(STOPS));
+
+test("a script that starts detached process groups ends them through endGroupsOnStop", () => {
+  const found = withoutHandler(sourceOf);
+  for (const [file, why] of Object.entries(OWN_STOP)) assert.ok(found.includes(file), `${file} no longer needs its exception (${why})`);
+  assert.deepEqual(found.filter((f) => !(f in OWN_STOP)), [], "call endGroupsOnStop from skills/audit/process-group.mjs");
+});
+
+test("the detached scan names a script whose endGroupsOnStop call is gone", () => {
+  for (const file of ["skills/audit/dependencies.mjs", "skills/tests-sync/tools/tests-sync.mjs"]) {
+    const found = withoutHandler((f) => (f === file ? sourceOf(f).replaceAll(STOPS, "(") : sourceOf(f)));
+    assert.deepEqual(found.filter((f) => !(f in OWN_STOP)), [file]);
+  }
+});
+
+test("the detached scan matches without a space and across a line break, and not detached: false", () => {
+  for (const text of ["{ detached: true }", "{detached:true}", "{ detached:\n    true }"]) assert.match(text, DETACHED);
+  assert.doesNotMatch("{ detached: false }", DETACHED);
 });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

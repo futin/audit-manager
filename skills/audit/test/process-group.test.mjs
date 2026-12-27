@@ -1,5 +1,6 @@
 // process-group.mjs against real `detached` children: what a terminated, abandoned or released group leaves running. The signal bookkeeping that real
-// processes cannot show (no signal to pid 0, one timer per group) is read off a mocked `process.kill`.
+// processes cannot show (no signal to pid 0, one timer per group) is read off a mocked `process.kill`. `endGroupsOnStop` ends its own process, so it runs in
+// a child.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -133,4 +134,59 @@ test("a second terminate leaves one grace timer, and release clears it", async (
   groups.release(4343);
   await sleep(150);
   assert.equal(kills(4343), 1, "release's own SIGKILL and none from the timer");
+});
+
+const LIBRARY = new URL("../process-group.mjs", import.meta.url).href;
+
+/**
+ * A process that tracks one `detached` group, calls `endGroupsOnStop` with the source text `cleanup` as its second argument, and waits. It is sent `signal`
+ * once it runs; answers how it ended, the lines it logged from then on, and the pid of its group's leader.
+ */
+async function stopped(t, signal, cleanup = "undefined") {
+  const script = `
+    import { spawn } from "node:child_process";
+    import fs from "node:fs";
+    import { endGroupsOnStop, processGroups } from ${JSON.stringify(LIBRARY)};
+    const log = (line) => fs.writeSync(1, line + "\\n");
+    const groups = processGroups();
+    const leader = spawn("sleep", ["60"], { detached: true, stdio: "ignore" });
+    groups.track(leader.pid);
+    endGroupsOnStop({ ...groups, killAll: () => { groups.killAll(); log("killed"); } }, ${cleanup});
+    log(leader.pid);
+  `;
+  const proc = spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: ["ignore", "pipe", "inherit"] });
+  const closed = new Promise((r) => proc.once("close", (...end) => r(end)));
+  let out = "";
+  let leader = 0;
+  t.after(() => {
+    proc.kill("SIGKILL");
+    if (leader > 0 && alive(leader)) process.kill(leader, "SIGKILL");
+  });
+  proc.stdout.setEncoding("utf8").on("data", (d) => (out += d));
+  for (let i = 0; i < 400 && !out.includes("\n"); i++) await sleep(25);
+  leader = Number(out.split("\n")[0]);
+  assert.ok(leader > 0, "the group started");
+  proc.kill(signal);
+  const end = await closed;
+  return { end, logged: out.trim().split("\n").slice(1), leader };
+}
+
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) {
+  test(`endGroupsOnStop: ${signal} ends the group and exits ${code}`, { timeout: 30_000 }, async (t) => {
+    const { end, leader } = await stopped(t, signal);
+    assert.deepEqual(end, [code, null]);
+    assert.equal(await goneWithin(leader, 2000), true);
+  });
+}
+
+test("endGroupsOnStop: cleanup runs once, after the group was signalled", { timeout: 30_000 }, async (t) => {
+  const { end, logged } = await stopped(t, "SIGTERM", `() => log("cleanup")`);
+  assert.deepEqual(logged, ["killed", "cleanup"]);
+  assert.deepEqual(end, [143, null]);
+});
+
+test("endGroupsOnStop: a cleanup that throws still gives the signal's exit code", { timeout: 30_000 }, async (t) => {
+  const { end, logged } = await stopped(t, "SIGHUP", `() => { log("cleanup"); throw new Error("boom"); }`);
+  assert.deepEqual(logged, ["killed", "cleanup"]);
+  assert.deepEqual(end, [129, null]);
 });
