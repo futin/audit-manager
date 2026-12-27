@@ -3,7 +3,7 @@ import type { Run } from '../../../../shared/types';
 import { FindingModal } from '../../components/FindingModal';
 import { FindingRow } from '../../components/FindingRow';
 import { Segmented } from '../../components/Segmented';
-import { filteredCounts, filteredRows, findingDims, initialTab, openingDim, openingTab, TABS, type DimFilter, type Row, type Tab } from '../../lib/findings';
+import { filteredCounts, filteredRows, findingDims, initialTab, openingDim, openingTab, tabUnder, TABS, type DimFilter, type Row, type Tab } from '../../lib/findings';
 import { parseRoute, routeHref } from '../../lib/route';
 
 type Props = {
@@ -40,8 +40,8 @@ const rowKey = (r: Row, i: number) => (r.kind === 'finding' ? r.finding.id : `un
  */
 export function FindingsList({ run, rowId, findingId, routeTab, today, dims, filter, onFilter, found }: Props) {
   const named = (id: string | undefined) => (id === undefined ? undefined : run.findings.find((f) => f.id === id));
-  const tabFor = (id: string | undefined, wanted: Tab | undefined) => (named(id) ? undefined : wanted) ?? openingTab(run, id);
-  const [tab, setTab] = useState<Tab>(() => tabFor(findingId, routeTab));
+  const tabFor = (id: string | undefined, wanted: Tab | undefined, dim: DimFilter) => (named(id) ? undefined : wanted) ?? openingTab(run, id, dim);
+  const [tab, setTab] = useState<Tab>(() => tabFor(findingId, routeTab, filter));
   const [open, setOpen] = useState<string | null>(() => named(findingId)?.id ?? null);
 
   // `run` and `rowId` are fixed for this instance (RunView keys it on the run id), and `onFilter` only sets RunView's state, so the effect runs once.
@@ -51,8 +51,9 @@ export function FindingsList({ run, rowId, findingId, routeTab, today, dims, fil
       // Another view, repo or run: RunView re-renders or re-keys this list.
       if (route.view !== 'run' || route.rowId !== rowId || (route.runId !== undefined && route.runId !== run.runId)) return;
       if (route.findingId !== undefined && !named(route.findingId)) return;
-      onFilter(openingDim(run, dims, route.dim, route.findingId));
-      setTab(tabFor(route.findingId, route.tab));
+      const dim = openingDim(run, dims, route.dim, route.findingId);
+      onFilter(dim);
+      setTab(tabFor(route.findingId, route.tab, dim));
       setOpen(route.findingId ?? null);
     };
     window.addEventListener('hashchange', onHash);
@@ -60,13 +61,11 @@ export function FindingsList({ run, rowId, findingId, routeTab, today, dims, fil
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A Found click (a new `found`, with `filter` already set) moves off a tab the new filter leaves empty; a filter button keeps the tab.
+  // A Found click (a new `found`, with `filter` already set) moves off a tab the new filter leaves empty, as a filter button does in `pickDim`.
   const [seenFound, setSeenFound] = useState(found);
   if (found !== seenFound) {
     setSeenFound(found);
-    const counts = filteredCounts(run, filter);
-    const next = TABS.find((t) => counts[t] > 0);
-    if (counts[tab] === 0 && next) setTab(next);
+    setTab(tabUnder(run, filter, tab));
   }
 
   /** What the reader now sees, as the hash: the open finding (`id`), the filter and the tab. */
@@ -74,7 +73,7 @@ export function FindingsList({ run, rowId, findingId, routeTab, today, dims, fil
     window.history.replaceState(
       null,
       '',
-      routeHref({ view: 'run', rowId, runId: run.runId, findingId: id, dim: dim ?? undefined, tab: on === openingTab(run, id) ? undefined : on })
+      routeHref({ view: 'run', rowId, runId: run.runId, findingId: id, dim: dim ?? undefined, tab: on === openingTab(run, id, dim) ? undefined : on })
     );
   // The tab a Found click lands on is settled only by the render above, so that click is written here; the other picks are written where they happen.
   const writtenFound = useRef(found);
@@ -107,8 +106,10 @@ export function FindingsList({ run, rowId, findingId, routeTab, today, dims, fil
     write(undefined, filter, tab);
   };
   const pickDim = (dim: DimFilter) => {
+    const on = tabUnder(run, dim, tab);
     onFilter(dim);
-    write(undefined, dim, tab);
+    setTab(on);
+    write(undefined, dim, on);
   };
   const pickTab = (on: Tab) => {
     setTab(on);

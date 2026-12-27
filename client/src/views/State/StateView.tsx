@@ -164,7 +164,7 @@ export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = t
               entry={state.dims[dim] ?? null}
               heldBy={state.overall.heldBy}
               overall={state.overall.score}
-              openHref={newestRunId === undefined ? undefined : routeHref({ view: 'run', rowId, runId: newestRunId })}
+              openHref={newestRunId === undefined ? undefined : routeHref({ view: 'run', rowId, runId: newestRunId, dim })}
               staleDays={staleDays}
               firmReadPct={firmReadPct}
               today={today}
