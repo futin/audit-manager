@@ -330,7 +330,7 @@ test("two processes updating one record concurrently lose neither writer's field
     new Promise((resolve, reject) => {
       const child = spawn(process.execPath, ["--input-type=module", "-e", script, file, writer, key], { stdio: ["ignore", "ignore", "pipe"] });
       let err = "";
-      child.stderr.on("data", (c) => (err += c));
+      child.stderr.setEncoding("utf8").on("data", (c) => (err += c));
       child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${writer} exited ${code}: ${err}`))));
     });
   await Promise.all([run("skill", "beat"), run("board", "sessionId")]);

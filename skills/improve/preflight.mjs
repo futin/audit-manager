@@ -6,6 +6,7 @@ import { DIMENSIONS } from "../audit/dimensions.mjs";
 import { identityOf } from "../audit/identity.mjs";
 import { isRepoBusy, oneRunPerDimension } from "../audit/launch-record.mjs";
 import { readRegistry, registryFile } from "../audit/register.mjs";
+import { shellWord } from "../audit/shell-quote.mjs";
 import { repoHasChecks, repoSlug } from "./github.mjs";
 import { lastLine } from "./loop-errors.mjs";
 import { listRunRecords } from "./records.mjs";
@@ -59,7 +60,7 @@ export function preflight({ repoDir, dim, amHome, runner, launchId, now = new Da
   }
   const reg = readRegistry(registryFile({ AM_HOME: amHome }));
   if ("unreadable" in reg) return { refusal: `the registry is unreadable (${reg.unreadable}): fix or remove it`, allowAutoMerge: true };
-  if (!reg.registry.repos.some((e) => e.path === repo)) return { refusal: `${repo} is not in the registry: run register.mjs --repo ${repo}`, allowAutoMerge: true };
+  if (!reg.registry.repos.some((e) => e.path === repo)) return { refusal: `${repo} is not in the registry: run register.mjs --repo ${shellWord(repo)}`, allowAutoMerge: true };
   return { refusal: null, allowAutoMerge: true };
 }
 
@@ -87,7 +88,7 @@ export function preflightMeasure({ repoDir, dims, amHome, runner, launchId, now 
   if (busy.busy) return { refusal: oneRunPerDimension(busy, want), allowAutoMerge: allowed };
   const reg = readRegistry(registryFile({ AM_HOME: amHome }));
   if ("unreadable" in reg) return { refusal: `the registry is unreadable (${reg.unreadable}): fix or remove it`, allowAutoMerge: allowed };
-  if (!reg.registry.repos.some((e) => e.path === repo)) return { refusal: `${repo} is not in the registry: run register.mjs --repo ${repo}`, allowAutoMerge: allowed };
+  if (!reg.registry.repos.some((e) => e.path === repo)) return { refusal: `${repo} is not in the registry: run register.mjs --repo ${shellWord(repo)}`, allowAutoMerge: allowed };
   const newest = listRunRecords(path.join(repoDir, "audits"))[0];
   for (const d of dims ?? []) {
     if (newest?.run?.state?.dims?.[d]?.status === "not-applicable") {

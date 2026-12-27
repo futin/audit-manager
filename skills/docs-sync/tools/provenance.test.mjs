@@ -18,6 +18,7 @@ import {
   checkLinks,
   slugify,
   headingsOf,
+  anchorsOf,
   parsePlan,
   coversPath,
   overlapWarnings,
@@ -449,12 +450,11 @@ test('slugify keeps non-ASCII letters and numbers, as GitHub does', () => {
   assert.equal(slugify('snake_case & ü'), 'snake_case--ü')
 })
 
-test('slugify trims the heading before it removes characters, as GitHub does, and drops a closing # run', () => {
+test('a heading is trimmed before characters are removed, as GitHub does; a closing # run is dropped from a # heading only', () => {
   assert.equal(slugify('🚀 Getting started'), '-getting-started')
   assert.equal(slugify('Done ✅'), 'done-')
-  assert.equal(slugify('  Title  '), 'title')
-  assert.equal(slugify('Title ##'), 'title')
-  assert.equal(slugify('Title ##  '), 'title')
+  assert.deepEqual(headingsOf('#   Title  \n  Two  \n==='), ['title', 'two'])
+  assert.deepEqual(headingsOf('# Title ##\n# Title ##  \n# a # #\n# b \\#\n# c#\nd #\n---\n'), ['title', 'title-1', 'a-', 'b-', 'c', 'd-'])
 })
 
 test('headingsOf reads a CRLF doc the same as its LF copy, fenced # lines left out', () => {
@@ -475,6 +475,149 @@ test('checkLinks follows a target with balanced parentheses, and the outer targe
   r.write('b.svg', '')
   const text = '# Doc\n\n[p](app/(app)/page.tsx)\n[![ci](b.svg)](docs/ci.md)\n'
   assert.deepEqual(checkLinks(r.dir, 'README.md', text), [{ line: 4, target: 'docs/ci.md', reason: 'no such file' }])
+})
+
+// What GitHub anchors, read off its renderer's output and not derived: `gh api markdown -f mode=markdown -F text=@<file>` prints each anchor as
+// `href="#…"`, and stores nothing. Add a case by asking it. [document, its headings' slugs, anchors that come from an id or a name]
+const R = '\n\n[r]: http://e.com\n'
+const GITHUB_ANCHORS = [
+  ['# _Foo_ bar', ['foo-bar']],
+  ['# __init__ file', ['init-file']],
+  ['# snake_case_name', ['snake_case_name']],
+  ['# _foo_bar', ['_foo_bar']],
+  ['# __a__b _c_', ['__a__b-c']],
+  ['# ***x*** _y_z', ['x-_y_z']],
+  ['# `_code_` x', ['_code_-x']],
+  ['# \\_esc\\_ y', ['_esc_-y']],
+  ['# *a* **b** ~~c~~', ['a-b-c']],
+  ['# A &amp; B', ['a--b']],
+  ['# x&nbsp;y &copy; &#65;', ['xy--a']],
+  ['# 1 < 2 > 0', ['1--2--0']],
+  ['# ci-fix-r<n>.json', ['ci-fix-rjson']],
+  ['# Foo <a id="in"></a>', ['foo-'], ['in']],
+  ['# <a name="lead"></a>Lead', ['lead'], ['lead']],
+  ['# ![alt](x.png) Pic', ['-pic']],
+  [`# [Ref][r] t${R}`, ['ref-t']],
+  [`# [no][such] w${R}`, ['nosuch-w']],
+  ['# [a [b]](u(v)) c', ['a-b-c']],
+  ['# <https://x.y/z>', ['httpsxyz']],
+  ['# :rocket: Go', ['rocket-go']],
+  ['# C# #', ['c']],
+  ['Two\nlines\n-----', ['twolines']],
+  ['# Notes\n# Notes-1\n# Notes', ['notes', 'notes-1', 'notes-2']],
+  ['<h2>Raw Html_x</h2>', ['raw-html_x']],
+  ['<h2 id="own">Own one</h2>', ['own-one'], ['own']],
+  // Emphasis: which `_` pairs with which, across `*`, `~~`, a link's text and a run that is only partly used.
+  ['# *a _b* c_', ['a-_b-c_']],
+  ['# ~~a _b~~ c_', ['a-_b-c_']],
+  ['# __a_ b', ['_a-b']],
+  ['# ___a__ b_', ['a-b']],
+  ['# a_"b"_c', ['a_b_c']],
+  ['# [_a](http://u.com) b_', ['_a-b_']],
+  ['# _a [b_](http://u.com) c_', ['a-b_-c']],
+  // Links and images.
+  [`# ![alt]() a\n# ![alt][r] b\n# ![r] c\n# ![no] d${R}`, ['-a', '-b', '-c', 'no-d']],
+  ['# [a [b](http://u.com) c](http://v.com) d', ['a-b-chttpvcom-d']],
+  ['# [![i](x.png)](http://v.com) e', ['-e']],
+  ['# [Foo][] x\n# [t][FOO  bar] y\n\n> - [foo bar]: http://e.com\n', ['foo-x', 't-y']],
+  // Code spans, tags and characters.
+  ['# a `` `x` `` b\n# a ` b\n# \\`` a `\n# a ` ` b', ['a-x-b', 'a--b', 'a', 'a---b']],
+  ['a `b\nc` d\n---', ['a-b-c-d']],
+  ['# <me@x.yz> k\n# a <!-- x --> d\n# a <1b> d\n# a <br/> d\n# a <b c="<x>"> d\n# a <b c=> d\n# a<!x y> b',
+    ['mexyz-k', 'a--d', 'a-1b-d', 'a--d-1', 'a--d-2', 'a-b-c-d', 'ax-y-b']],
+  ['# a\tb\n# a\u00a0b\n# \u00a0 lead\n# x² ½ ⅷ', ['ab', 'ab-1', '-lead', 'x--ⅷ']],
+  // Which lines are headings.
+  ['   ## Three\n\n    ## Four\n\n> ## Quoted\n\n- ## In list\n\n1. ## In ol', ['three', 'quoted', 'in-list', 'in-ol']],
+  ['# t\n\n#\n\n##   \n\n# #', ['t']],
+  ['Setup\n=\n\nTwo\n-\n\nx\n\n---\n\n- item\n---\n\n> quote\n---', ['setup', 'two']],
+  ['- foo\n  ---\n\n- a\n\n  b\n  ===', ['foo', 'b']],
+  ['| a | b |\n|---|---|\n| c | d |\n---\n\nafter\n---', ['after']],
+  ['| a |\n---', ['-a-']],
+  ['[r]: http://e.com\n---', []],
+  ["[r]: http://e.com\n'multi\nline'\nHead\n===", ['head']],
+  ['<div>\n## no\n</div>\n\n<div>\n\n## yes\n\n</div>', ['yes']],
+  ['<!--\n## no\n\n## no2\n--> t\n## yes', ['yes']],
+  ['<pre>\n## no\n\n## no2\n</pre>\n## yes', ['yes']],
+  ['para\n2. ## no\n\npara\n1. ## yes', ['yes']],
+  ['- a\n<b>\n## no\n\n- \n      \n    ## yes', ['yes']],
+  ['x[^1]\n\n[^1]: ## first\n\n    ## in\n\n    <a id="q"></a>\n\n    Two\n    ---\n\n        ## code\n\n## out', ['first', 'in', 'two', 'out'], ['q']],
+  ['<div align="center">\n  <h1>Title `x` _y_ &amp; z</h1>\n</div>\n\ntext <h2>mid _a_ b</h2>\n\n<h3> pad </h3>', ['title-x-_y_--z', 'mid-a-b', '-pad-']],
+]
+
+test('headingsOf and anchorsOf give the anchors GitHub gives', () => {
+  for (const [doc, slugs, ids = []] of GITHUB_ANCHORS) {
+    for (const text of [doc, doc.replace(/\n/g, '\r\n')]) {
+      assert.deepEqual(headingsOf(text), slugs, JSON.stringify(text))
+      assert.deepEqual(anchorsOf(text), new Set([...slugs, ...ids]), JSON.stringify(text))
+    }
+  }
+})
+
+// GitHub shows a name that HTML does not have as written, so it is not in the table: an entity we do not know gives nothing (see `ENTITIES`).
+test('an unknown entity gives nothing, also when its name is one that every object has', () => {
+  for (const name of ['copy', 'nosuch', 'constructor', 'toString', 'valueOf', 'hasOwnProperty']) {
+    assert.deepEqual(headingsOf(`# a &${name}; b`), ['a--b'], name)
+    assert.deepEqual(anchorsOf(`para &${name}; x <a id="in"></a>\n\n<div>&${name};</div>\n`), new Set(['in']), name)
+  }
+})
+
+test('headingsOf reads no heading in frontmatter', () => {
+  assert.deepEqual(headingsOf('---\n# note\ntitle: x\n---\n\n# Doc\n'), ['doc'])
+})
+
+test('checkLinks accepts an anchor to any spelling of id, and of name on an <a>, here and in another file', () => {
+  const r = repoFixture()
+  const live = [
+    '<a id="foo"></a>', "<a id='foo'></a>", '<a id=foo></a>', '<a name="foo"></a>', "<A NAME='foo'>x</A>", '<a class="x"\n   name=foo>', '<div id="foo">',
+    '<div>\n<p id="foo">\n</div>', 'text <span id="foo">x</span>', '## Head <a id="foo"></a>', '- <a id="foo"></a>',
+  ]
+  const dead = [
+    '```\n<a id="foo"></a>\n```', '- a\n\n  ~~~\n  <a id="foo"></a>\n  ~~~', '    <a id="foo"></a>', '`<a id="foo"></a>`', '## Head `<a id="foo"></a>`',
+    '<!-- <a id="foo"></a> -->', '<!--\n\n<a id="foo"></a>\n-->', 'text <!-- <a id="foo"></a> --> text', '<span name="foo"></span>', '<a id="Foo"></a>',
+    '<a data-id="foo"></a>', '\\<a id="foo"></a>',
+  ]
+  for (const doc of [...live, ...dead]) {
+    r.write('docs/other.md', `${doc}\n`)
+    const reasons = checkLinks(r.dir, 'README.md', `[x](#foo) [y](docs/other.md#foo)\n\n${doc}\n`).map((d) => d.reason)
+    assert.deepEqual(reasons, live.includes(doc) ? [] : ['no such heading in this doc', 'no such heading in the target doc'], doc)
+  }
+})
+
+test('checkLinks: a heading with emphasis is reached by its rendered text, not by its source', () => {
+  const r = repoFixture()
+  assert.deepEqual(checkLinks(r.dir, 'README.md', '## _Foo_ bar\n\n[ok](#foo-bar)\n[bad](#_foo_-bar)\n'), [
+    { line: 4, target: '#_foo_-bar', reason: 'no such heading in this doc' },
+  ])
+})
+
+// In a child process, because only killing it ends a scan that has become quadratic. `skills/audit/test/linear-scan.test.mjs` holds the larger inputs.
+// The list markers are 100 KB, not 1 MB: coverage makes the block parser about 10 times slower, and `tests-sync` runs this suite with it on.
+test('anchorsOf reads up to 1 MB of hostile Markdown within 2 s', () => {
+  const script = `
+    const { anchorsOf } = await import(${JSON.stringify(new URL('./provenance.mjs', import.meta.url).href)})
+    const ticks = []
+    for (let n = 1, size = 0; size < 1_000_000; size += n + 1, n++) ticks.push('\`'.repeat(n))
+    const inputs = {
+      '[': '['.repeat(1_000_000),
+      '<a': '<a'.repeat(500_000),
+      _: '_'.repeat(1_000_000),
+      'a _': 'a _'.repeat(333_000),
+      'backticks of growing length': ticks.join('a'),
+      'list markers and blank lines': '- '.repeat(10_000) + 'a' + '\\n'.repeat(80_000),
+    }
+    const slow = []
+    for (const [name, text] of Object.entries(inputs)) {
+      for (const doc of ['# ' + text, text]) {
+        const start = performance.now()
+        anchorsOf(doc)
+        if (performance.now() - start >= 2000) slow.push(name)
+      }
+    }
+    console.log(JSON.stringify(slow))`
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 24_000, killSignal: 'SIGKILL' })
+  assert.equal(r.signal, null, 'still running after 24 s')
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(JSON.parse(r.stdout), [])
 })
 
 test('headingsOf suffixes a repeated slug -1, -2, as GitHub does', () => {

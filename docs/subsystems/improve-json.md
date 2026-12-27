@@ -48,7 +48,7 @@ and an `abandon` still ends the loop, its `reason` naming the group that may sti
 | `step.updates` | integer | Times the driver merged the default branch into the PR in flight because GitHub reported it behind, counted before each merge and cleared once the PR merges; the loop ends `failed` instead of starting a sixth, because the default branch keeps moving. |
 | `step.checked` | boolean | True once the post-merge check of the default branch's tip ran after an audits PR merged (and, when it was stale, its repair PR landed). A driver killed between the merge and the check runs it on resume. |
 | `step.resolved` | boolean | True once the fix PR's one resolve session is spent; a second conflict on the same PR ends the loop `failed`. |
-| `step.repair` | object | The post-merge repair PR's own step, `{ prs: { audit, fix } }` plus the `reconciles` (and `run`, when a reconcile moves the record) its landing writes. Set once the repair's reconcile commit exists on `improve/<loopId>/r<n>-reconcile` (`measure/<loopId>-reconcile` for a Measure); a resume that finds it ships that committed branch (looking its PR up when `prs.audit` is not yet recorded) instead of checking and reconciling again. |
+| `step.repair` | object | The post-merge repair PR's own step, `{ prs: { audit, fix } }` plus the `reconciles` (and `run`, when a reconcile moves the record) its landing writes. Set once the repair's reconcile commit exists on `improve/<loopId>/r<n>-reconcile` (`measure/<loopId>-reconcile` for a Measure); a resume that finds it ships that committed branch (looking its PR up when `prs.audit` is not yet recorded) instead of checking and reconciling again. The local branch is deleted once the repair PR has merged. |
 | `step.waitUntil` | string | Only while the driver waits out the account's usage limit (a session stopped by it before writing its report): the ISO time it will replay the step, the limit's reset plus two minutes. Cleared when the wait ends, and by a driver that resumes the loop. |
 | `rounds` | array | *checked:* an array (empty before the first round ends). One entry per round, below. |
 | `outcome` | string | Once done: `reached`, `provisional` (the target met on a read share under the loop's `target.readPct`), `needs-human`, `budget`, `stalled`, `failed` or `stopped`; a Measure ends `merged` (its audits PR squash-merged), `opened` (the PR left open because the repo does not allow auto-merge), `failed` or `stopped`. |
@@ -58,7 +58,7 @@ and an `abandon` still ends the loop, its `reason` naming the group that may sti
 | `pidStart` | string | *checked* as a string when present. When that process started, as `ps -o lstart` prints it (UTC), written with every new `pid`: what tells the driver from a later process with its number where there is no `pidStartId`. Absent when `ps` could not say, and from files an older driver wrote. |
 | `pidStartId` | string | *checked* as a string when present. `linux:<boot id>:<start ticks>` of that process, from `/proc`, written with `pidStart`: the same identity, unmoved by a clock step. Absent on macOS, when `/proc` could not say, and from files an older driver wrote. |
 | `beat` | ISO timestamp | *checked* as a string when present. Rewritten with every state write and at least every 60 s while the driver runs, including while it waits on a session or a check. The board calls a loop lost when it is older than 5 minutes; a file without one is aged from `startedAt`. |
-| `stopCommand` | string | *checked* as a string when present. `node <absolute path of loop.mjs> abandon --loop <absolute loop dir>`, written at start in the host's paths so it runs as typed in any terminal; the board's Session hover shows it. |
+| `stopCommand` | string | *checked* as a string when present. `node <absolute path of loop.mjs> abandon --loop <absolute loop dir>`, written at start in the host's paths, each shell-quoted when it needs it, so it runs as typed in any terminal; the board's Session hover shows it. |
 | `launch` | string | The launch record's id (`$AM_HOME/launches/<id>.json`), when the run was started with `--launch`. |
 | `allowAutoMerge` | boolean | Whether the repo allowed auto-merge when the preflight read it; a Measure with it off ends `opened`. |
 | `startedAt`, `endedAt` | ISO timestamp | `endedAt` once done. |
@@ -70,8 +70,9 @@ fix fields `0` and `prs` holding only the audits PR. The loop's final score is t
 `evidenceId` is the evidence UUID the audit record carries (absent for a record without one) and `auditSession` the id of this round's own audit session, when it ran one and the session reported its id; a round that reused a record has no `auditSession`. A later round that reuses that record links to this `auditSession`, the session that made it, and to null when the record predates the loop.
 
 A Measure loop has one `rounds[]` entry, pushed once its audits PR has merged or been left open: `{ n: 1, run, dims, prs, session }`, with `run` the
-audit record's file name (only when `measure.json` names one), `dims` the loop's own `dims`, `prs` `{ audit }` alone, and `session` as above. It has no
-score, grade or finding counts.
+audit record's file name, `dims` the loop's own `dims`, `prs` `{ audit }` alone, and `session` as above. `run` is `step.run` when the audits PR was
+reconciled onto a moved default branch, else the name in `measure.json`. When `measure.json` names none, reconcile takes the one report the branch adds, and
+`run` is absent only if nothing was reconciled. The entry has no score, grade or finding counts.
 
 ```json
 {
@@ -139,8 +140,10 @@ does not list as `skipped` with `stop: needs-human`; fix commits that change any
 
 ## measure.json
 
-Written by a Measure session (`/improve measure`) after its audit, to `measure.json` in the loop directory, before it runs `loop.mjs measure`; the driver's
-Measure path reads it (`validateMeasure`, `readMeasure`) and a missing or invalid file ends the loop `failed` with nothing pushed.
+Written by a Measure session (`/improve measure`) after its audit, to `measure.json` in the loop directory, before it runs `loop.mjs measure`. That
+command checks it first (`validateMeasure`, `readMeasure`): a missing or invalid file, or no `dims` in either the command or the file, is one stderr line and
+exit 1, with no `loop.json` written and no driver started. The driver's Measure path reads the file again, and one that went missing or invalid since then
+ends the loop `failed` with nothing pushed.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -166,7 +169,8 @@ session that found nothing in the repo to fix commits nothing: with no new commi
 CI-fix commit that changes anything under `audits/` also ends it `failed` with nothing pushed.
 
 The session starts only once every GitHub Actions run with a red check has finished, because GitHub gives no log before that; `step.at` is already `ci-fix`
-during that wait. A run still going after 45 minutes ends the loop `failed`: `<where>: run <id> still going after 45 min; PR left open`.
+during that wait. A run still going after 45 minutes ends the loop `failed`: `<where>: run <id> still going after 45 min; PR left open`. The 45 minutes count
+only the time the machine was awake.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -285,5 +289,5 @@ The post-merge repair (the driver's last-window check, `repairLastWindow` in `sk
     - skills/improve/loop-round.mjs
     - skills/improve/loop-cli.mjs
   kind: subsystem
-  verified: 3ca4377645823c2743dbeb2536e461ad46199dba
+  verified: 57300626063802fdcf8cf16770e93ca938d45a0a
 -->

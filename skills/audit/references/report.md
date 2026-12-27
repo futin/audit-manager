@@ -69,8 +69,9 @@ Then, in this order — each command run from any directory, `<repo>` the manife
    later, once the cause is fixed — `node "$CLAUDE_SKILL_DIR/evidence.mjs" recover-ledger <evidenceId> --repo <repo>` (it takes the destination claim
    itself, so run it after step 8); put that command in the summary. A failed or conflicting ledger keeps both ledger texts in a recovery journal
    under `~/.audit-manager/coverage/recovery/`; while that journal cannot be written the publication stays unsettled, and a re-run of this command
-   retries it. On a deep run the command's stdout ends with one `verify:` line, either `verify: node "<skill dir>/verify-preview.mjs" . --evidence <uuid>`
-   (the independent, no-agent check of the saved next-run preview, with this skill's absolute directory) or `verify: no preview to verify for evidence <uuid>:
+   retries it. On a deep run the command's stdout ends with one `verify:` line, either `verify: node <skill dir>/verify-preview.mjs . --evidence <uuid>`
+   (the independent, no-agent check of the saved next-run preview, with this skill's absolute directory; a path with a space or another character a shell
+   would read is printed in single quotes) or `verify: no preview to verify for evidence <uuid>:
    <reason>`. Copy that line **verbatim** into the final summary, whichever form it takes; never rebuild it by hand.
    `node "$CLAUDE_SKILL_DIR/evidence.mjs" status [<evidenceId>]` lists what is still
    pending, rejected or awaiting recovery. Quick runs, imported runs and `--dry-run` publish nothing.

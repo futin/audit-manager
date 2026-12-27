@@ -4,8 +4,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { isMain, parseCli } from "../../audit/cli.mjs";
-import { GRADED_STATUSES } from "../../audit/run-schema.mjs";
+import { parseCli } from "../../audit/cli.mjs";
+import { OPEN_STATUSES } from "../../audit/run-schema.mjs";
 import { listRunRecords } from "../../improve/records.mjs";
 import { freshSnapshot, git as runGit, loadPlan, pct, snapshot } from "./tests-sync.mjs";
 
@@ -96,7 +96,7 @@ function auditFindings(root, audit) {
   else run = listRunRecords(path.join(root, "audits"))[0]?.run;
   const out = new Map();
   for (const f of Array.isArray(run?.findings) ? run.findings : []) {
-    if (!Array.isArray(f.dimensions) || !f.dimensions.includes("tests") || !GRADED_STATUSES.has(f.status)) continue;
+    if (!Array.isArray(f.dimensions) || !f.dimensions.includes("tests") || !OPEN_STATUSES.has(f.status)) continue;
     const cited = [f.file, ...(Array.isArray(f.cited) ? f.cited.map((c) => c?.path) : [])];
     for (const p of new Set(cited.filter((x) => typeof x === "string" && x !== ""))) {
       const clean = p.replace(/^\.\//, "");
@@ -197,5 +197,3 @@ export function worklistMain(argv, cwd = process.cwd()) {
     return 2;
   }
 }
-
-if (isMain(import.meta.url)) process.exitCode = worklistMain(process.argv.slice(2));
