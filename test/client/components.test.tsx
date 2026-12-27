@@ -108,6 +108,35 @@ describe('Tip', () => {
       expect(bubble.style.top).toBe('814px');
     });
 
+    it('divides its place by the board’s text-size zoom, which scales a fixed box’s offsets but not the rects', () => {
+      const { tip, bubble } = setup();
+      Object.defineProperty(bubble, 'currentCSSZoom', { value: 1.25 });
+      box(tip, 100, 184, 10, 10);
+      box(bubble, 100, 200, 200, 40);
+      fireEvent.mouseEnter(tip);
+      expect([bubble.style.left, bubble.style.top]).toEqual(['80px', '160px']);
+    });
+
+    it.each([
+      ['hovered', 'left', fireEvent.mouseEnter, fireEvent.mouseLeave],
+      ['focused', 'blurred', fireEvent.focus, fireEvent.blur]
+    ])('follows a scroll while its trigger is %s and stops once it is %s', (_, __, reach, leave) => {
+      const { tip, bubble } = setup();
+      const trigger = screen.getByText('trigger');
+      box(tip, 100, 200, 10, 10);
+      box(bubble, 100, 216, 200, 40);
+      reach(trigger);
+      box(bubble, 100, 150, 200, 40);
+      fireEvent.scroll(window);
+      expect(bubble.style.top).toBe('150px');
+      leave(trigger);
+      const measured = box(bubble, 100, 90, 200, 40);
+      measured.mockClear();
+      fireEvent.scroll(window);
+      expect(measured).not.toHaveBeenCalled();
+      expect(bubble.style.top).toBe('150px');
+    });
+
     it('places a bubble whose text arrives while its trigger already has the focus, and again when the text goes and comes back', () => {
       const tile = (text?: string) => (
         <Tip text={text} float>
@@ -216,6 +245,19 @@ describe('ScoreBar', () => {
   it('is an image named by its label', () => {
     render(<ScoreBar score={62} grade="C" label="score 62" />);
     expect(screen.getByRole('img', { name: 'score 62' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['A', 'bG'],
+    ['B', 'bG'],
+    ['C', 'bC'],
+    ['D', 'bD'],
+    ['E', 'bE'],
+    ['F', 'bF'],
+    [null, 'bN']
+  ])('fills grade %s in %s', (grade, cls) => {
+    const { container } = render(<ScoreBar score={62} grade={grade} />);
+    expect(fill(container).className).toBe(cls);
   });
 
   it('the ledger variant fills in ink', () => {

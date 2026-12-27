@@ -189,6 +189,15 @@ test("runResolve: a pass report over a merge still in progress halts with nothin
   assert.equal(at(h.calls, / push /), -1);
 });
 
+test("runResolve on resume: a pass report the killed session left is not read as the respawned session's", async () => {
+  const h = harness({ step: { at: "resolve", resolved: true }, script: MERGED, sessions: [() => {}] });
+  report(h.dir, "resolve-r1.json", 1);
+  const e = await thrown(runResolve(h.ctx, 1, h.wt, h.step, FIX_B, { number: 11, url: "u" }, false));
+  assert.ok(e instanceof Halt);
+  assert.match(e.message, /^round 1 resolve \(PR #11\): no valid resolve-r1\.json \(.+\); nothing pushed, PR left open$/);
+  assert.equal(at(h.calls, / push /), -1);
+});
+
 // ---- runCiFix ----
 
 const VIEW = { state: "OPEN", statusCheckRollup: [] };
@@ -215,6 +224,34 @@ test("runCiFix on resume measures from the recorded ciBase, pushes a clean fix, 
   assert.equal(h.step.ciBase, undefined);
   assert.equal(h.step.at, "pr-fix");
   assert.equal(h.onDisk().step.ciBase, undefined);
+});
+
+test("runCiFix on resume: a pass report the killed session left is not read as the respawned session's", async () => {
+  const h = harness({
+    step: { at: "ci-fix", ciFix: true, ciBase: "aaa" },
+    // The killed session committed too, so its report would be enough to push.
+    script: [{ match: new RegExp(`rev-parse ${FIX_B}$`), result: ok("bbb\n"), times: 9 }],
+    sessions: [() => {}],
+  });
+  report(h.dir, "ci-fix-r1.json", 1);
+  const e = await thrown(runCiFix(h.ctx, 1, h.wt, h.step, FIX_B, { number: 12, url: "u" }, VIEW));
+  assert.ok(e instanceof Halt);
+  assert.match(e.message, /^round 1 ci-fix \(PR #12\): no valid ci-fix-r1\.json \(.+\); nothing pushed, PR left open$/);
+  assert.equal(at(h.calls, / push /), -1);
+});
+
+test("runCiFix on resume: the worktree is reset and cleaned before the session, so a killed one's uncommitted edits are not committed", async () => {
+  const h = harness({
+    step: { at: "ci-fix", ciFix: true, ciBase: "aaa" },
+    script: [{ match: new RegExp(`rev-parse ${FIX_B}$`), result: ok("bbb\n"), times: 9 }],
+    sessions: [() => report(h.dir, "ci-fix-r1.json", 1)],
+  });
+  await runCiFix(h.ctx, 1, h.wt, h.step, FIX_B, { number: 12, url: "u" }, VIEW);
+  const session = at(h.calls, /^session /);
+  for (const args of ["reset --hard", "clean -fd"]) {
+    const call = h.calls.indexOf(`git -C ${h.wt} ${args}`);
+    assert.ok(call >= 0 && call < session, `${args} before the session:\n${h.calls.join("\n")}`);
+  }
 });
 
 test("runCiFix: a CI-fix commit that changes audits/ halts with nothing pushed", async () => {

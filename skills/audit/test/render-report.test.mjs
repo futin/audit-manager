@@ -148,6 +148,15 @@ test("fixture extras land where SKILL.md §6 puts them: stamp, dead-code line, N
   assert.equal(cardRow(md, "db"), "| db | — | — | no datastore in scope |");
 });
 
+test("header of a repo's first audit with no dimension skipped: `first audit` and `skipped: none`", () => {
+  const first = fixture();
+  first.priorReport = null;
+  first.dims.skipped = [];
+  const lines = renderReport(first).split("\n");
+  assert.ok(lines.includes("- **Prior report:** first audit"));
+  assert.ok(lines.includes("- **Dimensions run:** fe-be, runtime, docs, security · **skipped:** none"));
+});
+
 test("dead-code header variants: n/a without package.json; measurement failed", () => {
   const na = fixture();
   na.census.deadCode = { applicable: false, reason: "no package.json at repo root" };

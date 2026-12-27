@@ -173,6 +173,11 @@ test('writeVerified is idempotent in shape — restamping does not move the bloc
   assert.equal(writeVerified(once, 'cafe0001'), once.replace('beefcafe', 'cafe0001'))
 })
 
+test('writeVerified keeps a hand-written field order and an extra line in the stamp', () => {
+  const text = '# A\n\n<!-- docs-sync:\n  verified: 3f2a1bc\n  # re-read by hand\n  kind: subsystem\n  sources:\n    - src/a.ts\n-->\n'
+  assert.equal(writeVerified(text, 'beefcafe'), text.replace('3f2a1bc', 'beefcafe'))
+})
+
 test('writeVerified converts a legacy stamp into a comment at the bottom', () => {
   const out = writeVerified(LEGACY, 'beefcafe')
   assert.ok(!out.includes('---'))
@@ -411,6 +416,18 @@ test('statusOf flags a baseline that is not an ancestor of HEAD', () => {
   r.commit('init')
   r.write('README.md', docWith(['src/a.ts'], 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef'))
   r.commit('stamp against a commit that is not in history')
+
+  assert.deepEqual(statusOf(r.dir, trackedDocs(r.dir)[0]), { state: 'baseline-missing' })
+})
+
+test('statusOf flags an amended baseline, though git still resolves the old commit', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('init')
+  r.g('commit', '-q', '--amend', '-m', 'init, reworded')
+  r.write('README.md', docWith(['src/a.ts'], base))
+  r.commit('stamp against the commit that was amended away')
+  assert.equal(r.g('cat-file', '-t', base).stdout.trim(), 'commit')
 
   assert.deepEqual(statusOf(r.dir, trackedDocs(r.dir)[0]), { state: 'baseline-missing' })
 })
@@ -1117,6 +1134,16 @@ test('--stamp outside a git repository exits 2 and leaves the doc byte-identical
   assert.equal(fs.readFileSync(doc, 'utf8'), body)
 })
 
+test('--stamp in a repository with no commit exits 2, says so, and leaves the doc byte-identical', () => {
+  const r = repoFixture()
+  const body = docWith(['src/a.ts'])
+  r.write('README.md', body)
+  const out = run('--repo', r.dir, '--stamp', 'README.md')
+  assert.equal(out.status, 2, out.stderr)
+  assert.equal(out.stderr, `no commit to stamp against yet: ${r.dir}\n`)
+  assert.equal(fs.readFileSync(path.join(r.dir, 'README.md'), 'utf8'), body)
+})
+
 test('parsePlan throws on an unknown kind', () => {
   const text = `docs-sync-plan: 1\nlayout: standard-1\ndocs:\n  - path: a.md\n    kind: essay\n`
   assert.throws(() => parsePlan(text), /unknown kind/)
@@ -1204,6 +1231,30 @@ test('overlapWarnings stays quiet when only one source of many is shared', () =>
   assert.deepEqual(warnings, [])
 })
 
+// Each pair is judged in both orders: the two docs' sources are normalized and counted separately.
+const overlapBothWays = (a, b) => {
+  const docs = [seamDoc('docs/subsystems/a.md', 'subsystem', a), seamDoc('docs/subsystems/b.md', 'subsystem', b)]
+  return [overlapWarnings(docs), overlapWarnings([...docs].reverse())]
+}
+
+test('overlapWarnings counts a directory source as sharing the files under it', () => {
+  assert.deepEqual(overlapBothWays(['server/src/rows/'], ['server/src/rows/a.ts', 'server/src/rows/b.ts']), [
+    ['docs/subsystems/a.md ~ docs/subsystems/b.md share 1/1 and 2/2 sources'],
+    ['docs/subsystems/b.md ~ docs/subsystems/a.md share 2/2 and 1/1 sources'],
+  ])
+})
+
+test('overlapWarnings reads a ./ source as the same path without it', () => {
+  assert.deepEqual(overlapBothWays(['./server/x.ts'], ['server/x.ts']), [
+    ['docs/subsystems/a.md ~ docs/subsystems/b.md share 1/1 and 1/1 sources'],
+    ['docs/subsystems/b.md ~ docs/subsystems/a.md share 1/1 and 1/1 sources'],
+  ])
+})
+
+test('overlapWarnings stays quiet when only the narrow doc shares half its sources', () => {
+  assert.deepEqual(overlapBothWays(['server/x.ts'], ['server/x.ts', 'server/a.ts', 'server/b.ts', 'server/c.ts']), [[], []])
+})
+
 test('overlapWarnings suppresses a pair the plan declares overlap-ok', () => {
   const docs = [
     seamDoc('docs/subsystems/a.md', 'subsystem', ['server/x.ts', 'client/y.ts']),
@@ -1275,6 +1326,16 @@ test('kindViolations flags two overviews', () => {
     null,
   )
   assert.ok(v.some((x) => x.startsWith('duplicate-overview')))
+})
+
+test('kindViolations flags two indexes, each at a path an index may have', () => {
+  const v = kindViolations([seamDoc('CLAUDE.md', 'index', ['src/']), seamDoc('AGENTS.md', 'index', ['src/'])], null)
+  assert.deepEqual(v, ['duplicate-index: CLAUDE.md, AGENTS.md — at most one doc may declare index'])
+})
+
+test('kindViolations flags two readmes', () => {
+  const v = kindViolations([seamDoc('README.md', 'readme', ['src/']), seamDoc('docs/README.md', 'readme', ['src/'])], null)
+  assert.ok(v.includes('duplicate-readme: README.md, docs/README.md — at most one doc may declare readme'), v.join('\n'))
 })
 
 test('kindViolations accepts an index at .claude/CLAUDE.md and rejects it elsewhere', () => {

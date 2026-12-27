@@ -176,6 +176,12 @@ test("parseLinks: a bare target keeps its balanced parentheses (a Next.js route 
   assert.deepEqual(parseLinks("[p](a(b.md)"), []);
 });
 
+test("parseLinks: a bare target may nest 32 parentheses; one more and it is not a link", () => {
+  const nested = (depth) => `${"(".repeat(depth)}a${")".repeat(depth)}`;
+  assert.deepEqual(linkTargets(`[p](${nested(32)})`), [nested(32)]);
+  assert.deepEqual(linkTargets(`[p](${nested(33)}) [q](q.md)`), ["q.md"]);
+});
+
 test("parseLinks: a linked image gives both targets, the outer link first", () => {
   assert.deepEqual(parseLinks("[![ci](b.svg)](docs/ci.md)"), [
     { line: 1, raw: "docs/ci.md", path: "docs/ci.md", anchor: null },

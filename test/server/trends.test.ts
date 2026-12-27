@@ -184,6 +184,29 @@ describe('buildTrends', () => {
     expect(t).not.toHaveProperty('newest');
   });
 
+  it("a column's open counts and tier are its own run's, by severity, whatever the other runs hold", () => {
+    const older = runAt('20261101T090000-aaaaaaa', { tier: 'deep' });
+    older.findings = [
+      finding('a', 'new', 'Critical', '2026-11-01'),
+      finding('b', 'still-open', 'Important', '2026-11-01'),
+      finding('c', 'carried-unchanged', 'Important', '2026-11-01'),
+      finding('d', 'carried-not-run', 'Minor', '2026-11-01'),
+      finding('e', 'new', 'Minor', '2026-11-01'),
+      finding('f', 'new', 'Minor', '2026-11-01'),
+      finding('g', 'resolved', 'Critical', '2026-10-01'),
+      finding('h', 'refuted', 'Important', '2026-10-01')
+    ];
+    const newer = runAt('20261102T090000-bbbbbbb', { tier: 'quick' });
+    newer.findings = [finding('i', 'still-open', 'Minor', '2026-11-01'), finding('a', 'resolved', 'Critical', '2026-11-01')];
+    const untiered = runAt('20261103T090000-ccccccc', { tier: undefined, findings: [] });
+    const t = buildTrends([rec(older), rec(newer), rec(untiered)], { last: 'all' }, skill, 0, 0);
+    expect(t.columns.map((c) => [c.tier, c.open])).toEqual([
+      ['deep', { C: 1, I: 2, M: 3 }],
+      ['quick', { C: 0, I: 0, M: 1 }],
+      [null, { C: 0, I: 0, M: 0 }]
+    ]);
+  });
+
   it('overall and overallScore are the state after that run, and regraded only marks a regraded record', () => {
     const first = withScores('20261101T090000-aaaaaaa', { 'fe-be': 50 });
     const second = withScores('20261102T090000-bbbbbbb', { docs: 95 });
