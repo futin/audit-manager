@@ -1193,6 +1193,49 @@ describe('RunView findings filter in the address', () => {
     await waitFor(() => expect(pressedIn('Status')).toBe('Resolved'));
   });
 
+  it('an address that names a dimension lands on the findings list, once; any other opens at the top', async () => {
+    const scroll = jest.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      await mount(`${base}?dim=docs`);
+      expect(scroll).toHaveBeenCalledTimes(1);
+      // At once: the page is opening, there is no position to glide from.
+      expect(scroll).toHaveBeenCalledWith({ block: 'start' });
+      const receiver = scroll.mock.contexts[0] as Element;
+      expect(receiver.contains(list())).toBe(true);
+      expect(receiver.contains(screen.getByRole('table', { name: 'Dimensions of this run' }))).toBe(false);
+      // A pick by hand is made at the list already.
+      pickDim('fe-be');
+      expect(scroll).toHaveBeenCalledTimes(1);
+      cleanup();
+      scroll.mockClear();
+      await mount(base);
+      pickDim('fe-be');
+      cleanup();
+      // No finding of this run has the dimension, so the page opens on All, at the top.
+      await mount(`${base}?dim=architecture`);
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  it('leaving a run that opened on its findings puts the scroll back to the top, so the next page does not open part way down', async () => {
+    const page = document.documentElement;
+    try {
+      await mount(`${base}?dim=docs`);
+      // jsdom lays nothing out: this stands for where the jump to the list left the page.
+      page.scrollTop = 500;
+      pickDim('fe-be');
+      expect(page.scrollTop).toBe(500);
+      navigate(`#/r/${ID}`);
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Findings' })).toBeNull());
+      expect(page.scrollTop).toBe(0);
+    } finally {
+      page.scrollTop = 0;
+    }
+  });
+
   it('a filter pick that moves the tab writes the filter alone', async () => {
     await mount(base);
     pickDim('tests');
