@@ -925,6 +925,54 @@ describe('StateView live boxes', () => {
   });
 });
 
+describe('StateView missing sync plan', () => {
+  const TESTS_LINE = 'coverage not measured · no tests-sync plan';
+  const DOCS_LINE = 'docs not tracked · no docs-sync plan';
+  const anyLine = () => screen.queryAllByText(/no (tests|docs)-sync plan/);
+  const withPlans = (plans: Data['plans']): Data => ({ ...workedExample(), plans });
+  const follows = (first: HTMLElement, second: HTMLElement) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it.each([
+    ['tests', { tests: false, docs: true }, TESTS_LINE, 'Set up once: run /tests-sync in this repo'],
+    ['docs', { tests: true, docs: false }, DOCS_LINE, 'Set up once: run /docs-sync in this repo']
+  ])('only the %s plan missing: its card alone says so, with the setup command on hover', async (dim, plans, text, hover) => {
+    await renderState(withPlans(plans));
+    expect(within(dimCard(dim)).getByText(text)).toHaveAttribute('title', hover);
+    expect(anyLine()).toHaveLength(1);
+  });
+
+  it('says nothing when it could not tell whether the plans are there', async () => {
+    await renderState(withPlans({ tests: null, docs: null }));
+    expect(anyLine()).toHaveLength(0);
+  });
+
+  it('sits under the provisional line', async () => {
+    const data = withPlans({ tests: false, docs: true });
+    data.dims.tests = card('B', 84, '2026-12-01', { readShare: 0.35, inScope: 120 });
+    await renderState(data);
+    const c = within(dimCard('tests'));
+    expect(follows(c.getByText('provisional'), c.getByText(TESTS_LINE))).toBe(true);
+  });
+
+  it('is on a card not measured yet, between "not measured yet" and Run', async () => {
+    const data = withPlans({ tests: false, docs: true });
+    data.dims.tests = null;
+    await renderState(data);
+    const c = within(dimCard('tests'));
+    const line = c.getByText(TESTS_LINE);
+    expect(follows(c.getByText('not measured yet'), line)).toBe(true);
+    expect(follows(line, c.getByRole('button', { name: 'Copy the command' }))).toBe(true);
+  });
+
+  it('is not on a card that does not apply', async () => {
+    const data = withPlans({ tests: false, docs: true });
+    data.dims.tests = { status: 'not-applicable', reason: 'no tests in scope' };
+    await renderState(data);
+    expect(within(dimCard('tests')).getByText('no tests in scope')).toBeInTheDocument();
+    expect(anyLine()).toHaveLength(0);
+  });
+});
+
 describe('StateView read share', () => {
   const withShare = (share: number | null, inScope: number | null = 120): Data => {
     const data = uncapped();

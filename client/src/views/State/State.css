@@ -38,6 +38,8 @@
 .sv-on-null { line-height: 1.05 }
 .sv-prov { display: flex; align-items: center; gap: 5px; margin-top: -4px }
 .sv-provw { color: var(--amber-ink); font-weight: 600 }
+.sv-noplan { color: var(--amber-ink) }
+.sv-body > .sv-noplan { margin-top: -4px }
 .sv-ovprov { vertical-align: 2px }
 .sv-score { font-size: 28px; font-weight: 700; letter-spacing: -.02em; line-height: 1 }
 .sv-day { white-space: nowrap; flex: none }
