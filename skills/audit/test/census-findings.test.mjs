@@ -795,6 +795,7 @@ test("file: paths the evidence cannot hold give one bullet, whatever dimensions 
 });
 
 // The shell's file-size limit stands in for a full disk: the write fails part-way (EFBIG), after the first 20 KiB are out.
+// The limit would cut the child's own coverage file short too, and one unreadable file fails a whole `--experimental-test-coverage` run, so it writes none.
 test("a merge that dies mid-write leaves findings.json as it was", () => {
   const many = Array.from({ length: 200 }, (_, i) => ({ ...BUGS, file: `src/f${i}.ts` }));
   const text = `${JSON.stringify(many, null, 2)}\n`;
@@ -803,7 +804,7 @@ test("a merge that dies mid-write leaves findings.json as it was", () => {
     "findings.json": text, "census-findings.json": { findings: [entry("docs/a.md")], notCovered: [] }, "census.json": planned([]),
     "scope.json": scopeWith(["docs", "bugs"]), "priors-routed.json": [],
   });
-  const limited = spawnSync("sh", ["-c", 'ulimit -f 40; exec "$@"', "sh", process.execPath, CLI, "merge", "--state", dir], { encoding: "utf8" });
+  const limited = spawnSync("sh", ["-c", 'unset NODE_V8_COVERAGE; ulimit -f 40; exec "$@"', "sh", process.execPath, CLI, "merge", "--state", dir], { encoding: "utf8" });
   assert.notEqual(limited.status, 0);
   const left = fs.readFileSync(path.join(dir, "findings.json"), "utf8");
   assert.ok(left === text, `findings.json holds ${left.length} bytes of the ${text.length} it had`);
