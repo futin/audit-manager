@@ -34,9 +34,9 @@ person to confirm the plan, so the board's job is to make the missing step visib
 | `tests` | `.tests-sync/plan.json` | `/tests-sync` |
 | `docs` | `docs/.docs-sync.yml` | `/docs-sync` |
 
-`true`: a file is there. `false`: nothing is there (`isAbsent`). `null`: it could not be read for another reason, and the client then says nothing. A scoped entry
-checks the same `path`, since both plans live at the git root. The check reads the checkout as it stands, as the board already does for `audits/`: a plan on an
-unmerged branch that is checked out counts as present. The projects tree stays mounted read-only.
+`true`: a file is there. `false`: nothing is there (`isAbsent`). `null`: it could not be read for another reason, and the client then says nothing. A scoped
+entry checks the same `path`, since both plans live at the git root. The check reads the checkout as it stands, as the board already does for `audits/`: a plan
+on an unmerged branch that is checked out counts as present. The projects tree stays mounted read-only.
 
 ### Card
 
@@ -45,17 +45,17 @@ On the `tests` and `docs` cards, when the plan is `false`, one amber line:
 - tests: `coverage not measured · no tests-sync plan`
 - docs: `docs not tracked · no docs-sync plan`
 
-It sits under the `provisional` line, or in that place when there is none. A card nobody has measured yet shows it too, since the first run is the one it matters
-for. A not-applicable card does not. Hover text: `Set up once: run /tests-sync in this repo` (or `/docs-sync`).
+It sits under the `provisional` line, or in that place when there is none. A card nobody has measured yet shows it too, since the first run is the one it
+matters for. A not-applicable card does not. Hover text: `Set up once: run /tests-sync in this repo` (or `/docs-sync`).
 
 ### Run dialog
 
 On the Improve tab, when the picked dimension's plan is `false`, a neutral `Note` with a copy button for the command:
 
-- tests: "No tests-sync plan in this repo. This run fixes audit findings only: it does not measure coverage or write tests for under-covered files. Set it up once,
-  then merge the plan: `/tests-sync`"
-- docs: "No docs-sync plan in this repo. This run fixes audit findings only: it does not check the docs against the code they describe. Set it up once, then merge
-  the plan: `/docs-sync`"
+- tests: "No tests-sync plan in this repo. This run fixes audit findings only: it does not measure coverage or write tests for under-covered files. Set it up
+  once, then merge the plan: `/tests-sync`"
+- docs: "No docs-sync plan in this repo. This run fixes audit findings only: it does not check the docs against the code they describe. Set it up once, then
+  merge the plan: `/docs-sync`"
 
 It follows the picked dimension and never disables Run. The Measure tab does not show it.
 
