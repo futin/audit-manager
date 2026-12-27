@@ -123,8 +123,8 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
 - **What is kept.** Per run: the inventory, each dimension's scheduling decision per file, shards and their assignments, each auditor and skeptic attempt
   (role, accepted or not, token usage) and every tool call's file fragments as 1-based line ranges. Never transcripts, commands, tool output, source,
   prompts, credentials or absolute paths; directories are `0700`, files `0600`. A numbered `Read` counts as observed; `cat`, `nl`, `head`, `tail` and `sed`
-  output in Bash counts as inferred; a grep hit or filtered output is search and covers nothing. A shard whose auditor left no accepted transcript is
-  recorded as missing evidence, never as zero reads.
+  output in Bash counts as inferred, and covers nothing when it holds fewer lines than the command should have printed; a grep hit or filtered output is
+  search and covers nothing. A shard whose auditor left no accepted transcript is recorded as missing evidence, never as zero reads.
 - **Machine-local.** The history lives in this machine's volume only. Another machine's copy of a repo, or a moved checkout, has no linked history.
   The scheduler, the grades and `audits/coverage.json` never read the database: losing it loses detail and resets the board settings, never a score or the next
   run's plan.
