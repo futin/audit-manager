@@ -70,8 +70,9 @@ fix fields `0` and `prs` holding only the audits PR. The loop's final score is t
 `evidenceId` is the evidence UUID the audit record carries (absent for a record without one) and `auditSession` the id of this round's own audit session, when it ran one and the session reported its id; a round that reused a record has no `auditSession`. A later round that reuses that record links to this `auditSession`, the session that made it, and to null when the record predates the loop.
 
 A Measure loop has one `rounds[]` entry, pushed once its audits PR has merged or been left open: `{ n: 1, run, dims, prs, session }`, with `run` the
-audit record's file name (only when `measure.json` names one), `dims` the loop's own `dims`, `prs` `{ audit }` alone, and `session` as above. It has no
-score, grade or finding counts.
+audit record's file name, `dims` the loop's own `dims`, `prs` `{ audit }` alone, and `session` as above. `run` is `step.run` when the audits PR was
+reconciled onto a moved default branch, else the name in `measure.json`. When `measure.json` names none, reconcile takes the one report the branch adds, and
+`run` is absent only if nothing was reconciled. The entry has no score, grade or finding counts.
 
 ```json
 {
@@ -139,8 +140,10 @@ does not list as `skipped` with `stop: needs-human`; fix commits that change any
 
 ## measure.json
 
-Written by a Measure session (`/improve measure`) after its audit, to `measure.json` in the loop directory, before it runs `loop.mjs measure`; the driver's
-Measure path reads it (`validateMeasure`, `readMeasure`) and a missing or invalid file ends the loop `failed` with nothing pushed.
+Written by a Measure session (`/improve measure`) after its audit, to `measure.json` in the loop directory, before it runs `loop.mjs measure`. That
+command checks it first (`validateMeasure`, `readMeasure`): a missing or invalid file, or no `dims` in either the command or the file, is one stderr line and
+exit 1, with no `loop.json` written and no driver started. The driver's Measure path reads the file again, and one that went missing or invalid since then
+ends the loop `failed` with nothing pushed.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -286,5 +289,5 @@ The post-merge repair (the driver's last-window check, `repairLastWindow` in `sk
     - skills/improve/loop-round.mjs
     - skills/improve/loop-cli.mjs
   kind: subsystem
-  verified: 3ca4377645823c2743dbeb2536e461ad46199dba
+  verified: 57300626063802fdcf8cf16770e93ca938d45a0a
 -->
