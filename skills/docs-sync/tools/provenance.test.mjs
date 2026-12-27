@@ -540,6 +540,7 @@ const GITHUB_ANCHORS = [
   ['<pre>\n## no\n\n## no2\n</pre>\n## yes', ['yes']],
   ['para\n2. ## no\n\npara\n1. ## yes', ['yes']],
   ['- a\n<b>\n## no\n\n- \n      \n    ## yes', ['yes']],
+  ['x[^1]\n\n[^1]: ## first\n\n    ## in\n\n    <a id="q"></a>\n\n    Two\n    ---\n\n        ## code\n\n## out', ['first', 'in', 'two', 'out'], ['q']],
   ['<div align="center">\n  <h1>Title `x` _y_ &amp; z</h1>\n</div>\n\ntext <h2>mid _a_ b</h2>\n\n<h3> pad </h3>', ['title-x-_y_--z', 'mid-a-b', '-pad-']],
 ]
 
@@ -549,6 +550,14 @@ test('headingsOf and anchorsOf give the anchors GitHub gives', () => {
       assert.deepEqual(headingsOf(text), slugs, JSON.stringify(text))
       assert.deepEqual(anchorsOf(text), new Set([...slugs, ...ids]), JSON.stringify(text))
     }
+  }
+})
+
+// GitHub shows a name that HTML does not have as written, so it is not in the table: an entity we do not know gives nothing (see `ENTITIES`).
+test('an unknown entity gives nothing, also when its name is one that every object has', () => {
+  for (const name of ['copy', 'nosuch', 'constructor', 'toString', 'valueOf', 'hasOwnProperty']) {
+    assert.deepEqual(headingsOf(`# a &${name}; b`), ['a--b'], name)
+    assert.deepEqual(anchorsOf(`para &${name}; x <a id="in"></a>\n\n<div>&${name};</div>\n`), new Set(['in']), name)
   }
 })
 

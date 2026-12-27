@@ -235,7 +235,7 @@ export function resolveLinkTarget(docRel, target) {
 }
 
 // ---------------------------------------------------------------------------
-// Block structure: which lines are code, headings or HTML, by CommonMark's rules plus GitHub's tables and frontmatter.
+// Block structure: which lines are code, headings or HTML, by CommonMark's rules plus GitHub's tables, footnotes and frontmatter.
 
 // CommonMark sets no limit; this one keeps a line of 100,000 list markers from costing that much again on every line below it.
 const MAX_CONTAINERS = 32;
@@ -245,6 +245,9 @@ const FENCE_OPEN_RE = /^(`{3,}(?!`)|~{3,}(?!~))([^\r]*)$/;
 const FENCE_CLOSE_RE = /^(`{3,}|~{3,})[ \t]*$/;
 const SETEXT_RE = /^(?:=+|-+)[ \t]*$/;
 const LIST_MARKER_RE = /^(?:[*+-]|(\d{1,9})[.)])(?=[ \t]|$)/;
+// A GitHub footnote, whose content is indented by 4 columns. A label with a space in it makes a link reference definition instead.
+const FOOTNOTE_RE = /^\[\^[^\] \t\r\0]+\]:/;
+const FOOTNOTE_WIDTH = 4;
 // How an HTML block starts, and the line that ends it; without one, a blank line does. A lone tag of any other name starts one too: see `htmlBlock`.
 const HTML_BLOCKS = [
   [/^<(?:script|pre|style|textarea)(?:[ \t>]|$)/i, /<\/(?:script|pre|style|textarea)>/i],
@@ -346,14 +349,18 @@ function frontmatterLines(lines) {
 /**
  * One entry per line of `text`: `{ kind, text?, labels? }`. `kind` is `blank`, `text`, `code`, `html`, `heading` (a setext heading's every line), `rule` or
  * `front` (frontmatter). `text` is on the first line of each heading, paragraph (a table is one) and HTML block, and holds the source of the whole of it,
- * without the markers of the heading and of the quotes and list items around it. `labels` is on the first line of a paragraph that starts with link reference
- * definitions, which are not part of its `text`: their labels, as `renderInline` takes them.
+ * without the markers of the heading and of the quotes, list items and footnotes around it. `labels` is on the first line of a paragraph that starts with link
+ * reference definitions, which are not part of its `text`: their labels, as `renderInline` takes them.
+ *
+ * Known gap: a footnote that nothing refers to is read like any other, though GitHub drops it.
  */
 export function blockLines(text) {
   const lines = text.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
   const front = frontmatterLines(lines);
   const out = lines.map((_, i) => ({ kind: i < front ? "front" : "blank" }));
-  const containers = []; // open quotes and list items, outermost first: { quote: true }, or { width, filled } with the columns its content is indented by
+  // The open quotes, list items and footnotes, outermost first: { quote: true }, or { width } with the columns its content is indented by, plus `filled` on a
+  // list item that has content, or `footnote: true`.
+  const containers = [];
   let leaf = null; // the open block in the innermost one: { type: "paragraph" | "table" | "html" | "fence" | "indented", first, source: its lines }
 
   // Close the open leaf, and give its first line the source. For a paragraph the answer is the line its text starts on, past any definitions, or -1.
@@ -377,11 +384,12 @@ export function blockLines(text) {
     const at = { line, pos: 0, col: 0 };
     let depth = 0; // how many of the containers this line is in
     for (; depth < containers.length; depth++) {
-      const { quote, width, filled } = containers[depth];
+      const { quote, width, filled, footnote } = containers[depth];
       const gap = gapAt(at);
       if (quote && gap.width < 4 && line[gap.pos] === ">") eatQuoteMarker(at, gap);
       else if (!quote && gap.width >= width) advance(at, width);
-      else if (!quote && gap.blank && filled) advance(at, gap.width);
+      // A blank line stays in a footnote only when it is empty: GitHub ends one at a line of 2 spaces, and at the `>` line of a quote around it.
+      else if (footnote ? line === "" : !quote && gap.blank && filled) advance(at, gap.width);
       else break;
     }
     const inside = depth === containers.length;
@@ -452,6 +460,10 @@ export function blockLines(text) {
       } else if (isRule(rest)) {
         begin("rule");
         done = true;
+      } else if (depth < MAX_CONTAINERS && (found = FOOTNOTE_RE.exec(rest))) {
+        advance(at, gap.width + found[0].length);
+        advance(at, gapAt(at).width); // however wide the gap, what follows it is no indented code
+        enter({ width: FOOTNOTE_WIDTH, footnote: true });
       } else if (depth < MAX_CONTAINERS && (found = LIST_MARKER_RE.exec(rest)) && !(inParagraph && !interrupts(found, rest))) {
         const marker = gap.width + found[0].length;
         advance(at, marker);
@@ -584,7 +596,7 @@ function readTag(text, at) {
 
 /** The text of an entity's match. */
 function entityText([, decimal, hex, name]) {
-  if (name) return ENTITIES[name] ?? "";
+  if (name) return Object.hasOwn(ENTITIES, name) ? ENTITIES[name] : ""; // `&constructor;` names a member of every object
   const code = decimal ? Number(decimal) : parseInt(hex, 16);
   return code === 0 || code > 0x10ffff ? "\ufffd" : String.fromCodePoint(code);
 }

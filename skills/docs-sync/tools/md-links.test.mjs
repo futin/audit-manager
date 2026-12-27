@@ -225,6 +225,16 @@ const BLOCK_CASES = [
   ["lazy lines continue a quote's paragraph", "> a\n[l](live.md)\n    [m](live2.md)\n", ["live.md", "live2.md"]],
   ["an item that starts with a blank line", "-\n\n  [a](live.md)\n\n-\n      [b](no.md)\n\n-     [c](no2.md)\n", ["live.md"]],
   ["indented lines in an HTML block are not code", "<div>\n    [a](in.md)\n</div>\n", ["in.md"]],
+  // GitHub drops a footnote that nothing refers to, so each of these documents refers to its own.
+  ["a footnote's second paragraph", "x[^1]\n\n[^1]: note\n\n    more [l](live.md)\n\n\tand [m](live2.md)\n", ["live.md", "live2.md"]],
+  ["code in a footnote", `x[^1]\n\n[^1]: note\n\n        [l](no.md)\n\n    ${BT}\n    [l](no2.md)\n    ${BT}\n    [i](in.md)\n`, ["in.md"]],
+  ["a footnote's own line: any gap, or no text", "x[^1] y[^2]\n\n[^1]:      [l](live.md)\n\n[^2]:\n\n    [m](live2.md)\n", ["live.md", "live2.md"]],
+  ["a footnote right under a paragraph, and in an item", "x[^1] y[^2]\n[^1]: a\n\n    [l](live.md)\n\n- [^2]: b\n\n      [m](live2.md)\n", ["live.md", "live2.md"]],
+  ["a list in a footnote", "x[^1]\n\n[^1]: - a\n\n      [l](live.md)\n\n          [m](no.md)\n", ["live.md"]],
+  ["text at 3 columns ends a footnote", "x[^1]\n\n[^1]: note\n\n   [l](live.md)\n\n    [m](no.md)\n", ["live.md"]],
+  ["a blank line of 2 spaces ends a footnote, one of 4 does not", "x[^1] y[^2]\n\n[^1]: a\n    \n    [l](live.md)\n\n[^2]: b\n  \n    [m](no.md)\n", ["live.md"]],
+  ["a quote's blank line ends a footnote in it", "x[^1]\n\n> [^1]: note\n>\n>     [l](no.md)\n", []],
+  ["a label with a space is a link's, not a footnote's", "x[^a b]\n\n[^a b]: note\n\n    [l](no.md)\n", []],
 ];
 
 test("parseLinks: code is found by CommonMark's containers, not by the margin", () => {
