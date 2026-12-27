@@ -5,7 +5,7 @@
  *
  *   pnpm run tailnet          # register the serve, print the phone URL
  *   pnpm run tailnet status   # what tailscaled thinks it is serving
- *   pnpm run tailnet down     # unregister
+ *   pnpm run tailnet down     # unregister what it registered
  *
  * Why a script and not a documented one-liner: the port number has to agree
  * with compose forever. compose reads AM_WEB_PORT out of .env, and a serve
@@ -14,7 +14,9 @@
  * collides with another project and the copy keeps pointing at the old
  * port; the phone gets a 502 from Tailscale, which reads as a Tailscale fault
  * rather than a stale mapping. Here the number is read from the same place
- * compose reads it, so there is nothing to keep in sync.
+ * compose reads it, and the copy is kept in step: the script records every port it registers in `tailnet.json` in the audit-manager home (AM_HOME, default
+ * ~/.audit-manager), and the next `up` or `down` after a change of AM_WEB_PORT turns the old port off, as long as it still proxies to this machine's same
+ * port. A port registered before the record existed, or by hand, is not in it and is never turned off: `tailscale serve status` shows it.
  *
  * Why serve at all, when a wildcard bind was already reachable over the
  * tailnet: so that compose can publish on loopback instead. The board renders
@@ -39,6 +41,8 @@ import { connect } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { amHome } from '../skills/audit/am-home.mjs';
+import { writeAtomic } from '../skills/audit/atomic-write.mjs';
 import { isMain } from '../skills/audit/cli.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -69,22 +73,23 @@ const CLI_CANDIDATES = [
 ];
 
 /**
- * Read one variable out of an .env file. Deliberately not a dotenv dependency:
- * this needs a single `NAME=value` line, and the file is also parsed by compose,
- * whose own interpolation rules are the ones that matter. Anything fancier here
- * would be a second dialect of the same file.
+ * Read one variable out of an .env file, as compose reads it: the last assignment of the name wins, an empty one included; `export` may stand before the
+ * name; `:` separates as well as `=`, whichever comes first. Deliberately not a dotenv dependency: this needs one variable, and compose's rules are the ones
+ * that matter. `${...}` is not expanded — a second copy of compose's expansion rules would drift from it silently, while the unexpanded text is refused as a
+ * port by name. The suite holds the table of files and the port compose gives for each.
  */
 export function readEnvVar(file, name) {
   if (!existsSync(file)) return undefined;
+  let value;
   for (const line of readFileSync(file, 'utf8').split('\n')) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq === -1) continue;
-    if (trimmed.slice(0, eq).trim() !== name) continue;
-    return envValue(trimmed.slice(eq + 1).trim());
+    const separator = trimmed.search(/[=:]/);
+    if (separator === -1) continue;
+    if (trimmed.slice(0, separator).trim().replace(/^export[ \t]+/, '') !== name) continue;
+    value = envValue(trimmed.slice(separator + 1).trim());
   }
-  return undefined;
+  return value;
 }
 
 /**
@@ -96,6 +101,8 @@ function envValue(raw) {
   if (quoted) return quoted[2];
   return raw.replace(/\s+#.*$/, '');
 }
+
+const isPort = (value) => Number.isInteger(value) && value >= 1 && value <= 65535;
 
 /**
  * The port, resolved the way compose resolves it: an exported variable wins
@@ -109,7 +116,7 @@ export function resolveWebPort(env = process.env) {
   const chosen = env.AM_WEB_PORT ?? readEnvVar(file, 'AM_WEB_PORT');
   const raw = chosen === undefined || chosen === '' ? '5179' : chosen;
   const port = Number(raw);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  if (!isPort(port)) {
     throw new Error(`AM_WEB_PORT is not a usable port: ${JSON.stringify(raw)}`);
   }
   return port;
@@ -140,9 +147,78 @@ function findCli(candidates) {
   return candidates.find((path) => existsSync(path));
 }
 
-/** The CLI as --dry-run prints it: quoted when the path holds a space (the Windows one does), so the line can be pasted into a shell. */
-function shownCli(cli = 'tailscale') {
-  return cli.includes(' ') ? `"${cli}"` : cli;
+/** A call as the script prints it: the CLI quoted when its path holds a space (the Windows one does), so the line can be pasted into a shell. */
+function shown(cli = 'tailscale', args) {
+  return `${cli.includes(' ') ? `"${cli}"` : cli} ${args.join(' ')}`;
+}
+
+const recordFile = () => join(amHome(), 'tailnet.json');
+
+/** The ports this script registered and has not turned off. A missing file means none; one that cannot be used means none too, with a warning. */
+function readRecord() {
+  try {
+    const ports = JSON.parse(readFileSync(recordFile(), 'utf8'))?.ports;
+    if (!Array.isArray(ports) || !ports.every(isPort)) throw new Error('it does not hold a list of ports');
+    return ports;
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      process.stderr.write(
+        `warning: ${recordFile()} could not be read — ${error.message}\n` +
+          'Any port registered earlier is unknown here; `pnpm run tailnet status` lists them all.\n'
+      );
+    }
+    return [];
+  }
+}
+
+/** Save the record. A failure is reported and returned as an exit status rather than thrown: the serve call it follows has already happened. */
+function saveRecord(ports) {
+  try {
+    writeAtomic(recordFile(), `${JSON.stringify({ ports })}\n`);
+    return 0;
+  } catch (error) {
+    process.stderr.write(`could not save ${recordFile()} — ${error.message}\nA later change of AM_WEB_PORT may leave an old port served.\n`);
+    return 1;
+  }
+}
+
+/**
+ * Which port still proxies `/` to the same port on loopback, i.e. still is the registration `up` made — asked of tailscaled once. Undefined when the answer
+ * cannot be read, which is not the same as "nothing is served".
+ */
+function readServed(cli) {
+  const { status, stdout } = spawnSync(cli, ['serve', 'status', '--json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+  if (status !== 0) return undefined;
+  try {
+    const web = Object.entries(JSON.parse(stdout)?.Web ?? {});
+    return (port) => web.some(([host, site]) => host.endsWith(`:${port}`) && site?.Handlers?.['/']?.Proxy === `http://127.0.0.1:${port}`);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Turn off the recorded ports AM_WEB_PORT no longer names. One that is gone, or that proxies elsewhere by now, is somebody else's business and is left alone.
+ * Returns the ports to keep in the record, because they may still be served, and an exit status that is not 0 when there are any.
+ */
+function turnOffStale(stale, port, cli) {
+  if (stale.length === 0) return { kept: [], status: 0 };
+  const isOurs = readServed(cli);
+  const kept = [];
+  let failure = 0;
+  for (const old of stale) {
+    if (isOurs && !isOurs(old)) continue;
+    const status = isOurs ? (spawnSync(cli, offArgs(old), { stdio: 'inherit' }).status ?? 1) : 1;
+    if (status === 0) {
+      process.stdout.write(`stopped serving port ${old}: AM_WEB_PORT is ${port} now. To put it back:\n  ${shown(cli, serveArgs(old))}\n`);
+      continue;
+    }
+    kept.push(old);
+    failure ||= status;
+    const why = isOurs ? 'tailscale refused to turn it off' : 'what tailscaled serves could not be read';
+    process.stderr.write(`port ${old} may still be served: ${why}. To turn it off by hand:\n  ${shown(cli, offArgs(old))}\n`);
+  }
+  return { kept, status: failure };
 }
 
 /**
@@ -207,8 +283,10 @@ function reportServeFailure(port) {
 }
 
 async function up(port, cli, dryRun) {
+  const recorded = readRecord();
+  const stale = recorded.filter((old) => old !== port);
   if (dryRun) {
-    process.stdout.write(`${shownCli(cli)} ${serveArgs(port).join(' ')}\n`);
+    for (const args of [serveArgs(port), ...stale.map(offArgs)]) process.stdout.write(`${shown(cli, args)}\n`);
     return 0;
   }
 
@@ -227,32 +305,56 @@ async function up(port, cli, dryRun) {
     return status ?? 1;
   }
 
+  // Recorded before the old ports are touched, so an interrupted run forgets neither.
+  let saved = recorded.includes(port) ? 0 : saveRecord([...stale, port]);
+  const swept = turnOffStale(stale, port, cli);
+  if (swept.kept.length < stale.length) saved = saveRecord([...swept.kept, port]);
+
   const host = tailnetHost(cli) ?? '<this-machine>.<your-tailnet>.ts.net';
   process.stdout.write(`\nserving http://${host}:${port} to your tailnet\n`);
   // The Mac being awake is the actual day-to-day failure mode, and no amount of
   // correct configuration survives it.
   process.stdout.write('reachable from anywhere you are logged into the tailnet, while this Mac is awake\n');
-  return 0;
+  return swept.status || saved;
 }
 
 function down(port, cli, dryRun) {
+  const recorded = readRecord();
+  const stale = recorded.filter((old) => old !== port);
+  // With a record, a configured port that is not in it was never registered, and turning it off would only fail.
+  const own = recorded.length === 0 || recorded.includes(port) ? [port] : [];
   if (dryRun) {
-    process.stdout.write(`${shownCli(cli)} ${offArgs(port).join(' ')}\n`);
+    for (const old of [...own, ...stale]) process.stdout.write(`${shown(cli, offArgs(old))}\n`);
     return 0;
   }
-  const { status } = spawnSync(cli, offArgs(port), { stdio: 'inherit' });
-  if (status !== 0) reportServeFailure(port);
-  return status ?? 1;
+
+  const kept = [];
+  let failure = 0;
+  for (const current of own) {
+    const { status } = spawnSync(cli, offArgs(current), { stdio: 'inherit' });
+    if (status === 0) continue;
+    failure = status ?? 1;
+    reportServeFailure(current);
+    process.stderr.write(`To turn it off by hand:\n  ${shown(cli, offArgs(current))}\n`);
+    if (recorded.includes(current)) kept.push(current);
+  }
+  const swept = turnOffStale(stale, port, cli);
+  kept.push(...swept.kept);
+  const saved = kept.length < recorded.length ? saveRecord(kept) : 0;
+  return failure || swept.status || saved;
 }
 
 async function status(port, cli, dryRun) {
   if (dryRun) {
-    process.stdout.write(`${shownCli(cli)} serve status\n`);
+    process.stdout.write(`${shown(cli, ['serve', 'status'])}\n`);
     return 0;
   }
   spawnSync(cli, ['serve', 'status'], { stdio: 'inherit' });
   const alive = await listening(port);
   process.stdout.write(`\n127.0.0.1:${port}: ${alive ? 'listening' : 'nothing there'}\n`);
+  for (const old of readRecord().filter((recorded) => recorded !== port)) {
+    process.stdout.write(`port ${old} was registered earlier and AM_WEB_PORT is ${port} now: the next \`pnpm run tailnet\` or \`down\` turns it off\n`);
+  }
   return 0;
 }
 
