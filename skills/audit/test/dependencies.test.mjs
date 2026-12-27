@@ -332,6 +332,31 @@ describe("dependencies.mjs", { concurrency: 6 }, () => {
     assert.equal((await run(fx)).out.status, "ran", "a torn file is written again");
   });
 
+  test("a second run over a not-checked result keeps it and asks nothing, even when pnpm would answer by now", async () => {
+    const fx = fixture();
+    const first = await run(fx, { pnpm: { audit: [{ stderr: "boom\n", exit: 1 }] } });
+    notChecked(first, "pnpm audit failed: boom");
+    const second = await run(fx);
+    notChecked(second, "pnpm audit failed: boom");
+    assert.equal(second.text, first.text);
+    assert.equal(second.events.length, first.events.length);
+  });
+
+  test("a workspace outside the audited directory, or without a package.json, is cited at the root manifest", async () => {
+    const outside = fixture({ lock: LOCK.replace("apps/web:", "../lib:") });
+    const lib = path.join(outside.repo, "..", "lib");
+    fs.mkdirSync(lib);
+    fs.copyFileSync(path.join(outside.repo, "apps", "web", "package.json"), path.join(lib, "package.json"));
+    const missing = fixture();
+    fs.rmSync(path.join(missing.repo, "apps", "web", "package.json"));
+    for (const [name, fx] of Object.entries({ outside, missing })) {
+      const r = await run(fx);
+      assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+      const vite = r.out.findings.find((f) => f.key === "deps:vite");
+      assert.deepEqual([vite?.file, vite?.line], ["package.json", 1], name);
+    }
+  });
+
   test("bad usage exits 2 with the usage line", async () => {
     const fx = fixture();
     for (const args of [[], [fx.repo], ["--state", fx.state], [fx.repo, "--state", fx.state, "--nope"], [fx.repo, "extra", "--state", fx.state]]) {
