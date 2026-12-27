@@ -194,6 +194,16 @@ test("a suite past the time limit fails with timed out after …, and its whole 
   assert.equal(await goneSoon(Number(fs.readFileSync(pidFile, "utf8"))), true, "the background sleep is gone");
 });
 
+test("the plan's timeoutMinutes bounds a suite when no timeoutMs is passed", { timeout: 15_000 }, async (t) => {
+  // The plan takes whole minutes only, so its one minute passes in 300 ms here. Every other delay is real: a limit that ignores the plan lets the suite end.
+  const real = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (fn, ms, ...args) => real(fn, ms === 60_000 ? 300 : ms, ...args));
+  const repo = repoWith([{ name: "slow", command: "sleep 5 # {lcov}" }], { plan: { timeoutMinutes: 1 } });
+  const r = await measure(repo);
+  assert.equal(r.exitCode, 1);
+  assert.deepEqual(r.suites, [{ name: "slow", ok: false, reason: "timed out after 1 min" }]);
+});
+
 test("a setup past the time limit refuses with setup failed (timed out …), and no suite runs", { timeout: 15_000 }, async () => {
   const dir = tmp();
   const pidFile = path.join(dir, "pid");

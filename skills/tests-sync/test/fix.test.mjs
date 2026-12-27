@@ -100,6 +100,14 @@ test("runTests: a run past the time limit is red with a timed out reason", { tim
   assert.deepEqual(r.runs, [{ suite: "hang", ok: false, reason: `timed out after ${500 / 60_000} min` }]);
 });
 
+test("runTests: the plan's timeoutMinutes bounds a run when no timeoutMs is passed", { timeout: 15_000 }, async () => {
+  // Ends green by itself after 5 s, so a limit that ignores the plan shows as an ok run. The plan parser takes whole minutes only; runTests does not check.
+  const plan = { timeoutMinutes: 0.005, suites: [{ name: "slow", command: "sleep 5 # {lcov}" }] };
+  const r = await runTests(makeRepo({ "a.txt": "x\n" }), plan, ["test/any.test.mjs"]);
+  assert.equal(r.exitCode, 1);
+  assert.deepEqual(r.runs, [{ suite: "slow", ok: false, reason: "timed out after 0.005 min" }]);
+});
+
 test("runTests removes what a scoped run leaves in its temp folder", async () => {
   const dir = tmp();
   const root = path.join(dir, "root");
@@ -249,6 +257,20 @@ test("CLI: run-tests runs the covering suite, exit 0", async () => {
   assert.equal((await capture(["run-tests", "test/ok.test.mjs"])).code, 0);
 });
 
+test("CLI: run-tests exits 1 on a red suite and names it FAILED", async () => {
+  process.chdir(makeRepo({ ".tests-sync/plan.json": PLAN(), "test/bad.test.mjs": FAIL }));
+  const r = await capture(["run-tests", "test/bad.test.mjs"]);
+  assert.equal(r.code, 1);
+  assert.equal(r.err, "run-tests: unit: FAILED (exit 1)\n");
+});
+
+test("CLI: run-tests exits 1 on a file no suite runs, beside a green one, and names it", async () => {
+  process.chdir(makeRepo({ ".tests-sync/plan.json": PLAN(), "test/ok.test.mjs": PASS }));
+  const r = await capture(["run-tests", "test/ok.test.mjs", "docs/z.test.js"]);
+  assert.equal(r.code, 1);
+  assert.equal(r.err, "run-tests: unit: ok\nrun-tests: no suite runs docs/z.test.js\n");
+});
+
 test("CLI: guard prints the refused path and exits 1", async () => {
   const repo = guardRepo([]);
   edit(repo, "src/a.mjs");
@@ -257,6 +279,17 @@ test("CLI: guard prints the refused path and exits 1", async () => {
   assert.equal(r.code, 1);
   assert.equal(r.out, "src/a.mjs\n");
   git(repo, "checkout", "src/a.mjs");
+  assert.equal((await capture(["guard"])).code, 0);
+});
+
+test("CLI: guard --round refuses a changed snapshot, which guard alone allows", async () => {
+  const repo = guardRepo([]);
+  edit(repo, ".tests-sync/snapshot.json");
+  process.chdir(repo);
+  const round = await capture(["guard", "--round"]);
+  assert.equal(round.code, 1);
+  assert.equal(round.out, ".tests-sync/snapshot.json\n");
+  process.chdir(repo);
   assert.equal((await capture(["guard"])).code, 0);
 });
 
