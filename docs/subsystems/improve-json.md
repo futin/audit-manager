@@ -48,7 +48,7 @@ and an `abandon` still ends the loop, its `reason` naming the group that may sti
 | `step.updates` | integer | Times the driver merged the default branch into the PR in flight because GitHub reported it behind, counted before each merge and cleared once the PR merges; the loop ends `failed` instead of starting a sixth, because the default branch keeps moving. |
 | `step.checked` | boolean | True once the post-merge check of the default branch's tip ran after an audits PR merged (and, when it was stale, its repair PR landed). A driver killed between the merge and the check runs it on resume. |
 | `step.resolved` | boolean | True once the fix PR's one resolve session is spent; a second conflict on the same PR ends the loop `failed`. |
-| `step.repair` | object | The post-merge repair PR's own step, `{ prs: { audit, fix } }` plus the `reconciles` (and `run`, when a reconcile moves the record) its landing writes. Set once the repair's reconcile commit exists on `improve/<loopId>/r<n>-reconcile` (`measure/<loopId>-reconcile` for a Measure); a resume that finds it ships that committed branch (looking its PR up when `prs.audit` is not yet recorded) instead of checking and reconciling again. |
+| `step.repair` | object | The post-merge repair PR's own step, `{ prs: { audit, fix } }` plus the `reconciles` (and `run`, when a reconcile moves the record) its landing writes. Set once the repair's reconcile commit exists on `improve/<loopId>/r<n>-reconcile` (`measure/<loopId>-reconcile` for a Measure); a resume that finds it ships that committed branch (looking its PR up when `prs.audit` is not yet recorded) instead of checking and reconciling again. The local branch is deleted once the repair PR has merged. |
 | `step.waitUntil` | string | Only while the driver waits out the account's usage limit (a session stopped by it before writing its report): the ISO time it will replay the step, the limit's reset plus two minutes. Cleared when the wait ends, and by a driver that resumes the loop. |
 | `rounds` | array | *checked:* an array (empty before the first round ends). One entry per round, below. |
 | `outcome` | string | Once done: `reached`, `provisional` (the target met on a read share under the loop's `target.readPct`), `needs-human`, `budget`, `stalled`, `failed` or `stopped`; a Measure ends `merged` (its audits PR squash-merged), `opened` (the PR left open because the repo does not allow auto-merge), `failed` or `stopped`. |
@@ -166,7 +166,8 @@ session that found nothing in the repo to fix commits nothing: with no new commi
 CI-fix commit that changes anything under `audits/` also ends it `failed` with nothing pushed.
 
 The session starts only once every GitHub Actions run with a red check has finished, because GitHub gives no log before that; `step.at` is already `ci-fix`
-during that wait. A run still going after 45 minutes ends the loop `failed`: `<where>: run <id> still going after 45 min; PR left open`.
+during that wait. A run still going after 45 minutes ends the loop `failed`: `<where>: run <id> still going after 45 min; PR left open`. The 45 minutes count
+only the time the machine was awake.
 
 | Field | Type | Meaning |
 |---|---|---|

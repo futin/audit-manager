@@ -15,6 +15,7 @@ export async function startStub(routes: Record<string, Reply>): Promise<{ url: s
   const sockets = new Set<import('node:net').Socket>();
   const server: Server = createServer((req: IncomingMessage, res) => {
     let raw = '';
+    req.setEncoding('utf8');
     req.on('data', (c) => (raw += c));
     req.on('end', () => {
       seen.push({ method: req.method ?? '', url: req.url ?? '', auth: req.headers.authorization, body: raw ? JSON.parse(raw) : undefined });

@@ -1,7 +1,8 @@
 // loop-context.mjs — the state one /improve driver shares between its steps. `makeContext` turns runLoop's options and the loop.json it read into one
 // plain object: the fixed values (dir, loop, timeouts, the injected side effects), the fields that change as the loop runs (`where`, `currentWt`, `def`,
 // `lastSession`, `stopping`), and the primitives every step calls (`call`, `git`, `gh`, `probe`, `save`, `session`, …), each closed over that object so a
-// failure reason always names the step running at that moment. The steps themselves are in loop-steps.mjs and loop-round.mjs.
+// failure reason always names the step running at that moment. It is also the one home of waiting: how long to wait, how a remote call is repeated and what
+// counts as waited time are decided here only (test/waits.test.mjs). The steps themselves are in loop-steps.mjs and loop-round.mjs.
 import fs from "node:fs";
 import path from "node:path";
 import { Halt, Limited, describe, fail, isUsageLimit, lastLine, lines, minutes } from "./loop-errors.mjs";
@@ -10,6 +11,13 @@ import { TIMEOUTS } from "./process.mjs";
 
 /** How much of a session's last line a failure reason quotes. */
 const LAST_LINE_SHOWN = 300;
+
+/** The git subcommands that talk to the remote. */
+const REMOTE_GIT = new Set(["fetch", "push", "ls-remote"]);
+/** Whether a call needs the network. Read from the command, never from the error text, which is worded differently by every failure. */
+const isRemote = (cmd, args) => cmd === "gh" || (cmd === "git" && REMOTE_GIT.has(args[0] === "-C" ? args[2] : args[0]));
+/** What a failed call said, in one line. */
+const errorOf = (r) => lastLine(r.stderr || r.stdout) || `exit ${r.status}`;
 
 /**
  * The step context over the loop in `o.dir`. `o.loop` is the loop.json runLoop read; `o.woken` resolves when the driver is told to stop (runLoop's
@@ -56,9 +64,24 @@ export function makeContext(o) {
   ctx.guard = () => {
     if (ctx.stopping) throw new Halt("stopped", "abandoned while running");
   };
+  let awakeMs = 0;
   ctx.sleep = async (ms) => {
     await Promise.race([rawSleep(ms), woken]);
     ctx.guard();
+    awakeMs += ms;
+  };
+  /**
+   * How long the loop has waited: the milliseconds its finished sleeps add up to. Every limit on a wait is measured with it, never with the clock, which runs
+   * on while the machine is suspended: after a night asleep a clock would call a wait of one poll timed out.
+   */
+  ctx.awake = () => awakeMs;
+  /**
+   * Sleeps until the clock reads `untilMs`, looking at it again after every poll: a timer stands still while the machine is suspended, so one long sleep
+   * would end that much too late. Ends as well once it has slept what was left at the start, so a clock set back cannot prolong it.
+   */
+  ctx.sleepUntil = async (untilMs) => {
+    const most = awakeMs + (untilMs - now());
+    while (now() < untilMs && awakeMs < most) await ctx.sleep(Math.min(t.pollMs, untilMs - now(), most - awakeMs));
   };
   /** Every write is also a heartbeat. */
   ctx.save = () => {
@@ -66,16 +89,44 @@ export function makeContext(o) {
     writeLoop(dir, loop);
   };
 
-  /** A git/gh call retried once on non-zero; a second failure ends the loop with the step and the error. */
-  ctx.call = async (cmd, args, opts = {}) => {
+  /**
+   * The pace of one remote call's attempts. The returned `failed(r)` is called after each failed one: it warns and waits the next delay of `t.retryMs`, and
+   * after the last attempt ends the loop with the step, the number of attempts, how long they took and the error.
+   */
+  ctx.pacer = (cmd, args) => {
+    let tries = 0;
+    let since;
+    return async (r) => {
+      since ??= awakeMs;
+      const delay = t.retryMs[tries];
+      tries += 1;
+      const call = `${ctx.where}: ${describe(cmd, args)} failed`;
+      if (delay === undefined) fail(`${call} ${tries} times in ${minutes(awakeMs - since)} min: ${errorOf(r)}`);
+      ctx.warn(`${call} (attempt ${tries} of ${t.retryMs.length + 1}): ${errorOf(r)}; trying again in ${delay / 1000} s`);
+      await ctx.sleep(delay);
+    };
+  };
+  /** One attempt at a call, its result returned whatever it is. A call killed by `abandon` fails: it ends the loop `stopped`, and no further child starts. */
+  ctx.attempt = async (cmd, args, opts = {}) => {
     ctx.guard();
-    let r = await runner(cmd, args, opts);
-    // A call killed by `abandon` fails: it ends the loop `stopped`, and no second child is started.
+    const r = await runner(cmd, args, opts);
     if (r.status !== 0) ctx.guard();
-    if (r.status !== 0) r = await runner(cmd, args, opts);
-    if (r.status !== 0) ctx.guard();
-    if (r.status !== 0) fail(`${ctx.where}: ${describe(cmd, args)} failed twice: ${lastLine(r.stderr || r.stdout) || `exit ${r.status}`}`);
     return r;
+  };
+  /**
+   * A git/gh call that has to work. A remote one is repeated at the pacer's delays, which outlasts a short outage; a local one is tried once more at once.
+   * Past the last attempt the loop ends with the step and the error. `done` is for a call that must not run twice: asked before each repeat, it says whether
+   * the failed attempt did its work although its answer was lost, and the call then returns null.
+   */
+  ctx.call = async (cmd, args, opts = {}, done = async () => false) => {
+    const failed = isRemote(cmd, args) ? ctx.pacer(cmd, args) : null;
+    for (let tries = 1; ; tries += 1) {
+      const r = await ctx.attempt(cmd, args, opts);
+      if (r.status === 0) return r;
+      if (failed) await failed(r);
+      else if (tries === 2) fail(`${ctx.where}: ${describe(cmd, args)} failed twice: ${errorOf(r)}`);
+      if (await done()) return null;
+    }
   };
   ctx.git = async (cwd, ...args) => (await ctx.call("git", ["-C", cwd, ...args])).stdout;
   ctx.gh = async (cwd, ...args) => (await ctx.call("gh", args, { cwd })).stdout;
@@ -88,12 +139,13 @@ export function makeContext(o) {
   ctx.onRemote = async (wt, branch) => Boolean((await ctx.git(wt, "ls-remote", "--heads", "origin", branch)).trim());
   /**
    * Deletes a merged round branch on the remote if it is still there. A repo with delete-on-merge removes it seconds after the merge, so it can vanish
-   * between the look and the push: a refused delete is checked again, and a branch already gone is the outcome wanted, not a failure.
+   * between the look and the push: a refused delete is checked again, before each repeat too, and a branch already gone is the outcome wanted, not a failure.
    */
   ctx.deleteRemote = async (wt, branch) => {
     if (!(await ctx.onRemote(wt, branch))) return;
     if ((await ctx.probe(wt, "push", "origin", "--delete", branch)).status === 0) return;
-    if (await ctx.onRemote(wt, branch)) await ctx.git(wt, "push", "origin", "--delete", branch);
+    if (!(await ctx.onRemote(wt, branch))) return;
+    await ctx.call("git", ["-C", wt, "push", "origin", "--delete", branch], {}, async () => !(await ctx.onRemote(wt, branch)));
   };
 
   ctx.parseJson = (text, what) => {
