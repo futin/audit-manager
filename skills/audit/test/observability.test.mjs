@@ -82,7 +82,7 @@ test("the copied verification line is the exact command, and running it from the
   const { root, amHome } = tmp(t);
   const r = await runObservedScenario({ root, amHome });
   const line = r.recordOut.trim().split("\n").at(-1);
-  assert.equal(line, `verify: node "${path.join(fs.realpathSync(CURRENT_SKILL), "verify-preview.mjs")}" . --evidence ${r.evidenceId}`);
+  assert.equal(line, `verify: node ${path.join(fs.realpathSync(CURRENT_SKILL), "verify-preview.mjs")} . --evidence ${r.evidenceId}`);
   const out = r.node("verify-preview.mjs", [".", "--evidence", r.evidenceId], { cwd: r.repo });
   assert.match(out, /agrees with the saved preview/);
   assert.deepEqual(listPackages(amHome).pending.map((p) => p.name), [`run-${r.evidenceId}`], "the check stages nothing");

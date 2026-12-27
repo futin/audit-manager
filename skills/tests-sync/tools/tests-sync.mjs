@@ -10,11 +10,12 @@ import { isMain, parseCli } from "../../audit/cli.mjs";
 import { fmtPct, pct } from "../../audit/pct.mjs";
 import { processGroups } from "../../audit/process-group.mjs";
 import { readRepoFile } from "../../audit/repo-file.mjs";
+import { shellQuote } from "../../audit/shell-quote.mjs";
 import { isTestSide } from "../../audit/test-paths.mjs";
 import { parseLcov, reduceCoverage } from "./lcov.mjs";
 import { PlanError, inScopeSources, isConfig, readPlan } from "./plan.mjs";
 
-export { fmtPct, pct };
+export { fmtPct, pct, shellQuote };
 
 const SNAPSHOT_PATH = ".tests-sync/snapshot.json";
 const PLAN_PATH = ".tests-sync/plan.json";
@@ -282,9 +283,6 @@ export function formatReport(files, suites = []) {
   for (const s of suites) if (!s.ok) lines.push(`suite ${s.name} failed: ${s.reason}`);
   return lines.join("\n");
 }
-
-/** `p` as one POSIX-shell single-quoted word; an embedded quote is closed, escaped and reopened. */
-export const shellQuote = (p) => `'${p.replace(/'/g, "'\\''")}'`;
 
 /** The bound on `setup` and on each suite when the plan sets no `timeoutMinutes`. */
 export const DEFAULT_TIMEOUT_MINUTES = 30;

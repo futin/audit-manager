@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { boxClaim, launchesDir, listLaunches, listLoops, liveness, pairLoop } from "../audit/launch-record.mjs";
+import { shellWord } from "../audit/shell-quote.mjs";
 
 const DAY = 24 * 60 * 60_000;
 
@@ -321,12 +322,10 @@ function removeStray(stray, { runner, rm }) {
   return null;
 }
 
-const quoted = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
-
 /** The shell command that removes a stray by hand; a worktree git cannot place goes with the directory. */
 export function strayCommand({ dir, worktrees }, runner) {
   const removals = worktrees.map((wt) => (isDetached(wt) ? undefined : worktreeRemoval(wt, runner).args)).filter(Boolean);
-  return [...removals.map((args) => ["git", ...args]), ["rm", "-r", dir]].map((words) => words.map(quoted).join(" ")).join(" && ");
+  return [...removals.map((args) => ["git", ...args]), ["rm", "-r", dir]].map((words) => words.map(shellWord).join(" ")).join(" && ");
 }
 
 /**

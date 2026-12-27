@@ -57,3 +57,21 @@ for (const { what, pattern, home, allowed } of RULES) {
     assert.deepEqual(copies, [], `${what} belongs in ${home}; also in ${copies.join(", ")}`);
   });
 }
+
+test("a shell word is quoted only in audit/shell-quote.mjs", () => {
+  // The escape for a quote inside a single-quoted word, as JavaScript writes it in a double-quoted (or template) string and in a single-quoted one.
+  const escape = /'\\\\''|\\'\\\\\\'\\'/;
+  const home = "audit/shell-quote.mjs";
+  const allowed = { "tests-sync/test/fix.test.mjs": "asserts the exact output" };
+  const all = fs.readdirSync(SKILLS, { recursive: true }).map((f) => f.split(path.sep).join("/")).filter((f) => f.endsWith(".mjs") && !f.includes("node_modules/"));
+  const read = (f) => fs.readFileSync(path.join(SKILLS, f), "utf8");
+  assert.match(read(home), escape, `${home} no longer matches: the scan would pass by looking at nothing`);
+  for (const f of Object.keys(allowed)) assert.match(read(f), escape, `${f} no longer needs its exception`);
+  assert.deepEqual(all.filter((f) => f !== home && !(f in allowed) && escape.test(read(f))), [], `the escape belongs in ${home}: import shellQuote or shellWord`);
+
+  // A printed or stored command: its path goes in through shellWord, which adds the quotes itself, so none stand around it.
+  const unquoted = /(?:\bnode |--(?:state|loop|repo|destination) )(?:"\$\{|\$\{(?!shellWord\())/;
+  for (const bad of ["run: node ${SELF} x", 'node "${SELF}" x', "--state ${JSON.stringify(dir)}", '--loop "${shellWord(dir)}"']) assert.match(bad, unquoted);
+  assert.doesNotMatch("node ${shellWord(SELF)} abandon --loop ${shellWord(dir)}", unquoted);
+  assert.deepEqual(files.filter((f) => unquoted.test(text.get(f))), [], "a path in a printed command goes through shellWord");
+});

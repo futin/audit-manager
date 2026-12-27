@@ -25,6 +25,7 @@ import { writeAtomic } from "./atomic-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { withFileLock } from "./file-lock.mjs";
 import { readProcess, sameProcess } from "./process-identity.mjs";
+import { shellWord } from "./shell-quote.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 // An ancestor "outlives the Bash call" when it started clearly before this CLI did: the shell (and any per-call wrapper) of the Bash call is spawned moments
@@ -484,13 +485,13 @@ const REFUSALS = {
 function blockedMessage(kind, target, r) {
   const c = r.claim;
   const who = c.owner ? `pid ${c.owner.pid} (${c.owner.comm}), started ${c.owner.lstart}` : "unknown (could not be verified)";
-  const flag = kind === "state" ? "--state" : "--destination";
+  const which = kind === "state" ? `--state ${shellWord(target)}` : `--destination ${shellWord(target)}`;
   const what = r.reason === "collision" ? "belongs to a different checkout" : r.reason === "live" ? "is owned by a live audit session" : "is owned by a session that cannot be verified";
   return [
     `state-owner.mjs: blocked: ${kind} ${target} ${what}.`,
     `  invoked from: ${c.invokedAt}`,
     `  owner: ${who}`,
-    `  Only after confirming that session is gone, run: node "${SELF}" release-claim ${flag} ${JSON.stringify(target)} --token ${c.token}`,
+    `  Only after confirming that session is gone, run: node ${shellWord(SELF)} release-claim ${which} --token ${c.token}`,
   ].join("\n");
 }
 
