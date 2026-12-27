@@ -78,7 +78,7 @@ Optional settings go in `.env` (copy `.env.example`; every key is commented with
 | `AM_WEB_PORT` | Host port of the web UI (default 5179); also the tailnet port |
 | `AM_API_PORT` | Host port of the API (default 4323) |
 | `AM_PROJECTS_ROOT` | Tree mounted read-only into the server so registered repos resolve (default `~/Documents/custom-projects`) |
-| `AM_HOME` | Registry, run state, unfinished audits' state folder and `tailnet.json`, the ports `pnpm run tailnet` registered (default `~/.audit-manager`); ended runs older than 30 days are pruned when a loop starts, and a sweep, run when an audit cleans up, a loop starts or `evidence.mjs status` runs, removes what audits left there: next-run previews older than 30 days, interrupted evidence staging older than an hour, recovery journals older than 30 days that can no longer be applied, claim files whose run is gone, and the run state of dead audits whose checkout was deleted |
+| `AM_HOME` | Registry, run state, unfinished audits' state folder and `tailnet.json`, the ports `pnpm run tailnet` registered (default `~/.audit-manager`); ended runs older than 30 days are pruned when a loop starts, and a sweep, run when an audit cleans up, a loop starts or `evidence.mjs status` runs, removes what audits left there: next-run previews older than 30 days, interrupted evidence staging older than an hour, recovery journals older than 30 days that cannot be applied to their checkout as it stands, claim files whose run is gone, and the run state of dead audits whose checkout was deleted |
 | `AM_AGENTS_URL` | claude-agents-dashboard's API as the server reaches it (default `http://host.docker.internal:4173`) |
 | `AM_AGENTS_PUBLIC_URL` | The dashboard as your browser reaches it, for the Session links (default `http://localhost:4173`) |
 | `AM_AGENTS_TOKEN` | The dashboard's token, sent as a bearer token on every call; from Docker the dashboard refuses writes without it |
@@ -143,8 +143,11 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   it. When the ledger write failed, the summary names `evidence.mjs recover-ledger <evidenceId> --repo <repo>`, which finishes the write later; an
   interrupted publication resumes by re-running `record.mjs` on the same state, and `evidence.mjs abandon` gives up a run that refuses to resume or whose
   staging keeps failing. A recovery stays possible while its checkout exists, a report there carries the run and `audits/coverage.json` has not moved on;
-  otherwise `status` says which of the three failed, and the sweep removes the journal 30 days after it was written. One that cannot be read is never swept:
-  `status` names its folder. Nor is one whose report may be a file in `audits/` that cannot be read or parsed: repair that file, then recover.
+  otherwise `status` says which of the three failed. The sweep, which `status` runs too, judges the same three on the checkout as it stands at that moment and
+  removes a journal that fails one once it is more than 30 days old, even if it could have been made to apply again. So do these within the 30 days: switch
+  back to the branch that has the report and its ledger, and restore an `audits/coverage.json` that is missing or damaged (conflict markers, a cut-off save),
+  which counts as moved on. A journal that cannot be read is never swept: `status` names its folder. While the checkout exists and the ledger has not moved
+  on, neither is one whose report may be a file in `audits/` that cannot be read or parsed: repair that file, then recover.
 - **Cleanup.** `node "$AUDIT/sweep.mjs" --dry-run` shows what the automatic sweep would remove from `AM_HOME` and why it keeps the rest; without `--dry-run`
   it removes it. Run state whose evidence publication was started and has not settled (its `publication.json` is there and does not say `settled`) is
   listed as `unpublished` and never deleted. A run killed before it reached publication has none, so once its checkout is gone it is removed with its state.

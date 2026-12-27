@@ -207,6 +207,17 @@ test("recovery journals: a damaged report counts as one that may carry the run; 
   }
 });
 
+test("recovery journals: a damaged ledger counts as moved on, also beside a damaged report; it is kept for the retention and then goes", (t) => {
+  for (const damaged of [["coverage.json"], ["coverage.json", "2026-12-20-audit.json"]]) {
+    for (const [days, goes] of [[29, false], [31, true]]) {
+      const home = homeOf(t);
+      const j = recovery(home, E1, days * DAY);
+      for (const n of damaged) fs.writeFileSync(path.join(j.repo, "audits", n), `<<<<<<< HEAD\n${PRIOR}=======\n${INTENDED}>>>>>>> other\n`);
+      assert.deepEqual(sweep(home).removed, goes ? [j.dir] : [], `${damaged.join(" and ")}, ${days} days`);
+    }
+  }
+});
+
 test("a linked coverage/recovery/ is kept with a reason and never followed", (t) => {
   const home = homeOf(t);
   const elsewhere = homeOf(t);

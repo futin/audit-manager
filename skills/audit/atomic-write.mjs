@@ -74,8 +74,9 @@ export function writeTarget(file) {
 /**
  * Writes `text` to a path a user named, which may be anything a shell can name; its folder must exist. A regular file is replaced whole through writeAtomic
  * where the path really ends (writeTarget), so a link to it stays a link, and it keeps its permission bits; a missing one is created there. Everything else
- * is written in place: a device, a pipe, an open descriptor (`/dev/fd/63`), a file in a folder that takes no temp file, and a write-protected file, whose
- * refusal a rename would get around.
+ * is written in place: a device, a pipe, an open descriptor (`/dev/fd/63`), a file in a folder that takes no temp file, a write-protected file, whose
+ * refusal a rename would get around, a file with a second hard link, which a rename would leave with the old text, a file whose owner or group a new one
+ * would not have, and a file the rename is refused for, as a mount point is (`docker run -v "$PWD/x.json:/x.json"`).
  * @param {string} file
  * @param {string | Uint8Array} text
  * @returns {void}
@@ -84,12 +85,26 @@ export function writeThrough(file, text) {
   const at = writeTarget(file);
   const st = fs.lstatSync(at, { throwIfNoEntry: false });
   if (!st) return writeAtomic(at, text);
-  if (!st.isFile() || DESCRIPTORS.test(at) || !allows(at, fs.constants.W_OK) || !allows(path.dirname(at), fs.constants.W_OK | fs.constants.X_OK)) {
+  const folder = path.dirname(at);
+  const replaceable = st.isFile() && !DESCRIPTORS.test(at) && st.nlink === 1 && keepsOwner(st, folder)
+    && allows(at, fs.constants.W_OK) && allows(folder, fs.constants.W_OK | fs.constants.X_OK);
+  if (!replaceable) return fs.writeFileSync(file, text);
+  const mode = st.mode & 0o7777;
+  try {
+    writeAtomic(at, text, { mode });
+  } catch (err) {
+    if (err.syscall !== "rename") throw err; // a full disk, say: writing in place would cut the old text off first
     return fs.writeFileSync(file, text);
   }
-  const mode = st.mode & 0o7777;
-  writeAtomic(at, text, { mode });
   if ((fs.statSync(at).mode & 0o7777) !== mode) fs.chmodSync(at, mode); // the umask can clear bits at the create
+}
+
+/** Whether a file this process creates in `folder` gets the owner and the group of `st`. The group is the folder's on macOS and in a setgid folder. */
+function keepsOwner(st, folder) {
+  if (!process.geteuid) return true; // Windows, where stat reports neither
+  const dir = fs.statSync(folder);
+  const group = process.platform === "darwin" || dir.mode & 0o2000 ? dir.gid : process.getegid();
+  return st.uid === process.geteuid() && st.gid === group;
 }
 
 /** Whether this process has the `access` rights to `target`. */

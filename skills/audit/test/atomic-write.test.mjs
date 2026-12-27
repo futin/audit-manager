@@ -118,6 +118,52 @@ test("writeThrough writes in place what no rename may replace: a device, a pipe,
   assert.equal(fs.readFileSync(path.join(locked, "x"), "utf8"), "new");
 });
 
+test("writeThrough writes in place a file a rename would take from someone: one with another name, one of another owner or group", (t) => {
+  const dir = tmp();
+  const file = path.join(dir, "x");
+  const keepsFile = (text) => {
+    const held = fs.openSync(file, "r"); // holds the inode, so a new file cannot get its number
+    writeThrough(file, text);
+    assert.equal(fs.fstatSync(held).ino, fs.statSync(file).ino, `${text}: still the same file`);
+    fs.closeSync(held);
+    assert.equal(fs.readFileSync(file, "utf8"), text);
+  };
+  fs.writeFileSync(file, "old");
+  fs.linkSync(file, path.join(dir, "other-name"));
+  keepsFile("linked");
+  assert.equal(fs.readFileSync(path.join(dir, "other-name"), "utf8"), "linked");
+  fs.rmSync(path.join(dir, "other-name"));
+
+  const { uid, gid } = fs.statSync(file); // only root can give a file away, so the process is the one that differs
+  const asUser = t.mock.method(process, "geteuid", () => uid + 1);
+  keepsFile("another owner's");
+  asUser.mock.restore();
+  t.mock.method(process, "getegid", () => gid + 1);
+  if (process.platform !== "darwin") keepsFile("another group's"); // there a new file takes its folder's group, whatever the process has
+  assert.deepEqual(fs.readdirSync(dir), ["x"]);
+});
+
+test("writeThrough writes in place when the rename is refused, as over a mount point; a write that fails before it leaves the file as it was", (t) => {
+  const dir = tmp();
+  const file = path.join(dir, "x");
+  fs.writeFileSync(file, "old", { mode: 0o640 });
+  const { ino } = fs.statSync(file);
+  const refused = t.mock.method(fs, "renameSync", () => { throw Object.assign(new Error("EBUSY: rename"), { code: "EBUSY", syscall: "rename" }); });
+  writeThrough(file, "new");
+  assert.equal(refused.mock.callCount(), 1, "the rename was tried");
+  refused.mock.restore();
+  assert.equal(fs.readFileSync(file, "utf8"), "new");
+  assert.deepEqual([fs.statSync(file).ino, mode(file)], [ino, "640"]);
+  assert.deepEqual(fs.readdirSync(dir), ["x"], "no temp file is left");
+
+  const full = t.mock.method(fs, "writeFileSync", () => { throw Object.assign(new Error("ENOSPC: write"), { code: "ENOSPC", syscall: "write" }); });
+  assert.throws(() => writeThrough(file, "newer"), { code: "ENOSPC" });
+  assert.equal(full.mock.callCount(), 1, "no second try over the file itself");
+  full.mock.restore();
+  assert.equal(fs.readFileSync(file, "utf8"), "new");
+  assert.deepEqual(fs.readdirSync(dir), ["x"]);
+});
+
 test("writeThrough takes `..` as the kernel does: past a missing folder it refuses, past a link it writes the file the path names", () => {
   const dir = tmp();
   fs.mkdirSync(path.join(dir, "other", "deep"), { recursive: true });

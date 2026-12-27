@@ -1,6 +1,6 @@
 // sweep.mjs — removes what crashed and finished audits leave under AM_HOME and nothing else would: preview snapshots past their retention, staging
-// directories whose stager died, recovery journals nobody can apply any more, claim files whose run is gone, and the run state of an audit whose checkout is
-// gone. Built-ins only.
+// directories whose stager died, old recovery journals that cannot be applied to their checkout as it stands, claim files whose run is gone, and the run
+// state of an audit whose checkout is gone. Built-ins only.
 //
 // Each rule lives with the module that owns the files (sweepStaging in evidence-package.mjs, sweepRecovery in evidence-journal.mjs, sweepClaims and
 // sweepStates in state-owner.mjs); previews have no other owner.

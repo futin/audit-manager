@@ -12,8 +12,8 @@
 // A failed ledger also gets a recovery journal outside the state, `AM_HOME/coverage/recovery/<evidenceId>/journal.json` (directory 0700, file 0600): the
 // prior and intended bytes, the attempt and dispatch digests, the frozen facts and the destination identity, so `evidence.mjs recover-ledger` can finish
 // the write after the state is gone. It is retired only after the ledger is confirmed written and an upgrade package is staged
-// (an `abandoned` journal has no run package to upgrade, so it is retired as soon as the ledger is written). One that can no longer be applied, because its
-// checkout is gone, no report there carries the run or the ledger has moved on, is removed by the sweep (sweep.mjs) 30 days after it was written.
+// (an `abandoned` journal has no run package to upgrade, so it is retired as soon as the ledger is written). The sweep (sweep.mjs) removes one written more
+// than 30 days ago that cannot be applied to the checkout as it stands: it is gone, no report there carries the run or the ledger has moved on (recoveryBlock).
 //
 // Library: import { journalStateOf, recoveryStateOf, sweepRecovery, saveJournal, ledgerAction, readLedgerBytes, … } from "./evidence-journal.mjs"
 
@@ -209,8 +209,10 @@ export function recordsOf(repoRoot, e) {
 }
 
 /**
- * Why recover-ledger can never finish the write of this recovery journal: its checkout is gone, no report there carries the run, or the ledger on disk is
- * neither the prior nor the intended one. null while it still can, and whenever the checkout cannot be read well enough to tell, as with a damaged report.
+ * Why recover-ledger would refuse this recovery journal on the checkout as it stands: it is gone, no report there carries the run, or the ledger on disk is
+ * neither the prior nor the intended one. It is a judgement of now, not of for ever: another branch may have the report or the prior ledger, and a damaged
+ * ledger (conflict markers, a cut-off save) counts as moved on until it is restored. null when none of the three holds, which includes a report that may be a
+ * damaged file (`unsure`) as long as the ledger has not moved on, and when reading the checkout fails.
  * @param {object} r a recovery journal (recoveryStateOf)
  * @returns {null | "checkout-gone" | "no-report" | "ledger-moved"}
  */
@@ -235,8 +237,9 @@ function recoveryHold(dir, found, { now, days }) {
 }
 
 /**
- * Removes the recovery journals written more than `days` ago that recoveryBlock says nobody can apply. One that can still be applied or cannot be read stays,
- * whatever its age: it may be the last copy of a run's ledger. Only folders named by an evidence id are looked at, and a linked `recovery/` is never followed.
+ * Removes the recovery journals written more than `days` ago that recoveryBlock rules out on the day of the sweep, also where switching branch or restoring the
+ * ledger would have made one apply again: `days` is the time there is for that. One that it does not rule out or that cannot be read stays, whatever its age:
+ * it may be the last copy of a run's ledger. Only folders named by an evidence id are looked at, and a linked `recovery/` is never followed.
  * @param {string} home @param {{ now: Date, days: number, dryRun?: boolean }} o `dryRun` reports the same without removing
  * @returns {{ removed: string[], kept: { path: string, reason: string }[] }}
  */
