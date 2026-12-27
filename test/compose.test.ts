@@ -13,13 +13,37 @@ const lines = compose.split('\n');
 /** Comments removed, so prose that explains a rule does not satisfy or break the assertion about it. */
 const code = lines.filter((line) => !line.trim().startsWith('#'));
 
+const indentOf = (line: string) => line.length - line.trimStart().length;
+
+/**
+ * The lines under each `ports:` key, one list per key, whatever YAML form they take: deeper than the key, or a list item at the key's own indent. The item's
+ * dash may stand alone on its line, with the entry below it.
+ */
+function portBlocks(): string[][] {
+  const blocks: string[][] = [];
+  let key: number | null = null;
+  for (const line of code.filter((l) => l.trim() !== '')) {
+    if (key !== null && (indentOf(line) > key || (indentOf(line) === key && /^-(\s|$)/.test(line.trim())))) blocks[blocks.length - 1].push(line.trim());
+    else if (line.trim() === 'ports:') {
+      key = indentOf(line);
+      blocks.push([]);
+    } else key = null;
+  }
+  return blocks;
+}
+
 describe('docker-compose.yml', () => {
   it('publishes every port on loopback only', () => {
-    const published = code.map((line) => line.trim()).filter((line) => /^- '.*:\d+'$/.test(line));
+    // A quoted key or an inline list (`ports: [...]`) would hide its entries from `portBlocks`, so the bare key is the only spelling allowed.
+    for (const line of code.filter((l) => /\bports\b/.test(l))) expect(line.trim()).toBe('ports:');
 
-    // Guard the guard: a restructure that stopped matching would leave a vacuous assertion.
+    const blocks = portBlocks();
+    // Guard the guard: a key whose entries went unread, or a restructure that stopped matching, would leave a vacuous assertion.
+    for (const block of blocks) expect(block).not.toEqual([]);
+    const published = blocks.flat();
     expect(published).toHaveLength(2);
-    for (const entry of published) expect(entry).toMatch(/^- '127\.0\.0\.1:/);
+    // One allowed form, so an unquoted, double-quoted or long-form (`published:`) entry fails here instead of going unseen.
+    for (const entry of published) expect(entry).toMatch(/^- '127\.0\.0\.1:[^']+:\d+'$/);
   });
 
   it('mounts the projects tree read-only', () => {
@@ -86,6 +110,11 @@ describe('docker-compose.yml', () => {
 
 describe('.env.example', () => {
   it('names every variable compose reads', () => {
-    for (const name of ['AM_WEB_PORT', 'AM_API_PORT', 'AM_PROJECTS_ROOT', 'AM_HOME', 'AM_AGENTS_URL', 'AM_AGENTS_PUBLIC_URL', 'AM_AGENTS_TOKEN', 'AM_PG_PASSWORD']) expect(env).toContain(name);
+    // Read out of the compose text, so a new variable is covered the day it is added. HOME is the shell's own, never set in .env.
+    const read = [...new Set([...code.join('\n').matchAll(/\$\{?([A-Za-z_]\w*)/g)].map((m) => m[1]))].filter((name) => name !== 'HOME');
+    // Guard the guard: a pattern that stopped matching would leave nothing to check.
+    expect(read).toEqual(expect.arrayContaining(['AM_WEB_PORT', 'AM_TAILNET_LOGIN']));
+    // Its own `NAME=` line, commented out or not: a mention in the prose is not an entry to fill in.
+    expect(read.filter((name) => !new RegExp(`^(# )?${name}=`, 'm').test(env))).toEqual([]);
   });
 });
