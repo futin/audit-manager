@@ -15,24 +15,32 @@ const code = lines.filter((line) => !line.trim().startsWith('#'));
 
 const indentOf = (line: string) => line.length - line.trimStart().length;
 
-/** Every line under a `ports:` key, whatever YAML form it takes: deeper than the key, or a list item at the key's own indent. */
-function portLines(): string[] {
-  const out: string[] = [];
+/**
+ * The lines under each `ports:` key, one list per key, whatever YAML form they take: deeper than the key, or a list item at the key's own indent. The item's
+ * dash may stand alone on its line, with the entry below it.
+ */
+function portBlocks(): string[][] {
+  const blocks: string[][] = [];
   let key: number | null = null;
   for (const line of code.filter((l) => l.trim() !== '')) {
-    if (key !== null && (indentOf(line) > key || (indentOf(line) === key && line.trim().startsWith('- ')))) out.push(line.trim());
-    else key = line.trim() === 'ports:' ? indentOf(line) : null;
+    if (key !== null && (indentOf(line) > key || (indentOf(line) === key && /^-(\s|$)/.test(line.trim())))) blocks[blocks.length - 1].push(line.trim());
+    else if (line.trim() === 'ports:') {
+      key = indentOf(line);
+      blocks.push([]);
+    } else key = null;
   }
-  return out;
+  return blocks;
 }
 
 describe('docker-compose.yml', () => {
   it('publishes every port on loopback only', () => {
-    // A quoted key or an inline list (`ports: [...]`) would hide its entries from `portLines`, so the bare key is the only spelling allowed.
+    // A quoted key or an inline list (`ports: [...]`) would hide its entries from `portBlocks`, so the bare key is the only spelling allowed.
     for (const line of code.filter((l) => /\bports\b/.test(l))) expect(line.trim()).toBe('ports:');
 
-    const published = portLines();
-    // Guard the guard: a restructure that stopped matching would leave a vacuous assertion.
+    const blocks = portBlocks();
+    // Guard the guard: a key whose entries went unread, or a restructure that stopped matching, would leave a vacuous assertion.
+    for (const block of blocks) expect(block).not.toEqual([]);
+    const published = blocks.flat();
     expect(published).toHaveLength(2);
     // One allowed form, so an unquoted, double-quoted or long-form (`published:`) entry fails here instead of going unseen.
     for (const entry of published) expect(entry).toMatch(/^- '127\.0\.0\.1:[^']+:\d+'$/);
