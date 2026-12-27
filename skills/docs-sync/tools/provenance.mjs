@@ -10,6 +10,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
+import { writeAtomic } from '../../audit/atomic-write.mjs'
 import { readRepoFile } from '../../audit/repo-file.mjs'
 import { linkText, parseLinks, resolveLinkTarget, stripCode } from './md-links.mjs'
 
@@ -19,6 +20,15 @@ const FENCE = /^---\n([\s\S]*?)\n---\n/
 // anchors and FENCE would otherwise never match. The writers hand a CRLF doc back all-CRLF, so a write never leaves it with mixed endings.
 const toLf = (text) => text.replace(/\r\n/g, '\n')
 const inEolOf = (source, out) => (source.includes('\r\n') ? out.replace(/\r?\n/g, '\r\n') : out)
+
+// Replaces a doc whole, so a write that dies leaves the old text. The rename lands on the doc's real path, which keeps a symlinked doc a link, and the new
+// file takes the old one's permission bits: the umask can clear some at the create, so they are set again after it.
+function writeDoc(file, text) {
+  const real = fs.realpathSync(file)
+  const mode = fs.statSync(real).mode & 0o7777
+  writeAtomic(real, text, { mode })
+  if ((fs.statSync(real).mode & 0o7777) !== mode) fs.chmodSync(real, mode)
+}
 
 // The one place the standard layout is defined. Renaming a directory here is a
 // new layout id — every plan file records the id it was written against.
@@ -763,7 +773,7 @@ function runCli(argv) {
         if (migrate) console.log(`${rel} already carries a comment stamp`)
         continue
       }
-      fs.writeFileSync(abs, out)
+      writeDoc(abs, out)
       console.log(`moved the stamp to the bottom of ${rel}`)
       moved++
     }
@@ -793,7 +803,7 @@ function runCli(argv) {
       console.error(`${stamp}: ${e.message}`)
       return 2
     }
-    fs.writeFileSync(abs, out)
+    writeDoc(abs, out)
     console.log(`stamped ${stamp} at ${head.slice(0, 7)}`)
     return 0
   }

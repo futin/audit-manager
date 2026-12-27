@@ -12,9 +12,10 @@
 // A failed ledger also gets a recovery journal outside the state, `AM_HOME/coverage/recovery/<evidenceId>/journal.json` (directory 0700, file 0600): the
 // prior and intended bytes, the attempt and dispatch digests, the frozen facts and the destination identity, so `evidence.mjs recover-ledger` can finish
 // the write after the state is gone. It is retired only after the ledger is confirmed written and an upgrade package is staged
-// (an `abandoned` journal has no run package to upgrade, so it is retired as soon as the ledger is written).
+// (an `abandoned` journal has no run package to upgrade, so it is retired as soon as the ledger is written). One that can no longer be applied, because its
+// checkout is gone, no report there carries the run or the ledger has moved on, is removed by the sweep (sweep.mjs) 30 days after it was written.
 //
-// Library: import { journalStateOf, saveJournal, ledgerAction, readLedgerBytes, … } from "./evidence-journal.mjs"
+// Library: import { journalStateOf, recoveryStateOf, sweepRecovery, saveJournal, ledgerAction, readLedgerBytes, … } from "./evidence-journal.mjs"
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -32,24 +33,27 @@ const sha256 = (data) => crypto.createHash("sha256").update(data).digest("hex");
 /** SHA-256 of ledger text, or null for an absent ledger. */
 export const digestOf = (text) => (text === null || text === undefined ? null : sha256(text));
 
+/** Certainly not there; any other error (no permission, an I/O fault) leaves the question open. */
+const isMissing = (err) => err.code === "ENOENT" || err.code === "ENOTDIR";
+
 /**
- * The publication journal of `state`, told apart: `{ journal }` when it reads, `{ absent: true }` when there is no file, `{ unreadable: true }` when a
- * file is there but does not parse, carries another version or an unknown stage (never treated as "no journal": the caller must not overwrite it).
+ * The one reader of both journals: `{ journal }` for a regular file whose JSON is this version and passes `holds`, `{ absent: true }` when nothing is there,
+ * `{ unreadable: true }` for everything else, a link included (never followed). A caller must not take the last for "no journal": the file may hold the only
+ * copy of a run's ledger.
+ * @returns {{ journal: object } | { absent: true } | { unreadable: true }}
  */
-export function journalStateOf(state) {
-  let text;
+function journalAt(file, holds) {
   try {
-    text = fs.readFileSync(path.join(state, JOURNAL_FILE), "utf8");
+    if (!fs.lstatSync(file).isFile()) return { unreadable: true };
+    const j = JSON.parse(fs.readFileSync(file, "utf8"));
+    return j?.version === JOURNAL_VERSION && holds(j) ? { journal: j } : { unreadable: true };
   } catch (err) {
-    return err.code === "ENOENT" || err.code === "ENOTDIR" ? { absent: true } : { unreadable: true };
-  }
-  try {
-    const j = JSON.parse(text);
-    return j?.version === JOURNAL_VERSION && STAGES.includes(j.stage) ? { journal: j } : { unreadable: true };
-  } catch {
-    return { unreadable: true };
+    return isMissing(err) ? { absent: true } : { unreadable: true };
   }
 }
+
+/** The publication journal of `state` as journalAt tells it apart; an unknown stage is unreadable too. */
+export const journalStateOf = (state) => journalAt(path.join(state, JOURNAL_FILE), (j) => STAGES.includes(j.stage));
 
 /** Writes `text` to `file`, owner-only and fsynced: durable across a kernel crash. */
 const writeDurable = (file, text) => writeAtomic(file, text, { mode: 0o600, dirMode: 0o700, fsync: true });
@@ -70,7 +74,7 @@ export function readLedgerBytes(repoRoot) {
   try {
     st = fs.lstatSync(file);
   } catch (err) {
-    if (err.code === "ENOENT" || err.code === "ENOTDIR") return null;
+    if (isMissing(err)) return null;
     throw err;
   }
   if (!st.isFile()) return { foreign: true };
@@ -143,22 +147,120 @@ export function writeRecovery(home, e, record) {
   if (fs.readFileSync(path.join(dir, "journal.json"), "utf8") !== text) throw new Error("evidence: the recovery journal did not read back");
 }
 
-/** The recovery journal of `e`, or null when there is none (or it does not parse). A link anywhere on the way is refused, never followed. */
-export function readRecovery(home, e) {
+/**
+ * The recovery journal of `e` as journalAt tells it apart. A journal of another evidence id is unreadable, and so is a link or a file in place of a folder on
+ * the way to it (`coverage/`, `recovery/`, the run's own).
+ */
+export function recoveryStateOf(home, e) {
   const dir = recoveryDir(home, e);
   try {
-    for (const p of [coverageDir(home), path.dirname(dir)]) if (!fs.lstatSync(p).isDirectory()) return null; // lstat: a link is not a directory
-    if (!fs.lstatSync(dir).isDirectory()) return null;
-    const file = path.join(dir, "journal.json");
-    if (!fs.lstatSync(file).isFile()) return null;
-    const j = JSON.parse(fs.readFileSync(file, "utf8"));
-    return j?.version === JOURNAL_VERSION && j.e === e ? j : null;
-  } catch {
-    return null;
+    for (const p of [coverageDir(home), path.dirname(dir), dir]) if (!fs.lstatSync(p).isDirectory()) return { unreadable: true };
+  } catch (err) {
+    return isMissing(err) ? { absent: true } : { unreadable: true };
   }
+  return journalAt(path.join(dir, "journal.json"), (j) => j.e === e);
 }
 
 /** Removes the recovery journal of `e`. */
 export function retireRecovery(home, e) {
   fs.rmSync(recoveryDir(home, e), { recursive: true, force: true });
+}
+
+/** True only for a checkout that is certainly not there; one that cannot be read for another reason counts as present. */
+export function checkoutGone(repoRoot) {
+  try {
+    fs.statSync(repoRoot);
+    return false;
+  } catch (err) {
+    return isMissing(err);
+  }
+}
+
+/**
+ * Every run record under `<repoRoot>/audits` whose evidenceId is `e`: a renamed report still resolves by its identity, never by its name. `unsure` is true
+ * when the folder or a file in it could not be read, so a record may have been missed.
+ * @returns {{ runs: object[], unsure: boolean }}
+ */
+export function recordsOf(repoRoot, e) {
+  const dir = path.join(repoRoot, "audits");
+  const out = { runs: [], unsure: false };
+  let names;
+  try {
+    names = fs.readdirSync(dir).filter((n) => n.endsWith(".json") && n !== "coverage.json");
+  } catch (err) {
+    return { ...out, unsure: !isMissing(err) };
+  }
+  for (const n of names) {
+    let text;
+    try {
+      text = fs.readFileSync(path.join(dir, n), "utf8");
+    } catch (err) {
+      if (!isMissing(err) && err.code !== "EISDIR") out.unsure = true;
+      continue;
+    }
+    try {
+      const run = JSON.parse(text);
+      if (run?.evidenceId === e) out.runs.push(run);
+    } catch {
+      // not a run record
+    }
+  }
+  return out;
+}
+
+/**
+ * Why recover-ledger can never finish the write of this recovery journal: its checkout is gone, no report there carries the run, or the ledger on disk is
+ * neither the prior nor the intended one. null while it still can, and whenever the checkout cannot be read well enough to tell.
+ * @param {object} r a recovery journal (recoveryStateOf)
+ * @returns {null | "checkout-gone" | "no-report" | "ledger-moved"}
+ */
+export function recoveryBlock(r) {
+  try {
+    if (checkoutGone(r.repoRoot)) return "checkout-gone";
+    const { runs, unsure } = recordsOf(r.repoRoot, r.e);
+    if (runs.some((run) => run.runId !== r.runId) || (runs.length === 0 && !unsure)) return "no-report";
+    const onDisk = readLedgerBytes(r.repoRoot);
+    return ledgerAction({ onDisk, priorDigest: r.priorDigest, intendedDigest: r.intendedDigest }) === "conflict" ? "ledger-moved" : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Why sweepRecovery leaves the journal `found` of the run folder `dir`, or null when it goes. */
+function recoveryHold(dir, found, { now, days }) {
+  if (found.unreadable) return "its journal cannot be read";
+  const written = fs.lstatSync(path.join(dir, "journal.json")).mtimeMs;
+  if (now.getTime() - written <= days * 24 * 60 * 60_000) return `written within ${days} days`;
+  return recoveryBlock(found.journal) === null ? "its ledger write can still be finished" : null;
+}
+
+/**
+ * Removes the recovery journals written more than `days` ago that recoveryBlock says nobody can apply. One that can still be applied or cannot be read stays,
+ * whatever its age: it may be the last copy of a run's ledger. Only folders named by an evidence id are looked at, and a linked `recovery/` is never followed.
+ * @param {string} home @param {{ now: Date, days: number, dryRun?: boolean }} o `dryRun` reports the same without removing
+ * @returns {{ removed: string[], kept: { path: string, reason: string }[] }}
+ */
+export function sweepRecovery(home, { now, days, dryRun = false }) {
+  const root = path.join(coverageDir(home), "recovery");
+  const out = { removed: [], kept: [] };
+  const st = fs.lstatSync(root, { throwIfNoEntry: false });
+  if (!st) return out;
+  if (!st.isDirectory()) return { removed: [], kept: [{ path: root, reason: "not a real directory" }] };
+  for (const e of fs.readdirSync(root).filter((n) => UUID.test(n)).sort()) {
+    const dir = path.join(root, e);
+    let step = "";
+    try {
+      const found = recoveryStateOf(home, e);
+      if (found.absent) continue;
+      const hold = recoveryHold(dir, found, { now, days });
+      if (hold === null) {
+        step = "remove failed: ";
+        if (!dryRun) retireRecovery(home, e);
+        out.removed.push(dir);
+      } else out.kept.push({ path: dir, reason: hold });
+    } catch (err) {
+      if (!isMissing(err)) out.kept.push({ path: dir, reason: `${step}${err.message}` }); // missing: a recovery or another sweep took it first
+    }
+  }
+  return out;
 }

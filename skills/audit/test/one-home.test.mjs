@@ -22,6 +22,19 @@ const RULES = [
     home: "audit/atomic-write.mjs",
     allowed: { "audit/evidence-package.mjs": "publishes a whole staged directory, not a file" },
   },
+  {
+    // A plain write empties its target first, so a full disk or a kill leaves half a file where a whole one stood.
+    what: "a writeFileSync",
+    pattern: /\bwriteFileSync\s*\(/,
+    home: "audit/atomic-write.mjs",
+    allowed: {
+      "audit/verify-preview.mjs": "writes into its own throwaway temp folder",
+      "audit/evidence-package.mjs": "creates a file exclusively, inside a staged folder that a rename publishes",
+      "improve/loop-state.mjs": "hard-links its temp file, because it must never replace a loop",
+      "improve/loop-steps.mjs": "saves a CI log that can be fetched from GitHub again",
+      "recurring/tools/history.mjs": "rebuilds its digest whole and reports a failed write itself",
+    },
+  },
   { what: "a list of the plan's buckets", pattern: /["'`]changed["'`],\s*["'`]dependents["'`],\s*["'`]unread["'`]/, home: "audit/budget.mjs", allowed: {} },
   {
     // A start date moves with the system clock, so two of them never decide alone. A test for the field being there (`undefined`, `typeof`) is let through.

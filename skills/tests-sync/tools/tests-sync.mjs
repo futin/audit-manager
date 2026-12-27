@@ -6,6 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { writeAtomic } from "../../audit/atomic-write.mjs";
 import { isMain, parseCli } from "../../audit/cli.mjs";
 import { fmtPct, pct } from "../../audit/pct.mjs";
 import { processGroups } from "../../audit/process-group.mjs";
@@ -449,7 +450,7 @@ export async function measure(repo, { stamp = false, setup = false, json = null,
   if (json !== null) {
     const commit = run(root, ["rev-parse", "HEAD"]) || null;
     const written = suites.map((s) => (s.ok ? { name: s.name, ok: true } : { name: s.name, ok: false, error: s.reason }));
-    fs.writeFileSync(json, `${JSON.stringify({ schema: 1, commit, suites: written, files }, null, 2)}\n`);
+    writeAtomic(json, `${JSON.stringify({ schema: 1, commit, suites: written, files }, null, 2)}\n`);
   }
 
   const result = { exitCode: suites.every((s) => s.ok) ? 0 : 1, files, suites, report };
@@ -472,8 +473,7 @@ export async function measure(repo, { stamp = false, setup = false, json = null,
     ),
     suites: suites.map(({ name, ok }) => ({ name, ok })),
   };
-  fs.mkdirSync(path.join(root, ".tests-sync"), { recursive: true });
-  fs.writeFileSync(path.join(root, SNAPSHOT_PATH), `${JSON.stringify(snap, null, 2)}\n`);
+  writeAtomic(path.join(root, SNAPSHOT_PATH), `${JSON.stringify(snap, null, 2)}\n`);
   const committed =
     run(root, ["add", "--", SNAPSHOT_PATH]) !== null &&
     run(root, ["commit", "-q", "-m", `test(tests-sync): stamp coverage at ${head.slice(0, 7)}`, "--", SNAPSHOT_PATH]) !== null;

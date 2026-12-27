@@ -742,6 +742,35 @@ test('--stamp writes HEAD into one doc and makes it current', () => {
   assert.equal(parseStamp(guide).verified, null)
 })
 
+test('--stamp through a symlink stamps the target and keeps the link', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'one\n')
+  r.write('docs/real.md', docWith(['src/a.ts'], 'abc1234'))
+  fs.symlinkSync('docs/real.md', path.join(r.dir, 'README.md'))
+  const head = r.commit('init')
+  const out = run('--repo', r.dir, '--stamp', 'README.md')
+  assert.equal(out.status, 0, out.stderr)
+  assert.equal(fs.lstatSync(path.join(r.dir, 'README.md')).isSymbolicLink(), true)
+  assert.equal(fs.readlinkSync(path.join(r.dir, 'README.md')), 'docs/real.md')
+  assert.ok(fs.readFileSync(path.join(r.dir, 'docs/real.md'), 'utf8').includes(head.slice(0, 7)))
+})
+
+test("--stamp keeps the doc's permission bits, whatever the umask", () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'one\n')
+  r.write('README.md', docWith(['src/a.ts'], 'abc1234'))
+  const head = r.commit('init')
+  const doc = path.join(r.dir, 'README.md')
+  for (const mode of [0o755, 0o600, 0o664]) {
+    fs.writeFileSync(doc, docWith(['src/a.ts'], 'abc1234'))
+    fs.chmodSync(doc, mode)
+    const out = spawnSync('sh', ['-c', 'umask 077; exec "$@"', 'sh', process.execPath, SCRIPT, '--repo', r.dir, '--stamp', 'README.md'], { encoding: 'utf8' })
+    assert.equal(out.status, 0, out.stderr)
+    assert.equal(fs.statSync(doc).mode & 0o7777, mode)
+    assert.ok(fs.readFileSync(doc, 'utf8').includes(head.slice(0, 7)))
+  }
+})
+
 test('--stamp-all is not a flag and does not quietly do nothing', () => {
   const r = repoFixture()
   r.write('README.md', docWith(['src/a.ts']))
