@@ -332,6 +332,18 @@ test("merge 5: an orchestrator object for a census-routed prior is dropped", () 
   assert.equal(priorOut(out, "F-1").claim, STALE.claim);
 });
 
+test("merge 5b: a finding on a prior routed elsewhere is kept as it is, and the script adds no outcome for that prior", () => {
+  const routes = ["auditor", "recheck", "carried-unchanged", "carried-deferred", "carried-not-run"];
+  const priors = routes.map((_, i) => {
+    const { key, ...unkeyed } = prior(`F-${i + 1}`, `src/f${i}.ts`, { dimensions: ["bugs"] });
+    return unkeyed;
+  });
+  const findings = priors.map((p) => ({ ...SECURITY, dimensions: ["bugs"], file: p.file, status: "still-open", priorId: p.id }));
+  const out = merge({ findings, priors, routed: routes.map((r, i) => routeOf(priors[i].id, r)), scope: scopeWith(["docs", "bugs"]) });
+  assert.equal(out.length, findings.length);
+  for (const [i, f] of findings.entries()) assert.equal(out[i], f, routes[i]);
+});
+
 test("merge 6: a keyed prior whose doc is planned and verified-current resolves, keeping its claim", () => {
   const out = merge({ priors: [prior("F-1", "docs/a.md")], census: planned(["docs/a.md"]) });
   const f = priorOut(out, "F-1");

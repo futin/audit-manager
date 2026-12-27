@@ -182,7 +182,8 @@ const flat = (prefix) => squash(section(prefix));
 test("§6 registers the repo after the ledger", () => {
   const s = flat("6. Write the report");
   const register = 'node "$CLAUDE_SKILL_DIR/register.mjs" --repo <repo> --scope <scope>';
-  const ledger = s.lastIndexOf('record.mjs" <repo> --state "$STATE"');
+  // Up to the closing backtick: step 2's `--dry-run` form of the command writes no ledger.
+  const ledger = s.lastIndexOf('record.mjs" <repo> --state "$STATE"`');
   assert.ok(ledger >= 0, "§6 lost the ledger command");
   assert.ok(s.includes(register), "§6 does not run register.mjs");
   assert.ok(s.indexOf(register) > ledger, "register.mjs is not after the ledger command");
