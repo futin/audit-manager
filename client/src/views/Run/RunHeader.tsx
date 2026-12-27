@@ -15,7 +15,7 @@ type Props = {
   /** Where a pick or a step leads. */
   href(runId: string): string;
   today: string;
-  /** The skill's dimension count (`meta.dimensions.length`), for "all 8 dims" / "3 of 8 dims". */
+  /** The skill's dimension count (`meta.dimensions.length`), for "3 of 8 dims". */
   dimCount: number;
   /** What the ends of the list call a run: a page that offers only some runs names them. */
   noun?: string;
@@ -23,9 +23,9 @@ type Props = {
 
 const NOTE = 'one dot per run that day · a day with one run opens on click · outlined day = the run that is open';
 
-/** `all 8 dims`, the names when one or two, else `3 of 8 dims`. */
+/** `all 7 dims` when it measured every dimension that applies to the repo, maybe fewer than the skill has; the names when one or two, else `3 of 8 dims`. */
 function measuredText(m: RunListItem['measured'], dimCount: number): string {
-  if (m.all) return `all ${dimCount} dims`;
+  if (m.all) return `all ${m.dims.length} ${m.dims.length === 1 ? 'dim' : 'dims'}`;
   if (m.dims.length > 0 && m.dims.length <= 2) return m.dims.join(' · ');
   return `${m.dims.length} of ${dimCount} dims`;
 }

@@ -9,7 +9,7 @@ import type { CoverageNext, Transition } from '../../shared/coverage';
 import type { Meta, RowSummary, RunListItem } from '../../shared/types';
 import { DEFAULT_BOARD_SETTINGS } from '../../shared/settings';
 import { BANDS } from '../bands';
-import { frameRuns, loadFrame, type CoverageFrame } from './fixtures/coverage-frames';
+import { frameRuns, inCoverage, loadFrame, type CoverageFrame } from './fixtures/coverage-frames';
 
 const ID = 'cad';
 const TODAY = '2026-12-22';
@@ -30,7 +30,7 @@ const runList = (later: boolean): RunListItem[] =>
     .sort((a, b) => a.runId.localeCompare(b.runId))
     .map((r) => ({
       runId: r.runId, runDay: r.day, tier: r.tier, imported: r.imported, overall: { grade: 'B', score: 80, heldBy: null, regraded: null },
-      open: { C: 0, I: 0, M: 0 }, measured: { dims: [], all: true }
+      open: { C: 0, I: 0, M: 0 }, measured: { dims: [], all: true }, inCoverage: inCoverage(r)
     }) as RunListItem);
 
 type Reply = { status: number; body: unknown };
@@ -557,7 +557,7 @@ describe('states of the plan', () => {
 
   it('asks for no plan of a run that keeps no evidence', async () => {
     const api = open('next-match', { hash: `#/r/${ID}/run/quick1/reads/next`, answer: (url) =>
-      url === `/api/rows/${ID}/runs` ? ok([{ ...runList(false)[0], runId: 'quick1', tier: 'quick' }])
+      url === `/api/rows/${ID}/runs` ? ok([{ ...runList(false)[0], runId: 'quick1', tier: 'quick', inCoverage: false }])
       : url === `/api/rows/${ID}/runs/quick1` ? ok({ runDay: '2026-12-01', run: { runId: 'quick1', tier: 'quick' } })
       : undefined });
     expect(await screen.findByRole('heading', { name: 'Summary only' })).toBeInTheDocument();

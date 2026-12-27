@@ -12,7 +12,7 @@ import type { EvidenceRows, RunFacts, SelectedFacts } from './signals';
 
 /** From a registered row's reports to the facts the aggregation reads (audit-observability spec §3.3 step 5 and §5). */
 
-/** One distinct report of the row's scope. `deep` is false for a quick or imported record, which has no read history and stays out of every range. */
+/** One distinct report of the row. `deep` is `RunListItem.inCoverage` (shared/types.ts): one without it has no read history and stays out of every range. */
 export type ReportRef = { runId: string; file: string; evidenceId: string | null; commit: string | null; deep: boolean };
 export type CoverageContext = {
   home: string;

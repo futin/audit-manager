@@ -112,6 +112,9 @@ function Shell() {
   }, [refreshRows]);
 
   const rows = data?.rows.rows ?? [];
+  // A row's id is its path alone, so a repo registered again under another scope keeps it while every run and coverage answer changes: the pages that read
+  // coverage start anew with the scope.
+  const scopeKey = 'rowId' in route ? rows.find((r) => r.id === route.rowId)?.scope : undefined;
   // The error boundary's reset key: any navigation clears a page that failed to draw.
   const routeKey = JSON.stringify(route);
   return (
@@ -138,9 +141,9 @@ function Shell() {
               ) : data && route.view === 'run' ? (
                 <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} runId={route.runId} findingId={route.findingId} dim={route.dim} tab={route.tab} />
               ) : data && (route.view === 'reads' || route.view === 'reads-next' || route.view === 'reads-file') ? (
-                <ReadsView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} runId={route.runId} query={route} file={route.view === 'reads-file' ? route : undefined} next={route.view === 'reads-next'} plan={route.view === 'reads-next' ? route : undefined} />
+                <ReadsView key={scopeKey} rows={data.rows.rows} meta={data.meta} rowId={route.rowId} runId={route.runId} query={route} file={route.view === 'reads-file' ? route : undefined} next={route.view === 'reads-next'} plan={route.view === 'reads-next' ? route : undefined} />
               ) : data && (route.view === 'coverage' || route.view === 'coverage-next' || route.view === 'coverage-file') ? (
-                <CoverageView rows={data.rows.rows} rowId={route.rowId} query={route.view === 'coverage' || route.view === 'coverage-file' ? route : {}} file={route.view === 'coverage-file' ? route : undefined} next={route.view === 'coverage-next'} plan={route.view === 'coverage-next' ? route : undefined} />
+                <CoverageView key={scopeKey} rows={data.rows.rows} rowId={route.rowId} query={route.view === 'coverage' || route.view === 'coverage-file' ? route : {}} file={route.view === 'coverage-file' ? route : undefined} next={route.view === 'coverage-next'} plan={route.view === 'coverage-next' ? route : undefined} />
               ) : data && route.view === 'trends' ? (
                 <TrendsView
                   rows={data.rows.rows}

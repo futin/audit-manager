@@ -118,12 +118,12 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, l
   const scroller = useRef<HTMLDivElement>(null);
   const served = source.answer && 'text' in source.answer ? source.answer.text : null;
 
-  // Every stored version of this path, seen from the repo's newest deep audit, whichever audit this page is on. `runs` is oldest first.
-  const deep = runs.filter((r) => r.tier === 'deep' && !r.imported);
-  const newest = deep[deep.length - 1]?.runId ?? runId ?? '';
+  // Every stored version of this path, seen from the newest audit coverage joins, whichever audit this page is on. `runs` is oldest first.
+  const audits = runs.filter((r) => r.inCoverage);
+  const newest = audits[audits.length - 1]?.runId ?? runId ?? '';
   const range = `/api/rows/${encodeURIComponent(rowId)}/coverage/${encodeURIComponent(newest)}`;
   const local = useLocalSource(file.path, uncertain ? null : file.version, {
-    audits: deep.length,
+    audits: audits.length,
     files: (last, offset, signal) =>
       `${range}/files${queryString({ q: file.path, versions: 'all', last, signal, sort: 'path', limit: 250, offset: offset || undefined })}`,
     summary: (last) => `${range}${queryString({ versions: 'all', last })}`
