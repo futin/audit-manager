@@ -259,6 +259,9 @@ Two checks of the coverage API are run by hand, never by CI:
   containers, and up to 1.6 GB more on the host for the server.
 - `pnpm run build:server && node test/coverage-worker-smoke.mjs`: the built worker threads answer every coverage route as the in-process code does.
 
+One check of the Markdown reader is run by hand too: `node test/github-markdown-check.mjs` asks GitHub's renderer again for the links and anchors in
+`skills/docs-sync/tools/test/github-cases.mjs`. It needs the network and a logged-in `gh`.
+
 After changing an exported signature in `skills/audit/register.mjs`, run `pnpm types:skill` to regenerate the committed `register.d.mts` the board's
 types come from; a Jest test fails while the two differ.
 

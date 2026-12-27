@@ -5,100 +5,28 @@
 // stays a leaf (`node:path` only, no other skill module), so neither direction can form an import cycle.
 import path from "node:path";
 
-// Inline markdown links: [text](target) or [text](<target>), with an optional "title", 'title' or (title) after whitespace. Image syntax (`![alt](src)`)
-// matches too; the "!" sits outside the match. The text may nest brackets, so a linked image (`[![alt](src)](target)`) is two links. A `<…>` target may
-// hold spaces; a bare one holds no whitespace and only balanced parentheses: as in CommonMark, `[a](x y.md)` and `[a](b(c.md)` are not links at all. A
-// backslash escapes the next character. The regexes are sticky, so each reads at one index only.
+// A link's target: `(target)` or `(<target>)` after its text, with an optional "title", 'title' or (title) after whitespace. A `<…>` target may hold spaces; a
+// bare one holds no whitespace and only balanced parentheses: as in CommonMark, `[a](x y.md)` and `[a](b(c.md)` are not links at all. A backslash escapes the
+// next character. The regexes are sticky, so each reads at one index only.
 //
 // The docs come from checkouts nobody vouches for, so the whole module does work proportional to the length of the text: an attempt that fails must stop
 // near where the next one starts. `skills/audit/test/linear-scan.test.mjs` holds each scanner to that.
 const LINK_START_RE = /\(\s*/y;
-const LINK_END_RE = /(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/y;
-const PAREN_TITLE_START_RE = /\s+(?=\()/y;
-const PAREN_TITLE_LINK_END_RE = /\s*\)/y;
 // CommonMark lets a parser cap the nesting; the cap also keeps an untrusted doc of repeated `[a](` from rescanning to its end at each one.
 const MAX_PARENS = 32;
 const ESCAPE_RE = /\\([!-/:-@[-`{-~])/g;
-// An RFC 3986 scheme (`https:`, `git+ssh:`, `x-man-page:`, `s3:`), but not a `path:<line>` editor hint such as `a.ts:12` or `README.md:3#h`.
-const SCHEME_RE = /^[a-z][a-z0-9+.-]*:(?!\d+(?:#|$))/i;
-// A newline that ends a paragraph: the next line holds only whitespace (or the text ends). Sticky, so it tests at one index.
-const BLANK_LINE_RE = /\n[ \t\r]*(?:\n|$)/y;
-
-const blank = (s) => s.replace(/[^\n]/g, " ");
-
-/** `text` with every inline code span (a backtick run closed by a run of the same length, not across a blank line) blanked; an unclosed run is text. */
-function stripSpans(text) {
-  const out = [];
-  let i = 0;
-  let from = 0;
-  // What the last scan that found no closing run saw: where its paragraph ends, and the start of the last run of each length in it.
-  let scannedTo = -1;
-  let lastRuns = new Map();
-  while (i < text.length) {
-    if (text[i] !== "`") {
-      i++;
-      continue;
-    }
-    let j = i;
-    while (text[j] === "`") j++;
-    const run = j - i;
-    if (i < scannedTo && !(lastRuns.get(run) >= j)) {
-      i = j;
-      continue;
-    }
-    let close = -1;
-    let k = j;
-    const runs = new Map();
-    while (k < text.length) {
-      if (text[k] === "`") {
-        let m = k;
-        while (text[m] === "`") m++;
-        if (m - k === run) {
-          close = k;
-          break;
-        }
-        runs.set(m - k, k);
-        k = m;
-        continue;
-      }
-      if (text[k] === "\n") {
-        BLANK_LINE_RE.lastIndex = k;
-        if (BLANK_LINE_RE.test(text)) break;
-      }
-      k++;
-    }
-    if (close < 0) {
-      scannedTo = k;
-      lastRuns = runs;
-      i = j;
-      continue;
-    }
-    const end = close + run;
-    out.push(text.slice(from, i), blank(text.slice(i, end)));
-    from = i = end;
-  }
-  out.push(text.slice(from));
-  return out.join("");
-}
-
-/**
- * `content` with its code blanked to spaces, newlines kept, so offsets and line numbers do not move: every fenced or indented code block, wherever it is
- * nested (see `blockLines`), and every inline code span (CommonMark-style: a backtick run closed by a run of the same length). An unclosed backtick run is
- * literal text, not a span.
- */
-export function stripCode(content) {
-  const blocks = blockLines(content);
-  return stripSpans(content.split("\n").map((line, i) => (blocks[i].kind === "code" ? blank(line) : line)).join("\n"));
-}
+// An address outside the repo: a leading `//` (the page's own scheme, then a host) or an RFC 3986 scheme (`https:`, `git+ssh:`, `x-man-page:`, `s3:`), but not
+// a `path:<line>` editor hint such as `a.ts:12` or `README.md:3#h`.
+const EXTERNAL_RE = /^(?:\/\/|[a-z][a-z0-9+.-]*:(?!\d+(?:#|$)))/i;
 
 /**
  * A raw link target or path-shaped span, cleaned to the path it names, or null when it names none: trimmed; null for a URL scheme (`https:`, `mailto:`,
- * `ftp:`, …) or an anchor-only `#…`; cut at the first `#`; one leading `<` and one trailing `>` stripped; a trailing `:<digits>` editor hint dropped
- * (`src/a.ts:12` → `src/a.ts`); percent-decoded (kept as is when the escape is malformed); null when nothing is left.
+ * `ftp:`, …), a leading `//` or an anchor-only `#…`; cut at the first `#`; one leading `<` and one trailing `>` stripped; a trailing `:<digits>` editor hint
+ * dropped (`src/a.ts:12` → `src/a.ts`); percent-decoded (kept as is when the escape is malformed); null when nothing is left.
  */
 export function cleanTarget(raw) {
   let target = raw.trim();
-  if (SCHEME_RE.test(target) || target.startsWith("#")) return null;
+  if (EXTERNAL_RE.test(target) || target.startsWith("#")) return null;
   target = target.split("#")[0].replace(/^</, "").replace(/>$/, "").replace(/:\d+$/, "");
   try {
     target = decodeURI(target);
@@ -139,87 +67,101 @@ function delimitedEnd(text, at, open, close) {
 
 /** The index past a link's closing `)`, with its title if it has one, from the end of its target at `at`; -1 when the link does not end there. */
 function linkEnd(text, at) {
-  const plain = matchAt(LINK_END_RE, text, at);
-  if (plain) return at + plain[0].length;
-  const gap = matchAt(PAREN_TITLE_START_RE, text, at);
-  const titleEnd = gap ? delimitedEnd(text, at + gap[0].length, "(", ")") : -1;
-  const close = titleEnd < 0 ? null : matchAt(PAREN_TITLE_LINK_END_RE, text, titleEnd);
-  return close ? titleEnd + close[0].length : -1;
+  const gap = skipSpace(text, at);
+  const title = gap > at ? titleEnd(text, gap) : -1;
+  const end = title < 0 ? gap : skipSpace(text, title);
+  return text[end] === ")" ? end + 1 : -1;
 }
 
-/** The `(target "title")` part at index `at`, just past a link text's `]`: `{ target, end }`, `end` past the closing `)`; null when it is not one. */
+/** The link target at index `from`: `{ raw, end }`, `raw` without the brackets of a `<…>` one; null when none stands there. */
+function targetAt(text, from) {
+  const angle = text[from] === "<";
+  const end = angle ? delimitedEnd(text, from, "<", ">") : bareTargetEnd(text, from);
+  return end <= from ? null : { raw: (angle ? text.slice(from + 1, end - 1) : text.slice(from, end)).trim(), end };
+}
+
+/** The `(target "title")` part at index `at`, just past a link text's `]`: `{ raw, end }`, `end` past the closing `)`; null when it is not one. */
 function readTarget(text, at) {
   const open = matchAt(LINK_START_RE, text, at);
   if (!open) return null;
-  const from = at + open[0].length;
-  const angleEnd = delimitedEnd(text, from, "<", ">");
-  const to = angleEnd < 0 ? bareTargetEnd(text, from) : angleEnd;
-  if (to <= from) return null;
-  const end = linkEnd(text, to);
-  return end < 0 ? null : { target: angleEnd < 0 ? text.slice(from, to) : text.slice(from + 1, to - 1), end };
+  const target = targetAt(text, at + open[0].length);
+  const end = target ? linkEnd(text, target.end) : -1;
+  return end < 0 ? null : { raw: target.raw, end };
 }
 
-/** The index of each `[` in `text` mapped to that of its matching `]`: nested pairs counted, backslash-escaped brackets skipped. */
-function bracketPairs(text) {
-  const pairs = new Map();
-  const open = [];
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === "\\") i++;
-    else if (text[i] === "[") open.push(i);
-    else if (text[i] === "]" && open.length > 0) pairs.set(open.pop(), i);
-  }
-  return pairs;
-}
+/** A target written in Markdown, as the address it names. Entities go before escapes, as on GitHub, so `\&amp;` is `&`. */
+const unescapeTarget = (raw) => decodeEntities(raw).replace(ESCAPE_RE, "$1");
 
 /**
- * Every inline link in `text` as `{ index, target }`, by start offset. A link's text is scanned for links of its own; its target is not.
+ * The entry of `parseLinks` for a target written as `raw` that names the address `address`; null when it names none, or one outside the repo. An entity can put
+ * a space at the start of the address, which does not count.
  */
-function scanLinks(text) {
-  const pairs = bracketPairs(text);
-  const links = [];
-  const targetEnds = new Map(); // a found link's `]` → the index past its closing `)`
-  for (let i = 0; i < text.length; ) {
-    const close = pairs.get(i);
-    const link = close === undefined ? null : readTarget(text, close + 1);
-    if (link) {
-      links.push({ index: i, target: link.target });
-      targetEnds.set(close, link.end);
+function linkEntry(line, raw, address) {
+  const target = address.trimStart();
+  if (target === "" || EXTERNAL_RE.test(target)) return null;
+  const hash = target.indexOf("#");
+  let anchor = hash >= 0 && hash < target.length - 1 ? target.slice(hash + 1) : null;
+  if (anchor !== null) {
+    try {
+      anchor = decodeURIComponent(anchor);
+    } catch {
+      // malformed escape: keep the undecoded text, as cleanTarget does for the path
     }
-    i = targetEnds.get(i) ?? i + 1;
   }
-  return links;
+  return { line, raw, path: cleanTarget(target), anchor };
 }
 
 /**
- * Every inline link in `content` outside code (see `stripCode`), in document order: `{ line, raw, path, anchor }`, `line` 1-based. `raw` is the target as
- * written — the bracket content of a `<…>` target, otherwise the bare target (a link title is dropped); `path` is `cleanTarget` of it with its backslash
- * escapes resolved (null for an anchor-only link); `anchor` the text after the first `#`, percent-decoded (kept as is when the escape is malformed), or
- * null — so `#%C3%BCberblick` compares equal to the heading slug `überblick`. Links with a URL scheme are dropped entirely.
+ * The address in an `<a href>` or `<img src>`, as `{ start, raw, target }`; null for any other tag, and for one of these without a value. The value may run
+ * over lines, and `raw` is printed on one.
+ *
+ * `<source srcset>` names files too, and GitHub loads them. It is left out on purpose, because a `srcset` is a list with a syntax of its own: a dead file in
+ * one is not reported. `test/github-cases.mjs` records it as a known difference.
+ */
+function tagTarget({ name, start, attributes }) {
+  const attribute = name === "a" ? "href" : name === "img" ? "src" : null;
+  const value = attributes.get(attribute)?.trim();
+  return value ? { start, raw: value.replace(/\s+/g, " "), target: decodeEntities(value) } : null;
+}
+
+/**
+ * The links in `content` that GitHub renders, in document order: `{ line, raw, path, anchor }`, `line` 1-based. These are inline links and images, the
+ * definitions that a reference uses, and the `<a href>` and `<img src>` tags, but not `<source srcset>` (see `tagTarget`); none in code or a comment, and no
+ * Markdown link in an HTML block. A definition gives one entry however often it is used, with its own `line` and target, because that is the line to correct;
+ * the first of two with one label counts.
+ *
+ * `raw` is the target as written — the bracket content of a `<…>` target, otherwise the bare target (a link title is dropped), or the attribute's value; `path`
+ * is `cleanTarget` of it with its entities and backslash escapes resolved (null for an anchor-only link); `anchor` the text after the first `#`,
+ * percent-decoded (kept as is when the escape is malformed), or null — so `#%C3%BCberblick` compares equal to the heading slug `überblick`. Links with a URL
+ * scheme or a leading `//` are dropped entirely.
+ *
+ * `test/github-cases.mjs` holds what GitHub gives, and names the known differences.
  */
 export function parseLinks(content) {
-  const out = [];
-  let line = 1;
-  let at = 0;
-  for (const link of scanLinks(stripCode(content))) {
-    for (; at < link.index; at++) if (content[at] === "\n") line++;
-    const raw = link.target.trim();
-    if (SCHEME_RE.test(raw)) continue;
-    const target = raw.replace(ESCAPE_RE, "$1");
-    const hash = target.indexOf("#");
-    let anchor = hash >= 0 && hash < target.length - 1 ? target.slice(hash + 1) : null;
-    if (anchor !== null) {
-      try {
-        anchor = decodeURIComponent(anchor);
-      } catch {
-        // malformed escape: keep the undecoded text, as cleanTarget does for the path
-      }
-    }
-    out.push({ line, raw, path: cleanTarget(target), anchor });
+  const blocks = blockLines(content);
+  const definitions = new Map(); // label → the first definition of it
+  for (const block of blocks) {
+    for (const found of block.definitions ?? []) if (!definitions.has(found.label)) definitions.set(found.label, found);
   }
-  return out;
+  const used = new Set();
+  const out = [];
+  blocks.forEach(({ kind, text }, i) => {
+    if (text === undefined) return;
+    const { links, tags } = renderInline(text, { labels: definitions, html: kind === "html" });
+    for (const { label } of links) if (label !== undefined) used.add(definitions.get(label));
+    const inline = links.filter((link) => link.raw !== undefined).map((link) => ({ ...link, target: unescapeTarget(link.raw) }));
+    let line = i + 1;
+    let at = 0;
+    for (const { start, raw, target } of [...inline, ...tags.map(tagTarget).filter(Boolean)].sort((a, b) => a.start - b.start)) {
+      for (; at < start; at++) if (text[at] === "\n") line++;
+      out.push(linkEntry(line, raw, target));
+    }
+  });
+  for (const { line, raw } of used) out.push(linkEntry(line, raw, unescapeTarget(raw)));
+  return out.filter(Boolean).sort((a, b) => a.line - b.line);
 }
 
-/** Every inline-link target in `content` outside code, in document order with duplicates kept: the non-null `path`s of `parseLinks(content)`. */
+/** The path of every link in `content` that names one, in document order with duplicates kept: the non-null `path`s of `parseLinks(content)`. */
 export function linkTargets(content) {
   return parseLinks(content)
     .map((link) => link.path)
@@ -348,10 +290,10 @@ function frontmatterLines(lines) {
 }
 
 /**
- * One entry per line of `text`: `{ kind, text?, labels? }`. `kind` is `blank`, `text`, `code`, `html`, `heading` (a setext heading's every line), `rule` or
- * `front` (frontmatter). `text` is on the first line of each heading, paragraph (a table is one) and HTML block, and holds the source of the whole of it,
- * without the markers of the heading and of the quotes, list items and footnotes around it. `labels` is on the first line of a paragraph that starts with link
- * reference definitions, which are not part of its `text`: their labels, as `renderInline` takes them.
+ * One entry per line of `text`: `{ kind, text?, definitions? }`. `kind` is `blank`, `text`, `code`, `html`, `heading` (a setext heading's every line),
+ * `rule` or `front` (frontmatter). `text` is on the first line of each heading, paragraph (a table is one) and HTML block, and holds the source of the whole of
+ * it, without the markers of the heading and of the quotes, list items and footnotes around it. `definitions` is on the first line of a paragraph that starts
+ * with link reference definitions, which are not part of its `text`: `{ label, raw, line }` for each, its target as written and the 1-based line it starts on.
  *
  * Known gap: a footnote that nothing refers to is read like any other, though GitHub drops it.
  */
@@ -371,11 +313,15 @@ export function blockLines(text) {
     if (type === "html") out[first].text = source.join("\n");
     if (type !== "paragraph" && type !== "table") return -1;
     const all = source.join("\n");
-    const { labels, end } = readDefinitions(all);
-    if (labels.length > 0) out[first].labels = labels;
-    if (end === all.length) return -1;
+    const definitions = [];
     let start = first;
-    for (let i = 0; i < end; i++) if (all[i] === "\n") start++;
+    let end = 0;
+    for (let found; (found = readDefinition(all, end)); end = found.end) {
+      definitions.push({ label: found.label, raw: found.raw, line: start + 1 });
+      for (let i = end; i < found.end; i++) if (all[i] === "\n") start++;
+    }
+    if (definitions.length > 0) out[first].definitions = definitions;
+    if (end === all.length) return -1;
     out[start].text = all.slice(end);
     return start;
   };
@@ -515,7 +461,7 @@ function readLabel(text, at) {
   return null;
 }
 
-/** The index past the title at index `at`, which unlike a link's own may run over lines; -1 when none stands there. */
+/** The index past the title at index `at`, which may run over lines; -1 when none stands there. */
 function titleEnd(text, at) {
   const close = { '"': '"', "'": "'", "(": ")" }[text[at]];
   if (!close) return -1;
@@ -541,44 +487,37 @@ function skipSpace(text, at) {
   return i;
 }
 
-/** The definition at index `at`: `{ label, end }`, `end` the start of the line after it; null when none stands there. */
+/** The definition at index `at`: `{ label, raw, end }`, `raw` its target as written and `end` the start of the line after it; null when none stands there. */
 function readDefinition(text, at) {
   const name = readLabel(text, at);
   if (!name || text[name.end] !== ":") return null;
-  const from = skipSpace(text, name.end + 1);
-  const to = text[from] === "<" ? delimitedEnd(text, from, "<", ">") : bareTargetEnd(text, from);
-  if (to <= from) return null;
-  const title = skipSpace(text, to);
-  const close = title > to ? titleEnd(text, title) : -1;
+  const target = targetAt(text, skipSpace(text, name.end + 1));
+  if (!target) return null;
+  const title = skipSpace(text, target.end);
+  const close = title > target.end ? titleEnd(text, title) : -1;
   const titled = close < 0 ? -1 : nextLine(text, close);
-  const end = titled < 0 ? nextLine(text, to) : titled;
-  return end < 0 ? null : { label: name.label, end };
-}
-
-/** The definitions a paragraph starts with: their `labels`, and the index `end` where its text begins. */
-function readDefinitions(text) {
-  const labels = [];
-  let end = 0;
-  for (let found; (found = readDefinition(text, end)); end = found.end) labels.push(found.label);
-  return { labels, end };
+  const end = titled < 0 ? nextLine(text, target.end) : titled;
+  return end < 0 ? null : { label: name.label, raw: target.raw, end };
 }
 
 // ---------------------------------------------------------------------------
-// Inline content: what a piece of Markdown renders to, and the HTML tags in it.
+// Inline content: what a piece of Markdown renders to, and the links and HTML tags in it.
 
 const PLAIN_RE = /[^\\`<&![\]*_~]+/y;
 const PLAIN_HTML_RE = /[^<&]+/y;
 const PUNCTUATION_RE = /[!-/:-@[-`{-~\p{P}]/u;
 const EMPTY_TARGET_RE = /\(\s*\)/y;
 const AUTOLINK_RE = /<([a-z][a-z0-9+.-]{1,31}:[^\s<>]*|[\w.!#$%&'*+/=?^`{|}~-]+@[a-z0-9.-]+)>/iy;
-// Markup that shows nothing, by how it starts and what ends it: a comment (`<!-->` and `<!--->` are whole ones), CDATA and a declaration.
-const HIDDEN = [[/<!---?>/y, ""], [/<!--/y, "-->"], [/<!\[CDATA\[/y, "]]>"], [/<![A-Z]/y, ">"]];
+// Markup that shows nothing, by how it starts and what ends it: a comment (`<!-->` and `<!--->` are whole ones), a processing instruction, CDATA and a
+// declaration.
+const HIDDEN = [[/<!---?>/y, ""], [/<!--/y, "-->"], [/<\?/y, "?>"], [/<!\[CDATA\[/y, "]]>"], [/<![A-Z]/y, ">"]];
 const TAG_NAME_RE = /<(\/?)([a-z][a-z0-9-]*)/iy;
 const ATTRIBUTE_RE = /\s+([a-z_:][\w.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/iy;
 const TAG_END_RE = /\s*\/?>/y;
 const ENTITY_RE = /&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z][a-z\d]{1,31}));/iy;
-// The named entities that count here. HTML has 2,000 more, and each gives nothing: right for a symbol such as `&copy;`, which no anchor keeps, and wrong for
-// a letter: GitHub anchors `a&eacute;b` as `aéb`. That limit is accepted.
+const ENTITIES_RE = new RegExp(ENTITY_RE.source, "gi");
+// The named entities that count here. HTML has 2,000 more, and in text each gives nothing: right for a symbol such as `&copy;`, which no anchor keeps, and
+// wrong for a letter: GitHub anchors `a&eacute;b` as `aéb`. That limit is accepted.
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
 
 /** The HTML tag at index `at`: `{ name, closing, attributes, end }`, names in lower case and `attributes` a Map; null when none stands there. */
@@ -595,12 +534,15 @@ function readTag(text, at) {
   return close && { name: open[2].toLowerCase(), closing: open[1] !== "", attributes, end: end + close[0].length };
 }
 
-/** The text of an entity's match. */
+/** The text of an entity's match; null for a name that `ENTITIES` does not hold. */
 function entityText([, decimal, hex, name]) {
-  if (name) return Object.hasOwn(ENTITIES, name) ? ENTITIES[name] : ""; // `&constructor;` names a member of every object
+  if (name) return Object.hasOwn(ENTITIES, name) ? ENTITIES[name] : null; // `&constructor;` names a member of every object
   const code = decimal ? Number(decimal) : parseInt(hex, 16);
   return code === 0 || code > 0x10ffff ? "\ufffd" : String.fromCodePoint(code);
 }
+
+/** `s` with its entities as the characters they stand for; one we do not know stays as written, so a dead target still shows what is wrong with it. */
+const decodeEntities = (s) => s.replace(ENTITIES_RE, (...match) => entityText(match) ?? match[0]);
 
 /** The run of `*`, `_` or `~` from index `from` to `to`, and whether CommonMark lets it open or close emphasis. `left` counts what is still literal. */
 function emphasisRun(text, from, to, index) {
@@ -654,18 +596,20 @@ function pairEmphasis(runs) {
 }
 
 /**
- * The text that the Markdown `source`, one heading or paragraph, renders to, and the HTML tags in it: `{ text, tags }`. Emphasis markers, tags, comments and
- * images give nothing; a link gives its text, a code span its content and an autolink its address. `labels` holds the document's link reference definitions
- * (see `blockLines`), and a tag is what `readTag` gives plus its `start`. With `html`, `source` is an HTML block instead: only tags, comments and entities
- * are read in it, and an unclosed comment runs to its end.
+ * What the Markdown `source`, one heading or paragraph, renders to: `{ text, links, tags }`. In `text`, emphasis markers, tags, comments and images give
+ * nothing; a link gives its text, a code span its content and an autolink its address. `links` holds the links and images, but none that stands in an image's
+ * text: `{ start, raw }` with the target as written, or `{ start, label }` for a reference. `tags` holds the HTML tags, each what `readTag` gives plus its
+ * `start`. The option `labels` holds the labels of the document's link reference definitions (see `blockLines`), in a Set or as a Map's keys. With `html`,
+ * `source` is an HTML block instead: only tags, comments and entities are read in it, and an unclosed comment runs to its end.
  *
  * Known gap: a bare `https://…` is not read as an address, so an `_x_` between its slashes loses its underscores, which GitHub keeps.
  */
 export function renderInline(source, { labels = new Set(), html = false } = {}) {
   const out = []; // strings and emphasis runs
+  const links = [];
   const tags = [];
   const runs = [];
-  const brackets = []; // the `[` and `![` still open: { image, at, out, runs, tags }, the last three the lengths of those lists at that point
+  const brackets = []; // the `[` and `![` still open: { image, at, out, runs, links, tags }, the last four the lengths of those lists at that point
   let spent = 0; // the `[` among the first `spent` brackets hold a link already, so they open none
   const nearest = new Map(); // a closing string → where it stands next, or -1: each stretch of text is searched for it once
   const find = (close, from) => {
@@ -704,17 +648,17 @@ export function renderInline(source, { labels = new Set(), html = false } = {}) 
     return tag && { end: tag.end, tag: { ...tag, start: i } };
   };
 
-  /** The index past the link or image whose text starts with the bracket at `open` and ends with the one at `close`; -1 when they make none. */
+  /** The rest of the link or image whose text is between the brackets at `open` and `close`: `{ end, raw?, label? }`; null when they make none. */
   const linkTail = (open, close) => {
-    const inline = readTarget(source, close + 1)?.end;
+    const inline = readTarget(source, close + 1);
     if (inline) return inline;
     const empty = matchAt(EMPTY_TARGET_RE, source, close + 1);
-    if (empty) return close + 1 + empty[0].length;
+    if (empty) return { end: close + 1 + empty[0].length };
     const second = readLabel(source, close + 1);
-    if (second) return labels.has(second.label) ? second.end : -1;
+    if (second) return labels.has(second.label) ? second : null;
     const own = readLabel(source, open);
-    if (own?.end !== close + 1 || !labels.has(own.label)) return -1;
-    return source.startsWith("[]", close + 1) ? close + 3 : close + 1;
+    if (own?.end !== close + 1 || !labels.has(own.label)) return null;
+    return { label: own.label, end: source.startsWith("[]", close + 1) ? close + 3 : close + 1 };
   };
 
   for (let i = 0; i < source.length; ) {
@@ -746,30 +690,32 @@ export function renderInline(source, { labels = new Set(), html = false } = {}) 
     } else if (ch === "&") {
       const entity = matchAt(ENTITY_RE, source, i);
       if (entity) {
-        piece = entityText(entity);
+        piece = entityText(entity) ?? "";
         end = i + entity[0].length;
       }
     } else if (ch === "[" || (ch === "!" && source[i + 1] === "[")) {
       const image = ch === "!";
-      brackets.push({ image, at: image ? i + 1 : i, out: out.length, runs: runs.length, tags: tags.length });
+      brackets.push({ image, at: image ? i + 1 : i, out: out.length, runs: runs.length, links: links.length, tags: tags.length });
       if (image) end++;
       piece = source.slice(i, end);
     } else if (ch === "]" && brackets.length > 0) {
       const opener = brackets.pop();
       const usable = opener.image || brackets.length >= spent;
       spent = Math.min(spent, brackets.length);
-      const tail = usable ? linkTail(opener.at, i) : -1;
-      if (tail >= 0) {
+      const tail = usable ? linkTail(opener.at, i) : null;
+      if (tail) {
         pairEmphasis(runs.splice(opener.runs));
         if (opener.image) {
           out.length = opener.out;
+          links.length = opener.links;
           tags.length = opener.tags;
         } else {
           out[opener.out] = "";
           spent = brackets.length;
         }
+        links.push({ start: opener.at, raw: tail.raw, label: tail.label });
         piece = "";
-        end = tail;
+        end = tail.end;
       }
     } else if (ch === "*" || ch === "_" || ch === "~") {
       while (source[end] === ch) end++;
@@ -780,5 +726,5 @@ export function renderInline(source, { labels = new Set(), html = false } = {}) 
     i = end;
   }
   pairEmphasis(runs);
-  return { text: out.map((piece) => (typeof piece === "string" ? piece : piece.ch.repeat(piece.left))).join(""), tags };
+  return { text: out.map((piece) => (typeof piece === "string" ? piece : piece.ch.repeat(piece.left))).join(""), links, tags };
 }

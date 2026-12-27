@@ -48,20 +48,53 @@ for (const { name, module, body, files = {}, expected } of [
   { name: "linkTargets: `<` targets that never close", module: MD_LINKS, body: 'return m.linkTargets("[a](<".repeat(200_000)).length;', expected: 0 },
   { name: "linkTargets: `(` titles that never close", module: MD_LINKS, body: 'return m.linkTargets("[a](x (".repeat(143_000)).length;', expected: 0 },
   {
-    name: "stripCode: backtick runs that are each of another length",
+    name: "linkTargets: backtick runs that are each of another length",
     module: MD_LINKS,
     body: `
       const runs = [];
       for (let n = 1, size = 0; size < 16 * 1024 * 1024; size += n + 1, n++) runs.push("\`".repeat(n), "a");
-      const text = "a" + runs.join("");
-      return m.stripCode(text) === text;`,
-    expected: true,
+      return m.linkTargets("a" + runs.join("") + "[b](b.md)");`,
+    expected: ["b.md"],
   },
   {
-    name: "stripCode: a fence line with a lone carriage return",
+    name: "linkTargets: a fence line with a lone carriage return",
     module: MD_LINKS,
-    body: 'const text = "`".repeat(500_000) + "a".repeat(500_000) + "\\rb"; return m.stripCode(text) === text;',
-    expected: true,
+    body: 'return m.linkTargets("`".repeat(500_000) + "a".repeat(500_000) + "\\rb [b](b.md)");',
+    expected: ["b.md"],
+  },
+  {
+    name: "parseLinks: link reference definitions, each used",
+    module: MD_LINKS,
+    body: `
+      const n = 100_000;
+      const each = (make) => Array.from({ length: n }, (_, i) => make(i)).join("");
+      const links = m.parseLinks(each((i) => "[r" + i + "]: x" + i + ".md\\n") + "\\n" + each((i) => "[a][r" + i + "]"));
+      return [links.length, links.at(-1)];`,
+    expected: [100_000, { line: 100_000, raw: "x99999.md", path: "x99999.md", anchor: null }],
+  },
+  {
+    name: "parseLinks: tags that never close",
+    module: MD_LINKS,
+    body: 'return m.parseLinks("<a href=".repeat(131_072) + "\\n\\n[b](b.md)").length;',
+    expected: 1,
+  },
+  {
+    name: "parseLinks: comments that never close, as a block and in text",
+    module: MD_LINKS,
+    body: 'return ["", "a "].map((start) => m.parseLinks(start + "<!--".repeat(262_144) + "\\n\\n[b](b.md)").length);',
+    expected: [0, 1],
+  },
+  {
+    name: "parseLinks: links inside brackets that never close",
+    module: MD_LINKS,
+    body: 'return m.parseLinks("[".repeat(300_000) + "[a](b)".repeat(300_000)).length;',
+    expected: 300_000,
+  },
+  {
+    name: "parseLinks: titles that never close",
+    module: MD_LINKS,
+    body: `return ['"', "'", "("].map((quote) => m.parseLinks(("[a](x " + quote + "\\\\" + quote + "\\n").repeat(100_000)).length);`,
+    expected: [0, 0, 0],
   },
   {
     name: "headingsOf: a heading of opening brackets",
