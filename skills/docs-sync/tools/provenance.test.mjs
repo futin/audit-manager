@@ -591,7 +591,8 @@ test('checkLinks: a heading with emphasis is reached by its rendered text, not b
 })
 
 // In a child process, because only killing it ends a scan that has become quadratic. `skills/audit/test/linear-scan.test.mjs` holds the larger inputs.
-test('anchorsOf reads 1 MB of hostile Markdown within 2 s', () => {
+// The list markers are 100 KB, not 1 MB: coverage makes the block parser about 10 times slower, and `tests-sync` runs this suite with it on.
+test('anchorsOf reads up to 1 MB of hostile Markdown within 2 s', () => {
   const script = `
     const { anchorsOf } = await import(${JSON.stringify(new URL('./provenance.mjs', import.meta.url).href)})
     const ticks = []
@@ -602,7 +603,7 @@ test('anchorsOf reads 1 MB of hostile Markdown within 2 s', () => {
       _: '_'.repeat(1_000_000),
       'a _': 'a _'.repeat(333_000),
       'backticks of growing length': ticks.join('a'),
-      'list markers and blank lines': '- '.repeat(100_000) + 'a' + '\\n'.repeat(800_000),
+      'list markers and blank lines': '- '.repeat(10_000) + 'a' + '\\n'.repeat(80_000),
     }
     const slow = []
     for (const [name, text] of Object.entries(inputs)) {
