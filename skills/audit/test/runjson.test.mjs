@@ -370,6 +370,19 @@ test("changedSinceOf: a diff naming more than 1 MiB of paths still counts (no EN
   assert.equal(changedSinceOf(repo, c1, c2, [paths[0]]), 1);
 });
 
+test("changedSinceOf counts names git would quote: a non-ASCII one and one with a quote in it", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "runjson-git-"));
+  git(repo, "init", "-q");
+  const names = ["docs/café.md", 'quo"te.md'];
+  fs.mkdirSync(path.join(repo, "docs"));
+  const commit = (body) => {
+    for (const name of names) fs.writeFileSync(path.join(repo, name), body);
+    git(repo, "add", "-A"); git(repo, "commit", "-qm", body);
+    return git(repo, "rev-parse", "HEAD");
+  };
+  assert.equal(changedSinceOf(repo, commit("1"), commit("2"), names), 2);
+});
+
 test("state: changedSince is null when the entry commit is unknown to git, or the census has no scope for the dimension", () => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), "runjson-git-"));
   git(repo, "init", "-q");

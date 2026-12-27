@@ -1035,9 +1035,10 @@ test("meta.churnTop paths are raw POSIX: unquoted non-ASCII, untrimmed padding",
   const { dir } = makeTmpRepo({
     git: true,
     mutate: (repoDir) => {
-      // Non-ASCII proves the core.quotePath=false fix: git's default
-      // quoting would emit this as a literal `"caf\303\251.md"` string.
+      // Non-ASCII proves the -z: git's default quoting would emit this as a literal `"caf\303\251.md"` string.
       fs.writeFileSync(path.join(repoDir, "café.md"), "hola\n");
+      // A quote is still quoted under core.quotePath=false, so this name proves that only -z will do.
+      fs.writeFileSync(path.join(repoDir, 'quo"te.md'), "hey\n");
       // A legal leading space proves the length-not-trim fix: .trim()
       // would silently turn this into "padded.md".
       fs.writeFileSync(path.join(repoDir, " padded.md"), "hi\n");
@@ -1054,6 +1055,7 @@ test("meta.churnTop paths are raw POSIX: unquoted non-ASCII, untrimmed padding",
     paths.includes(" padded.md"),
     `expected an untrimmed " padded.md" entry, got: ${JSON.stringify(paths)}`,
   );
+  assert.ok(paths.includes('quo"te.md'), `expected an unescaped 'quo"te.md' entry, got: ${JSON.stringify(paths)}`);
 });
 
 test("meta.churnTop is relative to and scoped to the audited subdirectory", () => {

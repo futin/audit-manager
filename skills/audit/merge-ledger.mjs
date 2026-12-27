@@ -113,13 +113,13 @@ function judgeRunIds(repo, [oursRef, theirsRef], clashing) {
   }
   // Asked of git, not written down: the empty tree's id depends on the repo's object format.
   const from = base ?? git(repo, ["hash-object", "-t", "tree", "--stdin"], { input: "" }).trim();
-  const jsonNames = (out) => out.split("\n").filter((rel) => rel && reportOf(rel)?.ext === "json");
+  const jsonNames = (out) => out.split("\0").filter((rel) => rel && reportOf(rel)?.ext === "json");
   const entries = new Map(); // key -> { key, rel, side, id, run }
   const added = new Set();
   for (const [side, ref] of [["ours", oursRef], ["theirs", theirsRef], ["base", base]]) {
     if (ref === null) continue;
-    const addedHere = new Set(side === "base" ? [] : jsonNames(git(repo, ["diff", "--name-only", "--relative", "--diff-filter=A", from, ref, "--", "audits"])));
-    for (const rel of jsonNames(git(repo, ["ls-tree", "-r", "--name-only", ref, "--", "audits"]))) {
+    const addedHere = new Set(side === "base" ? [] : jsonNames(git(repo, ["diff", "--name-only", "-z", "--relative", "--diff-filter=A", from, ref, "--", "audits"])));
+    for (const rel of jsonNames(git(repo, ["ls-tree", "-r", "--name-only", "-z", ref, "--", "audits"]))) {
       let run;
       try {
         run = JSON.parse(git(repo, ["show", `${ref}:./${rel}`]));
@@ -209,7 +209,7 @@ function main(argv) {
   const repo = path.resolve(argv[0]);
   const conflicts = unmerged(repo);
   const stopped = hasRef(repo, "MERGE_HEAD");
-  const commit = !stopped && hasRef(repo, "HEAD^2") && git(repo, ["ls-files", "-u"]).trim() === "";
+  const commit = !stopped && hasRef(repo, "HEAD^2") && git(repo, ["ls-files", "-u", "-z"]) === "";
   if (!stopped && !commit) {
     process.stderr.write("merge-ledger.mjs: run it in a merge stopped on conflicts or on a merge commit\n");
     return 2;
