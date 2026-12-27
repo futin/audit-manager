@@ -480,6 +480,25 @@ describe('RunModal: estimate tiles', () => {
     expect(tileValue('est. tokens')).toBe('—');
   });
 
+  it('a selected dimension whose record has no counts makes the Deep tiles read "—", alone or beside another', async () => {
+    const imported = card('B', 84, { changedSince: 0, inScope: null, buckets: null });
+    await open({ from: 'tests', state: stateWith({ tests: imported }) });
+    expect(tileValue('files to read')).toBe('—');
+    expect(tileValue('est. tokens')).toBe('—');
+    fireEvent.click(chip('docs'));
+    expect(tileValue('files to read')).toBe('—');
+    expect(tileValue('est. tokens')).toBe('—');
+    fireEvent.click(chip('tests'));
+    expect(tileValue('files to read')).toBe('5');
+  });
+
+  it('a script dimension without counts still has 0 files to read on Deep', async () => {
+    const dependencies = card('C', 66, { changedSince: 0, inScope: null, buckets: null });
+    await open({ from: 'dependencies', dims: [...DIMS, 'dependencies'], state: stateWith({ dependencies }) });
+    expect(tileValue('files to read')).toBe('0');
+    expect(tileValue('est. tokens')).toBe('~0M');
+  });
+
   it('full estimates the entire scope and warns that the read budget still applies', async () => {
     await open({ from: 'tests' });
     fireEvent.click(chip('Ignore the ledger'));

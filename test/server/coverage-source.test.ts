@@ -11,9 +11,9 @@ import request from 'supertest';
 
 import type { Run } from '../../shared/types';
 import { AGGREGATOR, inProcess } from '../../server/src/coverage/aggregator';
-import { BusyError } from '../../server/src/coverage/gate';
+import { BusyError, Cancelled } from '../../server/src/coverage/gate';
 import { IngestService } from '../../server/src/coverage/ingest';
-import { readSource } from '../../server/src/coverage/source';
+import { readSource, SOURCE_DEADLINE_MS } from '../../server/src/coverage/source';
 import { pgliteSql, type Sql } from '../../server/src/db/sql';
 import { rowId } from '../../server/src/registry/row-id';
 import { loadSkill } from '../../server/src/skill/skill';
@@ -311,6 +311,7 @@ describe('GET rows/:id/coverage/:runId/file/source', () => {
     try {
       const res = await get(url(repo, 1, key(1)));
       expect([...headers(res), res.body.code]).toEqual([503, 'no-store', 'nosniff', 'busy']);
+      expect(res.body.message).toBe('The evidence database did not answer in time. Retry shortly.');
     } finally {
       spied.source = original;
     }
@@ -401,6 +402,48 @@ describe('GET rows/:id/coverage/:runId/file/source', () => {
     expect(await bytes(repo, 1, key(1))).toBe('a\n');
     expect(await state(repo, 2, key(2))).toEqual({ state: 'commit-missing' });
     expect(existsSync(marker)).toBe(false);
+  });
+
+  it('answers 503 busy in its own words when the source job is not done by its deadline, and stops the job', async () => {
+    const c = commit(repo, { 'src/a.js': 'a\n' });
+    seed(1, repo, c, [{ path: 'src/a.js', bytes: 'a\n' }]);
+    register([repo, '.']);
+    await boot();
+    const spied = app!.get<typeof inProcess>(AGGREGATOR);
+    const original = spied.source;
+    let reached!: (signal: AbortSignal) => void;
+    const seen = new Promise<AbortSignal>((r) => (reached = r));
+    // As the pool: the job is over, as cancelled, once its signal aborts.
+    spied.source = (_request, signal) =>
+      new Promise((_resolve, reject) => {
+        signal!.addEventListener('abort', () => reject(new Cancelled()));
+        reached(signal!);
+      });
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'queueMicrotask', 'Date', 'performance', 'hrtime'] });
+    try {
+      const answer = get(url(repo, 1, key(1))).then((res) => res);
+      const signal = await seen;
+      jest.advanceTimersByTime(SOURCE_DEADLINE_MS - 1);
+      expect(signal.aborted).toBe(false);
+      jest.advanceTimersByTime(1);
+      expect(signal.aborted).toBe(true);
+      const res = await answer;
+      expect([...headers(res), res.body.code, res.body.message]).toEqual([
+        503, 'no-store', 'nosniff', 'busy', 'Reading the source took too long. Retry shortly.'
+      ]);
+      // An answered job leaves no deadline behind.
+      spied.source = original;
+      const set = jest.spyOn(globalThis, 'setTimeout');
+      const cleared = jest.spyOn(globalThis, 'clearTimeout');
+      expect(await bytes(repo, 1, key(1))).toBe('a\n');
+      const deadlines = set.mock.results.filter((_, i) => set.mock.calls[i][1] === SOURCE_DEADLINE_MS).map((r) => r.value);
+      expect(deadlines).toHaveLength(1);
+      expect(cleared).toHaveBeenCalledWith(deadlines[0]);
+    } finally {
+      jest.restoreAllMocks();
+      jest.useRealTimers();
+      spied.source = original;
+    }
   });
 
   it('cancels the work of a client that leaves', async () => {

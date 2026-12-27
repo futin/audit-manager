@@ -23,6 +23,11 @@ export type SourceRequest = {
 export type SourceResult = { bytes: Buffer } | { state: SourceState | 'busy' };
 
 export const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
+/**
+ * How long one source read may take from the moment it is handed to the worker pool: the wait for a worker and every git command together. The board's
+ * `SOURCE_TIMEOUT_MS` (`client/src/lib/api.ts`) is longer than the database read and this, so the reader gets the typed answer.
+ */
+export const SOURCE_DEADLINE_MS = 30_000;
 const GIT_TIMEOUT_MS = 10_000;
 const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
