@@ -1562,6 +1562,8 @@ describe('“‹ Files” returns to the list as it was', () => {
 });
 
 describe('a list’s scroll position is that list’s alone', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   const main = () => document.querySelector<HTMLElement>('main')!;
   const OTHER = RUNS.find((r) => r.runId !== RUN && inCoverage(r))!.runId;
   const list = (run: string, query = '') => `#/r/${ID}/run/${run}/reads${query}`;
@@ -1605,6 +1607,11 @@ describe('a list’s scroll position is that list’s alone', () => {
   });
 
   it('is taken as the list is left, though no scroll event has told of it', async () => {
+    // Chromium runs the window's listeners in the order they were added, capturing or not; jsdom would run a capturing one first.
+    const add = window.addEventListener.bind(window) as (type: string, on: EventListener, options?: unknown) => void;
+    jest
+      .spyOn(window, 'addEventListener')
+      .mockImplementation((type: string, on: unknown, options?: unknown) => add(type, on as EventListener, type === 'hashchange' ? undefined : options));
     await openFromScrolled();
     await back();
     main().scrollTop = 820;

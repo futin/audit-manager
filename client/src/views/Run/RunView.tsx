@@ -7,7 +7,6 @@ import { openingDim, type DimFilter, type Tab } from '../../lib/findings';
 import { todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { routeHref } from '../../lib/route';
-import { PAGE_TOP, writeScroll } from '../../lib/scroll';
 import { CodeText } from '../../components/CodeText';
 import { LoadError } from '../../components/LoadError';
 import { FindingsList } from './FindingsList';
@@ -62,12 +61,9 @@ export function RunView({ rows, meta, rowId, runId, findingId, dim, tab, firmRea
   const opening = { runId: loadedRun?.runId ?? '', dim: loadedRun ? openingDim(loadedRun, meta.dimensions, dim, findingId) : null };
   if (filterOn.runId !== opening.runId) setFilterOn(opening);
   // An address that names a dimension (a State card's Open row) asks for its findings, so the page opens on the list and not on the report card above it.
-  // Once per run: later values of the prop are the list's own writes echoed back. The board keeps its scroll position from page to page, so the jump is taken
-  // back on the way out, before the next page can set a position of its own. jsdom has no scrollIntoView.
+  // Once per run: later values of the prop are the list's own writes echoed back. jsdom has no scrollIntoView.
   useLayoutEffect(() => {
-    if (opening.dim === null) return;
-    list.current?.scrollIntoView?.({ block: 'start' });
-    return () => writeScroll(PAGE_TOP);
+    if (opening.dim !== null) list.current?.scrollIntoView?.({ block: 'start' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opening.runId]);
 

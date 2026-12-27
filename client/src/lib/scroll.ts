@@ -11,3 +11,14 @@ export function writeScroll(at: PageScroll): void {
   if (main) main.scrollTop = at.well;
   document.documentElement.scrollTop = at.page;
 }
+
+let left = PAGE_TOP;
+
+/** Goes to the top for another page, keeping where this one was left. */
+export function leavePage(): void {
+  left = readScroll();
+  writeScroll(PAGE_TOP);
+}
+
+/** Where the last page was left, for a view that puts it back when the reader returns. */
+export const leftAt = (): PageScroll => left;
