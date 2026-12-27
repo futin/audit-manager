@@ -55,13 +55,15 @@ const DESCRIPTORS = /^\/(?:dev\/fd|proc)\//;
 /**
  * The path a write to `file` ends at, found as the kernel finds it: links are followed, a dangling one to the path it would create, and `..` is taken from
  * the real folder before it. `path.resolve`, `path.join` and `fs.realpathSync` drop `name/..` from the text instead, which names another file when `name` is
- * a link and hides that it is missing. The walk stops at an open descriptor. Throws when a folder on the way is missing, as opening the file would.
+ * a link and hides that it is missing. The walk stops at an open descriptor. Throws when a folder on the way is missing, or when the path or a link on the
+ * way can only name a folder (`out.json/`, `out.json/.`), as opening the file would.
  * @param {string} file
  * @returns {string}
  */
 export function writeTarget(file) {
   fs.statSync(file, { throwIfNoEntry: false }); // throws on a loop of links, which the walk below would never leave
   for (let name = file; ;) {
+    if (/(?:^|\/)\.{0,2}$/.test(name)) throw Object.assign(new Error(`${file} names a folder, not a file`), { code: "EISDIR" }); // basename would drop the end
     const at = path.join(fs.realpathSync.native(path.dirname(name)), path.basename(name));
     if (DESCRIPTORS.test(at) || !fs.lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) return at;
     const link = fs.readlinkSync(at);

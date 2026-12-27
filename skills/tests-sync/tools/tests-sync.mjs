@@ -388,7 +388,7 @@ function isInside(root, target) {
     probe = path.dirname(probe);
   }
   const rel = path.relative(fs.realpathSync(root), path.join(fs.realpathSync(probe), ...tail));
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)); // a name such as `..cov.json` is inside
 }
 
 function stateOf(entry, threshold) {

@@ -349,8 +349,12 @@ test("--json is judged where the write would really end: past a link into the re
   const repo = repoWith([{ name: "s", command: `touch ${q(ran)} {lcov}` }]);
   fs.symlinkSync(path.join(repo, "src"), path.join(dir, "ln"));
   fs.symlinkSync(path.join(repo, "made.json"), path.join(dir, "dangling"));
+  fs.symlinkSync(path.join(repo, "..cov.json"), path.join(dir, "to-dots"));
   fs.writeFileSync(path.join(dir, "out.json"), "mine");
   for (const [json, why] of [
+    [path.join(repo, "..cov.json"), /outside the repository/],
+    [path.join(dir, "to-dots"), /outside the repository/],
+    [path.join(dir, "out.json") + "/", /^tests-sync: --json: cannot write .*names a folder/],
     [`${dir}/ln/../out.json`, /outside the repository/],
     [path.join(dir, "dangling"), /outside the repository/],
     [`${dir}/nope/../out.json`, /^tests-sync: --json: cannot write .*ENOENT/],

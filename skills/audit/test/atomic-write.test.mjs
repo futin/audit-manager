@@ -143,6 +143,17 @@ test("writeThrough takes `..` as the kernel does: past a missing folder it refus
   assert.throws(() => writeThrough(path.join(dir, "loop"), "x"), { code: "ELOOP" });
 });
 
+test("writeThrough refuses a path that can only name a folder, and leaves the file its name without the end would be", () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "x"), "old");
+  fs.symlinkSync("x/", path.join(dir, "ln"));
+  for (const name of ["x/", "x//", "x/.", "x/..", "ln", "new/", ".", ""]) {
+    assert.throws(() => writeThrough(name === "" ? "" : `${dir}/${name}`, "new"), { code: "EISDIR" }, `"${name}"`);
+  }
+  assert.equal(fs.readFileSync(path.join(dir, "x"), "utf8"), "old");
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["ln", "x"]);
+});
+
 test("writeThrough leaves the holder of a descriptor its file through /dev/stdout, /proc and a link to either", () => {
   const dir = tmp();
   const module = path.join(SKILL, "atomic-write.mjs");
