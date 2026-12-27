@@ -92,8 +92,12 @@ function readTarget(text, at) {
 /** A target written in Markdown, as the address it names. Entities go before escapes, as on GitHub, so `\&amp;` is `&`. */
 const unescapeTarget = (raw) => decodeEntities(raw).replace(ESCAPE_RE, "$1");
 
-/** The entry of `parseLinks` for a target written as `raw` that names the address `target`; null when it names none, or one outside the repo. */
-function linkEntry(line, raw, target) {
+/**
+ * The entry of `parseLinks` for a target written as `raw` that names the address `address`; null when it names none, or one outside the repo. An entity can put
+ * a space at the start of the address, which does not count.
+ */
+function linkEntry(line, raw, address) {
+  const target = address.trimStart();
   if (target === "" || EXTERNAL_RE.test(target)) return null;
   const hash = target.indexOf("#");
   let anchor = hash >= 0 && hash < target.length - 1 ? target.slice(hash + 1) : null;

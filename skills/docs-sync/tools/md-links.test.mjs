@@ -141,6 +141,19 @@ test("parseLinks: scheme links are dropped; an anchor-only link has a null path"
   assert.deepEqual(parseLinks("[x](#top)"), [{ line: 1, raw: "#top", path: null, anchor: "top" }]);
 });
 
+// The GitHub cases cannot show this: they compare paths, and what went wrong was an entry with an anchor and no path.
+test("parseLinks: an address outside the repo is dropped with its anchor, also when it starts with a space written as an entity", () => {
+  for (const address of ["https://e.com/p#h", "//e.com/p#h", "&#32;https://e.com/p#h", "&#32;//e.com/p#h", "&#9;&#10;https://e.com/p#h"]) {
+    for (const content of [`<a href="${address}">t</a>`, `<img src="${address}">`, `[t](${address})`, `[r]\n\n[r]: ${address}`]) {
+      assert.deepEqual(parseLinks(content), [], JSON.stringify(content));
+    }
+  }
+  assert.deepEqual(parseLinks('<a href="&#32;x.md#h">t</a> <a href="&#32;#top">t</a> <a href="&#32;">t</a>'), [
+    { line: 1, raw: "&#32;x.md#h", path: "x.md", anchor: "h" },
+    { line: 1, raw: "&#32;#top", path: null, anchor: "top" },
+  ]);
+});
+
 test("parseLinks: the anchor is percent-decoded, raw stays as written; a malformed escape keeps the raw anchor", () => {
   assert.deepEqual(parseLinks("[a](doc.md#%C3%BCberblick)"), [{ line: 1, raw: "doc.md#%C3%BCberblick", path: "doc.md", anchor: "überblick" }]);
   assert.deepEqual(parseLinks("[m](#%E0%A4%A)"), [{ line: 1, raw: "#%E0%A4%A", path: null, anchor: "%E0%A4%A" }]);

@@ -225,6 +225,11 @@ export const GITHUB_CASES = [
     markdown: "<a href=\"//e.com/x\">e</a> <img src=\"//e.com/x.png\"> [a](//e.com/a) [r] [b](b.md)\n\n[r]: //e.com/r\n",
     links: ["b.md"],
   },
+  {
+    name: "an address that starts with a space written as an entity",
+    markdown: "<a href=\"&#32;https://e.com/p#h\">a</a> <a href=\"&#32;//e.com/p#h\">b</a> <a href=\"&#32;x.md\">c</a> [d](&#32;https://e.com/p#h)",
+    links: ["x.md"],
+  },
   // Links in links, titles and targets.
   { name: "a link in a link's text", markdown: "[a [b](in.md) c](out.md)", links: ["in.md"] },
   { name: "an image in a link's text", markdown: "[![i](x.png)](o.md)", links: ["x.png", "o.md"] },
