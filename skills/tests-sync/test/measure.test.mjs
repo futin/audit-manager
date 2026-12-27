@@ -249,6 +249,27 @@ test("--json writes { schema, commit, suites, files }; a path inside the repo ex
   assert.equal(fs.existsSync(path.join(repo, "out.json")), false);
 });
 
+test("--json through the CLI takes a device, a process substitution and a link, and still prints the report", () => {
+  const dir = tmp();
+  const repo = repoWith([suite("s", lcovFile(dir, "good.info", lcov("src/a.js")))]);
+  const real = path.join(dir, "real.json");
+  const link = path.join(dir, "link.json");
+  const piped = path.join(dir, "piped.json");
+  fs.writeFileSync(real, "stale");
+  fs.symlinkSync("real.json", link);
+  const targets = { pipe: `>(cat > ${q(piped)})`, link: q(link), ...(process.getuid?.() === 0 ? {} : { device: "/dev/null" }) };
+  for (const [name, target] of Object.entries(targets)) {
+    // spawnSync returns once stderr is closed, and the substitution's cat holds it open until its file is written.
+    const r = spawnSync("bash", ["-c", `${q(process.execPath)} ${q(CLI)} measure --json ${target}`], { cwd: repo, encoding: "utf8" });
+    assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+    assert.match(r.stdout, /^src\/a\.js/m, name);
+  }
+  assert.equal(JSON.parse(fs.readFileSync(piped, "utf8")).schema, 1);
+  assert.equal(JSON.parse(fs.readFileSync(real, "utf8")).schema, 1);
+  assert.equal(fs.readlinkSync(link), "real.json");
+  assert.ok(fs.statSync("/dev/null").isCharacterDevice());
+});
+
 test("a red suite is ok:false with its error in the --json file", async () => {
   const dir = tmp();
   const info = lcovFile(dir, "one.info", lcov("src/a.js"));

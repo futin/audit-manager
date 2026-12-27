@@ -191,6 +191,22 @@ test("recovery journals: a checkout that cannot be read counts as one the journa
   }
 });
 
+test("recovery journals: a damaged report counts as one that may carry the run; once repaired without it, the journal goes", (t) => {
+  const report = "2026-12-20-audit.json";
+  const whole = (e) => JSON.stringify({ evidenceId: e, runId: RUN });
+  for (const [label, text] of [["conflict markers", `<<<<<<< HEAD\n${whole(E1)}\n=======\n${whole(E2)}\n>>>>>>> other\n`], ["cut off", whole(E1).slice(0, 20)], ["empty", ""]]) {
+    const home = homeOf(t);
+    const j = recovery(home, E1, 400 * DAY);
+    const file = path.join(j.repo, "audits", report);
+    fs.writeFileSync(file, text);
+    const r = sweep(home);
+    assert.deepEqual(r.removed, [], label);
+    assert.equal(reasonOf(r, j.dir), "its ledger write can still be finished", label);
+    fs.writeFileSync(file, whole(E2));
+    assert.deepEqual(sweep(home).removed, [j.dir], `${label}: every report reads now and none carries the run`);
+  }
+});
+
 test("a linked coverage/recovery/ is kept with a reason and never followed", (t) => {
   const home = homeOf(t);
   const elsewhere = homeOf(t);

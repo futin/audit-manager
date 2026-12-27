@@ -7,7 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { writeAtomic } from "../atomic-write.mjs";
+import { writeAtomic, writeThrough } from "../atomic-write.mjs";
 import { cliEnv, makeTmpRepo } from "./helpers.mjs";
 
 const SKILL = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -60,6 +60,62 @@ test("mode is the written file's and dirMode a created directory's; an existing 
   fs.chmodSync(made, 0o755);
   writeAtomic(path.join(made, "x.json"), "y", { mode: 0o600, dirMode: 0o700 });
   assert.deepEqual([mode(made), mode(path.join(made, "x.json"))], ["755", "600"]);
+});
+
+test("writeThrough replaces a regular file whole, keeps its permission bits, follows a link to it and creates a missing one", () => {
+  const dir = tmp();
+  const file = path.join(dir, "x.json");
+  const link = path.join(dir, "link.json");
+  writeThrough(file, "one");
+  assert.equal(fs.readFileSync(file, "utf8"), "one");
+  fs.symlinkSync("x.json", link);
+  for (const [target, bits] of [[file, 0o600], [link, 0o666]]) { // 0o666: the usual umask clears bits of it at the create
+    fs.chmodSync(file, bits);
+    const { ino } = fs.statSync(file);
+    const held = fs.openSync(file, "r"); // holds the old inode, so its number is not used again
+    writeThrough(target, `to ${target}`);
+    fs.closeSync(held);
+    assert.notEqual(fs.statSync(file).ino, ino, `${target}: a new file was renamed into place`);
+    assert.equal(fs.readFileSync(file, "utf8"), `to ${target}`);
+    assert.equal(mode(file), bits.toString(8), target);
+  }
+  assert.equal(fs.readlinkSync(link), "x.json");
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["link.json", "x.json"]);
+});
+
+test("writeThrough writes in place what no rename may replace: a device, a pipe, an open descriptor, a dangling link, a file in a read-only folder", () => {
+  const dir = tmp();
+  if (process.getuid?.() !== 0) writeThrough("/dev/null", "gone"); // as root a regression would replace the device
+  assert.ok(fs.statSync("/dev/null").isCharacterDevice());
+
+  const fifo = path.join(dir, "fifo");
+  assert.equal(spawnSync("mkfifo", [fifo]).status, 0);
+  const reader = fs.openSync(fifo, fs.constants.O_RDWR | fs.constants.O_NONBLOCK); // open both ways, so neither end waits
+  writeThrough(fifo, "piped");
+  const got = Buffer.alloc(16);
+  assert.equal(got.toString("utf8", 0, fs.readSync(reader, got)), "piped");
+  fs.closeSync(reader);
+  assert.ok(fs.lstatSync(fifo).isFIFO());
+
+  const opened = path.join(dir, "opened");
+  const fd = fs.openSync(opened, "a+");
+  writeThrough(`/dev/fd/${fd}`, "first,");
+  fs.writeSync(fd, "then this");
+  fs.closeSync(fd);
+  assert.equal(fs.readFileSync(opened, "utf8"), "first,then this", "the holder of the descriptor still writes to the same file");
+
+  fs.symlinkSync("made", path.join(dir, "dangling"));
+  writeThrough(path.join(dir, "dangling"), "made");
+  assert.equal(fs.readlinkSync(path.join(dir, "dangling")), "made");
+  assert.equal(fs.readFileSync(path.join(dir, "made"), "utf8"), "made");
+
+  const locked = path.join(dir, "locked");
+  fs.mkdirSync(locked);
+  fs.writeFileSync(path.join(locked, "x"), "old");
+  fs.chmodSync(locked, 0o555);
+  writeThrough(path.join(locked, "x"), "new");
+  fs.chmodSync(locked, 0o755);
+  assert.equal(fs.readFileSync(path.join(locked, "x"), "utf8"), "new");
 });
 
 test("census.mjs --inventory-out with a directory in the way warns, still prints the census and leaves no temp file", () => {

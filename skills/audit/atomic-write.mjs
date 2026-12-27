@@ -1,6 +1,7 @@
 // atomic-write.mjs — the one way the skills write a file whole or not at all: a temp file in the target's own directory, renamed over it. A leaf with
-// built-ins only. Two things that look like it are not: evidence-package.mjs publishes a whole staged directory, and loop-state.mjs `createLoop` hard-links
-// its temp file because it must never replace one.
+// built-ins only. writeAtomic replaces whatever has the name, a link too; writeThrough is for a path a user named, and follows a link. Two things that look
+// like it are not: evidence-package.mjs publishes a whole staged directory, and loop-state.mjs `createLoop` hard-links its temp file because it must never
+// replace one.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -46,4 +47,35 @@ export function writeAtomic(file, text, { mode = 0o666, dirMode = 0o777, fsync =
     throw err;
   }
   if (fsync) withFd(dir, "r", undefined, (fd) => fs.fsyncSync(fd));
+}
+
+/** A path that names a descriptor somebody holds open: a rename would leave them the old file. */
+const DESCRIPTOR = /^\/(?:dev\/(?:fd\/|std(?:in|out|err)$)|proc\/)/;
+
+/**
+ * Writes `text` to a path a user named, which may be anything a shell can name. A regular file is replaced whole through writeAtomic at its real path, so a
+ * link to it stays a link, and it keeps its permission bits. Any other target is written in place: a device, a pipe, an open descriptor (`/dev/fd/63`), a
+ * link whose target is missing, and a file in a folder that takes no temp file.
+ * @param {string} file
+ * @param {string | Uint8Array} text
+ * @returns {void}
+ */
+export function writeThrough(file, text) {
+  const st = fs.statSync(file, { throwIfNoEntry: false });
+  if (!st && !fs.lstatSync(file, { throwIfNoEntry: false })) return writeAtomic(file, text);
+  const real = st?.isFile() && !DESCRIPTOR.test(path.resolve(file)) ? fs.realpathSync(file) : null;
+  if (real === null || !takesFiles(path.dirname(real))) return fs.writeFileSync(file, text);
+  const mode = st.mode & 0o7777;
+  writeAtomic(real, text, { mode });
+  if ((fs.statSync(real).mode & 0o7777) !== mode) fs.chmodSync(real, mode); // the umask can clear bits at the create
+}
+
+/** Whether this process may create a file in `dir`. */
+function takesFiles(dir) {
+  try {
+    fs.accessSync(dir, fs.constants.W_OK | fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }

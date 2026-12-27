@@ -144,7 +144,7 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   interrupted publication resumes by re-running `record.mjs` on the same state, and `evidence.mjs abandon` gives up a run that refuses to resume or whose
   staging keeps failing. A recovery stays possible while its checkout exists, a report there carries the run and `audits/coverage.json` has not moved on;
   otherwise `status` says which of the three failed, and the sweep removes the journal 30 days after it was written. One that cannot be read is never swept:
-  `status` names its folder.
+  `status` names its folder. Nor is one whose report may be a file in `audits/` that cannot be read or parsed: repair that file, then recover.
 - **Cleanup.** `node "$AUDIT/sweep.mjs" --dry-run` shows what the automatic sweep would remove from `AM_HOME` and why it keeps the rest; without `--dry-run`
   it removes it. Run state whose evidence publication was started and has not settled (its `publication.json` is there and does not say `settled`) is
   listed as `unpublished` and never deleted. A run killed before it reached publication has none, so once its checkout is gone it is removed with its state.

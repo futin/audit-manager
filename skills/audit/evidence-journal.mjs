@@ -178,7 +178,7 @@ export function checkoutGone(repoRoot) {
 
 /**
  * Every run record under `<repoRoot>/audits` whose evidenceId is `e`: a renamed report still resolves by its identity, never by its name. `unsure` is true
- * when the folder or a file in it could not be read, so a record may have been missed.
+ * when the folder or a file in it could not be read or does not parse (conflict markers, a cut-off save), so a record may have been missed.
  * @returns {{ runs: object[], unsure: boolean }}
  */
 export function recordsOf(repoRoot, e) {
@@ -202,7 +202,7 @@ export function recordsOf(repoRoot, e) {
       const run = JSON.parse(text);
       if (run?.evidenceId === e) out.runs.push(run);
     } catch {
-      // not a run record
+      out.unsure = true; // it may be this run's report, and repairing it brings the record back
     }
   }
   return out;
@@ -210,7 +210,7 @@ export function recordsOf(repoRoot, e) {
 
 /**
  * Why recover-ledger can never finish the write of this recovery journal: its checkout is gone, no report there carries the run, or the ledger on disk is
- * neither the prior nor the intended one. null while it still can, and whenever the checkout cannot be read well enough to tell.
+ * neither the prior nor the intended one. null while it still can, and whenever the checkout cannot be read well enough to tell, as with a damaged report.
  * @param {object} r a recovery journal (recoveryStateOf)
  * @returns {null | "checkout-gone" | "no-report" | "ledger-moved"}
  */
