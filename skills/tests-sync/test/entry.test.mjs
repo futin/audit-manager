@@ -1,7 +1,7 @@
 // tests-sync.mjs is the one entry point of its tools, and told to stop it ends the suites it started: they run in process groups of their own, so no signal
 // from the terminal reaches them. The scans fail when a second entry point, or a second list of the signals to stop on, comes back.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -75,3 +75,35 @@ for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]
     assert.deepEqual(fs.readdirSync(temp), []);
   });
 }
+
+/**
+ * A `git` for the front of PATH that sends `signal` to the CLI waiting for it, then does what it was asked. The CLI is blocked in `spawnSync` at that
+ * moment, so the signal always lands in synchronous work. With `after`, it does so only once that file exists.
+ */
+function signallingGit(signal, after = null) {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "entry-git-"));
+  const real = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const when = after === null ? "" : `[ -e ${shellQuote(after)} ] && `;
+  fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\n${when}kill -${signal.slice(3)} $PPID\nexec ${shellQuote(real)} "$@"\n`, { mode: 0o755 });
+  return { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+}
+const planOf = (command) => JSON.stringify({ schema: 1, suites: [{ name: "unit", command, tests: ["test/*.test.mjs"] }], sources: ["src/*.mjs"], exclude: [] });
+
+for (const command of ["check", "worklist"]) {
+  for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) {
+    test(`${signal} in the middle of ${command}, which never waits for anything, exits ${code}`, { timeout: 30_000 }, () => {
+      const repo = makeRepo({ ".tests-sync/plan.json": planOf("true {lcov}"), "src/a.mjs": "x\n" });
+      const r = spawnSync(process.execPath, [CLI, command], { cwd: repo, env: signallingGit(signal), encoding: "utf8" });
+      assert.deepEqual([r.status, r.signal], [code, null], r.stderr);
+    });
+  }
+}
+
+test("a signal after the last suite of measure has ended still exits 143", { timeout: 30_000 }, () => {
+  const ended = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "entry-")), "ended");
+  const suite = `printf 'SF:src/a.mjs\\nDA:1,1\\nend_of_record\\n' > {lcov}; touch ${shellQuote(ended)}`;
+  const repo = makeRepo({ ".tests-sync/plan.json": planOf(suite), "src/a.mjs": "x\n" });
+  const r = spawnSync(process.execPath, [CLI, "measure", "--stamp"], { cwd: repo, env: signallingGit("SIGTERM", ended), encoding: "utf8" });
+  assert.equal(fs.existsSync(ended), true, "the suite ran");
+  assert.deepEqual([r.status, r.signal], [143, null], r.stderr);
+});

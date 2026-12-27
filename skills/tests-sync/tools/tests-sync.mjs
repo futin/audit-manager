@@ -6,6 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { isMain, parseCli } from "../../audit/cli.mjs";
 import { fmtPct, pct } from "../../audit/pct.mjs";
 import { STOP_SIGNALS, processGroups } from "../../audit/process-group.mjs";
@@ -619,5 +620,11 @@ if (isMain(import.meta.url)) {
       process.exit(code);
     });
   }
-  main(process.argv.slice(2)).then((code) => (process.exitCode = code));
+  // A listener runs only when the event loop polls, and `check` and `worklist` do all their work without waiting once: a signal that arrived meanwhile would
+  // be lost with the exit. Two turns, because the work can end inside a poll, after which the first turn comes before the next poll.
+  const heard = async () => {
+    await nextTurn();
+    await nextTurn();
+  };
+  main(process.argv.slice(2)).finally(heard).then((code) => (process.exitCode = code));
 }
