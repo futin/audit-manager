@@ -52,8 +52,8 @@ run with paired auditors (it stays in `coverage/rejected/` under the audit-manag
 
 - `agents/` — `auditor.md`, the agent `/audit` dispatches its auditors as
 - `skills/audit/` — `SKILL.md`, `references/` (auditor templates, and the step files `SKILL.md` points at), zero-dependency Node scripts, `test/`
-- `skills/docs-sync/` — `SKILL.md`, `references/`, `tools/provenance.mjs` (the zero-dependency checker), `tools/md-links.mjs` (the markdown-link parser
-  the checker and `/audit` share) and their tests
+- `skills/docs-sync/` — `SKILL.md`, `references/`, `tools/provenance.mjs` (the zero-dependency checker), `tools/md-links.mjs` (the Markdown parser the
+  checker and `/audit` share: links, headings, code) and their tests
 - `skills/tests-sync/` — `SKILL.md`, `tools/` (the zero-dependency coverage checker: `measure`, `check`) and `test/`
 - `skills/fe-arch/` — `SKILL.md`, `references/` (42 upstream rules, verbatim), `UPSTREAM.md`, `tools/fe-metrics.mjs` (zero-dependency) and `test/`
 - `skills/improve/` — `SKILL.md`, `loop.mjs` (the driver, no model) and its zero-dependency helpers, `references/specialists.md` and `test/`;

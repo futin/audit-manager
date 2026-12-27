@@ -76,6 +76,39 @@ for (const { name, module, body, files = {}, expected } of [
     expected: [250_000],
   },
   {
+    name: "headingsOf: emphasis openers whose closers match none of them",
+    module: PROVENANCE,
+    body: 'return m.headingsOf("# " + "*a ".repeat(170_000) + "a_ ".repeat(170_000)).map((slug) => slug.length);',
+    expected: [849_999],
+  },
+  {
+    name: "headingsOf: links inside brackets that never close",
+    module: PROVENANCE,
+    body: 'return m.headingsOf("# " + "[".repeat(300_000) + "[a](b)".repeat(300_000)).map((slug) => slug.length);',
+    expected: [300_000],
+  },
+  {
+    name: "anchorsOf: tags that never close before a far `>`",
+    module: PROVENANCE,
+    body: `return m.anchorsOf('<a b="'.repeat(400_000) + "<!--".repeat(400_000) + " >").size;`,
+    expected: 0,
+  },
+  {
+    name: "blockLines: a line of list markers, then blank lines",
+    module: MD_LINKS,
+    body: 'return m.blockLines("- ".repeat(500_000) + "a" + "\\n".repeat(1_000_000)).length;',
+    expected: 1_000_001,
+  },
+  {
+    name: "headingsOf: link reference definitions, each used",
+    module: PROVENANCE,
+    body: `
+      const n = 60_000;
+      const each = (make) => Array.from({ length: n }, (_, i) => make(i)).join("");
+      return m.headingsOf(each((i) => "[r" + i + "]: x\\n") + "\\n# " + each((i) => "[a][r" + i + "]")).map((slug) => slug.length);`,
+    expected: [60_000],
+  },
+  {
     name: "headingsOf: many identical headings",
     module: PROVENANCE,
     body: 'return m.headingsOf("# a\\n".repeat(250_000)).at(-1);',
