@@ -89,7 +89,7 @@ export class RowsService {
   coverageContext(id: string, runId: string): CoverageContext {
     const { row, records, index } = this.find(id, runId);
     const { path, scope } = row.entry;
-    const reports = this.reportsOf(records.filter((r, i) => i === index || (r.run.scope ?? '.') === scope));
+    const reports = this.reportsOf(records.filter((r, i) => i === index || inScope(r, scope)), scope);
     return { home: amHome(), repo: path, scope, runId, reports };
   }
 
@@ -97,13 +97,14 @@ export class RowsService {
   windowContext(id: string): WindowContext {
     const row = this.row(id);
     const { path, scope } = row.entry;
-    const reports = this.reportsOf(this.records(row).filter((r) => (r.run.scope ?? '.') === scope));
+    const reports = this.reportsOf(this.records(row).filter((r) => inCoverage(r, scope)), scope);
     return { home: amHome(), repo: path, scope, reports };
   }
 
-  private reportsOf(records: RunRecord[]): ReportRef[] {
-    return records.map(({ file, run }) => {
-      const deep = run.tier === 'deep' && !run.imported;
+  private reportsOf(records: RunRecord[], scope: string): ReportRef[] {
+    return records.map((record) => {
+      const { file, run } = record;
+      const deep = inCoverage(record, scope);
       return { runId: run.runId, file, evidenceId: deep ? (run.evidenceId ?? null) : null, commit: run.commit ?? null, deep };
     });
   }
@@ -116,7 +117,8 @@ export class RowsService {
 
   runs(id: string): RunListItem[] {
     // One reader for the row: its records are the deduped list, and each record's state after it is memoised, so `measured` costs no second fold.
-    const reader = new RepoStateReader(this.row(id).runs, this.skill);
+    const row = this.row(id);
+    const reader = new RepoStateReader(row.runs, this.skill);
     return reader.records.map((rec) => {
       const after = reader.stateAfter(rec.run.runId);
       return {
@@ -126,7 +128,8 @@ export class RowsService {
         overall: overallView(rec),
         open: openCounts(rec.run.findings),
         measured: { dims: reader.measuredDims(rec.run), all: after ? this.skill.state.measuredAll(after, rec.run) : false },
-        imported: rec.run.imported !== undefined
+        imported: rec.run.imported !== undefined,
+        inCoverage: inCoverage(rec, row.entry.scope)
       };
     });
   }
@@ -181,6 +184,11 @@ export class RowsService {
     return buildTrends(row.runs, range, this.skill, row.mdOnly, row.unreadable.length);
   }
 }
+
+const inScope = ({ run }: RunRecord, scope: string): boolean => (run.scope ?? '.') === scope;
+
+/** `RunListItem.inCoverage`, and the one place that rule is written: the coverage reads and the run list both ask here, so they never differ. */
+const inCoverage = (record: RunRecord, scope: string): boolean => record.run.tier === 'deep' && !record.run.imported && inScope(record, scope);
 
 const reportMissing = () => new NotFoundException({ message: "This run's markdown report is missing.", code: ERROR_CODES.reportMissing });
 const reportUnreadable = (cause: string) =>

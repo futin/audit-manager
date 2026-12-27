@@ -33,17 +33,23 @@ export const REQUEST_TIMEOUT_MS = 15_000;
 /**
  * How long `postLaunch` waits. It must exceed the server's launch chain — `agents.health()` and `agents.projectFor()` (`AGENTS_TIMEOUT_MS` each) then
  * `agents.spawn()` (`SPAWN_TIMEOUT_MS`), 2 × 3 s + 15 s = 21 s in `server/src/agents/agents.client.ts` — with margin for the per-repo lock wait and the two
- * launch-record writes; a shorter budget reports a failure for a launch the server goes on to start. `test/server/agents-client.test.ts` guards the sum.
+ * launch-record writes; a shorter budget reports a failure for a launch the server goes on to start. `test/server/request-budgets.test.ts` guards the sum.
  */
 export const LAUNCH_TIMEOUT_MS = 30_000;
 
 /**
- * How long a coverage read waits: `getCoverage` and `getSource`. It must exceed the slowest answer the server still gives, its typed “busy” included: the
- * wait for a read slot (`waitMs`), the read's deadline (`deadlineMs`, both in `server/src/coverage/gate.ts`) and the statement running when that passes
- * (`STATEMENT_TIMEOUT_MS` in `server/src/coverage/reader.ts`), 5 s + 15 s + 5 s = 25 s. A shorter budget reports the board as down while the server is still
- * reading. `test/server/coverage-gate.test.ts` guards the sum.
+ * How long a coverage read (`getCoverage`) waits. It must exceed the slowest answer the server still gives, its typed “busy” included: the wait for a read
+ * slot (`waitMs`), the read's deadline (`deadlineMs`, both in `server/src/coverage/gate.ts`) and the statement running when that passes (`STATEMENT_TIMEOUT_MS`
+ * in `server/src/coverage/reader.ts`), 5 s + 15 s + 5 s = 25 s. A shorter budget reports the board as down while the server is still reading.
+ * `test/server/request-budgets.test.ts` guards the sum.
  */
 export const COVERAGE_TIMEOUT_MS = 30_000;
+
+/**
+ * How long a file's source (`getSource`) waits. The server reads the database as for any coverage read, 25 s at most, and then has `SOURCE_DEADLINE_MS`
+ * (`server/src/coverage/source.ts`) to read the file from git: 55 s in all. The same test guards this sum.
+ */
+export const SOURCE_TIMEOUT_MS = 60_000;
 
 /** `signal` cancels the request: it then rejects with an `AbortError` `DOMException` (see `isAbort`), never `ApiDownError`. */
 export type RequestOpts = { signal?: AbortSignal };
@@ -93,7 +99,7 @@ export function getCoverage<T>(path: string, opts: RequestOpts = {}): Promise<T>
  * so a source file that is JSON stays text.
  */
 export async function getSource(path: string, opts: RequestOpts = {}): Promise<{ text: string } | CoverageSource> {
-  const { res, text } = await send('GET', path, undefined, { signal: opts.signal, timeoutMs: COVERAGE_TIMEOUT_MS });
+  const { res, text } = await send('GET', path, undefined, { signal: opts.signal, timeoutMs: SOURCE_TIMEOUT_MS });
   if (res.ok && res.headers.get('content-type')?.startsWith('text/plain')) return { text };
   return parseReply<CoverageSource>(res, text);
 }

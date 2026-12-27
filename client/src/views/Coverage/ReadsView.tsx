@@ -56,8 +56,9 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
     return { detail, runs };
   });
   const run = loaded && 'loaded' in loaded ? loaded.loaded.runs.find((r) => r.runId === runId) : undefined;
-  // Quick and imported runs keep no evidence, so none is asked for.
-  const enabled = run !== undefined && run.tier === 'deep' && !run.imported;
+  // Quick and imported runs keep no evidence, and that of another scope is not looked up under this one, so none is asked for.
+  const enabled = run?.inCoverage === true;
+  const otherScope = run !== undefined && !run.inCoverage && !run.imported && run.tier !== null && run.tier !== 'quick';
   const { dim, shard, agent, confidence, attempts, verification, signal, sort, q = '' } = query;
   const base = { confidence, attempts, verification };
   const filters = { ...base, dim, shard, agent };
@@ -129,7 +130,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   const picker = (
     <RunHeader
       open={{ runId, runDay: detail.runDay, imported: detail.run.imported !== undefined, tier: detail.run.tier, commit: detail.run.commit }}
-      runs={runs.filter((r) => r.tier === 'deep' && !r.imported)}
+      runs={runs.filter((r) => r.inCoverage)}
       href={(id) => routeHref({ view: next ? 'reads-next' : 'reads', rowId, runId: id })}
       today={today}
       dimCount={meta.dimensions.length}
@@ -145,9 +146,15 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
     return page(
       <>
         {stale && <LoadError inline error={stale.error} onRetry={stale.retry} />}
-        <Notice title="Summary only" action={report}>
-          Quick and imported runs keep no record of which lines were read.
-        </Notice>
+        {otherScope ? (
+          <Notice title="Audited under another scope" action={report}>
+            This repo is registered under a different scope now, so what this run read is not looked up here. Its report and grades are unaffected.
+          </Notice>
+        ) : (
+          <Notice title="Summary only" action={report}>
+            Quick and imported runs keep no record of which lines were read.
+          </Notice>
+        )}
       </>,
       picker
     );
