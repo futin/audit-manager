@@ -677,6 +677,32 @@ test("the release-claim command a blocked destination prints works: it frees an 
   assert.equal(main(["claim", "--state", b.state, "--token", b.token, "--destination", pkg], io([])), 0);
 });
 
+test("release-claim of a state frees every destination the same run holds, so an unverifiable session's package is not blocked for good; another run's stay", () => {
+  const home = mkdtemp("so-home-");
+  const run = (name, ppid, readProc) => {
+    const state = path.join(home, "audit-state", name);
+    fs.mkdirSync(state, { recursive: true });
+    const c = claimState({ home, state, invokedAt: mkdtemp(`so-${name}-`), ppid, readProc });
+    assert.equal(c.ok, true);
+    return { home, state, token: c.token, owner: c.owner, readProc: table(procs()) };
+  };
+  const lost = run("lost", 10, table({ 10: { ppid: 1, lstart: SHELL, comm: "zsh" } }));
+  assert.equal(lost.owner, null, "fixture: the session cannot be verified");
+  const live = run("live", 201, table(procs()));
+  const [one, two, theirs] = ["one", "two", "theirs"].map((n) => mkdtemp(`so-pkg-${n}-`));
+  assert.equal(dest(lost, one).ok, true);
+  assert.equal(dest(lost, two).ok, true);
+  assert.equal(dest(live, theirs).ok, true);
+  assert.equal(dest(live, one).reason, "unverifiable", "fixture: the package is blocked");
+
+  assert.deepEqual(releaseClaim({ home, state: lost.state, token: lost.token }), { ok: true });
+  assert.equal(claimFilesOf(home, "dest").length, 1, "only the other run's destination claim is left");
+  const next = run("next", 101, table(procs()));
+  assert.equal(dest(next, one).ok, true);
+  assert.equal(dest(next, two).ok, true);
+  assert.equal(dest(next, theirs).reason, "live");
+});
+
 /** Runs the `release-claim` command a blocked message printed exactly as printed, from an empty directory, and returns that directory's entries after it. */
 function pasteTakeover(message, home) {
   const command = message.match(/run: (node [^]*? --token [0-9a-f]+)$/m)?.[1];

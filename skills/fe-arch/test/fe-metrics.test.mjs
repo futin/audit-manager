@@ -288,6 +288,19 @@ test("cross-feature: two different feature layers; ui and (root) are shared", ()
   assert.deepEqual(pairs(m.crossFeature), ["components/archive>components/board"]);
 });
 
+test("features/<x> is a feature layer: its cross-feature imports and the files only it uses are reported", () => {
+  const m = scan(
+    tree({
+      "features/auth/A.tsx": "import B from '../billing/B'\nimport x from '../../hooks/useX'\n",
+      "features/billing/B.tsx": "import C from '../../components/board/C'\n",
+      "components/board/C.tsx": "",
+      "hooks/useX.ts": "",
+    }),
+  );
+  assert.deepEqual(pairs(m.crossFeature).sort(), ["features/auth>features/billing", "features/billing>components/board"]);
+  assert.deepEqual(m.singleFeature, [{ file: "hooks/useX.ts", feature: "features/auth" }]);
+});
+
 test("single-feature: hooks and ui files whose importers all sit in one feature layer", () => {
   const base = {
     "hooks/useX.ts": "",

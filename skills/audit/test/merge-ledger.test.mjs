@@ -46,6 +46,7 @@ test("mergeLedgers: header — later lastFull, runs union, disjoint entries kept
   const b = L({ "b.ts": { docs: e({ run: "RB" }) } }, { RB: row("2026-11-02") }, "2026-11-20");
   const m = mergeLedgers(a, b, new Map());
   assert.equal(m.lastFull, "2026-11-20");
+  assert.equal(mergeLedgers(b, a, new Map()).lastFull, "2026-11-20", "the later date wins from the first side too");
   assert.equal(mergeLedgers(b, { ...a, lastFull: null }, new Map()).lastFull, "2026-11-20");
   assert.deepEqual(Object.keys(m.runs).sort(), ["RA", "RB"]);
   assert.deepEqual(Object.keys(m.entries).sort(), ["a.ts", "b.ts"]);

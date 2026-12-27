@@ -97,6 +97,8 @@ const chip = (name: string | RegExp) => dlg().getByRole('button', { name });
 const runBtn = () => dlg().getByRole('button', { name: /^(Run audit|Start loop|Open in Desktop)$/ });
 const tab = (name: string) => dlg().getByRole('tab', { name });
 const tileValue = (label: string) => (within(screen.getByRole('dialog')).getByText(label).parentElement!.querySelector('[data-v]') as HTMLElement).textContent;
+/** The whole figure a tile draws, its suffix ("of 96") included. */
+const tileFigure = (label: string) => dlg().getByText(label).parentElement!.querySelector('b')!.textContent;
 const commandText = () => (screen.getByTitle('Copy the command, to type it yourself') as HTMLElement).textContent;
 const pressed = (name: string | RegExp) => chip(name).getAttribute('aria-pressed') === 'true';
 
@@ -199,7 +201,16 @@ describe('RunModal: where it opens', () => {
     await open({ from: null, state: stateWith({ bugs: null }) });
     fireEvent.click(chip('tests'));
     expect(header().title).toBe('Run · tests');
-    expect(header().sub).toMatch(/^84 now · measured/);
+    expect(header().sub).toBe('84 now · measured 1 Dec, 2 days ago');
+  });
+
+  it('the header ends with "caps overall at N" only on the dimension that holds the overall, on both tabs', async () => {
+    await open({ from: 'fe-be' });
+    expect(header().sub).toBe('71 now · measured 1 Dec, 2 days ago · caps overall at 86');
+    fireEvent.click(tab('Improve'));
+    expect(header().sub).toBe('71 now · measured 1 Dec, 2 days ago · caps overall at 86');
+    fireEvent.click(chip(/^tests/));
+    expect(header().sub).toBe('84 now · measured 1 Dec, 2 days ago');
   });
 
   it('from the summary: Measure with All; its Improve tab starts on the weakest scored dimension', async () => {
@@ -358,6 +369,19 @@ describe('RunModal: Improve', () => {
     expect(commandText()).toContain('max 1');
   });
 
+  it('the round tiles follow the stepper: the fix rounds, and one audit more than them', async () => {
+    await improve();
+    const group = within(dlg().getByRole('group', { name: 'Fix rounds' }));
+    expect(tileValue('fix rounds, at most')).toBe('3');
+    expect(tileValue('audits, at most')).toBe('4');
+    fireEvent.click(group.getByRole('button', { name: 'One round more' }));
+    expect(tileValue('fix rounds, at most')).toBe('4');
+    expect(tileValue('audits, at most')).toBe('5');
+    for (let i = 0; i < 3; i += 1) fireEvent.click(group.getByRole('button', { name: 'One round fewer' }));
+    expect(tileValue('fix round')).toBe('1');
+    expect(tileValue('audits, at most')).toBe('2');
+  });
+
   it('"One round more" disabling itself at 5 while it has focus leaves focus on the dialog, not the button or <body>', async () => {
     await improve();
     const more = within(dlg().getByRole('group', { name: 'Fix rounds' })).getByRole('button', { name: 'One round more' });
@@ -427,6 +451,13 @@ describe('RunModal: estimate tiles', () => {
     fireEvent.click(chip('architecture'));
     expect(tileValue('files to read')).toBe(String(23 + 34 + 10 + 20 + 40));
     expect(tileValue('changed')).toBe(String(12 + 34));
+  });
+
+  it('files to read ends in "of <total>": the files in scope of the selected dimensions', async () => {
+    await open({ from: 'tests' });
+    expect(tileFigure('files to read')).toBe('23 of 96');
+    fireEvent.click(chip('architecture'));
+    expect(tileFigure('files to read')).toBe(`${23 + 34 + 10 + 20 + 40} of ${96 + 212}`);
   });
 
   it('Deep counts the files not read yet though nothing changed; Quick still shows the scope', async () => {

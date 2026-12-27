@@ -13,7 +13,7 @@ import "./tmp-cleanup.mjs";
 import { SHARD_TARGET_LINES } from "../budget.mjs";
 import { abandonPublication, assembleBatch, boundReport, finalizeRun, linkRound, publishEvidence, recoverLedger, statusOf, verificationLine } from "../evidence.mjs";
 import { baseBatch, versionCheck, withOutcome } from "../evidence-batch.mjs";
-import { digestOf, JOURNAL_FILE, journalStateOf, recoveryDir, recoveryStateOf, saveJournal } from "../evidence-journal.mjs";
+import { digestOf, JOURNAL_FILE, journalStateOf, recoveryDir, recoveryStateOf, saveJournal, writeRecovery } from "../evidence-journal.mjs";
 import { EvidenceError, listPackages, projectKey, stagePackage } from "../evidence-package.mjs";
 import { UUID, parsePackageName, roundProblem, stableJson, upgradeProblem, validateBatch } from "../evidence-schema.mjs";
 import { serializeLedger } from "../ledger.mjs";
@@ -698,6 +698,70 @@ test("recover-ledger refusals keep the recovery journal and the ledger: conflict
   r = recoverLedger({ home: w.amHome, e: w.e, repo: w.repo, ppid: 101, readProc, startedAt: STARTED });
   assert.equal(r.ok, true, r.message);
   assert.equal(readText(w.ledgerFile), rec.intended);
+});
+
+test("recover-ledger: a recovery journal whose texts or facts no longer match its digests writes nothing, stages nothing and is kept", (t) => {
+  const w = world(t);
+  const old = otherLedger(w);
+  fs.writeFileSync(w.ledgerFile, old);
+  lockAudits(w);
+  assert.equal(finalize(w).code, 1);
+  unlockAudits(w);
+  const rec = recoveryStateOf(w.amHome, w.e).journal;
+  const recover = (hooks) => recoverLedger({ home: w.amHome, e: w.e, repo: w.repo, ppid: 101, readProc, startedAt: STARTED, hooks });
+  // The last one is consistent in itself (text and digest changed together): only the attempt digest still tells.
+  const damages = {
+    intended: { intended: rec.intended.slice(0, -2) },
+    prior: { prior: `${rec.prior} ` },
+    "dispatch digest": { dispatchDigest: "0".repeat(64) },
+    "intended with its digest": { intended: "{}\n", intendedDigest: digestOf("{}\n") },
+  };
+  for (const [what, damage] of Object.entries(damages)) {
+    writeRecovery(w.amHome, w.e, { ...rec, ...damage });
+    const damaged = recoveryStateOf(w.amHome, w.e).journal;
+    const r = recover();
+    assert.equal(r.ok, false, what);
+    assert.match(r.message, /digests do not hold/, what);
+    assert.equal(readText(w.ledgerFile), old, `${what}: the good ledger was replaced`);
+    assert.deepEqual(recoveryStateOf(w.amHome, w.e).journal, damaged, `${what}: the journal is kept`);
+    assert.deepEqual(pendingNames(w), [`run-${w.e}`], what);
+  }
+  writeRecovery(w.amHome, w.e, rec);
+  // Whole journal, but the ledger on disk is not what was written: refused before anything is staged.
+  const torn = recover({ afterLedger: () => fs.writeFileSync(w.ledgerFile, "{}\n") });
+  assert.equal(torn.ok, false);
+  assert.match(torn.message, /did not read back/);
+  assert.deepEqual(recoveryStateOf(w.amHome, w.e).journal, rec);
+  assert.deepEqual(pendingNames(w), [`run-${w.e}`]);
+  fs.writeFileSync(w.ledgerFile, old);
+  assert.equal(recover().ok, true, "the undamaged journal recovers");
+  assert.equal(readText(w.ledgerFile), rec.intended);
+});
+
+test("recover-ledger: an upgrade that cannot be staged keeps the journal with the ledger written, and the next run stages attempt 2", (t) => {
+  const w = world(t);
+  lockAudits(w);
+  assert.equal(finalize(w).code, 1);
+  unlockAudits(w);
+  const rec = recoveryStateOf(w.amHome, w.e).journal;
+  const recover = () => recoverLedger({ home: w.amHome, e: w.e, repo: w.repo, ppid: 101, readProc, startedAt: STARTED });
+  const pending = path.join(w.amHome, "coverage", "pending");
+  fs.renameSync(pending, `${pending}-aside`);
+  fs.writeFileSync(pending, "not a directory");
+  const failed = recover();
+  assert.equal(failed.ok, false);
+  assert.match(failed.message, /the ledger is written but the upgrade was not staged .*run recover-ledger again$/);
+  assert.equal(readText(w.ledgerFile), rec.intended);
+  assert.deepEqual(recoveryStateOf(w.amHome, w.e).journal, { ...rec, upgrades: 1 }, "the journal stays, with the attempt counted");
+
+  fs.rmSync(pending);
+  fs.renameSync(`${pending}-aside`, pending);
+  const again = recover();
+  assert.equal(again.ok, true, again.message);
+  assert.deepEqual(pendingNames(w), [`run-${w.e}`, `upgrade-${w.e}-2`]);
+  assert.equal(packageFacts(w, `upgrade-${w.e}-2`).attempt, 2);
+  assert.equal(readText(w.ledgerFile), rec.intended);
+  assert.deepEqual(recoveryStateOf(w.amHome, w.e), { absent: true });
 });
 
 test("recover-ledger: the ledger already holding the intended bytes is confirmed, not rewritten, and still upgrades", (t) => {

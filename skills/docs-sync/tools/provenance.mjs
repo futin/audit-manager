@@ -805,8 +805,9 @@ function runCli(argv) {
   if (stamp) {
     const abs = path.join(repo, stamp)
     const head = git(repo, ['rev-parse', 'HEAD'])
+    // The work-tree check above has passed, so this is a repository whose HEAD names no commit: a `git init` nobody has committed to.
     if (!head) {
-      console.error(`not a git repository: ${repo}`)
+      console.error(`no commit to stamp against yet: ${repo}`)
       return 2
     }
     // A missing or untracked doc is a usage error (exit 2), never a stack trace on exit 1, which reads as "dead links found".
