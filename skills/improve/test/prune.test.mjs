@@ -241,6 +241,28 @@ test("a stray whose repo is gone goes without git; one git refuses to remove sta
   assert.ok(!fs.existsSync(dir));
 });
 
+test("a stray worktree with no .git goes without git; one whose .git cannot be read is git's to judge, and stays when git refuses", () => {
+  const w = world();
+  const { dir, wt, touch } = strayMeasure(w);
+  const dotGit = path.join(wt, ".git");
+  fs.rmSync(dotGit);
+  // A directory where the file belongs: reading it fails with EISDIR, for root too.
+  fs.mkdirSync(dotGit);
+  touch(OLD);
+  const asked = [];
+  const refusing = (cmd, args) => (asked.push([cmd, ...args].join(" ")), { status: 128, stdout: "", stderr: "fatal: not a git repository\n" });
+  const unreadable = applyPrune(w.plan({ withWorktrees: true }), { runner: refusing }).strays;
+  assert.deepEqual(asked.filter((c) => c.includes(wt)), [`git -C ${wt} rev-parse --git-common-dir`]);
+  assert.deepEqual([unreadable.removed, unreadable.kept.map((s) => s.reason)], [[], ["git rev-parse failed: fatal: not a git repository"]]);
+  assert.ok(fs.existsSync(wt));
+
+  fs.rmdirSync(dotGit);
+  touch(OLD);
+  const missing = applyPrune(w.plan({ withWorktrees: true }), { runner: noRunner }).strays;
+  assert.deepEqual([missing.removed.map((s) => s.dir), missing.kept], [[dir], []]);
+  assert.ok(!fs.existsSync(dir));
+});
+
 test("planning throws when a directory it must list cannot be listed: loops without their records would look like orphans", () => {
   const w = world();
   w.loop("L1", { outcome: "reached", endedAt: OLD });
