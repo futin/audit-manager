@@ -125,11 +125,53 @@ const quoteGlobs = (text) => text.replace(/[*?[\]]/g, (ch) => QUOTED[ch]);
 const plain = (word) => word.replace(/[\uE000-\uE004]/g, (mark) => UNQUOTED[mark]);
 
 /**
+ * The index of the last character of a here-document's body, its delimiter's line included, so parsing goes on right after it. `at` is the newline before the
+ * body. A body ends at the first line that is its delimiter, else with the command. `within` is what encloses it: in a `$(…)` or `<(…)` (`paren`) bash also
+ * ends it at a line that only starts with the delimiter and holds a `)` further on, and parses the rest of that line (`EOF)`); in backquotes (`tick`) it never
+ * goes past the closing one, whatever its text says. A here-document whose backquotes close before the newline has no body after it and never gets here.
+ */
+function skipHereDoc(command, at, { delimiter, quoted, tabs }, within) {
+  let limit = command.length;
+  if (within.tick) {
+    const unescaped = /\\[^]|(`)/g;
+    unescaped.lastIndex = at + 1;
+    for (let m = unescaped.exec(command); m; m = unescaped.exec(command)) {
+      if (!m[1]) continue;
+      limit = m.index;
+      break;
+    }
+  }
+  let line = "";
+  let rest = null; // where the line goes on after a delimiter it starts with
+  while (at < limit) {
+    const start = at + 1;
+    at = command.indexOf("\n", start);
+    if (at === -1 || at > limit) at = limit;
+    let escapes = 0;
+    if (!quoted) while (at - escapes > start && command[at - escapes - 1] === "\\") escapes++;
+    const end = at - (escapes % 2); // a backslash-newline joins the next line to this one
+    line += command.slice(start, end);
+    const text = tabs ? line.replace(/^\t+/, "") : line;
+    if (rest === null && text.startsWith(delimiter)) rest = end - (text.length - delimiter.length);
+    if (end < at) continue;
+    if (text === delimiter) break;
+    if (within.paren && rest !== null && text.includes(")", delimiter.length)) return rest - 1;
+    line = "";
+    rest = null;
+  }
+  return at < limit ? at : limit - 1;
+}
+
+/**
  * Splits a shell command into segments of word tokens on unquoted `&&`, `;`, `||`, `&` and newlines; a segment with an unquoted `|` is marked piped, and
  * `first` counts the words of its first pipe stage. Comments, backslash-newlines and redirections with their targets are no words. `to` is the descriptor
  * (1 or 2, both shown in a tool result) its stdout ends on, or null where the agent does not see it: redirected away, by itself or by a group around it, in a
  * piped group, or captured by a `$(…)`. `scope` lists the parentheses open around its command, outermost first, one object each, and `cd` says that a `cd`
  * stands anywhere in it where a command starts. Words keep their `QUOTED` marks until `plain`.
+ *
+ * A here-document's body is skipped. Three of them do matter to a shell and are left out on purpose, because a read that earns nothing is only done again: a
+ * body fed to a shell (`bash <<'EOF'`), a `$(cat f)` in a body with an unquoted delimiter, and a here-document inside double quotes, which stays part of the
+ * quoted word.
  */
 function shellSegments(command) {
   const segments = [];
@@ -139,10 +181,12 @@ function shellSegments(command) {
   let firstStage = 0;
   let quote = null;
   let to = 1;
+  let wordQuoted = false; // whether any part of the current word was quoted or escaped
   let redirect = null; // the redirection whose target is the next word
+  let hereDocs = []; // the here-documents opened on this line, whose bodies start after its newline
   let fds = { 1: 1, 2: 2 }; // the stage's descriptors → the one of the group around it each writes to, null when nobody sees it
   // Open groups and parentheses, innermost last: what closes each and its first segment. `literal` is a `(` that starts no subshell (`tick`: a backquote),
-  // `pattern` a `case` whose next `)` ends a pattern.
+  // `pattern` a `case` whose next `)` ends a pattern, `arithmetic` a `(` inside `((…))` or `$((…))`, where `<<` is a shift.
   const open = [];
   // The group this segment has closed, whose redirection or pipe is still to come: its first segment, where its last command's stdout went, its descriptors.
   let closed = null; // { from, own, fds, piped }
@@ -161,10 +205,16 @@ function shellSegments(command) {
       const target = fds[{ stdout: 1, stderr: 2 }[fd] ?? fd] ?? null;
       if (redirect.op.startsWith("&>") || (redirect.op === ">&" && redirect.fd === 1 && !fd)) fds = { 1: target, 2: target };
       else fds[redirect.fd] = target;
+      if (redirect.hereDoc) hereDocs.push({ delimiter: plain(word), quoted: wordQuoted, tabs: redirect.op === "<<-", tick: redirect.tick });
     }
     redirect = null;
     word = null;
+    wordQuoted = false;
     if (ended !== null && (atCommand || (ended === "esac" && open.at(-1)?.pattern))) startCommand(ended.replace(/^.*[(`]/s, "")); // `$(case` starts a case
+  };
+  /** Ends a here-document's delimiter at the closer of `open[at]`, the group its operator stands in (`<<EOF)`). A group the delimiter opened is its text. */
+  const endDelimiter = (at) => {
+    if (redirect?.hereDoc && redirect.depth > at) endWord();
   };
   /** Opens or closes a group when `w`, the word at a command's start, is a reserved one. */
   const startCommand = (w) => {
@@ -245,11 +295,13 @@ function shellSegments(command) {
     }
     if (ch === "'" || ch === '"') {
       quote = ch;
+      wordQuoted = true;
       if (word === null) word = "";
       continue;
     }
     if (ch === "\\" && i + 1 < command.length) {
       word = (word ?? "") + quoteGlobs(command[++i]);
+      wordQuoted = true;
       continue;
     }
     const atStart = word === null || /^\(+$/.test(word);
@@ -276,18 +328,21 @@ function shellSegments(command) {
         fd = Number(word);
         word = null;
       } else endWord();
-      redirect = { op, fd };
+      redirect = { op, fd, hereDoc: /^<<-?$/.test(op) && !open.at(-1)?.arithmetic, depth: open.length, tick: open.find((g) => g.tick) };
       i += op.length - 1;
       continue;
     }
     if (ch === "(" && !(atStart && open.at(-1)?.pattern)) { // the optional `(` before a case pattern opens nothing
-      open.push({ closer: ")", from: segments.length, literal: !atStart });
+      // The second `(` of a `((` starts arithmetic, and so does every `(` in it but that of a `$(…)`.
+      const arithmetic = command[i - 1] === "(" || (command[i - 1] !== "$" && open.at(-1)?.arithmetic === true);
+      open.push({ closer: ")", from: segments.length, literal: !atStart, arithmetic });
       if (atStart) continue; // a subshell's `(` is no part of its first word, so `(cd` is a `cd`
       if (word.endsWith("$")) atCommand = true;
     } else if (ch === ")") {
       if (atCommand && CLOSERS.has(word)) endWord(); // `esac)`, `done)`
       const at = open.findLastIndex((g) => g.pattern || g.closer === ")");
       const { from = 0, literal = false, pattern = false } = open[at] ?? {};
+      if (literal) endDelimiter(at);
       if (at !== -1) open.length = pattern ? at + 1 : at;
       // A subshell's `)` ends the word before it, a redirection's target included. A `case` pattern keeps its own, so `cat)` is never taken for a command.
       if (pattern) word = (word ?? "") + ch;
@@ -314,7 +369,10 @@ function shellSegments(command) {
         open.push({ closer: ")", from: segments.length, literal: true, tick: true });
         atCommand = true;
       } else {
-        const { from } = open[at];
+        const group = open[at];
+        const { from } = group;
+        endDelimiter(at);
+        hereDocs = hereDocs.filter((doc) => doc.tick !== group); // bash ends their bodies here: what follows the newline is no part of them
         open.length = at;
         if (segments.length > from) {
           closeCapture(from);
@@ -326,6 +384,12 @@ function shellSegments(command) {
     if (ch === ";" && /[;&]/.test(command[i + 1] ?? "") && open.at(-1)?.closer === "esac") open.at(-1).pattern = true;
     if (ch === ";" || ch === "\n" || ch === "&") {
       endSegment();
+      if (ch === "\n") {
+        const capture = open.findLast((g) => g.literal);
+        const within = { tick: open.some((g) => g.tick), paren: capture !== undefined && !capture.tick };
+        for (const doc of hereDocs) i = skipHereDoc(command, i, doc, within);
+        hereDocs = [];
+      }
       continue;
     }
     if (ch === "|" && command[i + 1] === "|") {
