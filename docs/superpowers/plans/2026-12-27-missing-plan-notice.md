@@ -58,8 +58,9 @@ with a detail and say so.
   - no plan files → `{ tests: false, docs: false }`
   - only `.tests-sync/plan.json` → `{ tests: true, docs: false }`
   - only `docs/.docs-sync.yml` → `{ tests: false, docs: true }`
-  - a folder at `.tests-sync/plan.json` → tests `false`; a symlink at `docs/.docs-sync.yml` to a real file → docs `false`
-  - `lstatSync` planted to throw `EACCES` for the tests plan path only (as the file's own `readdirSync` plant at line 155 does) → `{ tests: null, docs: false }`
+  - a folder at `.tests-sync/plan.json` → tests `false`; a folder at `docs/.docs-sync.yml` → docs `false`; a symlink at `docs/.docs-sync.yml` to a real file → docs `false`
+  - `lstatSync` planted to throw `EACCES` for the tests plan path only (as the file's own `readdirSync` plant does) → `{ tests: null, docs: false }`; for the docs
+    plan path only → `{ tests: false, docs: null }`
   - scoped entry `<root>/apps/web`, scope `apps/web`, both plan files at `<root>`, none under the package → `{ tests: true, docs: true }`
   - the same scoped entry with the plan files only under `<root>/apps/web` → `{ tests: false, docs: false }`
   - scoped entry whose `path` does not end in its scope → `{ tests: null, docs: null }`
@@ -119,7 +120,8 @@ autopilot log.
 - [ ] **Step 2: Write the failing tests:**
   - tests picked, `tests: false` → the exact tests copy and a button named `Copy /tests-sync`; Start loop is enabled
   - `{ tests: false, docs: true }`: tests → docs → tests: the note is there, gone, there
-  - `{ tests: false, docs: false }`: docs picked → the docs copy and `Copy /docs-sync`, and no tests copy
+  - `{ tests: false, docs: false }`: docs picked → the docs copy and no tests copy, and a click on
+    `Copy /docs-sync` writes exactly `/docs-sync`
   - Measure tab with tests picked and `tests: false` → no note
   - `tests: null` → no note
   - a click on the note's button writes exactly `/tests-sync` to the clipboard, and the launch command's own button still writes the `/improve …` command
