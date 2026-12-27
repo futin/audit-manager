@@ -343,6 +343,27 @@ test("report rows run worst first: below 40% before below 70% before covered", a
   assert.deepEqual(order, ["src/c.js", "src/b.js", "src/a.js"]);
 });
 
+test("--json is judged where the write would really end: past a link into the repo or a missing folder it exits 2 before any suite runs", async () => {
+  const dir = tmp();
+  const ran = path.join(dir, "ran");
+  const repo = repoWith([{ name: "s", command: `touch ${q(ran)} {lcov}` }]);
+  fs.symlinkSync(path.join(repo, "src"), path.join(dir, "ln"));
+  fs.symlinkSync(path.join(repo, "made.json"), path.join(dir, "dangling"));
+  fs.writeFileSync(path.join(dir, "out.json"), "mine");
+  for (const [json, why] of [
+    [`${dir}/ln/../out.json`, /outside the repository/],
+    [path.join(dir, "dangling"), /outside the repository/],
+    [`${dir}/nope/../out.json`, /^tests-sync: --json: cannot write .*ENOENT/],
+  ]) {
+    const r = await measure(repo, { json });
+    assert.equal(r.exitCode, 2, json);
+    assert.match(r.refused, why, json);
+  }
+  assert.equal(fs.existsSync(ran), false);
+  assert.equal(fs.readFileSync(path.join(dir, "out.json"), "utf8"), "mine");
+  assert.equal(git(repo, "status", "--porcelain"), "");
+});
+
 test("--json into a directory that does not exist exits 2 before any suite runs", async () => {
   const dir = tmp();
   const good = lcovFile(dir, "good.info", lcov("src/a.js"));

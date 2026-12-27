@@ -118,6 +118,54 @@ test("writeThrough writes in place what no rename may replace: a device, a pipe,
   assert.equal(fs.readFileSync(path.join(locked, "x"), "utf8"), "new");
 });
 
+test("writeThrough takes `..` as the kernel does: past a missing folder it refuses, past a link it writes the file the path names", () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, "other", "deep"), { recursive: true });
+  fs.symlinkSync("other/deep", path.join(dir, "ln"));
+  fs.symlinkSync("ln/../named", path.join(dir, "to-named"));
+  assert.equal(spawnSync("mkfifo", [path.join(dir, "fifo")]).status, 0);
+  for (const name of ["x", "named", "new"]) fs.writeFileSync(path.join(dir, name), "bystander");
+  const before = fs.readdirSync(dir).sort();
+
+  for (const name of ["fifo", "x", "ln", "none"]) assert.throws(() => writeThrough(`${dir}/nope/../${name}`, "new"), { code: "ENOENT" }, name);
+  assert.ok(fs.lstatSync(path.join(dir, "fifo")).isFIFO());
+  assert.ok(fs.lstatSync(path.join(dir, "ln")).isSymbolicLink());
+
+  fs.writeFileSync(path.join(dir, "other", "x"), "old");
+  writeThrough(`${dir}/ln/../x`, "one"); // there already
+  writeThrough(`${dir}/ln/../new`, "two"); // not there yet
+  writeThrough(path.join(dir, "to-named"), "three"); // through a dangling link, whose own text has the `..`
+  assert.deepEqual(["x", "new", "named"].map((n) => fs.readFileSync(path.join(dir, "other", n), "utf8")), ["one", "two", "three"]);
+  for (const name of ["x", "named", "new"]) assert.equal(fs.readFileSync(path.join(dir, name), "utf8"), "bystander", name);
+  assert.deepEqual(fs.readdirSync(dir).sort(), before, "no folder was made and no temp file left");
+
+  fs.symlinkSync("loop", path.join(dir, "loop"));
+  assert.throws(() => writeThrough(path.join(dir, "loop"), "x"), { code: "ELOOP" });
+});
+
+test("writeThrough leaves the holder of a descriptor its file through /dev/stdout, /proc and a link to either", () => {
+  const dir = tmp();
+  const module = path.join(SKILL, "atomic-write.mjs");
+  fs.symlinkSync("/dev/stdout", path.join(dir, "link"));
+  const targets = ["/dev/stdout", path.join(dir, "link"), ...(fs.existsSync("/proc/self/fd") ? ["/proc/self/fd/1"] : [])];
+  for (const [i, target] of targets.entries()) {
+    const out = path.join(dir, `out-${i}`);
+    const fd = fs.openSync(out, "a");
+    const code = "import(process.argv[1]).then((m) => { m.writeThrough(process.argv[2], 'json,'); require('node:fs').writeSync(1, 'report'); });";
+    const r = spawnSync(process.execPath, ["-e", code, module, target], { stdio: ["ignore", fd, "pipe"], encoding: "utf8" });
+    fs.closeSync(fd);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.readFileSync(out, "utf8"), "json,report", target);
+  }
+});
+
+test("writeThrough does not get around a write-protected file", { skip: process.getuid?.() === 0 && "root may write anything" }, () => {
+  const file = path.join(tmp(), "x");
+  fs.writeFileSync(file, "old", { mode: 0o444 });
+  assert.throws(() => writeThrough(file, "new"), { code: "EACCES" });
+  assert.equal(fs.readFileSync(file, "utf8"), "old");
+});
+
 test("census.mjs --inventory-out with a directory in the way warns, still prints the census and leaves no temp file", () => {
   const { dir } = makeTmpRepo({ git: true });
   const state = tmp();

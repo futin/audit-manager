@@ -49,31 +49,51 @@ export function writeAtomic(file, text, { mode = 0o666, dirMode = 0o777, fsync =
   if (fsync) withFd(dir, "r", undefined, (fd) => fs.fsyncSync(fd));
 }
 
-/** A path that names a descriptor somebody holds open: a rename would leave them the old file. */
-const DESCRIPTOR = /^\/(?:dev\/(?:fd\/|std(?:in|out|err)$)|proc\/)/;
+/** Where descriptors somebody holds open have their names: a rename there, or over the file behind one, would leave the holder with the old file. */
+const DESCRIPTORS = /^\/(?:dev\/fd|proc)\//;
 
 /**
- * Writes `text` to a path a user named, which may be anything a shell can name. A regular file is replaced whole through writeAtomic at its real path, so a
- * link to it stays a link, and it keeps its permission bits. Any other target is written in place: a device, a pipe, an open descriptor (`/dev/fd/63`), a
- * link whose target is missing, and a file in a folder that takes no temp file.
+ * The path a write to `file` ends at, found as the kernel finds it: links are followed, a dangling one to the path it would create, and `..` is taken from
+ * the real folder before it. `path.resolve`, `path.join` and `fs.realpathSync` drop `name/..` from the text instead, which names another file when `name` is
+ * a link and hides that it is missing. The walk stops at an open descriptor. Throws when a folder on the way is missing, as opening the file would.
+ * @param {string} file
+ * @returns {string}
+ */
+export function writeTarget(file) {
+  fs.statSync(file, { throwIfNoEntry: false }); // throws on a loop of links, which the walk below would never leave
+  for (let name = file; ;) {
+    const at = path.join(fs.realpathSync.native(path.dirname(name)), path.basename(name));
+    if (DESCRIPTORS.test(at) || !fs.lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) return at;
+    const link = fs.readlinkSync(at);
+    name = path.isAbsolute(link) ? link : `${path.dirname(at)}/${link}`;
+  }
+}
+
+/**
+ * Writes `text` to a path a user named, which may be anything a shell can name; its folder must exist. A regular file is replaced whole through writeAtomic
+ * where the path really ends (writeTarget), so a link to it stays a link, and it keeps its permission bits; a missing one is created there. Everything else
+ * is written in place: a device, a pipe, an open descriptor (`/dev/fd/63`), a file in a folder that takes no temp file, and a write-protected file, whose
+ * refusal a rename would get around.
  * @param {string} file
  * @param {string | Uint8Array} text
  * @returns {void}
  */
 export function writeThrough(file, text) {
-  const st = fs.statSync(file, { throwIfNoEntry: false });
-  if (!st && !fs.lstatSync(file, { throwIfNoEntry: false })) return writeAtomic(file, text);
-  const real = st?.isFile() && !DESCRIPTOR.test(path.resolve(file)) ? fs.realpathSync(file) : null;
-  if (real === null || !takesFiles(path.dirname(real))) return fs.writeFileSync(file, text);
+  const at = writeTarget(file);
+  const st = fs.lstatSync(at, { throwIfNoEntry: false });
+  if (!st) return writeAtomic(at, text);
+  if (!st.isFile() || DESCRIPTORS.test(at) || !allows(at, fs.constants.W_OK) || !allows(path.dirname(at), fs.constants.W_OK | fs.constants.X_OK)) {
+    return fs.writeFileSync(file, text);
+  }
   const mode = st.mode & 0o7777;
-  writeAtomic(real, text, { mode });
-  if ((fs.statSync(real).mode & 0o7777) !== mode) fs.chmodSync(real, mode); // the umask can clear bits at the create
+  writeAtomic(at, text, { mode });
+  if ((fs.statSync(at).mode & 0o7777) !== mode) fs.chmodSync(at, mode); // the umask can clear bits at the create
 }
 
-/** Whether this process may create a file in `dir`. */
-function takesFiles(dir) {
+/** Whether this process has the `access` rights to `target`. */
+function allows(target, access) {
   try {
-    fs.accessSync(dir, fs.constants.W_OK | fs.constants.X_OK);
+    fs.accessSync(target, access);
     return true;
   } catch {
     return false;

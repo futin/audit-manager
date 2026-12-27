@@ -6,7 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { writeAtomic, writeThrough } from "../../audit/atomic-write.mjs";
+import { writeAtomic, writeTarget, writeThrough } from "../../audit/atomic-write.mjs";
 import { isMain, parseCli } from "../../audit/cli.mjs";
 import { fmtPct, pct } from "../../audit/pct.mjs";
 import { processGroups } from "../../audit/process-group.mjs";
@@ -422,10 +422,14 @@ export async function measure(repo, { stamp = false, setup = false, json = null,
   if (loaded.error) return usageError(loaded.error);
   const { root, plan } = loaded;
   const limitMs = timeoutMs ?? (plan.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES) * 60_000;
-  if (json !== null && isInside(root, json)) return usageError("--json must name a path outside the repository");
   if (json !== null) {
-    const dir = path.dirname(path.resolve(json));
-    if (!fs.existsSync(dir)) return usageError(`tests-sync: --json: directory ${dir} does not exist`);
+    let target;
+    try {
+      target = writeTarget(json); // where the write will really end, so neither a link nor a `..` behind one hides a path inside the repo
+    } catch (err) {
+      return usageError(`tests-sync: --json: cannot write ${json} (${err.message})`);
+    }
+    if (isInside(root, target)) return usageError("--json must name a path outside the repository");
   }
 
   if (setup && plan.setup) {
