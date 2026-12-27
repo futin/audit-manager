@@ -6,7 +6,8 @@
 // rerun of record.mjs after a crash resumes from the last stage instead of recomputing from a later checkout. A failed ledger write keeps today's exit
 // status and leaves a recovery journal outside the state for `recover-ledger`.
 //
-// CLI:  node evidence.mjs status [<evidenceId>]                 the queue from the files alone: pending and rejected packages, recovery journals;
+// CLI:  node evidence.mjs status [<evidenceId>]                 the queue from the files alone: pending and rejected packages, recovery journals
+//                                                                  (and which can no longer be applied or read);
 //                                                                  it also sweeps what crashed runs left under AM_HOME (sweep.mjs)
 //       node evidence.mjs recover-ledger <evidenceId> --repo <dir>  finish a failed ledger write, then stage `upgrade-<evidenceId>-<attempt>`
 //       node evidence.mjs abandon --state <dir> --token <t>        give up publishing a run whose resume is refused or whose staging failed; its
@@ -26,8 +27,8 @@ import { loadAttempts } from "./attempt.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { baseBatch, versionCheck, withOutcome } from "./evidence-batch.mjs";
 import {
-  attemptDigestOf, digestOf, dispatchDigestOfState, ledgerAction, journalStateOf, readLedgerBytes, readRecovery, recoveryDir, retireRecovery, saveJournal,
-  transcriptDigestOf, writeRecovery,
+  attemptDigestOf, checkoutGone, digestOf, dispatchDigestOfState, ledgerAction, journalStateOf, readLedgerBytes, recordsOf, recoveryBlock, recoveryDir,
+  recoveryStateOf, retireRecovery, saveJournal, transcriptDigestOf, writeRecovery,
 } from "./evidence-journal.mjs";
 import { coverageDir, listPackages, projectKey, stagePackage } from "./evidence-package.mjs";
 import { UUID, absoluteLocations, stableJson, upgradeProblem } from "./evidence-schema.mjs";
@@ -37,7 +38,7 @@ import { readPlan } from "./plan-facts.mjs";
 import { readProcess } from "./process-identity.mjs";
 import { shellWord } from "./shell-quote.mjs";
 import { claimRecovery, physicalPath, releaseRecovery, stateClaimCheck } from "./state-owner.mjs";
-import { trySweep } from "./sweep.mjs";
+import { RETENTION_DAYS, trySweep } from "./sweep.mjs";
 
 export { assembleBatch } from "./evidence-batch.mjs";
 
@@ -72,24 +73,40 @@ const recoveryRecord = (j, outcome) => ({
   repoRoot: j.repoRoot, runId: j.runId, report: j.report, upgrades: 0,
 });
 
+/** What `status` says of a recovery journal that recoveryBlock rules out. */
+const WHY_BLOCKED = {
+  "checkout-gone": "its checkout is gone", "no-report": "no report carries this run", "ledger-moved": "audits/coverage.json has moved on",
+};
+
 const WHY_NO_PREVIEW = {
   skipped: "the run keeps no coverage ledger, so no next-run preview was taken",
   withheld: "the ledger was not written, so no next-run preview was taken",
   stale: "the checkout changed between the ledger write and the preview, so none was taken",
-  failed: "the next-run preview could not be computed or was withheld",
+  failed: "the next-run preview could not be computed or was withheld", // a journal written before `previewFailure` existed
 };
+/** The same for a failed preview whose journal carries its `previewFailure`, by kind. */
+const WHY_PREVIEW_FAILED = {
+  threw: 'the next-run preview could not be computed; the cause is in the "evidence:" line on stderr',
+  withheld: "the next-run preview was withheld because it named an absolute location",
+};
+/** The stderr line for a `previewFailure`. Its message may name local paths, so it goes there and into the private journal, never into a package. */
+const previewWarning = ({ kind, message }) => (kind === "threw"
+  ? `evidence: the next-plan preview could not be computed (${message}); it is not retried for this run`
+  : `evidence: the next-plan preview ${message}; it was withheld`);
 
 /**
  * The one stdout line a deep audit's final summary copies verbatim (spec §4): the independent check of the saved preview as a command with the installed
  * skill's absolute directory (symlinks resolved, shell-quoted when it needs it, so a directory with a space works) and the evidence id; or, with no usable
  * preview, the id and why there is nothing to verify. Printed to the user only; never stored in a package or the database.
- * @param {{ e: string, settled: boolean, preview: object | null, previewStatus: string | null, abandoned?: boolean, skillDir?: string }} a
+ * @param {{ e: string, settled: boolean, preview: object | null, previewStatus: string | null,
+ *   previewFailure?: { kind: "threw" | "withheld", message: string } | null, abandoned?: boolean, skillDir?: string }} a of `previewFailure` only the kind is
+ *   used
  */
-export function verificationLine({ e, settled, preview, previewStatus, abandoned = false, skillDir = path.dirname(fs.realpathSync(SELF)) }) {
+export function verificationLine({ e, settled, preview, previewStatus, previewFailure = null, abandoned = false, skillDir = path.dirname(fs.realpathSync(SELF)) }) {
   let why = null;
   if (!settled) why = "the evidence publication is not settled yet; re-run record.mjs to finish it";
   else if (!preview && abandoned && !previewStatus) why = "the publication was abandoned before a next-run preview was taken";
-  else if (!preview) why = WHY_NO_PREVIEW[previewStatus] ?? WHY_NO_PREVIEW.withheld;
+  else if (!preview) why = WHY_PREVIEW_FAILED[previewFailure?.kind] ?? WHY_NO_PREVIEW[previewStatus] ?? WHY_NO_PREVIEW.withheld;
   else if (preview.status === "unavailable" || !preview.plan || !preview.next_inputs) why = "the next-run preview was unavailable when it was taken";
   if (why) return `verify: no preview to verify for evidence ${e}: ${why}`;
   return `verify: node ${shellWord(path.join(skillDir, "verify-preview.mjs"))} . --evidence ${e}`;
@@ -283,6 +300,7 @@ export function finalizeRun(a) {
 
   if (j.stage === "ledger") {
     let preview = null;
+    let previewFailure = null;
     let previewStatus = j.ledger.outcome === "skipped" ? "skipped" : "withheld";
     if (j.ledger.outcome === "written") {
       // After a crash between the ledger and the preview, plan again only from the original inputs: the written ledger and the scope-time bytes.
@@ -293,20 +311,22 @@ export function finalizeRun(a) {
         try {
           preview = a.preview(JSON.parse(j.intended));
           previewStatus = null;
-        } catch {
+        } catch (err) {
           previewStatus = "failed";
+          previewFailure = { kind: "threw", message: String(err?.message ?? err ?? "").trim().split("\n")[0] || "no message" };
         }
         // The snapshot leaves the machine's private state: a preview naming an absolute location is withheld, never published.
         if (preview && absoluteLocations(snapshotOf(e, preview)).length > 0) {
-          warnings.push("evidence: the next-plan preview named an absolute location; it was withheld");
           preview = null;
           previewStatus = "failed";
+          previewFailure = { kind: "withheld", message: "named an absolute location" };
         }
       }
     }
-    j = { ...j, stage: "previewed", preview, previewStatus };
+    j = { ...j, stage: "previewed", preview, previewStatus, ...(previewFailure ? { previewFailure } : {}) };
     saveJournal(state, j);
   }
+  if (j.previewFailure) warnings.push(previewWarning(j.previewFailure)); // from the journal, so a rerun, which never plans again, still says why
 
   let publication = { status: "settled", evidenceId: e };
   if (j.stage === "previewed" || j.stage === "recovery") {
@@ -320,7 +340,10 @@ export function finalizeRun(a) {
     saveJournal(state, j);
     if (publication.warning) warnings.push(publication.warning);
   }
-  const verify = verificationLine({ e, settled: j.stage === "settled", preview: j.preview ?? null, previewStatus: j.previewStatus ?? null, abandoned: j.abandoned === true, skillDir: a.skillDir });
+  const verify = verificationLine({
+    e, settled: j.stage === "settled", preview: j.preview ?? null, previewStatus: j.previewStatus ?? null, previewFailure: j.previewFailure ?? null,
+    abandoned: j.abandoned === true, skillDir: a.skillDir,
+  });
   const outcome = j.ledger?.outcome;
   if (outcome === undefined) {
     // Abandoned before the ledger outcome was recorded (evidence.mjs abandon): nothing more is done for it.
@@ -331,27 +354,6 @@ export function finalizeRun(a) {
   return { published: true, exit: failed ? 1 : 0, stats: j.stats, ...(failed ? { error: j.ledger.error } : {}), warnings, publication, verify };
 }
 
-/** Every run record under `<repoRoot>/audits` whose evidenceId is `e`: a renamed report still resolves by its identity, never by its name. */
-function recordsOf(repoRoot, e) {
-  const dir = path.join(repoRoot, "audits");
-  let names = [];
-  try {
-    names = fs.readdirSync(dir).filter((n) => n.endsWith(".json") && n !== "coverage.json");
-  } catch {
-    return [];
-  }
-  const out = [];
-  for (const n of names) {
-    try {
-      const run = JSON.parse(fs.readFileSync(path.join(dir, n), "utf8"));
-      if (run?.evidenceId === e) out.push(run);
-    } catch {
-      // not a run record
-    }
-  }
-  return out;
-}
-
 /**
  * Finishes a failed ledger write of run `e` from its recovery journal, under a destination claim: the checkout must be the original one, the journal's
  * digests must hold, a report in `audits/` must carry this evidence id and run id, and step 3's byte comparison must allow the write. Then the ledger
@@ -360,21 +362,20 @@ function recordsOf(repoRoot, e) {
  */
 export function recoverLedger({ home = amHome(), e, repo, ppid = process.ppid, readProc = readProcess, startedAt, hooks = {} }) {
   if (!UUID.test(e ?? "")) return { ok: false, message: "not an evidence id" };
-  const r = readRecovery(home, e);
-  if (!r) return { ok: false, message: `no recovery journal for ${e} (nothing to recover, or it was retired after a recovery)` };
-  const repoRoot = path.resolve(repo);
-  let physical;
-  try {
-    physical = physicalPath(repoRoot);
-  } catch {
-    return { ok: false, message: "the checkout does not exist" };
+  const found = recoveryStateOf(home, e);
+  if (found.absent) return { ok: false, message: `no recovery journal for ${e} (nothing to recover, or it was retired after a recovery)` };
+  if (found.unreadable) {
+    return { ok: false, message: `the recovery journal for ${e} exists but cannot be read (damaged, linked or another version); it is kept: ${recoveryDir(home, e)}` };
   }
-  if (physical !== r.repoRoot || identityOf(repoRoot) !== r.repo) return { ok: false, message: "this is not the checkout the run audited; the journal is kept" };
+  const r = found.journal;
+  const repoRoot = path.resolve(repo);
+  if (checkoutGone(repoRoot)) return { ok: false, message: "the checkout does not exist; the journal is kept" };
+  if (physicalPath(repoRoot) !== r.repoRoot || identityOf(repoRoot) !== r.repo) return { ok: false, message: "this is not the checkout the run audited; the journal is kept" };
   const intact = digestOf(r.prior) === r.priorDigest && digestOf(r.intended) === r.intendedDigest
     && attemptDigestOf({ e, priorDigest: r.priorDigest, intendedDigest: r.intendedDigest, dispatchDigest: r.dispatchDigest, transcriptDigest: r.transcriptDigest }) === r.attemptDigest;
   if (!intact) return { ok: false, message: "the recovery journal's digests do not hold; it is kept" };
-  const records = recordsOf(repoRoot, e);
-  if (records.length === 0 || records.some((run) => run.runId !== r.runId)) return { ok: false, message: "no report in audits/ carries this run's evidence id and run id; the journal is kept" };
+  const { runs } = recordsOf(repoRoot, e);
+  if (runs.length === 0 || runs.some((run) => run.runId !== r.runId)) return { ok: false, message: "no report in audits/ carries this run's evidence id and run id; the journal is kept" };
 
   const claim = claimRecovery({ home, destination: repoRoot, e, ppid, readProc, ...(startedAt === undefined ? {} : { startedAt }) });
   if (!claim.ok) return { ok: false, message: `the destination is claimed by another session (${claim.reason}); retry once it is done` };
@@ -419,8 +420,8 @@ export function recoverLedger({ home = amHome(), e, repo, ppid = process.ppid, r
  * journal is in `recovery` because its last staging failed: a healthy resumable journal is never settled over the last durable copy of its facts, nor one
  * whose run is already staged and waits only for its recovery journal. Its ledger texts move to the recovery journal unless the ledger is already durable
  * (written, skipped, or the intended bytes on disk); a recovery journal already written is rewritten as `abandoned`, because no run package was staged and
- * `recover-ledger` must not stage an upgrade for it. Then the journal is settled with `abandoned: true`, so step 7's cleanup may delete the state.
- * Nothing is staged; a failed write keeps the state unsettled.
+ * `recover-ledger` must not stage an upgrade for it, and one that is damaged or gone since is rebuilt from the state. Then the journal is settled with
+ * `abandoned: true`, so step 7's cleanup may delete the state. Nothing is staged; a failed write keeps the state unsettled.
  * @returns {{ ok: boolean, message: string }}
  */
 export function abandonPublication({ state, home = amHome(), token }) {
@@ -452,23 +453,26 @@ export function abandonPublication({ state, home = amHome(), token }) {
   }
   const outcome = ledger?.outcome ?? null;
   const durable = outcome === "written" || outcome === "skipped";
+  let kept = !durable || j.recovery === "written"; // whether the ledger texts live on in a recovery journal
   try {
     if (j.recovery === "written") {
-      const r = readRecovery(home, j.e);
-      if (r && r.outcome !== "abandoned") writeRecovery(home, j.e, { ...r, outcome: "abandoned" });
+      const r = recoveryStateOf(home, j.e);
+      // Gone with the intended ledger on disk: recover-ledger finished the write and retired it. Gone or damaged otherwise: this state holds the last copy.
+      if (r.absent && ledgerAction({ onDisk: readLedgerBytes(j.repoRoot), priorDigest: j.priorDigest, intendedDigest: j.intendedDigest }) === "skip") kept = false;
+      else if (r.journal?.outcome !== "abandoned") writeRecovery(home, j.e, r.journal ? { ...r.journal, outcome: "abandoned" } : recoveryRecord(j, "abandoned"));
     } else if (!durable) {
       writeRecovery(home, j.e, recoveryRecord(j, "abandoned"));
     }
   } catch (err) {
     return { ok: false, message: `the recovery journal was not written (${err.message}); the state is kept` };
   }
-  const kept = !durable || j.recovery === "written";
-  saveJournal(state, { ...j, ...(ledger ? { ledger } : {}), stage: "settled", abandoned: true, recovery: durable ? j.recovery ?? null : "written" });
+  saveJournal(state, { ...j, ...(ledger ? { ledger } : {}), stage: "settled", abandoned: true, recovery: kept ? "written" : null });
   return { ok: true, message: kept ? `publication abandoned; the ledger texts are kept: ${RECOVER_HINT(j.e)}` : "publication abandoned; nothing staged" };
 }
 
 /**
- * The queue as files alone: pending and rejected packages (only those naming `e` when given) and the evidence ids with a recovery journal.
+ * The queue as files alone: pending and rejected packages (only those naming `e` when given) and the evidence ids with a recovery journal, damaged ones
+ * included.
  * @returns {{ pending: object[], rejected: object[], recovery: string[] }}
  */
 export function statusOf(home, e) {
@@ -476,7 +480,7 @@ export function statusOf(home, e) {
   const names = (n) => !e || n.includes(e);
   let recovery = [];
   try {
-    recovery = fs.readdirSync(path.join(coverageDir(home), "recovery")).filter((n) => UUID.test(n) && fs.existsSync(path.join(recoveryDir(home, n), "journal.json"))).sort();
+    recovery = fs.readdirSync(path.join(coverageDir(home), "recovery")).filter((n) => UUID.test(n) && !recoveryStateOf(home, n).absent).sort();
   } catch (err) {
     if (err.code !== "ENOENT") throw err;
     recovery = [];
@@ -513,7 +517,17 @@ export function main(argv, { home = amHome(), out = (s) => process.stdout.write(
     for (const p of s.pending) out(`pending  ${p.name}${p.incomplete ? " (incomplete)" : ` staged ${p.stagedAt}`}\n`);
     for (const p of s.rejected) out(`rejected ${p.name}${p.code ? ` (${p.code})` : ""}\n`);
     for (const id of s.recovery) {
-      const outcome = readRecovery(home, id)?.outcome;
+      const found = recoveryStateOf(home, id);
+      if (!found.journal) {
+        out(`recovery ${id}: its journal exists but cannot be read; look in ${recoveryDir(home, id)}\n`);
+        continue;
+      }
+      const block = recoveryBlock(found.journal);
+      if (block) {
+        out(`recovery ${id}: it can no longer be applied (${WHY_BLOCKED[block]}); it is removed ${RETENTION_DAYS} days after it was written\n`);
+        continue;
+      }
+      const { outcome } = found.journal;
       const why = { conflict: "another ledger was on disk", abandoned: "its publication was abandoned" }[outcome] ?? "the ledger write failed";
       out(`recovery ${id}: ${why}; run: ${RECOVER_HINT(id)}\n`);
     }

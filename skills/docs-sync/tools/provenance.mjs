@@ -10,6 +10,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
+import { writeThrough } from '../../audit/atomic-write.mjs'
 import { readRepoFile } from '../../audit/repo-file.mjs'
 import { blockLines, parseLinks, renderInline, resolveLinkTarget } from './md-links.mjs'
 
@@ -793,7 +794,7 @@ function runCli(argv) {
         if (migrate) console.log(`${rel} already carries a comment stamp`)
         continue
       }
-      fs.writeFileSync(abs, out)
+      writeThrough(abs, out)
       console.log(`moved the stamp to the bottom of ${rel}`)
       moved++
     }
@@ -824,7 +825,7 @@ function runCli(argv) {
       console.error(`${stamp}: ${e.message}`)
       return 2
     }
-    fs.writeFileSync(abs, out)
+    writeThrough(abs, out)
     console.log(`stamped ${stamp} at ${head.slice(0, 7)}`)
     return 0
   }

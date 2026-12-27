@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { amHome } from "./am-home.mjs";
+import { writeAtomic } from "./atomic-write.mjs";
 import { DISPATCHED_BUCKETS, PLAN_BUCKETS, SHARD_TARGET_LINES } from "./budget.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { GREP_DIMENSIONS, QUICK_TIER, isFullRun, isScriptDim, tierOf } from "./dimensions.mjs";
@@ -242,7 +243,7 @@ export function main(argv, { hooks, home = amHome(), now = () => new Date(), out
     for (const w of r.warnings) err(`${w}\n`);
     if (r.published) {
       stats = r.stats;
-      fs.writeFileSync(statsFile, `${JSON.stringify(stats, null, 2)}\n`);
+      writeAtomic(statsFile, `${JSON.stringify(stats, null, 2)}\n`);
       if (r.exit !== 0) {
         if (r.verify) out(`${r.verify}\n`);
         err(`${r.error}\n`);
@@ -254,7 +255,7 @@ export function main(argv, { hooks, home = amHome(), now = () => new Date(), out
     }
   }
 
-  fs.writeFileSync(statsFile, `${JSON.stringify(stats, null, 2)}\n`);
+  writeAtomic(statsFile, `${JSON.stringify(stats, null, 2)}\n`);
   if (!dryRun && ledgerNeeded) {
     try {
       writeLedgerFile(repoRoot, serializeLedger(after));

@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { writeAtomic } from "./atomic-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { GRADED_STATUSES } from "./run-schema.mjs";
@@ -85,7 +86,7 @@ function main(argv) {
   const loc = readJson(path.join(state, "census.json"))?.loc;
   const scope = readJson(path.join(state, "scope.json"));
   const dims = scope ? Object.keys(scope.dims) : [...new Set(findings.flatMap((f) => f.dimensions))];
-  fs.writeFileSync(path.join(state, "grades.json"), `${JSON.stringify(gradeRun({ findings, dims, loc }), null, 2)}\n`);
+  writeAtomic(path.join(state, "grades.json"), `${JSON.stringify(gradeRun({ findings, dims, loc }), null, 2)}\n`);
   return 0;
 }
 

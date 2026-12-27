@@ -111,12 +111,14 @@ function judgeRunIds(repo, [oursRef, theirsRef], clashing) {
   } catch {
     // unrelated histories: everything is added
   }
+  // Asked of git, not written down: the empty tree's id depends on the repo's object format.
+  const from = base ?? git(repo, ["hash-object", "-t", "tree", "--stdin"], { input: "" }).trim();
   const jsonNames = (out) => out.split("\n").filter((rel) => rel && reportOf(rel)?.ext === "json");
   const entries = new Map(); // key -> { key, rel, side, id, run }
   const added = new Set();
   for (const [side, ref] of [["ours", oursRef], ["theirs", theirsRef], ["base", base]]) {
     if (ref === null) continue;
-    const addedHere = new Set(side === "base" ? [] : jsonNames(git(repo, ["diff", "--name-only", "--relative", "--diff-filter=A", ...(base ? [base] : ["4b825dc642cb6eb9a060e54bf8d69288fbf2e904"]), ref, "--", "audits"])));
+    const addedHere = new Set(side === "base" ? [] : jsonNames(git(repo, ["diff", "--name-only", "--relative", "--diff-filter=A", from, ref, "--", "audits"])));
     for (const rel of jsonNames(git(repo, ["ls-tree", "-r", "--name-only", ref, "--", "audits"]))) {
       let run;
       try {

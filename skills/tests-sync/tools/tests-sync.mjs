@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
+import { writeAtomic, writeTarget, writeThrough } from "../../audit/atomic-write.mjs";
 import { isMain, parseCli } from "../../audit/cli.mjs";
 import { fmtPct, pct } from "../../audit/pct.mjs";
 import { STOP_SIGNALS, processGroups } from "../../audit/process-group.mjs";
@@ -386,7 +387,7 @@ function isInside(root, target) {
     probe = path.dirname(probe);
   }
   const rel = path.relative(fs.realpathSync(root), path.join(fs.realpathSync(probe), ...tail));
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)); // a name such as `..cov.json` is inside
 }
 
 function stateOf(entry, threshold) {
@@ -420,10 +421,14 @@ export async function measure(repo, { stamp = false, setup = false, json = null,
   if (loaded.error) return usageError(loaded.error);
   const { root, plan } = loaded;
   const limitMs = timeoutMs ?? (plan.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES) * 60_000;
-  if (json !== null && isInside(root, json)) return usageError("--json must name a path outside the repository");
   if (json !== null) {
-    const dir = path.dirname(path.resolve(json));
-    if (!fs.existsSync(dir)) return usageError(`tests-sync: --json: directory ${dir} does not exist`);
+    let target;
+    try {
+      target = writeTarget(json); // where the write will really end, so neither a link nor a `..` behind one hides a path inside the repo
+    } catch (err) {
+      return usageError(`tests-sync: --json: cannot write ${json} (${err.message})`);
+    }
+    if (isInside(root, target)) return usageError("--json must name a path outside the repository");
   }
 
   if (setup && plan.setup) {
@@ -448,7 +453,7 @@ export async function measure(repo, { stamp = false, setup = false, json = null,
   if (json !== null) {
     const commit = run(root, ["rev-parse", "HEAD"]) || null;
     const written = suites.map((s) => (s.ok ? { name: s.name, ok: true } : { name: s.name, ok: false, error: s.reason }));
-    fs.writeFileSync(json, `${JSON.stringify({ schema: 1, commit, suites: written, files }, null, 2)}\n`);
+    writeThrough(json, `${JSON.stringify({ schema: 1, commit, suites: written, files }, null, 2)}\n`);
   }
 
   const result = { exitCode: suites.every((s) => s.ok) ? 0 : 1, files, suites, report };
@@ -471,8 +476,7 @@ export async function measure(repo, { stamp = false, setup = false, json = null,
     ),
     suites: suites.map(({ name, ok }) => ({ name, ok })),
   };
-  fs.mkdirSync(path.join(root, ".tests-sync"), { recursive: true });
-  fs.writeFileSync(path.join(root, SNAPSHOT_PATH), `${JSON.stringify(snap, null, 2)}\n`);
+  writeAtomic(path.join(root, SNAPSHOT_PATH), `${JSON.stringify(snap, null, 2)}\n`);
   const committed =
     run(root, ["add", "--", SNAPSHOT_PATH]) !== null &&
     run(root, ["commit", "-q", "-m", `test(tests-sync): stamp coverage at ${head.slice(0, 7)}`, "--", SNAPSHOT_PATH]) !== null;

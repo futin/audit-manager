@@ -18,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
+import { writeAtomic } from "./atomic-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { fmtPct } from "./pct.mjs";
@@ -382,7 +383,7 @@ export function mergeFindings({ findings, filed, census, scope, routed, priorRun
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 const readIfThere = (file, fallback) => (fs.existsSync(file) ? readJson(file) : fallback);
-const writeJson = (file, value) => fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
+const writeJson = (file, value) => writeAtomic(file, `${JSON.stringify(value, null, 2)}\n`);
 
 function main(argv) {
   const args = parseCli(argv, { state: { type: "string" }, prior: { type: "string" } });

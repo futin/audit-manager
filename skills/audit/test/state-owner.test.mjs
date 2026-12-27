@@ -522,6 +522,32 @@ test("cleanup drops the run's slot reservation: after cleanup a fresh claim on t
   assert.deepEqual(dest({ ...a, token: again.token }, pkg, { slot }), { ok: true, token: again.token });
 });
 
+const slotFiles = (home) => fs.readdirSync(path.join(home, "claims")).filter((n) => n.startsWith("slots-"));
+
+test("cleanup and release-claim delete the slot registry of a run that held its only reservation", () => {
+  for (const end of [(r) => cleanupState({ home: r.home, state: r.state, token: r.token }), (r) => releaseClaim({ home: r.home, state: r.state, token: r.token })]) {
+    const { pkg, a } = twoRuns();
+    assert.equal(dest(a, pkg, { slot: path.join(pkg, "audits", "2026-12-21-audit.md") }).ok, true);
+    assert.equal(slotFiles(a.home).length, 1, "fixture");
+    assert.equal(end(a).ok, true);
+    assert.deepEqual(slotFiles(a.home), []);
+  }
+});
+
+test("cleanup leaves another run's reservation in the same registry, and deletes one that is already empty", () => {
+  const { pkg, a, b } = twoRuns();
+  const slots = ["2026-12-21-audit.md", "2026-12-21-audit-2.md"].map((n) => path.join(pkg, "audits", n));
+  assert.equal(dest(a, pkg, { slot: slots[0] }).ok, true);
+  assert.equal(releaseRun({ home: a.home, state: a.state, token: a.token, destination: pkg }).ok, true);
+  assert.equal(dest(b, pkg, { slot: slots[1] }).ok, true);
+  const [file] = slotFiles(a.home);
+  fs.writeFileSync(path.join(a.home, "claims", `slots-${"0".repeat(32)}.json`), "{}\n");
+  assert.equal(cleanupState({ home: a.home, state: a.state, token: a.token }).ok, true);
+  assert.deepEqual(slotFiles(a.home), [file]);
+  const reg = JSON.parse(fs.readFileSync(path.join(a.home, "claims", file), "utf8"));
+  assert.deepEqual(Object.keys(reg).map((p) => path.basename(p)), [path.basename(slots[1])]);
+});
+
 // What the CLI prints when it could not take the claims lock within its wait, and how long a racing test keeps retrying that answer before it fails.
 const BUSY = "the claims lock is busy";
 const BUSY_LIMIT_MS = 120_000;

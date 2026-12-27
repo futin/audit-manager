@@ -24,6 +24,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { writeAtomic } from "./atomic-write.mjs";
 import { attemptNumber, captureAttempt, persistAttempt } from "./attempt.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { countLines } from "./lines.mjs";
@@ -87,8 +88,7 @@ function writeSpans(jsonl, { agentId, dir, dim, repo, name = `${agentId}.json`, 
   };
   const files = {};
   for (const [rel, e] of [...readSpans(jsonl, { repoRoot: repo, lineCount })].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) if (!skip.has(rel)) files[rel] = e;
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, name), JSON.stringify({ agentId, dim, files }, null, 2) + "\n");
+  writeAtomic(path.join(dir, name), JSON.stringify({ agentId, dim, files }, null, 2) + "\n");
   console.log(`spans: ${path.join(dir, name)}`);
 }
 

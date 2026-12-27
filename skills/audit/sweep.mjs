@@ -1,7 +1,9 @@
 // sweep.mjs — removes what crashed and finished audits leave under AM_HOME and nothing else would: preview snapshots past their retention, staging
-// directories whose stager died, and the run state of an audit whose checkout is gone. Built-ins only.
+// directories whose stager died, old recovery journals that cannot be applied to their checkout as it stands, claim files whose run is gone, and the run
+// state of an audit whose checkout is gone. Built-ins only.
 //
-// Each rule lives with the module that owns the files (sweepStaging in evidence-package.mjs, sweepStates in state-owner.mjs); previews have no other owner.
+// Each rule lives with the module that owns the files (sweepStaging in evidence-package.mjs, sweepRecovery in evidence-journal.mjs, sweepClaims and
+// sweepStates in state-owner.mjs); previews have no other owner.
 // Three callers run it on their way, through trySweep, so its failure never becomes theirs: `state-owner.mjs cleanup` (every finished audit), the /improve
 // driver when a loop starts, and `evidence.mjs status`.
 //
@@ -14,10 +16,11 @@ import path from "node:path";
 
 import { amHome } from "./am-home.mjs";
 import { isMain, parseCli } from "./cli.mjs";
+import { sweepRecovery } from "./evidence-journal.mjs";
 import { coverageDir, sweepStaging } from "./evidence-package.mjs";
 import { UUID } from "./evidence-schema.mjs";
 import { readProcess } from "./process-identity.mjs";
-import { RETENTION_DAYS, sweepStates } from "./state-owner.mjs";
+import { RETENTION_DAYS, sweepClaims, sweepStates } from "./state-owner.mjs";
 
 export { RETENTION_DAYS };
 
@@ -53,12 +56,16 @@ function sweepPreviews(home, { now, dryRun }) {
 
 /**
  * Sweeps one AM_HOME. The staging directories go first: they are where a linked `coverage/` or `pending/` is refused (it throws EVIDENCE_PATH), before
- * anything was removed. An item that cannot be removed is kept with the reason `remove failed: …`; the others still go.
+ * anything was removed. The claims go before the run states: a state removed here takes its own claims and reservations with it, unlisted, so the other order
+ * would remove claim files a dry run lists. An item that cannot be removed is kept with the reason `remove failed: …`; the others still go.
  * @param {{ home?: string, now?: Date, readProc?: import("./state-owner.mjs").ReadProc, dryRun?: boolean }} [o]
  * @returns {Swept}
  */
 export function sweepHome({ home = amHome(), now = new Date(), readProc = readProcess, dryRun = false } = {}) {
-  const parts = [sweepStaging(home, { now, dryRun }), sweepPreviews(home, { now, dryRun }), sweepStates({ home, readProc, now, dryRun })];
+  const parts = [
+    sweepStaging(home, { now, dryRun }), sweepPreviews(home, { now, dryRun }), sweepRecovery(home, { now, days: RETENTION_DAYS, dryRun }),
+    sweepClaims({ home, readProc, dryRun }), sweepStates({ home, readProc, now, dryRun }),
+  ];
   return { removed: parts.flatMap((p) => p.removed), kept: parts.flatMap((p) => p.kept) };
 }
 
