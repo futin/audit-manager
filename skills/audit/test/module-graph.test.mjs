@@ -18,11 +18,17 @@ const boardRoots = () => [...fs.readFileSync(SKILL_TS, "utf8").matchAll(/\bload\
 /** Every static `import … from` / `export … from` specifier of a source text, relative or bare, multi-line import lists included. */
 const specifiers = (src) => [...src.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']/gm)].map((m) => m[1] ?? m[2]);
 
-/** Every `import("…")` specifier of a source text, outside comment lines (JSDoc types use the same form). Throws on a computed one: no scan can follow it. */
+// `import(` up to its parenthesis, a comment between the two included. A method (`x.import(`) is none; a spread (`...import(`) is one.
+const IMPORT_CALL = /(?<![\w$]|(?<!\.\.)\.)import(?:\s|\/\*[\s\S]*?\*\/|\/\/.*)*\(/.source;
+
+/**
+ * Every `import("…")` specifier of a source text, outside the comments that start a line (JSDoc types use the same form). Throws on any other call, such as
+ * one with a computed specifier: no scan can follow it.
+ */
 function dynamicSpecifiers(src, file) {
-  const code = src.replace(/^\s*(?:\/\/|\/?\*).*$/gm, "");
-  const literal = [...code.matchAll(/(?<![\w.])import\s*\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]);
-  assert.equal([...code.matchAll(/(?<![\w.])import\s*\(/g)].length, literal.length, `${file} has an import() call with a non-literal specifier`);
+  const code = src.replace(/^\s*(?:\/\/.*$|\/\*[\s\S]*?\*\/)/gm, "");
+  const literal = [...code.matchAll(new RegExp(`${IMPORT_CALL}\\s*["']([^"']+)["']\\s*\\)`, "g"))].map((m) => m[1]);
+  assert.equal([...code.matchAll(new RegExp(IMPORT_CALL, "g"))].length, literal.length, `${file} has an import() call with a non-literal specifier`);
   return literal;
 }
 
@@ -67,10 +73,21 @@ test("the import scan follows import(): the census's two checkers, scope's censu
   assert.ok(graph(["census.mjs"]).has("../tests-sync/tools/tests-sync.mjs"));
 });
 
-test("the import() scan skips comment lines and methods named import, and refuses a specifier it cannot read", () => {
-  const src = 'const a = await import("./a.mjs");\n// import("./b.mjs")\n * @param {import("./c.mjs").C} c\nx.import("./d.mjs");\nif (y) import(\n  \'./e.mjs\'\n);\n';
-  assert.deepEqual(dynamicSpecifiers(src, "x"), ["./a.mjs", "./e.mjs"]);
-  for (const computed of ["import(name)", "import(`./${name}.mjs`)", 'import("./" + name)']) {
+test("the import() scan skips comments and methods named import, and refuses a specifier it cannot read", () => {
+  for (const [src, found] of [
+    ['const a = await import("./a.mjs");', ["./a.mjs"]],
+    ["if (y) import(\n  './a.mjs'\n);", ["./a.mjs"]],
+    ['await import /* lazy */ ("./a.mjs");', ["./a.mjs"]],
+    ['await import // lazy\n("./a.mjs");', ["./a.mjs"]],
+    ['const all = { ...import("./a.mjs") };', ["./a.mjs"]],
+    ['/* lazy */ await import("./a.mjs");', ["./a.mjs"]],
+    ['/**\n * lazy\n */ await import("./a.mjs");', ["./a.mjs"]],
+    ['const n = 2\n  * (await import("./a.mjs")).n;', ["./a.mjs"]],
+    ['// import("./a.mjs")', []],
+    ['/**\n * @param {import("./a.mjs").A} a\n */', []],
+    ['x.import("./a.mjs"); reimport("./a.mjs"); $import("./a.mjs");', []],
+  ]) assert.deepEqual(dynamicSpecifiers(src, "x"), found, src);
+  for (const computed of ["import(name)", "import(`./${name}.mjs`)", 'import("./" + name)', "import /* lazy */ (name)", "[...import(name)]"]) {
     assert.throws(() => dynamicSpecifiers(`await ${computed};`, "x"), /non-literal specifier/, computed);
   }
 });
