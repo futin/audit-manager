@@ -8,6 +8,7 @@ import { parseCli } from "../audit/cli.mjs";
 import { identityOf } from "../audit/identity.mjs";
 import { LAUNCH_SCHEMA, launchFile, newLaunchId, readLaunch, updateLaunch, writeLaunch } from "../audit/launch-record.mjs";
 import { readProcess } from "../audit/process-identity.mjs";
+import { shellWord } from "../audit/shell-quote.mjs";
 import { RETENTION_DAYS, trySweep } from "../audit/sweep.mjs";
 import { lastLine } from "./loop-errors.mjs";
 import { SCHEMA, amHome, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, setDriver, writeLoop } from "./loop-state.mjs";
@@ -31,7 +32,7 @@ const MAX_LOOP_ID_N = 9;
 const roundOf = (loop) => loop.step?.round ?? loop.rounds.at(-1)?.n ?? 0;
 const unfinishedLine = ({ dir, loop }) =>
   `unfinished loop ${loop.loopId} (round ${loop.step?.round ?? loop.rounds.length + 1}, ${loop.step?.at ?? loop.status}): ` +
-  `run "loop.mjs resume --loop ${dir}" or "loop.mjs abandon --loop ${dir}"`;
+  `run "loop.mjs resume --loop ${shellWord(dir)}" or "loop.mjs abandon --loop ${shellWord(dir)}"`;
 
 /**
  * The launch record a `--launch <id>` names (spec §7.5): `{ file }` to write back into, `{ stop }` (the line to print) when the board marked the launch failed
@@ -192,7 +193,7 @@ export async function cliMain(argv, deps) {
         maxRounds: req.maxRounds,
         status: "round",
         rounds: [],
-        stopCommand: `node ${self} abandon --loop ${dir}`,
+        stopCommand: `node ${shellWord(self)} abandon --loop ${shellWord(dir)}`,
         ...(gate.file ? { launch: v.launch } : {}),
         allowAutoMerge,
         startedAt: new Date(now()).toISOString(),
@@ -309,7 +310,7 @@ async function measureCli(sub, { v, pos, home, runner, live, spawnDriver, self, 
       status: "merging",
       step: { at: "pr-audit", prs: {} },
       rounds: [],
-      stopCommand: `node ${self} abandon --loop ${dir}`,
+      stopCommand: `node ${shellWord(self)} abandon --loop ${shellWord(dir)}`,
       launch: v.launch,
       allowAutoMerge: launch.allowAutoMerge === true,
       startedAt: new Date(now()).toISOString(),

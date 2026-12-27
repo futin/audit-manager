@@ -13,6 +13,7 @@ import { SCHEMA, loopDir, readLoop, writeLoop } from "../loop-state.mjs";
 import { identityOf } from "../../audit/identity.mjs";
 import { launchFile, readLaunch, writeLaunch } from "../../audit/launch-record.mjs";
 import { listPackages } from "../../audit/evidence-package.mjs";
+import { shellQuote } from "../../audit/shell-quote.mjs";
 
 const LOOP_MJS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "loop.mjs");
 const LOOP_ID = "20261204T090000-docs-abc1234";
@@ -1577,10 +1578,11 @@ test("realSpawnSession reports an init event that arrives only at exit, once, an
   assert.deepEqual(ids, ["s-9"]);
 });
 
-test("CLI start writes stopCommand: node <abs loop.mjs> abandon --loop <abs loop dir>", async () => {
+/** `start` on a registered repo with `<AM_HOME>` named `homeName`, its driver faked as process `pid`; returns the loop directory it printed. */
+async function startLoop({ homeName = "am", pid = 5 } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "loopstart-"));
   const repoDir = path.join(root, "repo");
-  const home = path.join(root, "am");
+  const home = path.join(root, homeName);
   fs.mkdirSync(path.join(repoDir, "audits"), { recursive: true });
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(repoDir, "audits", "2026-12-04-audit.json"), JSON.stringify({ state: { dims: { docs: { status: "measured" } } } }));
@@ -1594,13 +1596,24 @@ test("CLI start writes stopCommand: node <abs loop.mjs> abandon --loop <abs loop
     return ok();
   };
   const c = capture();
-  const code = await cliMain(["start", "--repo", repoDir, "docs"], { env: { AM_HOME: home }, kill: dead, runner, spawnDriver: () => ({ pid: 5, logFile: "x" }), ...c });
+  const code = await cliMain(["start", "--repo", repoDir, "docs"], { env: { AM_HOME: home }, kill: dead, runner, spawnDriver: () => ({ pid, logFile: "x" }), ...c });
   assert.equal(code, 0, c.out.join("\n"));
-  const dir = c.out[0].replace(/^loop /, "");
+  return { home, dir: c.out[0].replace(/^loop /, "") };
+}
+
+test("CLI start writes stopCommand: node <abs loop.mjs> abandon --loop <abs loop dir>", async () => {
+  const { dir } = await startLoop();
   const loop = readLoop(dir).loop;
   assert.match(loop.stopCommand, /^node \/.+\/loop\.mjs abandon --loop \/.+$/);
   assert.equal(loop.stopCommand, `node ${LOOP_MJS} abandon --loop ${dir}`);
   assert.ok(fs.existsSync(LOOP_MJS));
+});
+
+test("the stored stopCommand runs as typed with a space in AM_HOME: it abandons the loop", async () => {
+  const { home, dir } = await startLoop({ homeName: "my am", pid: deadPid() });
+  const r = spawnSync("sh", ["-c", readLoop(dir).loop.stopCommand], { env: { ...process.env, AM_HOME: home }, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readLoop(dir).loop.outcome, "stopped");
 });
 
 // ---- launch write-back (spec §7.5) ----
@@ -2812,7 +2825,7 @@ test("sessionEnd: a completed session is no error with no reset; a stream withou
 });
 
 test("realSpawnSession reports how this spawn ended, never an earlier attempt's lines in the same log", async () => {
-  const lines = [rateLine("rejected"), resultLine(LIMIT_RESULT)].map((l) => `'${l.replace(/'/g, "'\\''")}'`).join(" ");
+  const lines = [rateLine("rejected"), resultLine(LIMIT_RESULT)].map(shellQuote).join(" ");
   const { d, command } = fakeClaude(`printf '%s\\n' ${lines}`);
   const outFile = path.join(d, "o");
   const spawnOnce = () => realSpawnSession({ prompt: "x", cwd: d, name: "n", outFile, errFile: path.join(d, "e"), timeoutMs: 60_000, command });

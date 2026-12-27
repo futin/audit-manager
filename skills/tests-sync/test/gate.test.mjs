@@ -6,12 +6,12 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gate, git as runGit, measure, snapshot } from "../tools/tests-sync.mjs";
+import { shellQuote as q } from "../../audit/shell-quote.mjs";
 import { commitAll, git, makeRepo } from "./helpers.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAKE = path.join(HERE, "fake-suite.mjs");
 const CLI = path.join(HERE, "..", "tools", "tests-sync.mjs");
-const q = (p) => `'${p.replace(/'/g, "'\\''")}'`;
 const PASS = "tests-sync: 1 changed source(s) covered";
 const RULE3 = "tests-sync: tests, config or plan changed without a re-stamp";
 const RULE4 = "tests-sync: stamp does not match this tree — take the base and re-stamp";

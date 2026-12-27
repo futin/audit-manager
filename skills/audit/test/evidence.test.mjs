@@ -181,7 +181,7 @@ test("successful report: one run package with ledger written and preview availab
   const r = finalize(w, { hooks: { beforeStage: () => (previewFirst = fs.existsSync(preview) && pendingNames(w).length === 0) } });
   assert.equal(r.code, 0);
   assert.equal(r.err, "");
-  assert.match(r.out, /^ledger: 3 read, 0 listed, 0 changed-not-read\nverify: node ".*verify-preview\.mjs" \. --evidence [0-9a-f-]{36}\n$/);
+  assert.match(r.out, /^ledger: 3 read, 0 listed, 0 changed-not-read\nverify: node \S*verify-preview\.mjs \. --evidence [0-9a-f-]{36}\n$/);
   assert.equal(readText(w.ledgerFile), expected, "the ledger bytes are what record.mjs wrote before evidence");
   assert.equal(readText(path.join(w.state, "grades.json")), grades);
   assert.equal(readText(w.md), report);
@@ -860,7 +860,7 @@ test("restart guard: an attempt that differs only in dispatch facts or only in a
     const r = finalize(w);
     assert.equal(r.code, 1, label);
     assert.match(r.err, /refused to resume/, label);
-    assert.ok(r.err.includes(`abandon --state "${w.state}"`), `${label}: the refusal names the way out`);
+    assert.ok(r.err.includes(`abandon --state ${w.state} --token "$TOKEN"`), `${label}: the refusal names the way out`);
     assert.equal(readText(path.join(w.state, "publication.json")), journal, label);
     assert.equal(fs.existsSync(w.ledgerFile), false, label);
     assert.deepEqual(pendingNames(w), [], label);
@@ -883,6 +883,15 @@ test("restart guard: an attempt that differs only in dispatch facts or only in a
 
 /** Changes the dispatch facts so the restart guard refuses the resume (one of the two states `abandon` is for). */
 const refuseResume = (w) => fs.appendFileSync(path.join(w.state, "dispatch-facts.json"), " ");
+
+test("restart guard: the abandon command it prints single-quotes a state path a shell would expand or split", (t) => {
+  const w = world(t, { name: "run $(touch INJECTED)" });
+  assert.throws(() => finalize(w, { hooks: crash("beforeLedger") }));
+  refuseResume(w);
+  const r = finalize(w);
+  assert.equal(r.code, 1);
+  assert.ok(r.err.includes(` abandon --state '${w.state}' --token "$TOKEN"`), r.err);
+});
 
 test("abandon: a run whose ledger is already written settles with no recovery journal; a settled or missing journal is refused", (t) => {
   const w = world(t);
@@ -1324,9 +1333,9 @@ test("--no-trace: a run with no trace.txt in its state is still captured and pub
 test("verificationLine: the exact command with the absolute skill directory, quoted so a space (or a quote or dollar) in it works", () => {
   const e = "123e4567-e89b-42d3-a456-426614174000";
   const ok = { e, settled: true, preview: { status: "available", plan: {}, next_inputs: "abc" }, previewStatus: null };
-  assert.equal(verificationLine({ ...ok, skillDir: "/opt/my tools/audit" }), `verify: node "/opt/my tools/audit/verify-preview.mjs" . --evidence ${e}`);
-  assert.equal(verificationLine({ ...ok, skillDir: '/o/a"b$c' }), `verify: node "/o/a\\"b\\$c/verify-preview.mjs" . --evidence ${e}`);
-  assert.equal(verificationLine(ok), `verify: node "${path.join(fs.realpathSync(SKILL), "verify-preview.mjs")}" . --evidence ${e}`, "default: the installed skill's real directory");
+  assert.equal(verificationLine({ ...ok, skillDir: "/opt/my tools/audit" }), `verify: node '/opt/my tools/audit/verify-preview.mjs' . --evidence ${e}`);
+  assert.equal(verificationLine({ ...ok, skillDir: '/o/a"b$c' }), `verify: node '/o/a"b$c/verify-preview.mjs' . --evidence ${e}`);
+  assert.equal(verificationLine(ok), `verify: node ${path.join(fs.realpathSync(SKILL), "verify-preview.mjs")} . --evidence ${e}`, "default: the installed skill's real directory");
 });
 
 test("verificationLine: an abandoned publication with no preview says so, not that the ledger was not written", () => {
@@ -1382,7 +1391,7 @@ test("record.mjs prints the verification line after the ledger line on a settled
   assert.equal(r.code, 0, r.err);
   const [ledger, verify, ...rest] = r.out.trimEnd().split("\n");
   assert.match(ledger, /^ledger: /);
-  assert.equal(verify, `verify: node "${path.join(fs.realpathSync(SKILL), "verify-preview.mjs")}" . --evidence ${w.e}`);
+  assert.equal(verify, `verify: node ${path.join(fs.realpathSync(SKILL), "verify-preview.mjs")} . --evidence ${w.e}`);
   assert.deepEqual(rest, []);
   assert.ok(!JSON.stringify(journalStateOf(w.state).journal).includes("verify-preview"), "never stored");
   assert.ok(!readText(path.join(w.amHome, "coverage", "pending", `run-${w.e}`, "facts.json")).includes("verify-preview"), "never in a package");
