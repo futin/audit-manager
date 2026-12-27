@@ -27,6 +27,8 @@ export const isUsageLimit = (ended) => ended?.isError === true && (ended.apiErro
 export const lastLine = (s) => String(s ?? "").trim().split("\n").filter(Boolean).at(-1) ?? "";
 export const minutes = (ms) => Math.round(ms / 60_000);
 export const lines = (s) => String(s).split("\n").map((l) => l.trim()).filter(Boolean);
+/** The paths a git call with `-z` printed, as they are on disk: never trimmed, a name may start or end with a space. */
+export const paths = (s) => String(s).split("\0").filter(Boolean);
 /** Ids of the run record's graded Critical findings of `dim`: the ones no round may fix unattended. */
 export const gradedCriticals = (run, dim) =>
   (Array.isArray(run?.findings) ? run.findings : [])

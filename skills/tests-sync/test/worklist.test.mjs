@@ -104,6 +104,15 @@ test("default order: finding first, then churn, then branch %, then path", () =>
   assert.deepEqual(paths(buildWorklist(f.repo, { paths: ["w.mjs", "x.mjs"] })), ["w.mjs", "x.mjs"]);
 });
 
+test("default order counts the commits of a path that git would quote", () => {
+  const f = fixture(["src/café.mjs", "src/plain.mjs"], { ".tests-sync/plan.json": PLAN.replace("*.mjs", "src/*.mjs") });
+  for (const n of [2, 3]) {
+    fs.writeFileSync(path.join(f.repo, "src/café.mjs"), `x${n}\n`);
+    commitAll(f.repo, `x${n}`);
+  }
+  assert.deepEqual(paths(buildWorklist(f.repo, {})), ["src/café.mjs", "src/plain.mjs"]);
+});
+
 test("default order without an audit record, by branch % then path", () => {
   const f = fixture(["p.mjs", "q.mjs", "r.mjs", "k.mjs"]);
   const numbers = f.numbers([

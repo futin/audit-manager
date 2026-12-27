@@ -166,9 +166,8 @@ export function prFiles(git = (args) => execFileSync('git', args, { cwd: REPO_RO
       .map((l) => l.slice('parent '.length).trim());
     if (parents.length !== 2) return { files: null, why: `HEAD has ${parents.length} parent(s), not a PR merge commit` };
     git(['fetch', '--no-tags', '--depth=1', 'origin', parents[0]]);
-    const files = git(['diff', '--name-only', '--no-renames', parents[0], 'HEAD'])
-      .split('\n')
-      .map((l) => l.trim())
+    const files = git(['diff', '--name-only', '-z', '--no-renames', parents[0], 'HEAD'])
+      .split('\0')
       .filter(Boolean);
     return { files, why: `${files.length} changed file(s)` };
   } catch (error) {

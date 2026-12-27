@@ -1213,15 +1213,11 @@ function buildWorkspaces(ctx) {
  * Uses gitSafe with an argv array — never a shell string — since
  * repoPath ultimately comes from user input (CLI arg / caller).
  *
- * Three git quirks `listFilesGit` above doesn't have to deal with (it reads
- * tree state, not history) show up here and each needs an explicit argument:
- *   - `-c core.quotePath=false` — without it, any path with a non-ASCII
- *     byte, a `"`, a `\`, or a control char comes back C-quoted (e.g.
- *     `"docs/caf\303\251.md"`), which breaks the repo-relative-POSIX
- *     contract and no longer matches that file's path anywhere else in the
- *     census. `listFilesGit` sidesteps this with `-z` (NUL-delimited, raw
- *     bytes); `git log` has no `-z` for `--name-only`, so the config
- *     override is the equivalent fix.
+ * Three git quirks show up here and each needs an explicit argument; the last two are about history, so `listFilesGit` above (it reads tree state)
+ * doesn't have to deal with them:
+ *   - `-z` — as in `listFilesGit`: without it, any path with a non-ASCII byte, a `"`, a `\`, or a control char comes back C-quoted (e.g.
+ *     `"docs/caf\303\251.md"`), which breaks the repo-relative-POSIX contract and no longer matches that file's path anywhere else in the census.
+ *     `git log -z` ends every path with a NUL and puts one more between commits.
  *   - `--relative` — `-C <dir>` alone scopes `ls-files`/`status`-style
  *     commands to that subtree for free, but `git log`'s file list is
  *     always repo-root-relative regardless of `-C`. Without `--relative`,
@@ -1239,10 +1235,9 @@ function computeChurnTop(ctx) {
     out = gitSafe(
       ctx.repoPath,
       [
-        "-c",
-        "core.quotePath=false",
         "log",
         "--name-only",
+        "-z",
         "--relative",
         "--pretty=format:",
         "-n",
@@ -1262,16 +1257,16 @@ function computeChurnTop(ctx) {
     return [];
   }
 
-  // No .trim(): the blank lines this loop skips are the real per-commit
+  // No .trim(): the empty strings this loop skips are the real per-commit
   // separators (`--pretty=format:` with nothing before the file list), and
   // are genuinely empty (length 0) — a filename that legally starts or ends
   // with a space is not empty and must survive untouched, so length is the
   // only correct test.
   const live = new Set(ctx.files);
   const counts = new Map();
-  for (const line of out.split("\n")) {
-    if (line.length === 0 || !live.has(line)) continue;
-    counts.set(line, (counts.get(line) || 0) + 1);
+  for (const name of out.split("\0")) {
+    if (name.length === 0 || !live.has(name)) continue;
+    counts.set(name, (counts.get(name) || 0) + 1);
   }
 
   return [...counts.entries()]

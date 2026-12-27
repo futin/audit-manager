@@ -160,17 +160,25 @@ describe('prFiles', () => {
     const git = (args: string[]) => {
       calls.push(args.join(' '));
       if (args[0] === 'cat-file') return 'tree t\nparent base1\nparent head2\nauthor a\n\nmsg\n';
-      if (args[0] === 'diff') return 'docs/a.md\nserver/old.ts\n';
+      if (args[0] === 'diff') return 'docs/a.md\0server/old.ts\0';
       return '';
     };
     expect(m.prFiles(git).files).toEqual(['docs/a.md', 'server/old.ts']);
-    expect(calls).toEqual(['cat-file -p HEAD', 'fetch --no-tags --depth=1 origin base1', 'diff --name-only --no-renames base1 HEAD']);
+    expect(calls).toEqual(['cat-file -p HEAD', 'fetch --no-tags --depth=1 origin base1', 'diff --name-only -z --no-renames base1 HEAD']);
     expect(m.prFiles(() => 'tree t\nparent only\n').files).toBeNull();
     expect(
       m.prFiles(() => {
         throw new Error('fetch refused');
       }).files
     ).toBeNull();
+  });
+
+  it('takes a name as it is on disk, accent and outer spaces included, so a docs change stays docs', () => {
+    process.env.GITHUB_EVENT_NAME = 'pull_request';
+    const changed = (out: string) => m.prFiles((args) => (args[0] === 'cat-file' ? 'parent base1\nparent head2\n' : args[0] === 'diff' ? out : '')).files;
+    expect(changed('docs/café.md\0')).toEqual(['docs/café.md']);
+    expect(m.makePlan(changed('docs/café.md\0'), { jest: [], node: [] }).scope).toBe('docs');
+    expect(changed(' a.md\0docs/b.md \0')).toEqual([' a.md', 'docs/b.md ']);
   });
 });
 

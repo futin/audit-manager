@@ -108,9 +108,9 @@ function auditFindings(root, audit) {
 
 // How many commits of the last CHURN_WINDOW touched each path.
 function churnOf(root, run) {
-  const out = run(root, ["log", "--name-only", "--pretty=format:", "-n", String(CHURN_WINDOW)]);
+  const out = run(root, ["log", "--name-only", "-z", "--pretty=format:", "-n", String(CHURN_WINDOW)]);
   const counts = new Map();
-  for (const p of (out ?? "").split("\n")) if (p !== "") counts.set(p, (counts.get(p) ?? 0) + 1);
+  for (const p of (out ?? "").split("\0")) if (p !== "") counts.set(p, (counts.get(p) ?? 0) + 1);
   return counts;
 }
 

@@ -5,7 +5,7 @@
 // counts as waited time are decided here only (test/waits.test.mjs). The steps themselves are in loop-steps.mjs and loop-round.mjs.
 import fs from "node:fs";
 import path from "node:path";
-import { Halt, Limited, describe, fail, isUsageLimit, lastLine, lines, minutes } from "./loop-errors.mjs";
+import { Halt, Limited, describe, fail, isUsageLimit, lastLine, minutes, paths } from "./loop-errors.mjs";
 import { writeLoop } from "./loop-state.mjs";
 import { TIMEOUTS } from "./process.mjs";
 
@@ -157,8 +157,8 @@ export function makeContext(o) {
   };
   ctx.readRecord = async (wt, ref, file) => ctx.parseJson(await ctx.git(wt, "show", `${ref}:audits/${file}`), `audits/${file} at ${ref}`);
   /** Paths under `audits/` that commits `from..to` change: a session's commits may never touch them, only `/audit` writes there. */
-  ctx.auditsTouched = async (wt, from, to) => lines(await ctx.git(wt, "diff", "--name-only", `${from}..${to}`, "--", "audits/"));
-  ctx.unmerged = async (wt) => lines(await ctx.git(wt, "diff", "--name-only", "--diff-filter=U"));
+  ctx.auditsTouched = async (wt, from, to) => paths(await ctx.git(wt, "diff", "--name-only", "-z", `${from}..${to}`, "--", "audits/"));
+  ctx.unmerged = async (wt) => paths(await ctx.git(wt, "diff", "--name-only", "-z", "--diff-filter=U"));
 
   ctx.finish = (outcome, reason, extra = {}) => {
     loop.outcome = outcome;

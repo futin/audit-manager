@@ -37,6 +37,9 @@ const RECORDS = () => ({
   [RUN(3)]: record(100),
   [REACHED]: record(100, ["b"], "still-open"),
 });
+/** `paths` as git prints them under `-z`: a NUL after each one. */
+const nulEnded = (paths) => paths.map((p) => `${p}\0`).join("");
+
 /** RECORDS with `RUN(1)` also holding a finding `c` of severity Critical, `status` and `dimensions` as given. */
 const withCritical = ({ status = "new", dimensions = ["docs"] } = {}) => {
   const r1 = record(80, ["a", "b"]);
@@ -118,8 +121,8 @@ function fakeGit(w, args) {
     case "diff": {
       // A `<from>..<to>` range is the driver's audits/ guard on the fix commits; the two-ref form is discardRound's look at the audits branch.
       const range = r.find((x) => x.includes(".."));
-      if (range) return ok((w.rangeFiles[range] ?? []).join("\n"));
-      return ok((r.includes("--diff-filter=U") ? w.conflicts : w.auditFiles).join("\n"));
+      if (range) return ok(nulEnded(w.rangeFiles[range] ?? []));
+      return ok(nulEnded(r.includes("--diff-filter=U") ? w.conflicts : w.auditFiles));
     }
     case "for-each-ref": {
       const named = [...w.localBranches].filter((b) => r.includes(`refs/heads/${b}`));
@@ -204,7 +207,7 @@ function setup({ maxRounds = 3, target = 100, readPct, step, rounds = [] } = {})
  * side. Last in the script, so a test's own entries win.
  */
 const DEFAULT_TIP = [
-  { match: /ls-tree --name-only \S+ audits\/$/, result: { stdout: "audits/2026-12-01-audit.json\n" }, times: 9999 },
+  { match: /ls-tree --name-only -z \S+ audits\/$/, result: { stdout: nulEnded(["audits/2026-12-01-audit.json"]) }, times: 9999 },
   { match: /show \S+:audits\/2026-12-01-audit\.json$/, result: { stdout: JSON.stringify({ runId: "D", state: { basis: ["D"] } }) }, times: 9999 },
 ];
 
@@ -894,7 +897,7 @@ test("fix commits that change audits/: failed naming the paths, nothing pushed",
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "failed");
   assert.match(loop.reason, /audits\/coverage\.json/);
-  assert.ok(count(w, new RegExp(`diff --name-only h0\\.\\.${FIX(1)} -- audits/`)) >= 1);
+  assert.ok(count(w, new RegExp(`diff --name-only -z h0\\.\\.${FIX(1)} -- audits/`)) >= 1);
   nothingLanded(w);
 });
 
@@ -1186,7 +1189,7 @@ for (const state of ["behind", "dirty"]) {
     const loop = await drive(s, w);
     assert.equal(loop.outcome, "budget", loop.reason);
     const session = index(w, /^session .* ci-fix round 1/);
-    const judged = index(w, /diff --name-only h0\.\.h0\+prior\+ci -- audits\/$/);
+    const judged = index(w, /diff --name-only -z h0\.\.h0\+prior\+ci -- audits\/$/);
     const push = index(w, new RegExp(`push origin ${FIX(1)}$`));
     const merge = index(w, /merge --no-edit origin\/main/);
     assert.ok(session >= 0 && judged > session && push > judged && merge > push, `session ${session}, judged ${judged}, push ${push}, merge ${merge}`);
@@ -3215,7 +3218,7 @@ test("the audits-only check before the reconcile push is three-dot: fails on the
   const rangeFiles = { [`origin/main...${AUDIT(1)}`]: ["audits/coverage.json"] };
   const wg = world(good, { script: [moved(), reconciled()], rangeFiles, sessions: [writes(roundJson(1, { stop: "reached" }))] });
   assert.equal((await drive(good, wg)).outcome, "reached");
-  assert.ok(count(wg, /diff --name-only origin\/main\.\.\.\S+r1-audit$/) >= 2);
+  assert.ok(count(wg, /diff --name-only -z origin\/main\.\.\.\S+r1-audit$/) >= 2);
 });
 
 test("a behind fix PR whose branch changes audits/ is never pushed after the update merge", async () => {
@@ -3287,7 +3290,7 @@ test("resume with a reconcile commit still local (ahead of origin/<branch>): pus
   assert.equal(loop.outcome, "reached", loop.reason);
   const push = new RegExp(`push origin ${AUDIT(1)}$`);
   assertOrder(w, push, /gh pr merge 3 --squash/);
-  assertOrder(w, /diff --name-only origin\/main\.\.\.\S+r1-audit$/, push, "audits-only check before the push");
+  assertOrder(w, /diff --name-only -z origin\/main\.\.\.\S+r1-audit$/, push, "audits-only check before the push");
   assert.ok(count(w, /gh pr view 3/) >= 2, "checks read again after the push");
 });
 
@@ -3308,8 +3311,8 @@ const REPAIR = `improve/${LOOP_ID}/r1-reconcile`;
 const tipIs = { match: /rev-parse origin\/main$/, result: { stdout: `${TIP}\n` }, times: 99 };
 /** `git ls-tree` of the tip: these report names are in audits/. */
 const tipHas = (...names) => ({
-  match: new RegExp(`ls-tree --name-only ${TIP} audits/$`),
-  result: { stdout: names.map((n) => `audits/${n}\n`).join("") },
+  match: new RegExp(`ls-tree --name-only -z ${TIP} audits/$`),
+  result: { stdout: nulEnded(names.map((n) => `audits/${n}`)) },
   times: 99,
 });
 /** `git show <ref>:audits/<file>` answers `json`. */
@@ -3322,7 +3325,7 @@ const runWith = (runId, basis) => ({ schema: 1, runId, ...(basis ? { state: { ba
 const ledger = (entries, runs = {}) => ({ schema: 1, scope: "s", lastFull: null, runs, entries });
 const entry = (run) => ({ run, version: "v", template: "t", tier: "deep" });
 /** `git diff --cached --name-only` in the repair worktree: what reconcile staged. */
-const staged = (...files) => ({ match: /diff --cached --name-only/, result: { stdout: files.join("\n") }, times: 99 });
+const staged = (...files) => ({ match: /diff --cached --name-only -z/, result: { stdout: nulEnded(files) }, times: 99 });
 const stale = (name = REACHED) => [tipIs, tipHas(name), showing(TIP, name, runWith("A", ["Z"]))];
 const snapshots = (w) => [...w.contents].map((c) => JSON.parse(c));
 
@@ -3490,7 +3493,7 @@ test("the repair's reconcile-land exiting 1 or 2 fails the loop, the PR already 
     const loop = await drive(s, w, { watch: true });
     assert.equal(loop.outcome, "failed", `exit ${status}`);
     assert.ok(loop.reason.includes(`round 1 pr-audit (PR #10): ${what}: bad record; the PR is already merged, nothing repaired`), loop.reason);
-    assert.equal(count(w, /diff --cached --name-only/), 0, "a failed repair is never read as staged changes");
+    assert.equal(count(w, /diff --cached --name-only -z/), 0, "a failed repair is never read as staged changes");
     assert.equal(count(w, /commit -m chore\(audit\): reconcile/), 0);
     assert.equal(count(w, /gh pr merge 11/), 0, "no repair PR");
     assert.ok(!snapshots(w).some((l) => l.step?.checked === true), "step.checked is never saved over a failed repair");
