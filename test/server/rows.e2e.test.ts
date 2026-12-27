@@ -252,7 +252,20 @@ describe('rows API', () => {
     it('run list, oldest first', async () => {
       const list = (await get(`/api/rows/${id}/runs`).expect(200)).body;
       expect(list.map((r: { runId: string }) => r.runId)).toEqual([r1, baseRun().runId]);
-      expect(list[1]).toEqual({ runId: baseRun().runId, runDay: '2026-11-29', tier: 'deep', overall: { grade: 'A', score: 92, heldBy: 'fe-be', regraded: { printed: 'B' } }, open: { C: 0, I: 1, M: 5 }, measured: { dims: ['fe-be', 'runtime', 'docs', 'security'], all: false }, imported: false });
+      expect(list[1]).toEqual({ runId: baseRun().runId, runDay: '2026-11-29', tier: 'deep', overall: { grade: 'A', score: 92, heldBy: 'fe-be', regraded: { printed: 'B' } }, open: { C: 0, I: 1, M: 5 }, measured: { dims: ['fe-be', 'runtime', 'docs', 'security'], all: false }, imported: false, inCoverage: true });
+    });
+
+    it('run list: only the deep, not imported runs of the registered scope are in coverage, and a record without a scope is of the whole repo', async () => {
+      const at = (day: number, over: Partial<Run>) => ({ file: `2026-11-0${day}-audit.json`, run: runAt(`2026110${day}T090000-aaaaaaa`, { tier: 'deep', scope: '.', ...over }) });
+      const imported = { from: 'x' } as unknown as Run['imported'];
+      const q = makeRepo(root, 'scoped', [
+        at(1, {}), at(2, { scope: undefined }), at(3, { scope: 'apps/web' }), at(4, { tier: 'quick' }), at(5, { imported }), at(6, { scope: 'apps/web', tier: 'quick' })
+      ]);
+      const listed = async () => (await get(`/api/rows/${rowId(q)}/runs`).expect(200)).body.map((r: { inCoverage: boolean }) => r.inCoverage);
+      writeRegistry(home, [entry(q)]);
+      expect(await listed()).toEqual([true, true, false, false, false, false]);
+      writeRegistry(home, [entry(q, { scope: 'apps/web' })]);
+      expect(await listed()).toEqual([false, false, true, false, false, false]);
     });
 
     it('run detail', async () => {

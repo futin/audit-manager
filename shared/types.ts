@@ -245,6 +245,8 @@ export type RunListItem = {
   measured: { dims: string[]; all: boolean };
   /** True for a record `legacy-chain.mjs` imported (`run.imported` set); the board hides its time of day, which the import made up. */
   imported: boolean;
+  /** A deep, not imported audit of the registered scope: the runs whose evidence the coverage reads join. */
+  inCoverage: boolean;
 };
 
 export type RunDetail = {

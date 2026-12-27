@@ -266,10 +266,10 @@ function NextAudit({ current, runs, rowId, today }: { current: CoverageCurrent; 
 export function CoverageView({ rows, rowId, query, next = false, plan = {}, file, today = todayLocal() }: CoverageViewProps) {
   const row = rows.find((r) => r.id === rowId);
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
-  // The runs list says whether there is a deep audit at all, without which no coverage is asked for, and gives each audit's day.
+  // The runs list says whether there is a deep audit of this scope at all, without which no coverage is asked for, and gives each audit's day.
   const runs = useRowLoad<RunListItem[]>(rowId, row?.state === 'ok', runSet, (signal) => getJson<RunListItem[]>(`/api/rows/${encodeURIComponent(rowId)}/runs`, { signal }));
   const list = runs && 'loaded' in runs ? runs.loaded : [];
-  const enabled = list.some((r) => r.tier === 'deep' && !r.imported);
+  const enabled = list.some((r) => r.inCoverage);
   // The list stays asked for behind the plan and behind a file, so the way back finds its loaded pages. The plan's address carries no list controls, so the
   // list keeps its own; a file's address carries them, for a reload. A link straight to either asks for no list.
   const left = useRef<{ rowId: string; query: CoverageQuery }>();

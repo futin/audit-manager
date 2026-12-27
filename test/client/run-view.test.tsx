@@ -51,6 +51,7 @@ const runsList = (...days: [string, string, Partial<RunListItem>?][]): RunListIt
     open: { C: 0, I: 0, M: 0 },
     measured: { dims: [], all: false },
     imported: false,
+    inCoverage: true,
     ...over
   }));
 
@@ -1354,18 +1355,25 @@ describe('RunView run picker', () => {
   it('each row says what the run measured, then its grade and score', async () => {
     const X1 = '20261130T120000-c0ffee3';
     const X2 = '20261130T130000-c0ffee4';
+    const X3 = '20261130T140000-c0ffee5';
+    const X4 = '20261130T150000-c0ffee6';
     const overall = { grade: 'B', score: 77, heldBy: null, regraded: null };
     const runs = runsList(
       [A, '2026-11-27'],
       [C1, '2026-11-30', { measured: { dims: DIMS, all: true }, overall }],
       [C2, '2026-11-30', { measured: { dims: ['docs'], all: false } }],
       [X1, '2026-11-30', { measured: { dims: ['docs', 'tests'], all: false } }],
-      [X2, '2026-11-30', { measured: { dims: ['tests', 'docs', 'security'], all: false } }]
+      [X2, '2026-11-30', { measured: { dims: ['tests', 'docs', 'security'], all: false } }],
+      // Everything that applies to a repo where one dimension, or all but one, does not.
+      [X3, '2026-11-30', { measured: { dims: DIMS.filter((d) => d !== 'fe-be'), all: true } }],
+      [X4, '2026-11-30', { measured: { dims: ['docs'], all: true } }]
     );
     await loadAt(C1, runs);
     open();
-    expect(rows().map((r) => r.querySelector('.rv-pk-wh')?.textContent)).toEqual(['3 of 8 dims', 'docs · tests', 'docs', 'all 8 dims']);
-    const c1 = rows()[3];
+    expect(rows().map((r) => r.querySelector('.rv-pk-wh')?.textContent)).toEqual([
+      'all 1 dim', 'all 7 dims', '3 of 8 dims', 'docs · tests', 'docs', 'all 8 dims'
+    ]);
+    const c1 = rows()[5];
     expect(c1.querySelector('.gr')).toHaveTextContent(/^B$/);
     expect(c1.querySelector('.gr')).toHaveClass(gradeClass('B'));
     expect(c1.querySelector('.rv-pk-sc')).toHaveTextContent(/^77$/);
