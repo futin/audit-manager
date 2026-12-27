@@ -1,4 +1,4 @@
-import { filteredCounts, filteredRows, findingDims, initialTab, openingDim, openingTab, statusLong, statusShort, tabCounts, tabOf, tabRows, verdictOf, VERDICT, verificationText, type Row } from '../../client/src/lib/findings';
+import { filteredCounts, filteredRows, findingDims, initialTab, openingDim, openingTab, statusLong, statusShort, tabCounts, tabOf, tabRows, tabUnder, verdictOf, VERDICT, verificationText, type Row } from '../../client/src/lib/findings';
 import type { Finding, Run } from '../../shared/types';
 import { baseRun, strippedRun } from '../fixtures';
 
@@ -71,11 +71,28 @@ describe('what a page opens on', () => {
     expect(openingDim(run, ORDER, undefined, undefined)).toBeNull();
   });
   it('opens on the finding’s own tab, else the first with rows, else New', () => {
-    expect(openingTab(run, 'b')).toBe('resolved');
-    expect(openingTab(run, undefined)).toBe('new');
-    expect(openingTab(run, 'gone')).toBe('new');
-    expect(openingTab(withFindings([finding('c', 'refuted')]), undefined)).toBe('refuted');
-    expect(openingTab(withFindings([]), undefined)).toBe('new');
+    expect(openingTab(run, 'b', null)).toBe('resolved');
+    expect(openingTab(run, undefined, null)).toBe('new');
+    expect(openingTab(run, 'gone', null)).toBe('new');
+    expect(openingTab(withFindings([finding('c', 'refuted')]), undefined, null)).toBe('refuted');
+    expect(openingTab(withFindings([]), undefined, null)).toBe('new');
+  });
+  it('under a dimension, opens on the first tab with rows of that dimension', () => {
+    // A run that measured only fe-be: the db finding is carried, so New has rows but none of db's.
+    const carried = withFindings([finding('a', 'new'), { ...finding('d', 'carried-not-run'), dimensions: ['db', 'bugs'] }]);
+    expect(openingTab(carried, undefined, 'db')).toBe('open');
+    expect(openingTab(carried, undefined, 'fe-be')).toBe('new');
+    expect(openingTab(run, undefined, 'bugs')).toBe('resolved');
+    // The finding's own tab still wins, and a dimension with no finding has no say.
+    expect(openingTab(carried, 'd', 'db')).toBe('open');
+    expect(openingTab(carried, undefined, 'docs')).toBe('new');
+  });
+  it('a new filter keeps the tab while it has rows, else moves to the first that has', () => {
+    const both = withFindings([finding('a', 'new'), finding('b', 'still-open'), { ...finding('d', 'carried-not-run'), dimensions: ['db'] }]);
+    expect(tabUnder(both, 'fe-be', 'open')).toBe('open');
+    expect(tabUnder(both, 'db', 'new')).toBe('open');
+    expect(tabUnder(both, null, 'resolved')).toBe('new');
+    expect(tabUnder(withFindings([]), null, 'resolved')).toBe('resolved');
   });
 });
 

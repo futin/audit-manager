@@ -1,7 +1,13 @@
-// The outcome reason sentences loop.json carries and the board shows: reasonOf in loop-round.mjs.
+// The outcome reason sentences loop.json carries and the board shows (reasonOf), a round's evidence link and the usage-limit wait, all in loop-round.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { linkEvidence, reasonOf } from "../loop-round.mjs";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import "../../audit/test/tmp-cleanup.mjs";
+import { makeContext } from "../loop-context.mjs";
+import { linkEvidence, reasonOf, waitOutLimit } from "../loop-round.mjs";
+import { TIMEOUTS } from "../process.mjs";
 
 const ctx = (maxRounds = 3) => ({ loop: { dimension: "docs", maxRounds, target: { score: 90 } } });
 const ended = (score, final) => ({ round: {}, fixCommits: 1, entry: { score, ...(final ? { final: true } : {}) }, share: 1 });
@@ -65,4 +71,39 @@ test("linkEvidence does nothing, and loads nothing, without a UUID evidence id; 
   await linkEvidence(withLoad.ctx, { n: 1, final: false, round: { reused: false }, run: { evidenceId: E }, step: {} });
   assert.deepEqual(withLoad.calls, []);
   assert.equal(withLoad.warnings.length, 1);
+});
+
+// ---- waitOutLimit: the clock runs on while the machine is suspended, the driver's timers do not ----
+
+const START = Date.parse("2026-12-04T09:00:00Z");
+const HOUR = 60 * 60_000;
+
+/** Waits out a limit that resets in 5 h; `tick(ms, nth)` is how far the clock moves during the nth sleep of `ms`. Returns the sleeps and the end time. */
+async function waitOut(tick) {
+  let now = START;
+  const slept = [];
+  const sleep = async (ms) => {
+    slept.push(ms);
+    assert.ok(slept.length < 5000, "the wait does not end");
+    now += tick(ms, slept.length);
+  };
+  const ctx = makeContext({ dir: fs.mkdtempSync(path.join(os.tmpdir(), "limit-")), loop: { step: {} }, now: () => now, sleep });
+  let until;
+  ctx.save = () => (until ??= Date.parse(ctx.loop.step.waitUntil));
+  await waitOutLimit(ctx, { resetsAt: START + 5 * HOUR, limitType: "five_hour", text: "limit" }, 1);
+  assert.equal(until, START + 5 * HOUR + TIMEOUTS.limitMarginMs);
+  assert.equal(ctx.loop.step.waitUntil, undefined);
+  return { slept, late: now - until, total: slept.reduce((a, b) => a + b, 0) };
+}
+
+test("waitOutLimit: 4 h of a 5 h wait suspended: it ends within one poll of step.waitUntil, not 4 h after it", async () => {
+  const { slept, late } = await waitOut((ms, nth) => ms + (nth === 1 ? 4 * HOUR : 0));
+  assert.ok(late >= 0 && late <= TIMEOUTS.pollMs, `ended ${late / 60_000} min after waitUntil`);
+  assert.ok(Math.max(...slept) <= TIMEOUTS.pollMs);
+});
+
+test("waitOutLimit: a clock that stands still, or is set back, ends the wait after the time that was left when it began", async () => {
+  const left = 5 * HOUR + TIMEOUTS.limitMarginMs;
+  assert.equal((await waitOut(() => 0)).total, left);
+  assert.equal((await waitOut((ms, nth) => ms - (nth === 1 ? 3 * HOUR : 0))).total, left);
 });

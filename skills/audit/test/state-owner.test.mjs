@@ -335,7 +335,7 @@ test("an unverifiable owner blocks takeover, the message prints the release-clai
   const msg = log.join("");
   assert.match(msg, /cannot be verified/);
   assert.ok(msg.includes(s.repo), "names the claim's invocation path");
-  const m = msg.match(/release-claim --state "([^"]+)" --token ([0-9a-f]+)/);
+  const m = msg.match(/release-claim --state (\S+) --token ([0-9a-f]+)/);
   assert.ok(m, msg);
   assert.equal(m[1], s.state);
   assert.equal(m[2], first.token);
@@ -541,7 +541,7 @@ test("racing processes: of several runs claiming one destination at once exactly
   const claimOnce = (r) => new Promise((resolve) => {
     const child = spawn(process.execPath, [CLI, "claim", "--state", r.state, "--token", r.token, "--destination", pkg], { env });
     let stderr = "";
-    child.stderr.on("data", (d) => { stderr += d; });
+    child.stderr.setEncoding("utf8").on("data", (d) => { stderr += d; });
     child.on("close", (code) => resolve({ code, stderr }));
   });
   // Each contender runs `ps` under the claims lock, so on a loaded machine one can wait past the lock's limit. That answer says to retry, and decides nothing.
@@ -645,10 +645,55 @@ test("the release-claim command a blocked destination prints works: it frees an 
   assert.equal(main(["claim", "--state", a.state, "--token", a.token, "--destination", pkg], io([])), 0);
   const log = [];
   assert.equal(main(["claim", "--state", b.state, "--token", b.token, "--destination", pkg], io(log)), 1);
-  const m = log.join("").match(/release-claim --destination "([^"]+)" --token ([0-9a-f]+)/);
+  const m = log.join("").match(/release-claim --destination (\S+) --token ([0-9a-f]+)/);
   assert.ok(m, log.join(""));
   assert.equal(main(["release-claim", "--destination", m[1], "--token", m[2]], io([])), 0);
   assert.equal(main(["claim", "--state", b.state, "--token", b.token, "--destination", pkg], io([])), 0);
+});
+
+/** Runs the `release-claim` command a blocked message printed exactly as printed, from an empty directory, and returns that directory's entries after it. */
+function pasteTakeover(message, home) {
+  const command = message.match(/run: (node [^]*? --token [0-9a-f]+)$/m)?.[1];
+  assert.ok(command, message);
+  const cwd = mkdtemp("so-paste-");
+  const r = spawnSync("sh", ["-c", command], { cwd, env: { ...process.env, AM_HOME: home }, encoding: "utf8" });
+  assert.equal(r.status, 0, `${command}\n${r.stderr}`);
+  return fs.readdirSync(cwd);
+}
+
+for (const name of ["pkg$(touch INJECTED)", "it's a dir"]) {
+  test(`the takeover command for a destination named ${name} runs as printed: it releases that claim and runs nothing else`, () => {
+    const home = mkdtemp("so-home-");
+    const pkg = path.join(mkdtemp("so-pkg-"), name);
+    fs.mkdirSync(pkg);
+    const mk = (id, ppid, readProc) => {
+      const state = path.join(home, "audit-state", id);
+      fs.mkdirSync(state, { recursive: true });
+      return { state, token: claimState({ home, state, invokedAt: mkdtemp(`so-${id}-`), ppid, readProc }).token };
+    };
+    const a = mk("a", 10, table({ 10: { ppid: 1, lstart: SHELL, comm: "zsh" } }));
+    const b = mk("b", 201, table(procs()));
+    const log = [];
+    const claimPkg = (s) => main(["claim", "--state", s.state, "--token", s.token, "--destination", pkg],
+      { home, ppid: 201, readProc: table(procs()), startedAt: CLI_AT, out: () => {}, err: (x) => log.push(x) });
+    assert.equal(claimPkg(a), 0);
+    assert.equal(claimPkg(b), 1);
+    assert.deepEqual(pasteTakeover(log.join(""), home), []);
+    assert.equal(claimPkg(b), 0);
+  });
+}
+
+test("the takeover command for a state directory named $(…) runs as printed: it releases that claim and runs nothing else", () => {
+  const s = setup();
+  s.state = path.join(s.home, "audit-state", "repo$(touch INJECTED)");
+  fs.mkdirSync(s.state);
+  assert.equal(claim(s, { ppid: 10, readProc: table({ 10: { ppid: 1, lstart: SHELL, comm: "zsh" } }) }).owner, null);
+  const log = [];
+  const claimAgain = () => main(["claim", "--state", s.state, "--invoked-at", s.repo],
+    { home: s.home, ppid: 201, readProc: table(procs()), startedAt: CLI_AT, out: () => {}, err: (x) => log.push(x) });
+  assert.equal(claimAgain(), 1);
+  assert.deepEqual(pasteTakeover(log.join(""), s.home), []);
+  assert.equal(claimAgain(), 0);
 });
 
 test("a crashed run's slot reservation does not wedge the package: a dead holder's slot is taken over, and release-claim clears an unverifiable holder's", () => {

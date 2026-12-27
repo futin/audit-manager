@@ -1,7 +1,7 @@
-// The one markdown-link parser for both skills: docs-sync's provenance.mjs (checkLinks, dead links and anchors) and the audit's census.mjs (docs dead
-// links and staleness) and scope-plan.mjs (doc → file dependency edges) all read link targets through it, so the three agree on what a link names. It lives
-// in docs-sync because docs-sync also ships standalone and must stay self-contained, while the audit already depends on docs-sync. A leaf module:
-// `node:path` only, no other skill module.
+// The one Markdown parser for both skills: docs-sync's provenance.mjs (checkLinks, dead links and anchors) and the audit's census.mjs (docs dead links and
+// staleness) and scope-plan.mjs (doc → file dependency edges) all read link targets through it, so the three agree on what a link names. Which lines are code
+// and which are headings (`blockLines`) and what a heading renders to (`renderInline`) are read here too. It lives in docs-sync because docs-sync also ships
+// standalone and must stay self-contained, while the audit already depends on docs-sync. A leaf module: `node:path` only, no other skill module.
 import path from "node:path";
 
 // Inline markdown links: [text](target) or [text](<target>), with an optional "title", 'title' or (title) after whitespace. Image syntax (`![alt](src)`)
@@ -20,9 +20,6 @@ const MAX_PARENS = 32;
 const ESCAPE_RE = /\\([!-/:-@[-`{-~])/g;
 // An RFC 3986 scheme (`https:`, `git+ssh:`, `x-man-page:`, `s3:`), but not a `path:<line>` editor hint such as `a.ts:12` or `README.md:3#h`.
 const SCHEME_RE = /^[a-z][a-z0-9+.-]*:(?!\d+(?:#|$))/i;
-// The run is read whole (`(?!`)`): with a shorter one tried after each failure, a lone `\r` later in the line would make a long run quadratic.
-const FENCE_OPEN_RE = /^ {0,3}(`{3,}(?!`)|~{3,}(?!~))([^\r]*)\r?$/;
-const FENCE_CLOSE_RE = /^ {0,3}(`{3,}|~{3,})[ \t\r]*$/;
 // A newline that ends a paragraph: the next line holds only whitespace (or the text ends). Sticky, so it tests at one index.
 const BLANK_LINE_RE = /\n[ \t\r]*(?:\n|$)/y;
 
@@ -84,29 +81,13 @@ function stripSpans(text) {
 }
 
 /**
- * `content` with its code blanked to spaces, newlines kept, so offsets and line numbers do not move: every fenced block (a ``` or ~~~ fence of 3+ chars,
- * closed by a fence of the same char at least as long, else running to EOF) and every inline code span (CommonMark-style: a backtick run closed by a run
- * of the same length). An unclosed backtick run is literal text, not a span.
+ * `content` with its code blanked to spaces, newlines kept, so offsets and line numbers do not move: every fenced or indented code block, wherever it is
+ * nested (see `blockLines`), and every inline code span (CommonMark-style: a backtick run closed by a run of the same length). An unclosed backtick run is
+ * literal text, not a span.
  */
 export function stripCode(content) {
-  const lines = content.split("\n");
-  let fence = null;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (fence) {
-      const close = line.match(FENCE_CLOSE_RE);
-      if (close && close[1][0] === fence.ch && close[1].length >= fence.len) fence = null;
-      lines[i] = blank(line);
-      continue;
-    }
-    const open = line.match(FENCE_OPEN_RE);
-    // A backtick fence's info string may not hold a backtick (CommonMark); such a line is inline code, not a fence.
-    if (open && !(open[1][0] === "`" && open[2].includes("`"))) {
-      fence = { ch: open[1][0], len: open[1].length };
-      lines[i] = blank(line);
-    }
-  }
-  return stripSpans(lines.join("\n"));
+  const blocks = blockLines(content);
+  return stripSpans(content.split("\n").map((line, i) => (blocks[i].kind === "code" ? blank(line) : line)).join("\n"));
 }
 
 /**
@@ -190,8 +171,7 @@ function bracketPairs(text) {
 }
 
 /**
- * Every inline link in `text` as `{ index, target, close, end }`, by start offset: `close` is the index of its text's `]`, `end` the one past its closing
- * `)`. A link's text is scanned for links of its own; its target is not.
+ * Every inline link in `text` as `{ index, target }`, by start offset. A link's text is scanned for links of its own; its target is not.
  */
 function scanLinks(text) {
   const pairs = bracketPairs(text);
@@ -201,7 +181,7 @@ function scanLinks(text) {
     const close = pairs.get(i);
     const link = close === undefined ? null : readTarget(text, close + 1);
     if (link) {
-      links.push({ index: i, target: link.target, close, end: link.end });
+      links.push({ index: i, target: link.target });
       targetEnds.set(close, link.end);
     }
     i = targetEnds.get(i) ?? i + 1;
@@ -238,19 +218,6 @@ export function parseLinks(content) {
   return out;
 }
 
-/** `text` with every inline link, nested ones too, replaced by its link text. Code is not looked for: `text` is one heading, not a document. */
-export function linkText(text) {
-  const cuts = scanLinks(text).flatMap(({ index, close, end }) => [[index, index + 1], [close, end]]).sort((a, b) => a[0] - b[0]);
-  const out = [];
-  let from = 0;
-  for (const [start, end] of cuts) {
-    out.push(text.slice(from, start));
-    from = end;
-  }
-  out.push(text.slice(from));
-  return out.join("");
-}
-
 /** Every inline-link target in `content` outside code, in document order with duplicates kept: the non-null `path`s of `parseLinks(content)`. */
 export function linkTargets(content) {
   return parseLinks(content)
@@ -265,4 +232,552 @@ export function linkTargets(content) {
 export function resolveLinkTarget(docRel, target) {
   const joined = target.startsWith("/") ? target.slice(1) : path.posix.join(path.posix.dirname(docRel), target);
   return path.posix.normalize(joined);
+}
+
+// ---------------------------------------------------------------------------
+// Block structure: which lines are code, headings or HTML, by CommonMark's rules plus GitHub's tables, footnotes and frontmatter.
+
+// CommonMark sets no limit; this one keeps a line of 100,000 list markers from costing that much again on every line below it.
+const MAX_CONTAINERS = 32;
+const ATX_RE = /^#{1,6}(?:[ \t]+|$)/;
+// The run is read whole (`(?!`)`): with a shorter one tried after each failure, a lone `\r` later in the line would make a long run quadratic.
+const FENCE_OPEN_RE = /^(`{3,}(?!`)|~{3,}(?!~))([^\r]*)$/;
+const FENCE_CLOSE_RE = /^(`{3,}|~{3,})[ \t]*$/;
+const SETEXT_RE = /^(?:=+|-+)[ \t]*$/;
+const LIST_MARKER_RE = /^(?:[*+-]|(\d{1,9})[.)])(?=[ \t]|$)/;
+// A GitHub footnote, whose content is indented by 4 columns. A label with a space in it makes a link reference definition instead.
+const FOOTNOTE_RE = /^\[\^[^\] \t\r\0]+\]:/;
+const FOOTNOTE_WIDTH = 4;
+// How an HTML block starts, and the line that ends it; without one, a blank line does. A lone tag of any other name starts one too: see `htmlBlock`.
+const HTML_BLOCKS = [
+  [/^<(?:script|pre|style|textarea)(?:[ \t>]|$)/i, /<\/(?:script|pre|style|textarea)>/i],
+  [/^<!--/, /-->/],
+  [/^<\?/, /\?>/],
+  [/^<![A-Z]/, />/],
+  [/^<!\[CDATA\[/, /\]\]>/],
+  [
+    new RegExp(
+      "^</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|" +
+        "footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|" +
+        "section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[ \\t]|/?>|$)",
+      "i",
+    ),
+    null,
+  ],
+];
+
+const isGap = (ch) => ch === " " || ch === "\t";
+
+/** `s` without the spaces and tabs at its end. Not `trimEnd()`: a no-break space is text to Markdown. */
+function trimGapEnd(s) {
+  let end = s.length;
+  while (end > 0 && isGap(s[end - 1])) end--;
+  return s.slice(0, end);
+}
+
+/** The gap at the cursor `at` (`{ line, pos, col }`): the index `pos` where it ends, its `width` in columns, and whether the line ends there too. */
+function gapAt(at) {
+  let { pos, col } = at;
+  for (; isGap(at.line[pos]); pos++) col += at.line[pos] === "\t" ? 4 - (col % 4) : 1;
+  return { pos, width: col - at.col, blank: pos === at.line.length };
+}
+
+/** Move the cursor `at` on by `columns`. A tab may be used up in part: `pos` then stays on it, and `col` says how much of it is left. */
+function advance(at, columns) {
+  for (let left = columns; left > 0 && at.pos < at.line.length; ) {
+    const width = at.line[at.pos] === "\t" ? 4 - (at.col % 4) : 1;
+    at.col += Math.min(width, left);
+    if (width <= left) at.pos++;
+    left -= width;
+  }
+}
+
+/** Move the cursor past a quote's `>`, which stands after the gap `gap`, and the one space that belongs to it. */
+function eatQuoteMarker(at, gap) {
+  advance(at, gap.width + 1);
+  if (isGap(at.line[at.pos])) advance(at, 1);
+}
+
+/** The text of a `#` heading after its opening run: the closing `#` run goes when a space stands before it. */
+function atxText(source) {
+  const text = trimGapEnd(source);
+  let end = text.length;
+  while (text[end - 1] === "#") end--;
+  return end === 0 || isGap(text[end - 1]) ? trimGapEnd(text.slice(0, end)) : text;
+}
+
+function isRule(rest) {
+  if (!/^[*_-]/.test(rest)) return false;
+  let marks = 0;
+  for (const ch of rest) {
+    if (ch === rest[0]) marks++;
+    else if (!isGap(ch)) return false;
+  }
+  return marks >= 3;
+}
+
+/** The cells of a table row, its outer pipes left out. */
+function tableCells(row) {
+  const cells = row.trim().split(/(?<!\\)\|/);
+  if (cells[0].trim() === "") cells.shift();
+  if (cells.length > 0 && cells.at(-1).trim() === "") cells.pop();
+  return cells;
+}
+
+/** Whether `rest`, the line under `header`, makes the two a table's head. */
+function isTableHead(header, rest) {
+  if (!/^[|:-][|: \t-]*$/.test(rest)) return false;
+  const cells = tableCells(rest);
+  return cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell.trim())) && cells.length === tableCells(header).length;
+}
+
+/** `{ end }` when `rest` starts an HTML block, `end` the pattern of its last line or null for a blank one; null when it does not. */
+function htmlBlock(rest, inParagraph) {
+  if (rest[0] !== "<") return null;
+  for (const [start, end] of HTML_BLOCKS) if (start.test(rest)) return { end };
+  const tag = inParagraph ? null : readTag(rest, 0);
+  return tag && trimGapEnd(rest.slice(tag.end)) === "" ? { end: null } : null;
+}
+
+/** How many leading lines of `lines` are frontmatter. As in Pandoc, a `---` with a blank line under it is a rule and opens none. */
+function frontmatterLines(lines) {
+  const isFence = (line) => /^---[ \t]*$/.test(line);
+  if (lines.length < 2 || !isFence(lines[0]) || lines[1].trim() === "") return 0;
+  return lines.findIndex((line, i) => i > 0 && isFence(line)) + 1;
+}
+
+/**
+ * One entry per line of `text`: `{ kind, text?, labels? }`. `kind` is `blank`, `text`, `code`, `html`, `heading` (a setext heading's every line), `rule` or
+ * `front` (frontmatter). `text` is on the first line of each heading, paragraph (a table is one) and HTML block, and holds the source of the whole of it,
+ * without the markers of the heading and of the quotes, list items and footnotes around it. `labels` is on the first line of a paragraph that starts with link
+ * reference definitions, which are not part of its `text`: their labels, as `renderInline` takes them.
+ *
+ * Known gap: a footnote that nothing refers to is read like any other, though GitHub drops it.
+ */
+export function blockLines(text) {
+  const lines = text.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+  const front = frontmatterLines(lines);
+  const out = lines.map((_, i) => ({ kind: i < front ? "front" : "blank" }));
+  // The open quotes, list items and footnotes, outermost first: { quote: true }, or { width } with the columns its content is indented by, plus `filled` on a
+  // list item that has content, or `footnote: true`.
+  const containers = [];
+  let leaf = null; // the open block in the innermost one: { type: "paragraph" | "table" | "html" | "fence" | "indented", first, source: its lines }
+
+  // Close the open leaf, and give its first line the source. For a paragraph the answer is the line its text starts on, past any definitions, or -1.
+  const closeLeaf = () => {
+    const { type, first, source } = leaf ?? {};
+    leaf = null;
+    if (type === "html") out[first].text = source.join("\n");
+    if (type !== "paragraph" && type !== "table") return -1;
+    const all = source.join("\n");
+    const { labels, end } = readDefinitions(all);
+    if (labels.length > 0) out[first].labels = labels;
+    if (end === all.length) return -1;
+    let start = first;
+    for (let i = 0; i < end; i++) if (all[i] === "\n") start++;
+    out[start].text = all.slice(end);
+    return start;
+  };
+
+  for (let n = front; n < lines.length; n++) {
+    const line = lines[n];
+    const at = { line, pos: 0, col: 0 };
+    let depth = 0; // how many of the containers this line is in
+    for (; depth < containers.length; depth++) {
+      const { quote, width, filled, footnote } = containers[depth];
+      const gap = gapAt(at);
+      if (quote && gap.width < 4 && line[gap.pos] === ">") eatQuoteMarker(at, gap);
+      else if (!quote && gap.width >= width) advance(at, width);
+      // A blank line stays in a footnote only when it is empty: GitHub ends one at a line of 2 spaces, and at the `>` line of a quote around it.
+      else if (footnote ? line === "" : !quote && gap.blank && filled) advance(at, gap.width);
+      else break;
+    }
+    const inside = depth === containers.length;
+    let gap = gapAt(at);
+    let rest = line.slice(gap.pos);
+
+    if (inside && leaf?.type === "fence") {
+      const close = gap.width < 4 && FENCE_CLOSE_RE.exec(rest);
+      out[n].kind = "code";
+      if (close && close[1][0] === leaf.ch && close[1].length >= leaf.size) leaf = null;
+      continue;
+    }
+    if (inside && leaf?.type === "html" && !(gap.blank && leaf.end === null)) {
+      out[n].kind = "html";
+      leaf.source.push(line.slice(at.pos));
+      if (leaf.end?.test(line)) closeLeaf();
+      continue;
+    }
+    if (inside && leaf?.type === "indented" && (gap.blank || gap.width > 3)) {
+      if (!gap.blank) out[n].kind = "code";
+      continue;
+    }
+
+    // A new block closes the open leaf and every container this line is not in.
+    const begin = (kind, block = null) => {
+      closeLeaf();
+      containers.length = depth;
+      if (depth > 0) containers[depth - 1].filled = true;
+      out[n].kind = kind;
+      leaf = block && { first: n, source: [], ...block };
+    };
+    const enter = (container) => {
+      begin("blank");
+      containers.push(container);
+      depth++;
+    };
+
+    let done = false;
+    while (!done && !gap.blank) {
+      const inParagraph = inside && leaf?.type === "paragraph";
+      let found;
+      if (gap.width > 3) {
+        if (leaf?.type === "paragraph") break;
+        begin("code", { type: "indented" });
+        done = true;
+      } else if (rest[0] === ">" && depth < MAX_CONTAINERS) {
+        const marker = gap;
+        enter({ quote: true });
+        eatQuoteMarker(at, marker);
+      } else if ((found = ATX_RE.exec(rest))) {
+        begin("heading");
+        out[n].text = atxText(rest.slice(found[0].length));
+        done = true;
+        // A backtick fence's info string may not hold a backtick (CommonMark); such a line is inline code, not a fence.
+      } else if ((found = FENCE_OPEN_RE.exec(rest)) && !(rest[0] === "`" && found[2].includes("`"))) {
+        begin("code", { type: "fence", ch: rest[0], size: found[1].length });
+        done = true;
+      } else if ((found = htmlBlock(rest, inParagraph))) {
+        begin("html", { type: "html", end: found.end });
+        leaf.source.push(line.slice(at.pos));
+        if (found.end?.test(rest)) closeLeaf();
+        done = true;
+      } else if (inParagraph && SETEXT_RE.test(rest)) {
+        const start = closeLeaf();
+        if (start < 0) break; // only definitions stand above it: the line is a paragraph's
+        for (let i = start; i <= n; i++) out[i].kind = "heading";
+        done = true;
+      } else if (isRule(rest)) {
+        begin("rule");
+        done = true;
+      } else if (depth < MAX_CONTAINERS && (found = FOOTNOTE_RE.exec(rest))) {
+        advance(at, gap.width + found[0].length);
+        advance(at, gapAt(at).width); // however wide the gap, what follows it is no indented code
+        enter({ width: FOOTNOTE_WIDTH, footnote: true });
+      } else if (depth < MAX_CONTAINERS && (found = LIST_MARKER_RE.exec(rest)) && !(inParagraph && !interrupts(found, rest))) {
+        const marker = gap.width + found[0].length;
+        advance(at, marker);
+        const after = gapAt(at);
+        const pad = after.blank || after.width > 4 ? 1 : after.width;
+        advance(at, pad);
+        enter({ width: marker + pad, filled: false });
+      } else {
+        if (inParagraph && isTableHead(leaf.source.at(-1), rest)) leaf.type = "table";
+        break;
+      }
+      gap = gapAt(at);
+      rest = line.slice(gap.pos);
+    }
+    if (done) continue;
+    if (gap.blank) {
+      closeLeaf();
+      containers.length = depth;
+      continue;
+    }
+    // Text goes on with the open paragraph, even from outside its containers (a lazy line), or with the table it is in. Otherwise it starts a paragraph.
+    if (leaf?.type !== "paragraph" && !(inside && leaf?.type === "table")) begin("text", { type: "paragraph" });
+    out[n].kind = "text";
+    leaf.source.push(trimGapEnd(rest));
+  }
+  closeLeaf();
+  return out;
+}
+
+/** Whether a list may start on this line though it stands right under a paragraph's text: only with an item that is not empty, and is numbered 1 if at all. */
+function interrupts([marker, number], rest) {
+  return trimGapEnd(rest) !== marker && (number === undefined || Number(number) === 1);
+}
+
+// ---------------------------------------------------------------------------
+// Link reference definitions: `[label]: target "title"`.
+
+/** The `[label]` at index `at`: `{ label, end }`, the label as labels are compared and `end` past its `]`; null when none stands there. */
+function readLabel(text, at) {
+  if (text[at] !== "[") return null;
+  for (let i = at + 1; i < text.length && i - at <= 1000 && text[i] !== "["; i++) {
+    if (text[i] === "\\") i++;
+    else if (text[i] === "]") {
+      const label = text.slice(at + 1, i).trim().replace(/\s+/g, " ").toLowerCase();
+      return label === "" ? null : { label, end: i + 1 };
+    }
+  }
+  return null;
+}
+
+/** The index past the title at index `at`, which unlike a link's own may run over lines; -1 when none stands there. */
+function titleEnd(text, at) {
+  const close = { '"': '"', "'": "'", "(": ")" }[text[at]];
+  if (!close) return -1;
+  for (let i = at + 1; i < text.length; i++) {
+    if (text[i] === close) return i + 1;
+    if (text[i] === "\\") i++;
+    else if (text[i] === "(" && close === ")") return -1;
+  }
+  return -1;
+}
+
+/** The start of the next line when only a gap stands between index `at` and this one's end; -1 when more does. */
+function nextLine(text, at) {
+  let i = at;
+  while (isGap(text[i])) i++;
+  if (i >= text.length) return text.length;
+  return text[i] === "\n" ? i + 1 : -1;
+}
+
+function skipSpace(text, at) {
+  let i = at;
+  while (i < text.length && /\s/.test(text[i])) i++;
+  return i;
+}
+
+/** The definition at index `at`: `{ label, end }`, `end` the start of the line after it; null when none stands there. */
+function readDefinition(text, at) {
+  const name = readLabel(text, at);
+  if (!name || text[name.end] !== ":") return null;
+  const from = skipSpace(text, name.end + 1);
+  const to = text[from] === "<" ? delimitedEnd(text, from, "<", ">") : bareTargetEnd(text, from);
+  if (to <= from) return null;
+  const title = skipSpace(text, to);
+  const close = title > to ? titleEnd(text, title) : -1;
+  const titled = close < 0 ? -1 : nextLine(text, close);
+  const end = titled < 0 ? nextLine(text, to) : titled;
+  return end < 0 ? null : { label: name.label, end };
+}
+
+/** The definitions a paragraph starts with: their `labels`, and the index `end` where its text begins. */
+function readDefinitions(text) {
+  const labels = [];
+  let end = 0;
+  for (let found; (found = readDefinition(text, end)); end = found.end) labels.push(found.label);
+  return { labels, end };
+}
+
+// ---------------------------------------------------------------------------
+// Inline content: what a piece of Markdown renders to, and the HTML tags in it.
+
+const PLAIN_RE = /[^\\`<&![\]*_~]+/y;
+const PLAIN_HTML_RE = /[^<&]+/y;
+const PUNCTUATION_RE = /[!-/:-@[-`{-~\p{P}]/u;
+const EMPTY_TARGET_RE = /\(\s*\)/y;
+const AUTOLINK_RE = /<([a-z][a-z0-9+.-]{1,31}:[^\s<>]*|[\w.!#$%&'*+/=?^`{|}~-]+@[a-z0-9.-]+)>/iy;
+// Markup that shows nothing, by how it starts and what ends it: a comment (`<!-->` and `<!--->` are whole ones), CDATA and a declaration.
+const HIDDEN = [[/<!---?>/y, ""], [/<!--/y, "-->"], [/<!\[CDATA\[/y, "]]>"], [/<![A-Z]/y, ">"]];
+const TAG_NAME_RE = /<(\/?)([a-z][a-z0-9-]*)/iy;
+const ATTRIBUTE_RE = /\s+([a-z_:][\w.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/iy;
+const TAG_END_RE = /\s*\/?>/y;
+const ENTITY_RE = /&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z][a-z\d]{1,31}));/iy;
+// The named entities that count here. HTML has 2,000 more, and each gives nothing: right for a symbol such as `&copy;`, which no anchor keeps, and wrong for
+// a letter: GitHub anchors `a&eacute;b` as `aéb`. That limit is accepted.
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
+
+/** The HTML tag at index `at`: `{ name, closing, attributes, end }`, names in lower case and `attributes` a Map; null when none stands there. */
+function readTag(text, at) {
+  const open = matchAt(TAG_NAME_RE, text, at);
+  if (!open) return null;
+  const attributes = new Map();
+  let end = at + open[0].length;
+  for (let found; !open[1] && (found = matchAt(ATTRIBUTE_RE, text, end)); end += found[0].length) {
+    const name = found[1].toLowerCase();
+    if (!attributes.has(name)) attributes.set(name, found[2] ?? found[3] ?? found[4] ?? "");
+  }
+  const close = matchAt(TAG_END_RE, text, end);
+  return close && { name: open[2].toLowerCase(), closing: open[1] !== "", attributes, end: end + close[0].length };
+}
+
+/** The text of an entity's match. */
+function entityText([, decimal, hex, name]) {
+  if (name) return Object.hasOwn(ENTITIES, name) ? ENTITIES[name] : ""; // `&constructor;` names a member of every object
+  const code = decimal ? Number(decimal) : parseInt(hex, 16);
+  return code === 0 || code > 0x10ffff ? "\ufffd" : String.fromCodePoint(code);
+}
+
+/** The run of `*`, `_` or `~` from index `from` to `to`, and whether CommonMark lets it open or close emphasis. `left` counts what is still literal. */
+function emphasisRun(text, from, to, index) {
+  const ch = text[from];
+  const low = text.charCodeAt(from - 1);
+  const before = from === 0 ? "\n" : text.slice(low >= 0xdc00 && low < 0xe000 ? from - 2 : from - 1, from);
+  const after = to === text.length ? "\n" : String.fromCodePoint(text.codePointAt(to));
+  const [spaceBefore, spaceAfter] = [before, after].map((c) => /\s/.test(c));
+  const [punctBefore, punctAfter] = [before, after].map((c) => PUNCTUATION_RE.test(c));
+  const opens = !spaceAfter && (!punctAfter || spaceBefore || punctBefore);
+  const closes = !spaceBefore && (!punctBefore || spaceAfter || punctAfter);
+  const size = to - from;
+  const usable = ch !== "~" || size < 3;
+  return {
+    ch, size, index, left: size,
+    open: usable && opens && (ch !== "_" || !closes || punctBefore),
+    close: usable && closes && (ch !== "_" || !opens || punctAfter),
+  };
+}
+
+function pairs(opener, closer) {
+  if (opener.ch !== closer.ch) return false;
+  if (closer.ch === "~") return opener.size === closer.size;
+  // CommonMark's rule of three: `*a**b*` is one emphasis, not two.
+  const mixed = opener.close || closer.open;
+  return !mixed || (opener.size + closer.size) % 3 !== 0 || (opener.size % 3 === 0 && closer.size % 3 === 0);
+}
+
+/** Pair the emphasis `runs`, lowering `left` of each by what its pairs use. A search that finds no opener is not repeated over the same runs. */
+function pairEmphasis(runs) {
+  const openers = [];
+  const searched = new Map(); // a closer's kind → the index of the run below which none of its openers is left
+  for (const run of runs) {
+    const kind = `${run.ch}${run.open}${run.ch === "~" ? run.size : run.size % 3}`;
+    while (run.close && run.left > 0) {
+      const floor = searched.get(kind) ?? -1;
+      let k = openers.length - 1;
+      while (k >= 0 && openers[k].index >= floor && !pairs(openers[k], run)) k--;
+      if (k < 0 || openers[k].index < floor) {
+        searched.set(kind, run.index);
+        break;
+      }
+      const opener = openers[k];
+      const used = run.ch === "~" ? run.size : Math.min(opener.left, run.left, 2);
+      opener.left -= used;
+      run.left -= used;
+      openers.length = opener.left > 0 ? k + 1 : k;
+    }
+    if (run.open && run.left > 0) openers.push(run);
+  }
+}
+
+/**
+ * The text that the Markdown `source`, one heading or paragraph, renders to, and the HTML tags in it: `{ text, tags }`. Emphasis markers, tags, comments and
+ * images give nothing; a link gives its text, a code span its content and an autolink its address. `labels` holds the document's link reference definitions
+ * (see `blockLines`), and a tag is what `readTag` gives plus its `start`. With `html`, `source` is an HTML block instead: only tags, comments and entities
+ * are read in it, and an unclosed comment runs to its end.
+ *
+ * Known gap: a bare `https://…` is not read as an address, so an `_x_` between its slashes loses its underscores, which GitHub keeps.
+ */
+export function renderInline(source, { labels = new Set(), html = false } = {}) {
+  const out = []; // strings and emphasis runs
+  const tags = [];
+  const runs = [];
+  const brackets = []; // the `[` and `![` still open: { image, at, out, runs, tags }, the last three the lengths of those lists at that point
+  let spent = 0; // the `[` among the first `spent` brackets hold a link already, so they open none
+  const nearest = new Map(); // a closing string → where it stands next, or -1: each stretch of text is searched for it once
+  const find = (close, from) => {
+    const known = nearest.get(close);
+    if (known === undefined || (known >= 0 && known < from)) nearest.set(close, source.indexOf(close, from));
+    return nearest.get(close);
+  };
+  let ticks = null; // a backtick run's length → the starts of the runs of that length, last first
+  const closingTicks = (size, from) => {
+    if (!ticks) {
+      ticks = new Map();
+      for (const { 0: { length }, index } of source.matchAll(/`+/g)) {
+        if (!ticks.has(length)) ticks.set(length, []);
+        ticks.get(length).push(index);
+      }
+      for (const starts of ticks.values()) starts.reverse();
+    }
+    const starts = ticks.get(size) ?? [];
+    while (starts.length > 0 && starts.at(-1) < from) starts.pop();
+    return starts.at(-1) ?? -1;
+  };
+
+  /** The markup at the `<` at index `i`: `{ end, text?, tag? }`; null when the `<` is text. */
+  const readMarkup = (i) => {
+    const address = html ? null : matchAt(AUTOLINK_RE, source, i);
+    if (address) return { end: i + address[0].length, text: address[1] };
+    for (const [open, close] of HIDDEN) {
+      const start = matchAt(open, source, i);
+      if (!start) continue;
+      const from = i + start[0].length;
+      const end = close === "" ? from : find(close, from);
+      if (end >= 0) return { end: end + close.length };
+      return html ? { end: source.length } : null;
+    }
+    const tag = find(">", i) < 0 ? null : readTag(source, i);
+    return tag && { end: tag.end, tag: { ...tag, start: i } };
+  };
+
+  /** The index past the link or image whose text starts with the bracket at `open` and ends with the one at `close`; -1 when they make none. */
+  const linkTail = (open, close) => {
+    const inline = readTarget(source, close + 1)?.end;
+    if (inline) return inline;
+    const empty = matchAt(EMPTY_TARGET_RE, source, close + 1);
+    if (empty) return close + 1 + empty[0].length;
+    const second = readLabel(source, close + 1);
+    if (second) return labels.has(second.label) ? second.end : -1;
+    const own = readLabel(source, open);
+    if (own?.end !== close + 1 || !labels.has(own.label)) return -1;
+    return source.startsWith("[]", close + 1) ? close + 3 : close + 1;
+  };
+
+  for (let i = 0; i < source.length; ) {
+    const plain = matchAt(html ? PLAIN_HTML_RE : PLAIN_RE, source, i);
+    const ch = source[i];
+    let end = i + (plain ? plain[0].length : 1);
+    let piece = source.slice(i, end);
+    if (plain) {
+      // text up to the next character that can mean something
+    } else if (ch === "\\" && PUNCTUATION_RE.test(source[i + 1] ?? "") && source.charCodeAt(i + 1) < 128) {
+      piece = source[i + 1];
+      end = i + 2;
+    } else if (ch === "`") {
+      while (source[end] === "`") end++;
+      const close = closingTicks(end - i, end);
+      piece = source.slice(i, end);
+      if (close >= 0) {
+        const code = source.slice(end, close).replaceAll("\n", " ");
+        piece = code.length > 2 && code.startsWith(" ") && code.endsWith(" ") && /[^ ]/.test(code) ? code.slice(1, -1) : code;
+        end = close + end - i;
+      }
+    } else if (ch === "<") {
+      const markup = readMarkup(i);
+      if (markup) {
+        piece = markup.text ?? "";
+        end = markup.end;
+        if (markup.tag) tags.push(markup.tag);
+      }
+    } else if (ch === "&") {
+      const entity = matchAt(ENTITY_RE, source, i);
+      if (entity) {
+        piece = entityText(entity);
+        end = i + entity[0].length;
+      }
+    } else if (ch === "[" || (ch === "!" && source[i + 1] === "[")) {
+      const image = ch === "!";
+      brackets.push({ image, at: image ? i + 1 : i, out: out.length, runs: runs.length, tags: tags.length });
+      if (image) end++;
+      piece = source.slice(i, end);
+    } else if (ch === "]" && brackets.length > 0) {
+      const opener = brackets.pop();
+      const usable = opener.image || brackets.length >= spent;
+      spent = Math.min(spent, brackets.length);
+      const tail = usable ? linkTail(opener.at, i) : -1;
+      if (tail >= 0) {
+        pairEmphasis(runs.splice(opener.runs));
+        if (opener.image) {
+          out.length = opener.out;
+          tags.length = opener.tags;
+        } else {
+          out[opener.out] = "";
+          spent = brackets.length;
+        }
+        piece = "";
+        end = tail;
+      }
+    } else if (ch === "*" || ch === "_" || ch === "~") {
+      while (source[end] === ch) end++;
+      piece = emphasisRun(source, i, end, runs.length);
+      runs.push(piece);
+    }
+    out.push(piece);
+    i = end;
+  }
+  pairEmphasis(runs);
+  return { text: out.map((piece) => (typeof piece === "string" ? piece : piece.ch.repeat(piece.left))).join(""), tags };
 }

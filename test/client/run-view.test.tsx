@@ -809,12 +809,19 @@ describe('RunView findings', () => {
     expect(pressed('Status')).toBe('Still open 1');
   });
 
-  it('a filter button keeps the tab, even an empty one', async () => {
+  it('a filter button moves off a tab empty under it, and keeps one that still has rows', async () => {
     await show(baseRun());
-    fireEvent.click(tabButton('Resolved'));
+    // tests has one finding, a resolved one: New is empty under it.
+    fireEvent.click(dimButton('tests'));
+    expect(labels('Status')).toEqual(['New 0', 'Still open 0', 'Resolved 1', 'Refuted 0']);
+    expect(pressed('Status')).toBe('Resolved 1');
+    expect(rowButtons()).toHaveLength(1);
     fireEvent.click(dimButton('docs'));
-    expect(pressed('Status')).toBe('Resolved 0');
-    expect(within(list()).getByText('No findings for docs in this tab.')).toBeInTheDocument();
+    expect(pressed('Status')).toBe('New 1');
+    // fe-be has a row in New too, and New comes first: only the "tab is empty" rule keeps the reader here.
+    fireEvent.click(tabButton('Still open'));
+    fireEvent.click(dimButton('fe-be'));
+    expect(pressed('Status')).toBe('Still open 1');
   });
 
   it('another run opens on All dimensions, and so does the first run again', async () => {
@@ -1165,6 +1172,78 @@ describe('RunView findings filter in the address', () => {
     await waitFor(() => expect(dialog()).toBeNull());
     expect(pressedIn('Dimension')).toBe('All dimensions');
     expect(pressedIn('Status')).toBe('New');
+  });
+
+  it('a dimension named without a tab opens on the first tab with its rows, and that tab goes unsaid', async () => {
+    await mount(`${base}?dim=tests`);
+    expect(pressedIn('Dimension')).toBe('tests');
+    expect(pressedIn('Status')).toBe('Resolved');
+    expect(within(list()).getAllByTitle('Open the finding')).toHaveLength(1);
+    pickDim('All dimensions');
+    expect(window.location.hash).toBe(`${base}?tab=resolved`);
+    pickDim('tests');
+    expect(window.location.hash).toBe(`${base}?dim=tests`);
+    // An empty tab picked by hand is kept and written: it is not the one the page opens on.
+    pickTab('New');
+    expect(window.location.hash).toBe(`${base}?dim=tests&tab=new`);
+    await reload();
+    expect(pressedIn('Status')).toBe('New');
+    navigate(base);
+    await waitFor(() => expect(pressedIn('Dimension')).toBe('All dimensions'));
+    navigate(`${base}?dim=tests`);
+    await waitFor(() => expect(pressedIn('Status')).toBe('Resolved'));
+  });
+
+  it('an address that names a dimension lands on the findings list, once; any other opens at the top', async () => {
+    const scroll = jest.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      await mount(`${base}?dim=docs`);
+      expect(scroll).toHaveBeenCalledTimes(1);
+      // At once: the page is opening, there is no position to glide from.
+      expect(scroll).toHaveBeenCalledWith({ block: 'start' });
+      const receiver = scroll.mock.contexts[0] as Element;
+      expect(receiver.contains(list())).toBe(true);
+      expect(receiver.contains(screen.getByRole('table', { name: 'Dimensions of this run' }))).toBe(false);
+      // A pick by hand is made at the list already.
+      pickDim('fe-be');
+      expect(scroll).toHaveBeenCalledTimes(1);
+      cleanup();
+      scroll.mockClear();
+      await mount(base);
+      pickDim('fe-be');
+      cleanup();
+      // No finding of this run has the dimension, so the page opens on All, at the top.
+      await mount(`${base}?dim=architecture`);
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  it('leaving a run that opened on its findings puts the scroll back to the top, so the next page does not open part way down', async () => {
+    const page = document.documentElement;
+    try {
+      await mount(`${base}?dim=docs`);
+      // jsdom lays nothing out: this stands for where the jump to the list left the page.
+      page.scrollTop = 500;
+      pickDim('fe-be');
+      expect(page.scrollTop).toBe(500);
+      navigate(`#/r/${ID}`);
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Findings' })).toBeNull());
+      expect(page.scrollTop).toBe(0);
+    } finally {
+      page.scrollTop = 0;
+    }
+  });
+
+  it('a filter pick that moves the tab writes the filter alone', async () => {
+    await mount(base);
+    pickDim('tests');
+    expect(pressedIn('Status')).toBe('Resolved');
+    expect(window.location.hash).toBe(`${base}?dim=tests`);
+    await reload();
+    expect(pressedIn('Status')).toBe('Resolved');
   });
 
   it("writes the report card's Found with the tab it lands on", async () => {

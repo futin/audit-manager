@@ -340,7 +340,7 @@ test("two processes each upserting 50 different paths into one registry leave al
     new Promise((resolve, reject) => {
       const child = spawn(process.execPath, ["--input-type=module", "-e", script, s.file, prefix], { stdio: ["ignore", "ignore", "pipe"] });
       let err = "";
-      child.stderr.on("data", (c) => (err += c));
+      child.stderr.setEncoding("utf8").on("data", (c) => (err += c));
       child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${prefix} exited ${code}: ${err}`))));
     });
   await Promise.all([writer("a"), writer("b")]);

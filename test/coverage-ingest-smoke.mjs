@@ -145,7 +145,7 @@ function watch(base) {
   );
   poller = child;
   let out = "";
-  child.stdout.on("data", (d) => (out += d));
+  child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
   return async () => {
     const done = new Promise((r) => child.once("close", r));
     child.kill();

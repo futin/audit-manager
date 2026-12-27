@@ -628,6 +628,86 @@ test("Bash: a # comment is skipped up to its newline, and a # inside a word is t
   for (const [command, expected] of cases) assert.deepEqual(credits(command, lineMap), expected, command);
 });
 
+test("Bash: a here-document's body is no command", () => {
+  const lineMap = { "a.ts": 40, "b.ts": 40 };
+  const a = { "a.ts": [[1, 40]] };
+  const cases = [
+    // What a body says earns nothing, however its delimiter is quoted.
+    ["cat > /tmp/x <<'EOF'\nsed -n '1,40p' a.ts\nEOF", {}],
+    ["cat > /tmp/x <<EOF\nsed -n '1,40p' a.ts\nEOF", {}],
+    ['cat > /tmp/x <<"EOF"\nsed -n \'1,40p\' a.ts\nEOF', {}],
+    ["cat > /tmp/x <<\\EOF\nsed -n '1,40p' a.ts\nEOF", {}],
+    // Nor does it change how the commands after it are read.
+    ["node - <<'EOF'\n// what's here\nEOF\ncat a.ts", a],
+    ["node - <<'EOF'\n// 5\" wide\nEOF\ncat a.ts", a],
+    ["cat > /tmp/x <<EOF\ncd /elsewhere\nEOF\ncat a.ts", a],
+    ["x=$(cat <<'EOF'\nit's\nEOF\n)\ncat a.ts", a],
+    ["for f in a.ts b.ts; do node - <<'EOF'\n// it's\nEOF\nhead -3 $f; done", { "a.ts": [[1, 3]], "b.ts": [[1, 3]] }],
+    ["for f in a.ts b.ts; do cat > /tmp/x <<EOF\ndone\n}\n)\nEOF\nhead -3 $f; done", { "a.ts": [[1, 3]], "b.ts": [[1, 3]] }],
+    // Which line ends a body.
+    ["cat > /tmp/x <<-EOF\n\tcat b.ts\n\tEOF\ncat a.ts", a],
+    ["cat > /tmp/x <<-EOF\n EOF\ncat b.ts\nEOF\ncat a.ts", a],
+    ["cat > /tmp/x <<EOF\n\tEOF\ncat b.ts\nEOF\ncat a.ts", a],
+    ["cat > /tmp/x <<EOF\nEOF2\n EOF\ncat b.ts\nEOF\ncat a.ts", a],
+    ["cat > /tmp/x <<'*E O'\ncat b.ts\n*E O\ncat a.ts", a],
+    ["cat > /tmp/x <<''\ncat b.ts\n\ncat a.ts", a],
+    ["cat > /tmp/x <<A 3<<'B'\ncat b.ts\nA\nit's\nB\ncat a.ts", a],
+    ["cat > /tmp/x <<EOF\ncat a.ts", {}],
+    ["cat > /tmp/x <<EOF\nx \\\nEOF\ncat b.ts\nEOF\ncat a.ts", a],
+    ["cat > '/tmp/x' <<EOF\nx \\\nEOF\ncat b.ts\nEOF\ncat a.ts", a],
+    ["cat > /tmp/x <<EOF\nx \\\\\nEOF\ncat a.ts", a],
+    ["cat > /tmp/x <<EOF\nEO\\\nF\ncat a.ts", a],
+    ["cat > /tmp/x <<'EOF'\nx \\\nEOF\ncat a.ts", a],
+    // In a `$(…)` or `<(…)` a line that starts with the delimiter and holds a `)` ends the body too, and in backquotes the closing one does.
+    ["x=$(cat <<EOF\nit's\nEOF)\ncat a.ts", a],
+    ["x=$(cat <<'EOF'\nit's\nEOF ); cat a.ts", a],
+    ["x=$(cat <<-EOF\n\tit's\n\tEOF)\ncat a.ts", a],
+    ["x=$( (cat <<EOF\nit's\nEOF) )\ncat a.ts", a],
+    ["x=$(cat <<A <<B\nit's\nA\nit's\nB)\ncat a.ts", a],
+    ["x=$(cat <<EOF\nEO\\\nF)\ncat a.ts", a],
+    ["x=$(cat <<EOF\nit's\nEOF \\\n)\ncat a.ts", a],
+    ["cat <(cat <<EOF\nit's\nEOF)\ncat a.ts", a],
+    ["x=$(cat <<EOF\nit's\nEOF); cat a.ts \\\nb.ts \\\n/dev/null", { ...a, "b.ts": [[1, 40]] }],
+    ["x=$(cat <<EOF\nEOF2\nsome text)\ncat b.ts\nEOF\n)\ncat a.ts", a],
+    ["x=$(cat <<EOF\nnot EOF)\ncat b.ts\nEOF\n)\ncat a.ts", a],
+    ["(cat > /tmp/x <<EOF\nEOF)\ncat b.ts\nEOF\n)\ncat a.ts", a],
+    ["x=`cat <<EOF\nit's\nEOF`\ncat a.ts", a],
+    ["x=`cat <<'EOF'\n\\` it's\nEOF`; cat a.ts", a],
+    ["x=`cat <<EOF\nEOF)\ncat b.ts\nEOF\n`\ncat a.ts", a],
+    // Backquotes that close on the opening line leave no body behind; with a `$(…)` or `<(…)` it still follows that line.
+    ["v=`cat <<EOF`\ncat a.ts", a],
+    ["v=`cat <<'EOF' `\ncat a.ts", a],
+    ["v=`cat <<EOF`; cat a.ts\ncat b.ts", { ...a, "b.ts": [[1, 40]] }],
+    ["v=`(cat <<EOF)`\ncat a.ts", a],
+    ["v=`cat <<A; cat <<B`\ncat a.ts", a],
+    ["v=`echo $(cat <<EOF)`\ncat a.ts", a],
+    ["v=`cat <<A\nit's\nA\ncat <<B`\ncat a.ts", a],
+    ["cat > /tmp/x <<EOF; v=`cat <<B`\ncat b.ts\nEOF\ncat a.ts", a],
+    ["v=`cat <<B`; cat > /tmp/x <<EOF\ncat b.ts\nEOF\ncat a.ts", a],
+    ["(cat > /tmp/x <<EOF); v=`echo 1`\ncat b.ts\nEOF\ncat a.ts", a],
+    ["cat > /tmp/x <<`E`\ncat b.ts\n`E`\ncat a.ts", a],
+    ["v=$(cat <<EOF)\ncat b.ts\nEOF\ncat a.ts", a],
+    ["v=$(cat <<EOF)\ncat b.ts\nEOF)\ncat a.ts", {}],
+    ["diff /dev/null <(cat <<'EOF')\ncat b.ts\nEOF\ncat a.ts", a],
+    ["cat > /tmp/x <<$(E)\ncat b.ts\n$(E)\ncat a.ts", a],
+    // The rest of the opening line is commands.
+    ["cat > /tmp/x <<EOF; cat a.ts\ncat b.ts\nEOF", a],
+    ["cat <<EOF > /tmp/x && cat a.ts\ncat b.ts\nEOF", a],
+    ["cat <<EOF | wc -l\ncat b.ts\nEOF\ncat a.ts", a],
+    ["(cat > /tmp/x <<EOF)\ncat b.ts\nEOF\ncat a.ts", a],
+    // A `<<` that opens no here-document.
+    ["echo $((1<<3))\ncat a.ts", a],
+    ["((x=1<<3))\ncat a.ts", a],
+    ["echo $(( (1<<3) + 1 ))\ncat a.ts", a],
+    ["echo $(( $(cat > /tmp/x <<'EOF'\nit's\nEOF\n) + 1 ))\ncat a.ts", a],
+    ["cat > /tmp/x <<< \"it's\"\ncat a.ts", a],
+    ["true # <<EOF\ncat a.ts", a],
+    // A shell prints what its body reads, but that is not worked out: the file is read again.
+    ["bash <<'EOF'\ncat a.ts\nEOF", {}],
+  ];
+  for (const [command, expected] of cases) assert.deepEqual(credits(command, lineMap), expected, command);
+});
+
 test("Bash: a backslash-newline joins two lines and is no operand", () => {
   const lineMap = { "src/a.ts": 100, "src/b.ts": 20 };
   assert.deepEqual(credits("sed -n '1,110p' \\\n  src/a.ts \\\n  src/b.ts", lineMap), { "src/a.ts": [[1, 100]], "src/b.ts": [[1, 10]] });
@@ -932,6 +1012,12 @@ test("output redirected away takes no lines in a persisted layout", () => {
   assert.deepEqual([...m].map(([rel, e]) => [rel, e.spans]), [["src/a.ts", [[1, 10]]]]);
 });
 
+test("echo lines in a here-document's body take no lines in a persisted layout", () => {
+  const persisted = bash("cat > /tmp/x <<'EOF'\necho one\necho two\nEOF\ncat a.ts", { cwd: ROOT, result: persistedTo(SAVED) });
+  const m = spansOf(jsonl(persisted, read(SAVED, { offset: 1, limit: 20 })), { "a.ts": 40 }, { files: ["a.ts"] });
+  assert.deepEqual([...m].map(([rel, e]) => [rel, e.spans]), [["a.ts", [[1, 20]]]]);
+});
+
 test("a failed Bash read of a persisted output file credits nothing", () => {
   const cmd = `for f in src/a.ts src/b.ts; do echo "=== $f"; cat -n $f; done`;
   const failed = bash(`cat ${SAVED}`, { cwd: ROOT, isError: true, result: "cat: no such file" });
@@ -1095,6 +1181,12 @@ test("onEvent: a comment-led command names and credits its read; a redirected re
   assert.deepEqual(eventsOf(jsonl(bash("cat src/a.ts | sort > /tmp/x", { cwd: ROOT }))), nothing);
   assert.deepEqual(eventsOf(bash("cat src/a.ts > /tmp/x", { cwd: ROOT })[0]), nothing);
   assert.deepEqual(eventsOf(jsonl(bash("cat src/a.ts 2>/dev/null | sort", { cwd: ROOT }))), [{ files: [{ rel: "src/a.ts", kind: "filtered" }], fragments: [] }]);
+});
+
+test("onEvent: a search in a here-document's body names no file", () => {
+  const events = [];
+  spansOf(jsonl(bash("cat > /tmp/x <<'EOF'\ngrep x a.ts\nEOF", { cwd: ROOT })), { "a.ts": 40 }, { onEvent: (x) => events.push(x) });
+  assert.deepEqual(events.map((e) => ({ files: e.files, fragments: e.fragments })), [{ files: [], fragments: [] }]);
 });
 
 // --- what a Read's result shows is what it earns, for a repo file and for a saved output alike ----------------------------------------------------------
