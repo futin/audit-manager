@@ -27,8 +27,9 @@ describe('AgentsClient', () => {
     delete process.env.AM_AGENTS_TOKEN;
     expect(client.config()).toEqual({ url: 'http://host.docker.internal:4173', publicUrl: 'http://localhost:4173', token: '' });
     process.env.AM_AGENTS_URL = 'http://x:1/';
+    process.env.AM_AGENTS_PUBLIC_URL = 'http://pub:2/';
     process.env.AM_AGENTS_TOKEN = 't';
-    expect(client.config()).toMatchObject({ url: 'http://x:1', token: 't' });
+    expect(client.config()).toEqual({ url: 'http://x:1', publicUrl: 'http://pub:2', token: 't' });
   });
 
   it('health reads the three booleans and the permission ceiling, with the bearer token', async () => {

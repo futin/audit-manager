@@ -210,6 +210,21 @@ describe('launch routes', () => {
       await http().post(`/api/rows/${id}/launches`).send({ ...measure, dims: ['tests'] }).expect(200);
     });
 
+    it('a several-dimension Measure starts while only a one-dimension run it does not claim is live', async () => {
+      writeRecord('L-bugs', { kind: 'improve', dim: 'bugs' });
+      const res = await http().post(`/api/rows/${id}/launches`).send({ ...measure, dims: ['docs', 'tests'] }).expect(200);
+      expect(launches().find((l) => l.launchId === res.body.launchId)).toMatchObject({ kind: 'measure', dims: ['docs', 'tests'], status: 'starting', sessionId: 'sess-1' });
+    });
+
+    it.each<[string, string[] | null]>([
+      ['a several-dimension', ['docs', 'tests']],
+      ['a whole-repo', null]
+    ])('%s Measure starts when nothing is running', async (_name, dims) => {
+      const res = await http().post(`/api/rows/${id}/launches`).send({ ...measure, dims }).expect(200);
+      expect(launches()).toHaveLength(1);
+      expect(launches()[0]).toMatchObject({ launchId: res.body.launchId, dims, status: 'starting', sessionId: 'sess-1' });
+    });
+
     it('agents-down, desktop-unavailable, project-unknown and permission-ceiling', async () => {
       const post = (b: object = measure) => http().post(`/api/rows/${id}/launches`).send(b);
       routes['GET /api/health'] = { body: { spawnAvailable: false } };
@@ -298,6 +313,30 @@ describe('launch routes', () => {
       const deadline = Date.now() + 3_000;
       while (launches()[0].sessionId === undefined && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
       expect(launches()[0]).toMatchObject({ status: 'starting', sessionId: 'sess-late' });
+    });
+
+    it.each<[string, Reply, number, string, object]>([
+      ['the session id', { body: { sessionId: 'sess-1' } }, 200, 'sessionId', { sessionId: 'sess-1' }],
+      ['the refusal', { status: 500, body: { error: 'no such project' } }, 502, 'status failed', { status: 'failed', reason: 'no such project' }]
+    ])('a post-spawn write of %s that fails twice keeps its answer and warns once, naming the launch and the field', async (_name, reply, status, field, patch) => {
+      routes['POST /api/spawn'] = reply;
+      const skill = app.get<Skill>(SKILL);
+      const real = skill.launch;
+      // The real second try waits 12 s on the lock, so the write itself is stubbed: it fails at once, with its own error for each try.
+      const update = jest.fn().mockResolvedValueOnce({ error: 'locked, first' }).mockResolvedValueOnce({ error: 'locked, second' });
+      skill.launch = { ...real, updateLaunchAsync: update } as Skill['launch'];
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      try {
+        await http().post(`/api/rows/${id}/launches`).send(measure).expect(status);
+        const [{ launchId }] = launches();
+        const deadline = Date.now() + 3_000;
+        while (warn.mock.calls.length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+        expect(update.mock.calls.map((c) => c[2])).toEqual([patch, patch]);
+        expect(warn.mock.calls).toEqual([[`launch ${launchId}: ${field} not saved: locked, second`]]);
+      } finally {
+        warn.mockRestore();
+        skill.launch = real;
+      }
     });
 
     it('a spawn whose outcome is unknown answers 200 and leaves the record starting, so the skill can still start it', async () => {
@@ -550,6 +589,9 @@ describe('launch routes', () => {
       ['loop allowAutoMerge', 'loop', { dimension: 'docs', allowAutoMerge: 'yes' }],
       ['loop maxRounds', 'loop', { dimension: 'docs', maxRounds: '3' }],
       ['loop dims', 'loop', { dimension: 'docs', dims: 'x' }],
+      ['loop round session', 'loop', { dimension: 'docs', rounds: [{ n: 1, score: 70, session: 5 }] }],
+      ['loop round prs', 'loop', { dimension: 'docs', rounds: [{ n: 1, score: 70, prs: 3 }] }],
+      ['loop round score', 'loop', { dimension: 'docs', rounds: [{ n: 1, score: '70' }] }],
       ['loop step round', 'loop', { dimension: 'docs', step: { round: '2' } }]
     ])('a record or loop.json failing only its %s guard is skipped', async (_n, which, extra) => {
       writeLoop('good', { dimension: 'tests', rounds: [{ n: 1, score: 80 }] });
@@ -557,6 +599,25 @@ describe('launch routes', () => {
       else writeLoop('bad-one', extra);
       const body = (await live().expect(200)).body;
       expect(Object.keys(body.dims)).toEqual(['tests']);
+    });
+
+    it('each skipped file is warned about once, with its reason, however many polls read it', async () => {
+      writeRecord('bad-rec', { kind: 'improve', dim: 'docs', rounds: '3' });
+      writeLoop('bad-loop', { dimension: 'bugs', maxRounds: '3' });
+      writeFileSync(join(home, 'launches', 'junk.json'), '{');
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      try {
+        for (let poll = 0; poll < 3; poll++) await live().expect(200);
+        expect(warn.mock.calls.map((c) => String(c[0])).sort()).toEqual(
+          [
+            `run view skips ${join(home, 'improve', 'bad-loop', 'loop.json')}: loop.json fields have the wrong shape`,
+            `run view skips ${join(home, 'launches', 'bad-rec.json')}: launch record fields have the wrong shape`,
+            `run view skips ${join(home, 'launches', 'junk.json')}: not a readable schema-1 launch record`
+          ].sort()
+        );
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     it('GET live with docs and tests loops live: busy.dims has exactly those, in dimension order, and repo names both', async () => {
