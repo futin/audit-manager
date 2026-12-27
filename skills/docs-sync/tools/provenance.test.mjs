@@ -30,6 +30,7 @@ import {
   budgetOf,
 } from './provenance.mjs'
 import * as provenance from './provenance.mjs'
+import { GITHUB_CASES } from './test/github-cases.mjs'
 
 // The canonical shape: a comment block closing the doc, invisible when rendered.
 const TRACKED = `# Money
@@ -494,81 +495,17 @@ test('checkLinks follows a target with balanced parentheses, and the outer targe
   assert.deepEqual(checkLinks(r.dir, 'README.md', text), [{ line: 4, target: 'docs/ci.md', reason: 'no such file' }])
 })
 
-// What GitHub anchors, read off its renderer's output and not derived: `gh api markdown -f mode=markdown -F text=@<file>` prints each anchor as
-// `href="#…"`, and stores nothing. Add a case by asking it. [document, its headings' slugs, anchors that come from an id or a name]
-const R = '\n\n[r]: http://e.com\n'
-const GITHUB_ANCHORS = [
-  ['# _Foo_ bar', ['foo-bar']],
-  ['# __init__ file', ['init-file']],
-  ['# snake_case_name', ['snake_case_name']],
-  ['# _foo_bar', ['_foo_bar']],
-  ['# __a__b _c_', ['__a__b-c']],
-  ['# ***x*** _y_z', ['x-_y_z']],
-  ['# `_code_` x', ['_code_-x']],
-  ['# \\_esc\\_ y', ['_esc_-y']],
-  ['# *a* **b** ~~c~~', ['a-b-c']],
-  ['# A &amp; B', ['a--b']],
-  ['# x&nbsp;y &copy; &#65;', ['xy--a']],
-  ['# 1 < 2 > 0', ['1--2--0']],
-  ['# ci-fix-r<n>.json', ['ci-fix-rjson']],
-  ['# Foo <a id="in"></a>', ['foo-'], ['in']],
-  ['# <a name="lead"></a>Lead', ['lead'], ['lead']],
-  ['# ![alt](x.png) Pic', ['-pic']],
-  [`# [Ref][r] t${R}`, ['ref-t']],
-  [`# [no][such] w${R}`, ['nosuch-w']],
-  ['# [a [b]](u(v)) c', ['a-b-c']],
-  ['# <https://x.y/z>', ['httpsxyz']],
-  ['# :rocket: Go', ['rocket-go']],
-  ['# C# #', ['c']],
-  ['Two\nlines\n-----', ['twolines']],
-  ['# Notes\n# Notes-1\n# Notes', ['notes', 'notes-1', 'notes-2']],
-  ['<h2>Raw Html_x</h2>', ['raw-html_x']],
-  ['<h2 id="own">Own one</h2>', ['own-one'], ['own']],
-  // Emphasis: which `_` pairs with which, across `*`, `~~`, a link's text and a run that is only partly used.
-  ['# *a _b* c_', ['a-_b-c_']],
-  ['# ~~a _b~~ c_', ['a-_b-c_']],
-  ['# __a_ b', ['_a-b']],
-  ['# ___a__ b_', ['a-b']],
-  ['# a_"b"_c', ['a_b_c']],
-  ['# [_a](http://u.com) b_', ['_a-b_']],
-  ['# _a [b_](http://u.com) c_', ['a-b_-c']],
-  // Links and images.
-  [`# ![alt]() a\n# ![alt][r] b\n# ![r] c\n# ![no] d${R}`, ['-a', '-b', '-c', 'no-d']],
-  ['# [a [b](http://u.com) c](http://v.com) d', ['a-b-chttpvcom-d']],
-  ['# [![i](x.png)](http://v.com) e', ['-e']],
-  ['# [Foo][] x\n# [t][FOO  bar] y\n\n> - [foo bar]: http://e.com\n', ['foo-x', 't-y']],
-  // Code spans, tags and characters.
-  ['# a `` `x` `` b\n# a ` b\n# \\`` a `\n# a ` ` b', ['a-x-b', 'a--b', 'a', 'a---b']],
-  ['a `b\nc` d\n---', ['a-b-c-d']],
-  ['# <me@x.yz> k\n# a <!-- x --> d\n# a <1b> d\n# a <br/> d\n# a <b c="<x>"> d\n# a <b c=> d\n# a<!x y> b',
-    ['mexyz-k', 'a--d', 'a-1b-d', 'a--d-1', 'a--d-2', 'a-b-c-d', 'ax-y-b']],
-  ['# a\tb\n# a\u00a0b\n# \u00a0 lead\n# x² ½ ⅷ', ['ab', 'ab-1', '-lead', 'x--ⅷ']],
-  // Which lines are headings.
-  ['   ## Three\n\n    ## Four\n\n> ## Quoted\n\n- ## In list\n\n1. ## In ol', ['three', 'quoted', 'in-list', 'in-ol']],
-  ['# t\n\n#\n\n##   \n\n# #', ['t']],
-  ['Setup\n=\n\nTwo\n-\n\nx\n\n---\n\n- item\n---\n\n> quote\n---', ['setup', 'two']],
-  ['- foo\n  ---\n\n- a\n\n  b\n  ===', ['foo', 'b']],
-  ['| a | b |\n|---|---|\n| c | d |\n---\n\nafter\n---', ['after']],
-  ['| a |\n---', ['-a-']],
-  ['[r]: http://e.com\n---', []],
-  ["[r]: http://e.com\n'multi\nline'\nHead\n===", ['head']],
-  ['<div>\n## no\n</div>\n\n<div>\n\n## yes\n\n</div>', ['yes']],
-  ['<!--\n## no\n\n## no2\n--> t\n## yes', ['yes']],
-  ['<pre>\n## no\n\n## no2\n</pre>\n## yes', ['yes']],
-  ['para\n2. ## no\n\npara\n1. ## yes', ['yes']],
-  ['- a\n<b>\n## no\n\n- \n      \n    ## yes', ['yes']],
-  ['x[^1]\n\n[^1]: ## first\n\n    ## in\n\n    <a id="q"></a>\n\n    Two\n    ---\n\n        ## code\n\n## out', ['first', 'in', 'two', 'out'], ['q']],
-  ['<div align="center">\n  <h1>Title `x` _y_ &amp; z</h1>\n</div>\n\ntext <h2>mid _a_ b</h2>\n\n<h3> pad </h3>', ['title-x-_y_--z', 'mid-a-b', '-pad-']],
-]
-
-test('headingsOf and anchorsOf give the anchors GitHub gives', () => {
-  for (const [doc, slugs, ids = []] of GITHUB_ANCHORS) {
-    for (const text of [doc, doc.replace(/\n/g, '\r\n')]) {
+// The anchors GitHub gives, case by case; md-links.test.mjs holds the links of the same cases.
+for (const { name, markdown, slugs: recorded, ids = [], ours } of GITHUB_CASES) {
+  if (!recorded) continue
+  test(`headingsOf and anchorsOf give the anchors GitHub gives: ${name}`, () => {
+    const slugs = ours?.slugs ?? recorded
+    for (const text of [markdown, markdown.replace(/\n/g, '\r\n')]) {
       assert.deepEqual(headingsOf(text), slugs, JSON.stringify(text))
-      assert.deepEqual(anchorsOf(text), new Set([...slugs, ...ids]), JSON.stringify(text))
+      assert.deepEqual(anchorsOf(text), new Set([...slugs, ...(ours?.ids ?? ids)]), JSON.stringify(text))
     }
-  }
-})
+  })
+}
 
 // GitHub shows a name that HTML does not have as written, so it is not in the table: an entity we do not know gives nothing (see `ENTITIES`).
 test('an unknown entity gives nothing, also when its name is one that every object has', () => {
@@ -671,6 +608,20 @@ test('checkLinks still reports a malformed percent-escape anchor to a missing he
   r.commit('init')
   assert.deepEqual(checkLinks(r.dir, 'README.md', '# Doc\n\nSee [m](#%E0%A4%A).\n'), [
     { line: 3, target: '#%E0%A4%A', reason: 'no such heading in this doc' },
+  ])
+})
+
+test('checkLinks reports a used definition once, on its own line, however often it is used; an unused one is no link', () => {
+  const r = repoFixture()
+  assert.deepEqual(checkLinks(r.dir, 'README.md', '[a][r] and [r]\n\n[r]: gone.md\n[s]: gone2.md\n'), [{ line: 3, target: 'gone.md', reason: 'no such file' }])
+})
+
+test('checkLinks reports a dead <img src> and <a href>, and no link that stands only in a comment', () => {
+  const r = repoFixture()
+  assert.deepEqual(checkLinks(r.dir, 'README.md', '<!--\n[x](gone.md)\n-->\n\na <!-- [y](gone.md) --> b\n'), [])
+  assert.deepEqual(checkLinks(r.dir, 'README.md', '<p>\n<img src="gone.png">\n</p>\n\nx <a href="#nope">y</a>\n'), [
+    { line: 2, target: 'gone.png', reason: 'no such file' },
+    { line: 5, target: '#nope', reason: 'no such heading in this doc' },
   ])
 })
 

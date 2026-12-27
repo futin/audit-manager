@@ -679,6 +679,15 @@ test("docs: root-relative, encoded and <…> links resolve; mailto/ftp/https/anc
   assert.deepEqual(readme.deadLinks, ["docs/missing.md"]);
 });
 
+test("docs: a link by reference counts once, and is dead when its file is missing", () => {
+  const files = { "README.md": "[t][r], [r]\n\n[r]: docs/x.md\n[unused]: docs/y.md\n" };
+  const readmeOf = (dir) => runCensus(dir).docs.docs.find((d) => d.path === "README.md");
+  const missing = readmeOf(writeRepo(files));
+  assert.deepEqual([missing.links, missing.deadLinks], [1, ["docs/x.md"]]);
+  const present = readmeOf(writeRepo({ ...files, "docs/x.md": "# x\n" }));
+  assert.deepEqual([present.links, present.deadLinks], [1, []]);
+});
+
 test("docs: a nested doc's root-relative and ../ links resolve", () => {
   const { dir } = makeTmpRepo({
     mutate: (repoDir) => {

@@ -559,7 +559,7 @@ export function slugify(heading, labels = new Set()) {
 // The headings and the link reference labels of a doc, as blockLines reads them; the other blocks that hold text or HTML come along for their tags.
 function blocksOf(text) {
   const lines = blockLines(toLf(text))
-  return { blocks: lines.filter((line) => line.text !== undefined), labels: new Set(lines.flatMap((line) => line.labels ?? [])) }
+  return { blocks: lines.filter((line) => line.text !== undefined), labels: new Set(lines.flatMap((line) => line.definitions ?? []).map(({ label }) => label)) }
 }
 
 const tagsOf = (block, labels) => renderInline(block.text, { labels, html: block.kind === 'html' }).tags
@@ -600,7 +600,7 @@ function slugsOf({ blocks, labels }) {
 
 // The anchor GitHub gives each heading of a doc, in document order: `#` headings, underlined ones and raw `<h2>` elements, in a list item or a quote too, but
 // none in code, a comment or frontmatter. A slug already taken in this doc gets GitHub's `-1`, `-2`, … suffix, skipping any suffixed form that is itself taken
-// (`## Notes` twice → `notes`, `notes-1`). The table in provenance.test.mjs holds the anchors GitHub's own renderer gave.
+// (`## Notes` twice → `notes`, `notes-1`). test/github-cases.mjs holds the anchors GitHub's own renderer gave.
 export function headingsOf(text) {
   return slugsOf(blocksOf(text))
 }
@@ -618,8 +618,8 @@ export function anchorsOf(text) {
   return anchors
 }
 
-// Dead links and anchors in one doc, read through md-links.mjs's parser (code spans and fenced blocks are not links). A leading `/` is the repo root;
-// anything else is tried doc-relative first, then repo-relative, since docs here are written both ways. `target` is the link as written.
+// Dead links and anchors in one doc, read through md-links.mjs's parser: the links GitHub renders, so none in code or a comment. A leading `/` is the repo
+// root; anything else is tried doc-relative first, then repo-relative, since docs here are written both ways. `target` is the link as written.
 export function checkLinks(repo, docPath, text) {
   const own = anchorsOf(text)
   const targetAnchors = new Map() // target file → its anchors, so many links to one doc read and parse it once

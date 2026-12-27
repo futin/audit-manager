@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { blockLines, cleanTarget, linkTargets, parseLinks, resolveLinkTarget, stripCode } from "./md-links.mjs";
+import { blockLines, cleanTarget, linkTargets, parseLinks, resolveLinkTarget } from "./md-links.mjs";
+import { GITHUB_CASES } from "./test/github-cases.mjs";
+
+const BT = "```";
 
 test("cleanTarget: trims, drops scheme and anchor-only links, cuts anchors, unwraps <…>, decodes", () => {
   const cases = [
@@ -45,47 +48,29 @@ test("cleanTarget: a trailing :<digits> editor hint is dropped (src/a.ts:12 → 
   assert.equal(cleanTarget("src/a:b.ts"), "src/a:b.ts");
 });
 
-test("stripCode: an inline code span becomes spaces, same length, no link left", () => {
-  const src = "a `[x](y.md)` b";
-  const out = stripCode(src);
-  assert.equal(out.length, src.length);
-  assert.equal(out, "a             b");
-  assert.deepEqual(linkTargets(src), []);
+test("linkTargets: a code span hides its link, also one of two backticks that holds a backtick", () => {
+  assert.deepEqual(linkTargets("a `[x](y.md)` b"), []);
+  assert.deepEqual(linkTargets("a ``x ` [l](m.md)`` b [k](n.md)"), ["n.md"]);
 });
 
-test("stripCode: a double-backtick span holding a backtick and a link is stripped", () => {
-  const src = "a ``x ` [l](m.md)`` b [k](n.md)";
-  const out = stripCode(src);
-  assert.equal(out.length, src.length);
-  assert.doesNotMatch(out, /m\.md/);
-  assert.deepEqual(linkTargets(src), ["n.md"]);
+test("linkTargets: an unclosed backtick run is literal text, so its link stays", () => {
+  assert.deepEqual(linkTargets("a `[x](y.md) b"), ["y.md"]);
 });
 
-test("stripCode: an unclosed backtick run is literal text, so its link stays", () => {
-  const src = "a `[x](y.md) b";
-  assert.equal(stripCode(src), src);
-  assert.deepEqual(linkTargets(src), ["y.md"]);
-});
-
-test("stripCode: ``` and ~~~ fenced blocks are blanked, line count unchanged", () => {
+test("linkTargets: ``` and ~~~ fenced blocks hide their links, and a link below one keeps its line", () => {
   for (const fence of ["```", "~~~"]) {
     const src = `before [a](a.md)\n${fence}sh\n[x](inside.md)\n${fence}\nafter [b](b.md)\n`;
-    const out = stripCode(src);
-    assert.equal(out.length, src.length, fence);
-    assert.equal(out.split("\n").length, src.split("\n").length, fence);
-    assert.deepEqual(linkTargets(src), ["a.md", "b.md"], fence);
+    assert.deepEqual(parseLinks(src).map((l) => [l.line, l.path]), [[1, "a.md"], [5, "b.md"]], fence);
   }
 });
 
-test("stripCode: a fence closes only on the same char at least as long; an unclosed fence strips to EOF", () => {
+test("linkTargets: a fence closes only on the same char at least as long; an unclosed fence runs to the end", () => {
   assert.deepEqual(linkTargets("````\n```\n~~~~\n[x](in.md)\n````\n[y](out.md)\n"), ["out.md"]);
-  const src = "[a](a.md)\n```\n[x](x.md)\n\n[y](y.md)\n";
-  assert.deepEqual(linkTargets(src), ["a.md"]);
-  assert.equal(stripCode(src).split("\n").length, src.split("\n").length);
+  assert.deepEqual(linkTargets("[a](a.md)\n```\n[x](x.md)\n\n[y](y.md)\n"), ["a.md"]);
 });
 
 // The blank line inside each block matters: without it a backtick fence that failed to open would still be hidden, as an inline code span.
-test("stripCode: a fence indented 1-3 spaces opens and closes a block", () => {
+test("linkTargets: a fence indented 1-3 spaces opens and closes a block", () => {
   for (const fence of ["```", "~~~"]) {
     for (const pad of [" ", "  ", "   "]) {
       const src = `- item\n\n${pad}${fence}md\n${pad}[x](x.md)\n\n${pad}[y](y.md)\n${pad}${fence}\n[z](out.md)\n`;
@@ -94,31 +79,31 @@ test("stripCode: a fence indented 1-3 spaces opens and closes a block", () => {
   }
 });
 
-test("stripCode: a fence indented 4 spaces neither opens nor closes a block", () => {
+test("linkTargets: a fence indented 4 spaces neither opens nor closes a block", () => {
   for (const fence of ["```", "~~~"]) {
     assert.deepEqual(linkTargets(`    ${fence}\n\n[x](x.md)\n`), ["x.md"], fence);
     assert.deepEqual(linkTargets(`${fence}\n[x](in.md)\n    ${fence}\n[y](still-in.md)\n${fence}\n[z](out.md)\n`), ["out.md"], fence);
   }
 });
 
-test("stripCode: a backtick fence whose info string holds a backtick does not open a fence", () => {
+test("linkTargets: a backtick fence whose info string holds a backtick does not open a fence", () => {
   assert.deepEqual(linkTargets("```a`b`\n[x](dead.md)\n"), ["dead.md"]);
   // the same info string on a tilde fence is legal, so that fence does open and hides the link
   assert.deepEqual(linkTargets("~~~a`b`\n[x](dead.md)\n~~~\n"), []);
 });
 
-test("stripCode: a closing fence with trailing text does not close the fence", () => {
+test("linkTargets: a closing fence with trailing text does not close the fence", () => {
   assert.deepEqual(linkTargets("```\n[x](in.md)\n``` x\n[y](still-in.md)\n```\n[z](out.md)\n"), ["out.md"]);
 });
 
-test("stripCode: a code span does not run across a blank line", () => {
+test("linkTargets: a code span does not run across a blank line", () => {
   assert.deepEqual(linkTargets("a `open\n\n[x](x.md) `b`"), ["x.md"]);
 });
 
-test("stripCode: unclosed runs of two lengths around a closed one: only the closed run is a span", () => {
-  assert.equal(stripCode("a ` b ``` c ``d`` e"), "a ` b ``` c       e");
+test("linkTargets: unclosed runs of two lengths around a closed one: only the closed run is a span", () => {
+  assert.deepEqual(linkTargets("[a](a.md) ` [b](b.md) ``` [c](c.md) ``[d](d.md)`` [e](e.md)"), ["a.md", "b.md", "c.md", "e.md"]);
   // An unclosed run says nothing about the next paragraph, where a run of its length does close.
-  assert.equal(stripCode("a ` b\n\nc `d` e"), "a ` b\n\nc     e");
+  assert.deepEqual(linkTargets("a ` b\n\nc `[d](d.md)` [e](e.md)"), ["e.md"]);
 });
 
 test("linkTargets: <…> targets and (…) titles end where CommonMark ends them", () => {
@@ -133,7 +118,7 @@ test("linkTargets: <…> targets and (…) titles end where CommonMark ends them
   for (const [content, want] of cases) assert.deepEqual(linkTargets(content), want, JSON.stringify(content));
 });
 
-test("parseLinks: line, raw, path and anchor per inline link; <…> keeps spaces; a title is dropped", () => {
+test("parseLinks: line, raw, path and anchor per link; <…> keeps spaces; a title is dropped", () => {
   assert.deepEqual(parseLinks('l1\n[a](<b c.md#h>) [d](e.md "t")\n'), [
     { line: 2, raw: "b c.md#h", path: "b c.md", anchor: "h" },
     { line: 2, raw: "e.md", path: "e.md", anchor: null },
@@ -191,6 +176,26 @@ test("parseLinks: a linked image gives both targets, the outer link first", () =
   assert.deepEqual(parseLinks("[\n![ci](b.svg)\n](ci.md)\n[z](z.md)").map((l) => [l.line, l.raw]), [[1, "ci.md"], [2, "b.svg"], [4, "z.md"]]);
 });
 
+test("parseLinks: a used definition gives one entry, on its own line, however often it is used", () => {
+  assert.deepEqual(parseLinks('x\n\n[t][r] and [r]\n\n[r]: a.md#h "T"'), [{ line: 5, raw: "a.md#h", path: "a.md", anchor: "h" }]);
+  // Definitions and the text under them are one paragraph, and the entries stand in document order.
+  assert.deepEqual(parseLinks("> [r]:\n>   <a\\_b.md>\n> [s]: s.md\n> [x](x.md) [s]\n\n[r]").map((l) => [l.line, l.raw, l.path]), [
+    [1, "a\\_b.md", "a_b.md"], [3, "s.md", "s.md"], [4, "x.md", "x.md"],
+  ]);
+});
+
+test("parseLinks: <a href> and <img src> stand on their tag's line, and raw is the attribute's value on one line", () => {
+  assert.deepEqual(parseLinks('<p>\n<img src="a.png">\n</p>'), [{ line: 2, raw: "a.png", path: "a.png", anchor: null }]);
+  assert.deepEqual(parseLinks('a\n<a\nhref=" b&amp;c.md#h ">t</a> [x](x.md)'), [
+    { line: 2, raw: "b&amp;c.md#h", path: "b&c.md", anchor: "h" },
+    { line: 3, raw: "x.md", path: "x.md", anchor: null },
+  ]);
+  assert.deepEqual(parseLinks('<a href="a\nb.md">t</a>'), [{ line: 1, raw: "a b.md", path: "a\nb.md", anchor: null }]);
+  assert.deepEqual(parseLinks('<a href="https://e.com">t</a> <a href>t</a> <a href="">t</a> <a name="n">t</a> <a href="#top">t</a>'), [
+    { line: 1, raw: "#top", path: null, anchor: "top" },
+  ]);
+});
+
 test("parseLinks: brackets nest in the link text; an escaped or unclosed one does not count", () => {
   assert.deepEqual(linkTargets("[a [b] c](x.md)"), ["x.md"]);
   assert.deepEqual(linkTargets("[a \\] b](x.md) [a [b](y.md)"), ["x.md", "y.md"]);
@@ -211,44 +216,29 @@ test("parseLinks: a CRLF doc's fenced block is a fence, as in its LF copy", () =
   assert.deepEqual(linkTargets(lf.replace(/\n/g, "\r\n")), ["y.md"]);
 });
 
-// Which links GitHub renders. The live ones are read off its renderer's output: `gh api markdown -f mode=markdown -F text=@<file>`, which stores nothing. Add a
-// case the same way, by asking GitHub and not by reasoning.
-const BT = "```";
-const TILDE = "~~~";
-const BLOCK_CASES = [
-  ...[BT, TILDE].flatMap((f) => [
-    [`${f} under a two-digit ordered item`, `10. x\n\n    ${f}md\n    [l](no.md)\n\n    [l2](no2.md)\n    ${f}\n\n[o](out.md)\n`, ["out.md"]],
-    [`${f} under a second-level bullet`, `- a\n  - b\n\n    ${f}\n    [l](no.md)\n\n    [l2](no2.md)\n    ${f}\n    [i](in.md)\n`, ["in.md"]],
-    [`${f} on the marker's own line`, `- ${f}md\n  [l](no.md)\n\n  [l2](no2.md)\n  ${f}\n- [o](out.md)\n`, ["out.md"]],
-    [`${f} in a quote, ended by the quote's end`, `> ${f}md\n> [l](no.md)\n>\n> [l2](no2.md)\n[o](out.md)\n`, ["out.md"]],
-    [`${f} unclosed in an item, then the margin`, `- a\n\n  ${f}\n  [l](no.md)\n\nout [o](out.md)\n`, ["out.md"]],
-    [`${f} at the margin ends the item above it`, `- a\n${f}\n[l](no.md)\n\n[l2](no2.md)\n${f}\n- b\n\n   [o](out.md)\n`, ["out.md"]],
-    [`${f} indented by tabs`, `-\ta\n\n\t${f}\n\t[l](no.md)\n\n\t[l2](no2.md)\n\t${f}\n\n\t[i](in.md)\n`, ["in.md"]],
-  ]),
-  ["indented code at the margin and in an item", "p\n\n    [l](no.md)\n\n[o](out.md)\n\n- a\n\n      [l](no2.md)\n\n    [i](in.md)\n", ["out.md", "in.md"]],
-  ["indented code by tabs, in an item and a quote", "-\ta\n\n\t\t[c](no.md)\n\n>\t\t[d](no2.md)\n\n\t[e](no3.md)\n\nx [o](out.md)\n", ["out.md"]],
-  ["4 spaces continue a paragraph", "para\n    [l](live.md)\n\n- a\n        [m](live2.md)\n", ["live.md", "live2.md"]],
-  ["lazy lines continue a quote's paragraph", "> a\n[l](live.md)\n    [m](live2.md)\n", ["live.md", "live2.md"]],
-  ["an item that starts with a blank line", "-\n\n  [a](live.md)\n\n-\n      [b](no.md)\n\n-     [c](no2.md)\n", ["live.md"]],
-  ["indented lines in an HTML block are not code", "<div>\n    [a](in.md)\n</div>\n", ["in.md"]],
-  // GitHub drops a footnote that nothing refers to, so each of these documents refers to its own.
-  ["a footnote's second paragraph", "x[^1]\n\n[^1]: note\n\n    more [l](live.md)\n\n\tand [m](live2.md)\n", ["live.md", "live2.md"]],
-  ["code in a footnote", `x[^1]\n\n[^1]: note\n\n        [l](no.md)\n\n    ${BT}\n    [l](no2.md)\n    ${BT}\n    [i](in.md)\n`, ["in.md"]],
-  ["a footnote's own line: any gap, or no text", "x[^1] y[^2]\n\n[^1]:      [l](live.md)\n\n[^2]:\n\n    [m](live2.md)\n", ["live.md", "live2.md"]],
-  ["a footnote right under a paragraph, and in an item", "x[^1] y[^2]\n[^1]: a\n\n    [l](live.md)\n\n- [^2]: b\n\n      [m](live2.md)\n", ["live.md", "live2.md"]],
-  ["a list in a footnote", "x[^1]\n\n[^1]: - a\n\n      [l](live.md)\n\n          [m](no.md)\n", ["live.md"]],
-  ["text at 3 columns ends a footnote", "x[^1]\n\n[^1]: note\n\n   [l](live.md)\n\n    [m](no.md)\n", ["live.md"]],
-  ["a blank line of 2 spaces ends a footnote, one of 4 does not", "x[^1] y[^2]\n\n[^1]: a\n    \n    [l](live.md)\n\n[^2]: b\n  \n    [m](no.md)\n", ["live.md"]],
-  ["a quote's blank line ends a footnote in it", "x[^1]\n\n> [^1]: note\n>\n>     [l](no.md)\n", []],
-  ["a label with a space is a link's, not a footnote's", "x[^a b]\n\n[^a b]: note\n\n    [l](no.md)\n", []],
-];
+// What GitHub links to, case by case; provenance.test.mjs holds the anchors of the same cases.
+for (const { name, markdown, links, ours } of GITHUB_CASES) {
+  if (!links) continue;
+  test(`parseLinks reads what GitHub links to: ${name}`, () => {
+    const found = parseLinks(markdown);
+    const targets = new Set(found.filter((link) => link.path !== null).map(({ path, anchor }) => (anchor === null ? path : `${path}#${anchor}`)));
+    assert.deepEqual(targets, new Set(ours?.links ?? links));
+    assert.deepEqual(parseLinks(markdown.replace(/\n/g, "\r\n")), found, "CRLF");
+  });
+}
 
-test("parseLinks: code is found by CommonMark's containers, not by the margin", () => {
-  for (const [name, content, want] of BLOCK_CASES) assert.deepEqual(linkTargets(content), want, name);
-});
-
-test("parseLinks: the same documents in CRLF give the same links on the same lines", () => {
-  for (const [name, content] of BLOCK_CASES) assert.deepEqual(parseLinks(content.replace(/\n/g, "\r\n")), parseLinks(content), name);
+test("the GitHub cases: names are unique, and each value of `ours` differs from GitHub's and has a reason", () => {
+  assert.equal(new Set(GITHUB_CASES.map((c) => c.name)).size, GITHUB_CASES.length);
+  for (const { name, links, slugs, ids, ours, why } of GITHUB_CASES) {
+    assert.ok(links || slugs, `${name}: checks nothing`);
+    assert.equal(Boolean(why), Boolean(ours), `${name}: \`ours\` and \`why\` go together`);
+    for (const [field, value] of Object.entries(ours ?? {})) {
+      const github = { links, slugs, ids }[field];
+      assert.ok(github, `${name}: ours.${field} stands beside no value of GitHub's`);
+      const [mine, theirs] = field === "slugs" ? [value, github] : [new Set(value), new Set(github)];
+      assert.notDeepEqual(mine, theirs, `${name}: ours.${field} is GitHub's value, so the exception can go`);
+    }
+  }
 });
 
 test("blockLines: one entry per line; the first line of a heading, a paragraph and an HTML block holds its source without markers", () => {
