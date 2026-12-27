@@ -36,7 +36,8 @@ function stateWith(over: Dims = {}): Data {
     newest: { runDay: '2026-12-01', modeLabel: 'deep · incremental', dims: null },
     open: { C: 0, I: 0, M: 0 },
     dims,
-    measurements: []
+    measurements: [],
+    plans: { tests: true, docs: true }
   };
 }
 

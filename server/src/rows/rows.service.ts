@@ -4,6 +4,7 @@ import { BadRequestException, Inject, Injectable, InternalServerErrorException, 
 
 import { isDay, modeOf, openCounts } from '../../../shared/derive';
 import { ERROR_CODES } from '../../../shared/errors';
+import { type PlanDim, PLANS, type PlansView } from '../../../shared/plans';
 import type { OverallView, RegistryEntry, RunRecord, RowsResponse, RowSummary, RunDetail, RunListItem, StateView, TrendsResponse } from '../../../shared/types';
 import type { CoverageContext, ReportRef, WindowContext } from '../coverage/reader';
 import { errorCode, isAbsent } from '../fs-absent';
@@ -112,7 +113,7 @@ export class RowsService {
   /** `GET rows/:id/state`: every row but an `ok` one answers with its row state and no state. */
   state(id: string): StateView {
     const row = this.anyRow(id);
-    return { rowState: row.state, state: row.state === 'ok' ? stateView(row.runs, this.skill) : null };
+    return { rowState: row.state, state: row.state === 'ok' ? stateView(row.runs, this.skill, plansOf(row.entry)) : null };
   }
 
   runs(id: string): RunListItem[] {
@@ -183,6 +184,26 @@ export class RowsService {
     const range = parseRange(query);
     return buildTrends(row.runs, range, this.skill, row.mdOnly, row.unreadable.length);
   }
+}
+
+/** The entry's git root: its path, minus the trailing `/<scope>` of a scoped one (as `entryName` in the skill's `register.mjs`); null when it has none. */
+function gitRootOf({ path, scope }: RegistryEntry): string | null {
+  if (scope === '.') return path;
+  return path.endsWith(`/${scope}`) ? path.slice(0, -(scope.length + 1)) : null;
+}
+
+/** Whether the repo's checkout has each sync plan. Only a regular file counts, as in `reportFile`; anything that hides the answer is null, never "missing". */
+function plansOf(entry: RegistryEntry): PlansView {
+  const root = gitRootOf(entry);
+  const has = (dim: PlanDim): boolean | null => {
+    if (root === null) return null;
+    try {
+      return lstatSync(join(root, PLANS[dim].file)).isFile();
+    } catch (e) {
+      return isAbsent(e) ? false : null;
+    }
+  };
+  return { tests: has('tests'), docs: has('docs') };
 }
 
 const inScope = ({ run }: RunRecord, scope: string): boolean => (run.scope ?? '.') === scope;

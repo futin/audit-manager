@@ -54,7 +54,8 @@ function workedExample(): Data {
       measurement('2026-12-01', { dims: ['fe-be', 'security'], dimCount: 2, overall: { grade: 'B', score: 86 }, delta: 8 }),
       measurement('2026-11-29', { inputTokens: 17_300_000, dims: ['fe-be', 'tests', 'docs', 'bugs', 'runtime', 'security'], dimCount: 6, overall: { grade: 'B', score: 78 }, delta: 0 }),
       measurement('2026-11-12', { inputTokens: null, modeLabel: 'deep · full', dims: null, dimCount: 7, overall: { grade: 'B', score: 78 }, delta: null })
-    ]
+    ],
+    plans: { tests: true, docs: true }
   };
 }
 

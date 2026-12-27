@@ -1,3 +1,4 @@
+import type { PlansView } from './plans';
 import type { BOARD_SETTING_VALUES } from './settings';
 
 export type Grade = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
@@ -216,6 +217,8 @@ export type StateView = {
     open: Counts;
     dims: Record<string, StateCard | (DimCell & { status: 'not-applicable' }) | null>;
     measurements: Measurement[];
+    /** Whether the repo's checkout has its tests-sync and docs-sync plans. */
+    plans: PlansView;
   };
 };
 

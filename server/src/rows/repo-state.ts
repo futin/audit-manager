@@ -1,4 +1,5 @@
 import { inputTokensOf, modeOf, openCounts, openCountsFor, tierMode } from '../../../shared/derive';
+import type { PlansView } from '../../../shared/plans';
 import type { Buckets, DimCell, LastMeasured, Measurement, RepoState, Run, RunDetail, RunRecord, StateCard, StateEntry, StateSummary, StateView } from '../../../shared/types';
 import type { Skill } from '../skill/skill';
 
@@ -134,8 +135,8 @@ export function stateSummary(runs: RunRecord[], skill: Skill): StateSummary | nu
   };
 }
 
-/** `StateView.state`: what the State view draws; null when the row has no valid record. */
-export function stateView(runs: RunRecord[], skill: Skill): StateView['state'] {
+/** `StateView.state`: what the State view draws; null when the row has no valid record. `plans` is the caller's: this file reads no files. */
+export function stateView(runs: RunRecord[], skill: Skill, plans: PlansView): StateView['state'] {
   const r = new RepoStateReader(runs, skill);
   const { state, newest } = r;
   if (!state || !newest) return null;
@@ -179,7 +180,8 @@ export function stateView(runs: RunRecord[], skill: Skill): StateView['state'] {
     newest: r.lastMeasured(state, newest),
     open: openCounts(findings),
     dims,
-    measurements
+    measurements,
+    plans
   };
 }
 

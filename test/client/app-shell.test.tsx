@@ -249,7 +249,8 @@ describe('App shell', () => {
       newest: { runDay: '2026-11-29', modeLabel: 'deep · full', dims: null },
       open: { C: 0, I: 0, M: 0 },
       dims: {},
-      measurements: []
+      measurements: [],
+      plans: { tests: true, docs: true }
     };
     const fetchMock = mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0)] }, meta, NO_RELEASES, { ...settings, firmReadPct: 70 });
     const rest = fetchMock.getMockImplementation()!;
@@ -794,7 +795,8 @@ const stateOf = (score: number): StateViewData['state'] => ({
       open: { C: 0, I: 0, M: 0 }, buckets: { dependents: 1, sample: 2, backfill: 0 }
     }
   },
-  measurements: []
+  measurements: [],
+  plans: { tests: true, docs: true }
 });
 
 describe('App shell Run dialog', () => {
