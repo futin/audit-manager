@@ -593,6 +593,90 @@ describe('App shell row refresh', () => {
   });
 });
 
+describe('App shell scroll position', () => {
+  const V1 = '7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44:405';
+  const V2 = '7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44:406';
+  const fileHash = (v: string, line: number) => `#/r/a/coverage/file?v=${encodeURIComponent(v)}&line=${line}`;
+  const well = () => document.querySelector<HTMLElement>('.main')!;
+  const page = document.documentElement;
+  /** Where the two scrollers stand: the well beside the rail, the document on a phone. jsdom lays nothing out, so a position stays until it is written. */
+  const position = () => [well().scrollTop, page.scrollTop];
+  const scrollBoth = (to: number) => {
+    well().scrollTop = to;
+    page.scrollTop = to;
+  };
+  const settled = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+  /** Follows an address as a link does: the browser's own `hashchange`, which names the address left. */
+  const go = async (hash: string) => {
+    window.location.hash = hash;
+    await settled();
+    expect(window.location.hash).toBe(hash);
+  };
+  /** The shell at `hash`, both scrollers at 300. */
+  const openScrolled = async (hash: string) => {
+    window.location.hash = hash;
+    // jsdom fires `hashchange` as a task: let this write's own fire before the shell is listening.
+    await new Promise((r) => setTimeout(r, 0));
+    mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0), row('b', 'beta', 0)] });
+    render(<App />);
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    scrollBoth(300);
+  };
+
+  beforeEach(() => localStorage.clear());
+  afterEach(() => {
+    cleanup();
+    page.scrollTop = 0;
+  });
+
+  it.each([
+    ['view', '#/r/a', '#/r/a/trends'],
+    ['view outside a repo', '#/r/a/run/r1', '#/settings'],
+    ['repo', '#/r/a/trends', '#/r/b/trends'],
+    ['run', '#/r/a/run/r1', '#/r/a/run/r2'],
+    ['file version', fileHash(V1, 1), fileHash(V2, 1)]
+  ])('another %s opens at the top', async (_what, from, to) => {
+    await openScrolled(from);
+    await go(to);
+    expect(position()).toEqual([0, 0]);
+  });
+
+  it.each([
+    ['the line of a file', fileHash(V1, 1), fileHash(V1, 2)],
+    ['the search on Coverage', '#/r/a/coverage', '#/r/a/coverage?q=server'],
+    ['the filter on Reads', '#/r/a/run/r1/reads', '#/r/a/run/r1/reads?dim=bugs'],
+    ['the range on Trends', '#/r/a/trends', '#/r/a/trends?range=all'],
+    ['the sort on the Overview', '#/', '#/?sort=name']
+  ])('%s leaves the page where it is', async (_what, from, to) => {
+    await openScrolled(from);
+    await go(to);
+    expect(position()).toEqual([300, 300]);
+  });
+
+  it('Back to another page opens it at the top', async () => {
+    await openScrolled('#/r/a');
+    await go('#/r/a/trends');
+    scrollBoth(200);
+    window.history.back();
+    await settled();
+    expect(window.location.hash).toBe('#/r/a');
+    expect(position()).toEqual([0, 0]);
+  });
+
+  it('a run the Run page wrote into its own address is no move: neither the next refresh nor the next filter goes to the top', async () => {
+    await openScrolled('#/r/a/run');
+    window.history.replaceState(null, '', '#/r/a/run/r1?dim=docs');
+    fireEvent(document, new Event('visibilitychange'));
+    await settled();
+    expect(position()).toEqual([300, 300]);
+    await go('#/r/a/run/r1?dim=bugs');
+    expect(position()).toEqual([300, 300]);
+    // The Run tab names no run, so it asks for the page afresh.
+    await go('#/r/a/run');
+    expect(position()).toEqual([0, 0]);
+  });
+});
+
 describe('App shell Settings Remove', () => {
   afterEach(() => cleanup());
 

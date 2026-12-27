@@ -1220,18 +1220,31 @@ describe('RunView findings filter in the address', () => {
     }
   });
 
-  it('leaving a run that opened on its findings puts the scroll back to the top, so the next page does not open part way down', async () => {
+  it('opens on its findings from a page scrolled elsewhere, stays there under a filter, and leaves the next page at the top', async () => {
     const page = document.documentElement;
+    // jsdom lays nothing out: 500 stands for where the findings list is.
+    Element.prototype.scrollIntoView = () => void (page.scrollTop = 500);
+    // The browser's own `hashchange`, which names the address left.
+    const follow = (hash: string) =>
+      act(async () => {
+        window.location.hash = hash;
+        await new Promise((r) => setTimeout(r, 20));
+      });
     try {
-      await mount(`${base}?dim=docs`);
-      // jsdom lays nothing out: this stands for where the jump to the list left the page.
-      page.scrollTop = 500;
+      mockApi({ detail: detailOf(run) });
+      window.location.hash = `#/r/${ID}`;
+      render(<Routed />);
+      page.scrollTop = 1014;
+      await follow(`${base}?dim=docs`);
+      await loaded();
+      expect(page.scrollTop).toBe(500);
       pickDim('fe-be');
       expect(page.scrollTop).toBe(500);
-      navigate(`#/r/${ID}`);
-      await waitFor(() => expect(screen.queryByRole('region', { name: 'Findings' })).toBeNull());
+      await follow(`#/r/${ID}`);
+      expect(screen.queryByRole('region', { name: 'Findings' })).toBeNull();
       expect(page.scrollTop).toBe(0);
     } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
       page.scrollTop = 0;
     }
   });
