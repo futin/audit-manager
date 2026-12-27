@@ -14,7 +14,7 @@
 //                                                                  ledger texts are kept
 // Exit 0 done, 1 refused or failed, 2 usage.
 //
-// Library: import { abandonPublication, assembleBatch, boundReport, evidenceIdIn, finalizeRun, linkRound, main, publishEvidence, recoverLedger, snapshotOf, statusOf,
+// Library: import { abandonPublication, boundReport, evidenceIdIn, finalizeRun, linkRound, main, publishEvidence, recoverLedger, snapshotOf, statusOf,
 //                  verificationLine } from "./evidence.mjs"
 
 import fs from "node:fs";
@@ -39,8 +39,6 @@ import { readProcess } from "./process-identity.mjs";
 import { shellWord } from "./shell-quote.mjs";
 import { claimRecovery, physicalPath, releaseRecovery, stateClaimCheck } from "./state-owner.mjs";
 import { RETENTION_DAYS, trySweep } from "./sweep.mjs";
-
-export { assembleBatch } from "./evidence-batch.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const RECOVER_HINT = (e) => `node ${shellWord(SELF)} recover-ledger ${e} --repo .`;

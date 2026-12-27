@@ -23,6 +23,11 @@ export function composeCommand(body: LaunchBody, readPct: number, launchId?: str
   return ['/improve', body.dim, 'to', String(body.target), 'max', String(body.rounds), 'read', String(readPct), ...tail].join(' ');
 }
 
+/** The dimensions a launch would run on: an Improve's one, a Measure's list, or null for a whole-repo Measure, which names none. */
+export function launchClaim(body: LaunchBody): string[] | null {
+  return body.kind === 'improve' ? [body.dim] : body.dims;
+}
+
 /** What the row's current state says: every dimension name, those applicable, and each one's current score (null: unscored). */
 export type LaunchContext = { dimensions: readonly string[]; applicable: readonly string[]; scores: Record<string, number | null> };
 

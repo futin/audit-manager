@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import { ERROR_CODES } from '../../../shared/errors';
-import { composeCommand, launchContext, validateLaunchBody, type LaunchContext } from '../../../shared/launch';
+import { composeCommand, launchClaim, launchContext, validateLaunchBody, type LaunchContext } from '../../../shared/launch';
 import { toBox, type LaunchRec, type LoopRec } from '../../../shared/run-box';
 import type { RegistryEntry, RunRecord, RunView } from '../../../shared/types';
 import { AgentsClient, MODES } from '../agents/agents.client';
@@ -131,7 +131,7 @@ export class LaunchesService {
 
     const made = await this.locked(entry.path, async () => {
       // The claim: the dimensions this launch would run on (none for a whole-repo Measure). A run on another dimension does not block it.
-      const claim = body.kind === 'improve' ? [body.dim] : body.dims ?? null;
+      const claim = launchClaim(body);
       const at = new Date();
       const busy = lib.isRepoBusy(home, entry.path, at, { cache: this.cache, ...(claim ? { dims: claim } : {}) });
       if (busy.busy) throw this.runLive(claim ? lib.oneRunPerDimension(busy, claim) : repoBusyText(busy.holders));

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { measure, snapshot } from "../tools/tests-sync.mjs";
+import { git as realGit, measure, snapshot } from "../tools/tests-sync.mjs";
 import { shellQuote as q } from "../../audit/shell-quote.mjs";
 import { git, makeRepo } from "./helpers.mjs";
 
@@ -112,6 +112,30 @@ test("a stamp is refused, with no file written, for each kind of dirt and each k
     assert.match(`${r.report}\n${r.refused}`, c.reason, name);
     noSnapshot(repo);
   }
+});
+
+test("a stamp whose tracked files cannot be listed exits 2 and writes nothing, rather than a stamp with empty inputs", async () => {
+  const dir = tmp();
+  const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js"), lcov("src/b.js")))]);
+  const head = git(repo, "rev-parse", "HEAD");
+  const r = await measure(repo, { stamp: true, git: (root, args) => (args[0] === "ls-files" ? null : realGit(root, args)) });
+  assert.equal(r.exitCode, 2);
+  assert.equal(r.refused, `cannot list tracked files in ${repo}`);
+  noSnapshot(repo);
+  assert.equal(git(repo, "rev-parse", "HEAD"), head);
+});
+
+test("a stamp taken from a subdirectory records the whole repo's test-side and config files as inputs, each with its git blob", async () => {
+  const dir = tmp();
+  const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js"), lcov("src/b.js")))], {
+    plan: { config: ["package.json"] },
+    files: { "src/a.test.js": "ta\n", "src/__snapshots__/a.snap": "sa\n", "test/fixtures/x.json": "{}\n", "package.json": '{"private":true}\n' },
+  });
+  const r = await measure(path.join(repo, "src"), { stamp: true });
+  assert.equal(r.exitCode, 0, r.refused);
+  const { inputs } = JSON.parse(fs.readFileSync(path.join(repo, ".tests-sync/snapshot.json"), "utf8"));
+  assert.deepEqual(Object.keys(inputs), ["package.json", "src/__snapshots__/a.snap", "src/a.test.js", "test/fixtures/x.json"]);
+  for (const [p, blob] of Object.entries(inputs)) assert.equal(blob, git(repo, "hash-object", p), p);
 });
 
 test("an untracked plan.json is refused with 'commit the plan first'", async () => {

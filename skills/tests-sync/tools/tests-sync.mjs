@@ -43,24 +43,13 @@ function indexBlobs(repo, run) {
   return blobs;
 }
 
+// The snapshot's `inputs`: the blob of every tracked test-side file and every tracked file a `config` glob matches, keys sorted.
 function inputsFrom(blobs, plan) {
   const inputs = {};
   for (const p of Object.keys(blobs).sort()) {
     if (isTestSide(p) || isConfig(p, plan.config)) inputs[p] = blobs[p];
   }
   return inputs;
-}
-
-/**
- * The snapshot's `inputs` as the checked-out tree has them now: blob of every tracked test-side file plus every tracked file a `config` glob matches, keys
- * sorted, paths relative to the work-tree root (`repo` may be any directory inside it). Throws when `repo` is not in a work tree or git fails: a stamp must
- * never be written from an empty-looking `{}`.
- */
-export function currentInputs(repo, plan, { git: run = git } = {}) {
-  const root = run(repo, ["rev-parse", "--show-toplevel"]);
-  const blobs = root ? indexBlobs(root, run) : null;
-  if (blobs === null) throw new Error(`cannot list tracked files in ${repo}`);
-  return inputsFrom(blobs, plan);
 }
 
 const isPair = (v) => Array.isArray(v) && v.length === 2 && v.every((n) => Number.isFinite(n));
@@ -445,6 +434,7 @@ export async function measure(repo, { stamp = false, setup = false, json = null,
   }
 
   const blobs = indexBlobs(root, run);
+  // A failed listing ends the run here: a stamp must never be written from an empty-looking `{}`.
   if (blobs === null) return usageError(`cannot list tracked files in ${root}`);
   const sources = inScopeSources(Object.keys(blobs), plan);
   const reduced = reduceCoverage(parsed, sources);

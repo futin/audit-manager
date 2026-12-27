@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import "./tmp-cleanup.mjs";
 import { SHARD_TARGET_LINES } from "../budget.mjs";
-import { abandonPublication, assembleBatch, boundReport, finalizeRun, linkRound, publishEvidence, recoverLedger, statusOf, verificationLine } from "../evidence.mjs";
+import { abandonPublication, boundReport, finalizeRun, linkRound, publishEvidence, recoverLedger, statusOf, verificationLine } from "../evidence.mjs";
 import { baseBatch, versionCheck, withOutcome } from "../evidence-batch.mjs";
 import { digestOf, JOURNAL_FILE, journalStateOf, recoveryDir, recoveryStateOf, saveJournal, writeRecovery } from "../evidence-journal.mjs";
 import { EvidenceError, listPackages, projectKey, stagePackage } from "../evidence-package.mjs";
@@ -340,10 +340,10 @@ test("join: a credited outcome altered after the fact is detected as ledger_outc
   assert.ok(altered.issues.some((i) => i.code === "ledger_outcome_mismatch" && i.file_id === b));
 });
 
-test("join: decisions keep the expected disposition, exception and the dispatched shard; assembleBatch validates", (t) => {
+test("join: decisions keep the expected disposition, exception and the dispatched shard; the journaled batch with its ledger outcome validates", (t) => {
   const w = world(t, { reads: [{ rel: "src/a.js", offset: 1, limit: 10 }, { rel: "src/b.js" }, { rel: "src/c.js" }] });
-  const c = computeRecord(w.repo, w.state);
-  const batch = assembleBatch({ ...c, state: w.state, repoRoot: w.repo, dryRunStats: c.stats, ledgerStatus: "written", ledgerDigest: "0".repeat(64) });
+  const journaled = JSON.parse(JSON.stringify(baseBatch(batchArgs(w)))); // publication.json holds the base batch between the two calls
+  const batch = withOutcome(journaled, { ledgerStatus: "written", ledgerDigest: "0".repeat(64), preview: null });
   assert.doesNotThrow(() => validateBatch(batch));
   const a = batch.files.find((f) => f.path === "src/a.js").file_id;
   const d = batch.decisions.find((x) => x.phase === "actual" && x.file_id === a);

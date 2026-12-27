@@ -132,6 +132,11 @@ test("docs-sync's md-links.mjs, which census and scope import, imports no skill 
   assert.deepEqual(relativeImports("../docs-sync/tools/md-links.mjs"), []);
 });
 
+test("docs-sync's provenance.mjs imports md-links.mjs and, from the audit, only atomic-write.mjs and repo-file.mjs, which import no skill module", () => {
+  assert.deepEqual(relativeImports("../docs-sync/tools/provenance.mjs").sort(), ["../docs-sync/tools/md-links.mjs", "atomic-write.mjs", "repo-file.mjs"]);
+  for (const f of ["atomic-write.mjs", "repo-file.mjs"]) assert.deepEqual(relativeImports(f), [], f);
+});
+
 test("source-paths.mjs imports only test-paths.mjs", () => {
   assert.deepEqual(relativeImports("source-paths.mjs"), ["test-paths.mjs"]);
 });

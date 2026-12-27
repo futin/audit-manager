@@ -36,13 +36,10 @@ export function orderReports(names) {
   });
 }
 
-/** name → `<YYYYMMDD>T0000<NN>-nogit`, NN the 0-based position within its day; `null` past the day's 100th (the CLI's failure). */
-export function runIds(orderedNames) {
-  const ids = chainRunIds(orderedNames);
-  return new Map(orderedNames.map((name, i) => [name, ids[i]]));
-}
-
-/** The runIds of a whole chain, one per entry in chain order (names may repeat across folders): NN counts that day's entries so far. */
+/**
+ * The runIds of a whole chain, one per entry in chain order (names may repeat across folders): `<YYYYMMDD>T0000<NN>-nogit`, NN the entry's 0-based position
+ * within its day; `null` past the day's 100th (the CLI's failure).
+ */
 export function chainRunIds(orderedNames) {
   const perDay = new Map();
   return orderedNames.map((name) => {

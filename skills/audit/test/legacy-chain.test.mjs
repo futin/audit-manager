@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { buildRecord, orderKey, orderReports, runIds, warnings } from "../legacy-chain.mjs";
+import { buildRecord, chainRunIds, orderKey, orderReports, warnings } from "../legacy-chain.mjs";
 import { validateRun } from "../run-schema.mjs";
 
 // Inputs are plain objects of legacy-parse's `parseReport` shape, built inline so these tests do not depend on the parser.
@@ -61,15 +61,17 @@ test("orderKey follows report-name.mjs: a both-positions name is not a report, a
 test("the plain name sorts before the same day's -audit-2, and they get runIds 00 and 01", () => {
   const order = orderReports(["2026-10-15-audit-2.md", "2026-10-15-audit.md"]);
   assert.deepEqual(order, ["2026-10-15-audit.md", "2026-10-15-audit-2.md"]);
-  assert.deepEqual([...runIds(order)], [["2026-10-15-audit.md", "20261015T000000-nogit"], ["2026-10-15-audit-2.md", "20261015T000001-nogit"]]);
+  assert.deepEqual(chainRunIds(order), ["20261015T000000-nogit", "20261015T000001-nogit"]);
 });
 
 test("<day>-2-audit and <day>-audit-3 order by N and get …T000000 and …T000001", () => {
   const order = orderReports(["2026-11-02-audit-3.md", "2026-11-02-2-audit.md"]);
   assert.deepEqual(order, ["2026-11-02-2-audit.md", "2026-11-02-audit-3.md"]);
-  const map = runIds(order);
-  assert.equal(map.get("2026-11-02-2-audit.md"), "20261102T000000-nogit");
-  assert.equal(map.get("2026-11-02-audit-3.md"), "20261102T000001-nogit");
+  assert.deepEqual(chainRunIds(order), ["20261102T000000-nogit", "20261102T000001-nogit"]);
+});
+
+test("the same name from two folders of one chain gets two different runIds", () => {
+  assert.deepEqual(chainRunIds(["2026-10-15-audit.md", "2026-10-15-audit.md"]), ["20261015T000000-nogit", "20261015T000001-nogit"]);
 });
 
 test("dates order before N, and the name breaks an N tie", () => {
@@ -77,14 +79,15 @@ test("dates order before N, and the name breaks an N tie", () => {
     ["2026-10-15-audit.md", "2026-10-15-2-audit.md", "2026-10-15-audit-2.md", "2026-10-16-audit.md"]);
 });
 
-test("a day's 101st report maps to null; the next day starts at 00 again", () => {
+test("a day's 101st report gets null; the next day starts at 00 again", () => {
   const day = Array.from({ length: 101 }, (_, i) => (i === 0 ? "2026-10-15-audit.md" : `2026-10-15-audit-${i + 1}.md`));
   const order = orderReports([...day, "2026-10-16-audit.md"]);
-  const map = runIds(order);
-  assert.equal(map.get("2026-10-15-audit.md"), "20261015T000000-nogit");
-  assert.equal(map.get("2026-10-15-audit-100.md"), "20261015T000099-nogit");
-  assert.equal(map.get("2026-10-15-audit-101.md"), null);
-  assert.equal(map.get("2026-10-16-audit.md"), "20261016T000000-nogit");
+  const ids = chainRunIds(order);
+  assert.equal(ids.length, 102);
+  assert.equal(ids[0], "20261015T000000-nogit");
+  assert.equal(ids[99], "20261015T000099-nogit");
+  assert.equal(ids[100], null);
+  assert.equal(ids[101], "20261016T000000-nogit");
 });
 
 // ---- Record shape ----
