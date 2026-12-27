@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -45,6 +45,29 @@ test("start writes a typed audit record and prints its id", () => {
   assert.deepEqual(record.dims, ["tests", "db"]);
   assert.equal(record.sessionId, "s-9");
   assert.ok(record.startedAt && record.beat && record.updatedAt);
+});
+
+test("start from a linked worktree records the main checkout, and sees a board run that is live there", () => {
+  const s = sandbox();
+  const git = (...args) => execFileSync("git", ["-C", s.repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { stdio: "ignore" });
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "c");
+  const wt = path.join(s.root, "wt");
+  git("worktree", "add", "-q", wt, "-b", "side");
+  const start = () => run(["start", "--repo", wt, "--depth", "quick"], s);
+  const typed = start();
+  assert.equal(typed.stderr, "");
+  assert.equal(rec(s.home, typed.stdout).repo, s.repo);
+
+  fs.rmSync(launchFile(s.home, typed.stdout));
+  const now = new Date().toISOString();
+  writeLaunch(launchFile(s.home, "B1"), {
+    schema: 1, launchId: "B1", repo: s.repo, kind: "improve", surface: "dashboard", status: "starting", startedAt: now, updatedAt: now,
+  });
+  const beside = start();
+  assert.equal(beside.stdout, "");
+  assert.match(beside.stderr, /a board run is live on this repo/);
 });
 
 test("start without --dims or --session", () => {

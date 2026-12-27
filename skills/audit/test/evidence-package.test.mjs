@@ -288,6 +288,33 @@ test("a drive-letter lookalike: `c:x.md` is a relative name, `c:/x` and `c:` are
   for (const abs of ["c:/x", "C:\\x", "c:"]) assert.throws(() => validateBatch(withPath(abs)), undefined, abs);
 });
 
+test("structure: a batch the tables cannot hold is refused by table, row and column, and never staged", () => {
+  const cases = [
+    ["an unknown table", (b) => (b.shard = []), /unknown table "shard"$/],
+    ["no runs table", (b) => delete b.runs, /runs must hold exactly one row$/],
+    ["an empty runs table", (b) => (b.runs = []), /runs must hold exactly one row$/],
+    ["two runs", (b) => b.runs.push({ ...b.runs[0] }), /runs must hold exactly one row$/],
+    ["an unknown column", (b) => (b.files[1].linez = 20), /files\[1\] has unknown column "linez"$/],
+    ["a row of another run", (b) => (b.agents[0].e = "22222222-2222-4222-8222-222222222222"), /agents\[0\] belongs to another run$/],
+    ["a required column left out", (b) => delete b.files[1].path, /files\[1\]\.path is required$/],
+    ["a required column set to null", (b) => (b.events[0].ordinal = null), /events\[0\]\.ordinal is required$/],
+    ["a span that ends before it starts", (b) => Object.assign(b.spans[0], { lo: 20, hi: 10 }), /spans\[0\] has lo > hi$/],
+  ];
+  for (const [what, change, message] of cases) {
+    const facts = batchFor();
+    change(facts);
+    assert.throws(() => validateBatch(facts), { name: "BatchError", message }, what);
+    const home = newHome();
+    assert.throws(() => stagePackage(home, { ...runPackage(), facts }), { code: "EVIDENCE_INVALID" }, what);
+    assert.deepEqual(listPackages(home), { pending: [], rejected: [] }, what);
+  }
+  // The nearest legal shapes: a row naming its own run, and a span of one line.
+  const facts = batchFor();
+  facts.agents[0].e = E1;
+  Object.assign(facts.spans[0], { lo: 10, hi: 10 });
+  assert.doesNotThrow(() => validateBatch(facts));
+});
+
 test("a calendar-invalid instant is refused, not rolled over: 2026-02-30 fails, 2026-02-28 passes", () => {
   const at = (t) => validateBatch(batchFor(E1, { captured_at: t }));
   assert.throws(() => at("2026-02-30T00:00:00Z"));
