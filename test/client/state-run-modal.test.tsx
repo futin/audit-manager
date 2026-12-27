@@ -669,6 +669,84 @@ describe('RunModal: notes', () => {
   });
 });
 
+describe('RunModal: missing sync plan', () => {
+  const TESTS_NOTE =
+    'No tests-sync plan in this repo. This run fixes audit findings only: it does not measure coverage or write tests for under-covered files. Set it up once, then merge the plan:';
+  const DOCS_NOTE =
+    'No docs-sync plan in this repo. This run fixes audit findings only: it does not check the docs against the code they describe. Set it up once, then merge the plan:';
+  const improve = async (from: string, plans: Data['plans'], api?: Api) => {
+    await open({ from, state: { ...stateWith(), plans }, api });
+    fireEvent.click(tab('Improve'));
+  };
+  const planNote = () => dlg().queryByText(/^No (tests|docs)-sync plan in this repo/);
+
+  it('tests picked without a tests-sync plan: an amber note with the setup command, and the loop can still start', async () => {
+    await improve('tests', { tests: false, docs: true });
+    expect(dlg().getByText(TESTS_NOTE).closest('.rm-note')).not.toHaveClass('r');
+    expect(dlg().getByRole('button', { name: 'Copy /tests-sync' })).toHaveTextContent('/tests-sync');
+    expect(runBtn()).toBeEnabled();
+  });
+
+  it('follows the picked dimension', async () => {
+    await improve('tests', { tests: false, docs: true });
+    fireEvent.click(chip(/^docs/));
+    expect(planNote()).toBeNull();
+    fireEvent.click(chip(/^tests/));
+    expect(dlg().getByText(TESTS_NOTE)).toBeInTheDocument();
+  });
+
+  it('both plans missing: only the picked one is said, and its own command is copied', async () => {
+    const writeText = jest.fn(() => Promise.resolve());
+    Object.assign(navigator, { clipboard: { writeText } });
+    await improve('tests', { tests: false, docs: false });
+    fireEvent.click(chip(/^docs/));
+    expect(dlg().getByText(DOCS_NOTE)).toBeInTheDocument();
+    expect(dlg().queryByText(TESTS_NOTE)).toBeNull();
+    fireEvent.click(dlg().getByRole('button', { name: 'Copy /docs-sync' }));
+    await settle();
+    expect(writeText.mock.calls).toEqual([['/docs-sync']]);
+  });
+
+  it('is not on Measure: an audit needs no plan', async () => {
+    await open({ from: 'tests', state: { ...stateWith(), plans: { tests: false, docs: false } } });
+    expect(planNote()).toBeNull();
+  });
+
+  it('says nothing when it could not tell whether the plan is there', async () => {
+    await improve('tests', { tests: null, docs: null });
+    expect(planNote()).toBeNull();
+  });
+
+  it('comes after the red auto-merge note', async () => {
+    await improve('tests', { tests: false, docs: true }, { live: { allowAutoMerge: false } });
+    const red = await dlg().findByText(/^A loop needs auto-merge/);
+    expect(red.compareDocumentPosition(dlg().getByText(TESTS_NOTE)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('its button copies the setup command, the launch command keeps its own', async () => {
+    const writeText = jest.fn(() => Promise.resolve());
+    Object.assign(navigator, { clipboard: { writeText } });
+    await improve('tests', { tests: false, docs: true });
+    fireEvent.click(dlg().getByRole('button', { name: 'Copy /tests-sync' }));
+    const launch = commandText();
+    fireEvent.click(screen.getByTitle('Copy the command, to type it yourself'));
+    await settle();
+    expect(launch).toMatch(/^\/improve tests /);
+    expect(writeText.mock.calls).toEqual([['/tests-sync'], [launch]]);
+  });
+
+  it('without a clipboard it selects the setup command and says so; another dimension starts clean', async () => {
+    Object.assign(navigator, { clipboard: undefined });
+    await improve('tests', { tests: false, docs: false });
+    const button = dlg().getByRole('button', { name: 'Copy /tests-sync' });
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('title', 'Copy failed: the command is selected, press Ctrl+C');
+    expect(window.getSelection()?.toString()).toBe('/tests-sync');
+    fireEvent.click(chip(/^docs/));
+    expect(dlg().getByRole('button', { name: 'Copy /docs-sync' })).toHaveAttribute('title', 'Copy /docs-sync');
+  });
+});
+
 describe('RunModal: command chip and Run', () => {
   const measureBody = (b: Partial<Extract<LaunchBody, { kind: 'measure' }>>): LaunchBody => ({ kind: 'measure', surface: 'dashboard', dims: ['tests'], depth: 'deep', serial: false, full: false, ...b });
 
