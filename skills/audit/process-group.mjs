@@ -5,6 +5,12 @@
 // waiting for that group, so whatever outlived a `terminate` is killed at that moment, not after the rest of the grace. A command that ended by itself was
 // never terminated and gets no signal: what it left running it may have left on purpose.
 
+/**
+ * The signals that ask a CLI to stop, each with the exit code a shell reports for it (128 + its number): Ctrl-C, a cancelled job, a closed terminal. A
+ * terminal's signal does not reach a `detached` child, so a CLI that runs in one and spawns such children handles all three and takes its groups along.
+ */
+export const STOP_SIGNALS = Object.freeze({ SIGINT: 130, SIGTERM: 143, SIGHUP: 129 });
+
 /** A signal to the whole group `pid` leads; a group that is already gone is no error. */
 const signalGroup = (pid, signal) => {
   try {

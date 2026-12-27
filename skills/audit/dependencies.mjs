@@ -21,7 +21,7 @@ import { isMain, parseCli } from "./cli.mjs";
 import { buildDepsFindings, isAuditShape, isOutdatedShape } from "./deps-findings.mjs";
 import { findTool } from "./find-tool.mjs";
 import { parsePnpmLock, UnsupportedLock } from "./pnpm-lock.mjs";
-import { processGroups } from "./process-group.mjs";
+import { STOP_SIGNALS, processGroups } from "./process-group.mjs";
 
 const USAGE = "usage: dependencies.mjs <repo> --state <dir> [--trusted]\n";
 const RESULT_FILE = "dependencies.json";
@@ -188,7 +188,7 @@ async function main() {
     return;
   }
   // The groups are detached: stopped from outside, this process must take them along itself.
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+  for (const signal of Object.keys(STOP_SIGNALS)) {
     process.once(signal, () => {
       groups.killAll();
       process.exit(1);

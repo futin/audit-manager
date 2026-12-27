@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { isMain, parseCli } from "../../audit/cli.mjs";
 import { fmtPct, pct } from "../../audit/pct.mjs";
-import { processGroups } from "../../audit/process-group.mjs";
+import { STOP_SIGNALS, processGroups } from "../../audit/process-group.mjs";
 import { readRepoFile } from "../../audit/repo-file.mjs";
 import { shellQuote } from "../../audit/shell-quote.mjs";
 import { isTestSide } from "../../audit/test-paths.mjs";
@@ -610,8 +610,9 @@ export async function main(argv) {
 }
 
 if (isMain(import.meta.url)) {
-  // The suites run in their own process groups, so a Ctrl-C or a cancelled CI job would not reach them: pass it on, then exit as the signal would.
-  for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+  // The suites run in their own process groups, so a Ctrl-C, a cancelled CI job or a closed terminal would not reach them: pass it on, then exit
+  // as the signal would.
+  for (const [signal, code] of Object.entries(STOP_SIGNALS)) {
     process.once(signal, () => {
       groups.killAll();
       for (const dir of tempDirs) removeTempDir(dir);
