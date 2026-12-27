@@ -136,8 +136,17 @@ export function initialTab(run: Run): Tab | null {
   return TABS.find((t) => tabRows(run, t).length > 0) ?? null;
 }
 
-/** The tab a page opens on when its address names no tab: the open finding's own, else the first with rows. */
-export function openingTab(run: Run, findingId: string | undefined): Tab {
+/**
+ * The tab to show under a dimension filter: `tab` while it has rows there, else the first that has, else `tab`. A run that did not measure a dimension carries
+ * its findings, so they are all under Still open while New holds only other dimensions' rows.
+ */
+export function tabUnder(run: Run, dim: DimFilter, tab: Tab): Tab {
+  const counts = filteredCounts(run, dim);
+  return counts[tab] > 0 ? tab : (TABS.find((t) => counts[t] > 0) ?? tab);
+}
+
+/** The tab a page opens on when its address names no tab: the open finding's own, else the first with rows under the filter it opens on (`openingDim`). */
+export function openingTab(run: Run, findingId: string | undefined, dim: DimFilter): Tab {
   const f = run.findings.find((x) => x.id === findingId);
-  return f ? tabOf(f.status) : (initialTab(run) ?? 'new');
+  return f ? tabOf(f.status) : tabUnder(run, dim, 'new');
 }

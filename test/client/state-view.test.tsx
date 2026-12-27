@@ -173,11 +173,23 @@ describe('StateView dimension cards', () => {
     expect(c.querySelector('.sv-head + .rsb, .rsb')).not.toBeNull();
     expect(within(c).queryByText('Ledger')).toBeNull();
     const open = within(c).getByRole('link', { name: /0 C/ });
-    expect(open).toHaveAttribute('href', `#/r/${ID}/run/20261203T100000Z`);
+    expect(open).toHaveAttribute('href', `#/r/${ID}/run/20261203T100000Z?dim=architecture`);
     expect(within(open).getByText('0 C')).toBeInTheDocument();
     expect(within(open).getByText('0 I')).toBeInTheDocument();
     expect(within(open).getByText('3 M')).toBeInTheDocument();
     expect(tile(dimCard('docs'), 'since measured')).toHaveTextContent(/^today/);
+  });
+
+  it('a dimension with nothing open has zero chips and no link', async () => {
+    const data = workedExample();
+    data.dims.security = card('A', 100, '2026-12-01', { open: { C: 0, I: 0, M: 0 } });
+    await renderState(data);
+    const c = dimCard('security');
+    expect(within(c).getByText('0 M')).toBeInTheDocument();
+    expect(within(c).queryByRole('link')).toBeNull();
+    expect(within(c).queryByText('›')).toBeNull();
+    // One open Minor is enough for the link.
+    expect(within(dimCard('docs')).getByRole('link', { name: /1 M/ })).toHaveAttribute('href', `#/r/${ID}/run/20261203T100000Z?dim=docs`);
   });
 
   it('flags the capping dimension with "caps overall at N"', async () => {
