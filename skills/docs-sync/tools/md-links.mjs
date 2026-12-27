@@ -1,7 +1,8 @@
 // The one Markdown parser for both skills: docs-sync's provenance.mjs (checkLinks, dead links and anchors) and the audit's census.mjs (docs dead links and
 // staleness) and scope-plan.mjs (doc → file dependency edges) all read link targets through it, so the three agree on what a link names. Which lines are code
-// and which are headings (`blockLines`) and what a heading renders to (`renderInline`) are read here too. It lives in docs-sync because docs-sync also ships
-// standalone and must stay self-contained, while the audit already depends on docs-sync. A leaf module: `node:path` only, no other skill module.
+// and which are headings (`blockLines`) and what a heading renders to (`renderInline`) are read here too. It lives in docs-sync because the docs checker owns
+// link reading and the audit already imports it from here; the skills ship together in one plugin, so an import may cross between them either way. This file
+// stays a leaf (`node:path` only, no other skill module), so neither direction can form an import cycle.
 import path from "node:path";
 
 // Inline markdown links: [text](target) or [text](<target>), with an optional "title", 'title' or (title) after whitespace. Image syntax (`![alt](src)`)

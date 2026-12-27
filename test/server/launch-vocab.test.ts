@@ -1,5 +1,5 @@
 import { ERROR_CODES } from '../../shared/errors';
-import { composeCommand, EFFORTS, launchContext, MODELS, validateLaunchBody } from '../../shared/launch';
+import { composeCommand, EFFORTS, launchClaim, launchContext, MODELS, validateLaunchBody } from '../../shared/launch';
 import type { LaunchBody } from '../../shared/types';
 
 import { join } from 'node:path';
@@ -42,6 +42,16 @@ describe('launchContext', () => {
       applicable: ['tests', 'docs', 'bugs'],
       scores: { tests: 72, db: null, docs: null, bugs: null }
     });
+  });
+});
+
+describe('launchClaim', () => {
+  it.each<[string, LaunchBody, string[] | null]>([
+    ['an Improve claims its one dimension', improve() as LaunchBody, ['tests']],
+    ['a Measure claims the dimensions it names', measure({ dims: ['tests', 'docs'] }) as LaunchBody, ['tests', 'docs']],
+    ['a whole-repo Measure names none', measure() as LaunchBody, null]
+  ])('%s', (_n, body, want) => {
+    expect(launchClaim(body)).toEqual(want);
   });
 });
 

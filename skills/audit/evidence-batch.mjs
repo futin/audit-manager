@@ -3,7 +3,7 @@
 // ledger entries record.mjs credited and the ledger it meant to write, the finalization-time version check and, once known, the ledger outcome and the
 // next-plan preview. Reads private state only; writes nothing. Paths stay relative, intervals 1-based inclusive; a missing fact is null plus an issue.
 //
-// Library: import { assembleBatch, baseBatch, withOutcome, versionCheck } from "./evidence-batch.mjs"
+// Library: import { baseBatch, withOutcome, versionCheck } from "./evidence-batch.mjs"
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -254,12 +254,4 @@ export function withOutcome(base, { ledgerStatus, ledgerDigest, preview, preview
   batch.shards.push(...keyed(preview.shards));
   batch.assignments.push(...keyed(preview.assignments));
   return batch;
-}
-
-/**
- * The complete Batch of one finished deep run in one call: `baseBatch` then `withOutcome`. `ledgerStatus` is the ledger outcome (`written`, `skipped`,
- * `failed` or `conflict`); `preview` the frozen next-plan preview, or null.
- */
-export function assembleBatch({ ledgerStatus, ledgerDigest = null, preview = null, previewStatus, ...args }) {
-  return withOutcome(baseBatch(args), { ledgerStatus, ledgerDigest, preview, previewStatus });
 }
