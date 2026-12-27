@@ -19,8 +19,9 @@ const sum = (xs: (number | null)[]): number | null => (xs.some((x) => x === null
 /**
  * What a Measure run would read, summed over the selected dimensions that already have a measurement (one never measured has no counts to add; Quick,
  * Deep and full are board-run spec §8's "Estimates"). Quick: in-scope counts. Deep: changed since + importers + the 15% sample + the backfill of files without
- * valid coverage (`StateCard.buckets`), at most the dimension's scope, because a changed file can be an unread one too. Deep with full: every file in scope.
- * A script dimension (`scriptDims`) adds 0 files: no agent reads any for it.
+ * valid coverage (`StateCard.buckets`), at most the dimension's scope, because a changed file can be an unread one too; one dimension without those counts
+ * (an imported record has none) leaves the files unknown. Deep with full: every file in scope. A script dimension (`scriptDims`) adds 0 files: no agent reads
+ * any for it.
  */
 export function estimate(state: StateData, selected: string[] | null, dims: string[], scriptDims: string[], depth: 'quick' | 'deep', full: boolean): Estimate {
   const names = selected ?? dims;
@@ -37,8 +38,8 @@ export function estimate(state: StateData, selected: string[] | null, dims: stri
     files = sum(
       cards.map((c) => {
         if (c.script) return 0;
-        if (c.changedSince === null) return null;
-        const { dependents, sample, backfill } = c.buckets ?? { dependents: 0, sample: 0, backfill: 0 };
+        if (c.changedSince === null || c.buckets === null) return null;
+        const { dependents, sample, backfill } = c.buckets;
         return Math.min(c.changedSince + dependents + sample + backfill, c.inScope ?? Infinity);
       })
     );

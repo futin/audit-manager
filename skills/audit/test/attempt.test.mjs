@@ -133,6 +133,21 @@ test("a failed, truncated, unpaired, malformed, unnumbered and empty-file call e
   assert.equal(issue(a, "read_unnumbered").count, 1);
 });
 
+test("an unpaired Bash or Grep call names the files it was aimed at and earns no span", (t) => {
+  const w = world(t);
+  const a = capture(w, jsonl(
+    bash("cat src/a.ts src/b.ts", { result: null }),
+    bash("cat src/a.ts | head -5", { result: null }),
+    bash("grep -n x src/b.ts", { result: null }),
+    call("Grep", { pattern: "x", path: w.file("src/a.ts") }, { result: null }),
+  ));
+  assert.deepEqual(a.events.map((e) => [e.tool_kind, e.outcome]), [["shell", "unpaired"], ["shell", "unpaired"], ["shell", "unpaired"], ["search", "unpaired"]]);
+  const filesOf = (e) => a.event_files.filter((f) => f.tool_id === e.tool_id).map((f) => [f.file_id, f.kind]);
+  assert.deepEqual(a.events.map(filesOf), [[[1, "read"], [2, "read"]], [[1, "filtered"]], [[2, "search"]], [[1, "search"]]]);
+  assert.deepEqual(a.spans, []);
+  assert.equal(issue(a, "tool_unpaired").count, 4);
+});
+
 test("a Read without a string file_path and a Bash call without a string command are unsupported, never ok, and each is an issue", (t) => {
   const w = world(t);
   const outcomes = (...calls) => {

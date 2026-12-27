@@ -451,6 +451,40 @@ function writeAt(dir, rel, content) {
   fs.writeFileSync(path.join(dir, rel), content);
 }
 
+/** The runners the census finds in the fixture repo once its own vitest config is gone and `files` (`{ rel: content }`) are written into it. */
+function runnersWith(files) {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      fs.rmSync(path.join(repoDir, "vitest.config.ts"));
+      for (const [rel, content] of Object.entries(files)) writeAt(repoDir, rel, content);
+    },
+  });
+  return runCensus(dir).tests.runners;
+}
+
+test("tests.runners is empty without a runner's config or dependency", () => {
+  assert.deepEqual(runnersWith({}), []);
+});
+
+for (const [rel, runner] of [
+  ["vitest.config.ts", "vitest"],
+  ["jest.config.js", "jest"],
+  ["client/jest.config.ts", "jest"],
+  ["playwright.config.ts", "playwright"],
+  [".mocharc", "mocha"],
+  [".mocharc.json", "mocha"],
+]) {
+  test(`tests.runners detects ${runner} by ${rel} alone`, () => {
+    assert.deepEqual(runnersWith({ [rel]: "\n" }), [runner]);
+  });
+}
+
+for (const [dep, runner] of [["vitest", "vitest"], ["jest", "jest"], ["playwright", "playwright"], ["@playwright/test", "playwright"], ["mocha", "mocha"]]) {
+  test(`tests.runners detects ${runner} by a package.json dependency on ${dep} alone`, () => {
+    assert.deepEqual(runnersWith({ "server/package.json": `${JSON.stringify({ devDependencies: { [dep]: "^1.0.0" } })}\n` }), [runner]);
+  });
+}
+
 test("tests.runners excludes a vitest config that sits only under a nested test/fixture dir", () => {
   const { dir } = makeTmpRepo({
     mutate: (repoDir) => {
@@ -556,6 +590,17 @@ function writeFlatRepo(files) {
   }
   return dir;
 }
+
+test("tests.testDirs lists every test, tests and __tests__ dir once, sorted, at any depth", () => {
+  const dir = writeFlatRepo([
+    "test/a.test.ts", "test/b.test.ts", "pkg/tests/unit/c.test.ts", "client/src/__tests__/d.tsx", "client/src/__tests__/test/e.ts", "latest/f.ts", "src/test.ts",
+  ]);
+  assert.deepEqual(runCensus(dir).tests.testDirs, ["client/src/__tests__", "client/src/__tests__/test", "pkg/tests", "test"]);
+});
+
+test("tests.testDirs is empty when tests sit beside their source", () => {
+  assert.deepEqual(runCensus(writeFlatRepo(["src/a.ts", "src/a.test.ts"])).tests.testDirs, []);
+});
 
 test("tests.zeroTestDirs credits a dir whose tests live in a root test|tests/<dir>/ mirror", () => {
   const dir = writeFlatRepo(["client/src/app.ts", "server/main.ts", "shared/types.ts", "test/client/app.test.ts", "tests/server/main.spec.ts"]);
@@ -684,6 +729,14 @@ test("security.envFiles, lockfile, and manifestAgeDays", () => {
   assert.equal(typeof census.security.manifestAgeDays, "number");
   assert.ok(census.security.manifestAgeDays >= 0);
 });
+
+for (const name of ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "Cargo.lock", "poetry.lock"]) {
+  test(`security.lockfile is true with ${name} at the root, false with it only in a subdirectory`, () => {
+    const lockfileAt = (rel) => runCensus(makeTmpRepo({ mutate: (d) => writeAt(d, rel, "\n") }).dir).security.lockfile;
+    assert.equal(lockfileAt(name), true);
+    assert.equal(lockfileAt(`server/${name}`), false);
+  });
+}
 
 test("security.manifestAgeDays in git is the age of the manifest's last commit, not of its checkout", () => {
   const { dir } = makeTmpRepo({ git: true });

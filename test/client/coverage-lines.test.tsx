@@ -12,7 +12,7 @@ import { ReadsView } from '../../client/src/views/Coverage/ReadsView';
 import type { Band, CoverageFile, FileEvent } from '../../shared/coverage';
 import type { Meta, RowSummary, RunListItem } from '../../shared/types';
 import { BANDS } from '../bands';
-import { loadFrame, type CoverageFrame, type FrameRun } from './fixtures/coverage-frames';
+import { inCoverage, loadFrame, type CoverageFrame, type FrameRun } from './fixtures/coverage-frames';
 
 const ID = 'cad';
 const TODAY = '2026-12-22';
@@ -26,7 +26,7 @@ const RUNS = (JSON.parse(readFileSync(join(__dirname, 'fixtures', 'coverage-runs
 /** As `GET …/runs` answers: oldest first. */
 const listed = (runs: FrameRun[]) => [...runs].sort((a, b) => a.runId.localeCompare(b.runId)).map((r) => ({
   runId: r.runId, runDay: r.day, tier: r.tier, imported: r.imported, overall: { grade: 'B', score: 80, heldBy: null, regraded: null },
-  open: { C: 0, I: 0, M: 0 }, measured: { dims: [], all: true }
+  open: { C: 0, I: 0, M: 0 }, measured: { dims: [], all: true }, inCoverage: inCoverage(r)
 }) as unknown as RunListItem);
 const runList = listed(RUNS);
 
@@ -681,7 +681,7 @@ describe('the reader’s own copy', () => {
   const OTHER = '11111111-2222-3333-4444-555555555555:7';
   /** Every deep audit of the fixture: one more than current coverage adds up, and one newer than the page's own. */
   const ELEVEN = listed((JSON.parse(readFileSync(join(__dirname, 'fixtures', 'coverage-runs.json'), 'utf8')) as { runs: FrameRun[] }).runs);
-  const deep = (runs: RunListItem[]) => runs.filter((r) => r.tier === 'deep' && !r.imported);
+  const deep = (runs: RunListItem[]) => runs.filter((r) => r.inCoverage);
   /** The files route as the server answers it: the versions of the audits in the `last` deep ones up to the run asked. */
   const audited = (runs: RunListItem[], held: Record<string, Item>) => (url: string) => {
     const [path, query = ''] = url.split('?');
@@ -811,6 +811,15 @@ describe('the reader’s own copy', () => {
     expect(deep(ELEVEN)[10].runId > RUN).toBe(true);
   });
 
+  it('looks from the newest audit coverage joins, not from a newer deep one of another scope, which does not count as one left unseen', async () => {
+    const newest = deep(ELEVEN)[10].runId;
+    const runs = ELEVEN.map((r) => (r.runId === newest ? { ...r, inCoverage: false } : r));
+    const api = fromReads(copyFrame(), '', { runs, answer: audited(runs, {}) });
+    await pickOther();
+    await says(DIFFERS);
+    expect(new Set(lookups(api).map((q) => q.run))).toEqual(new Set([RUN]));
+  });
+
   it('finds a version no dimension was given, which only its signal lists', async () => {
     const held = { path: PATH, version: sha('older\n'), fileKey: OTHER };
     fromReads(copyFrame(), '', { answer: (url) => (url.includes('/files?') ? answerOf(url.includes('signal=outside_assignment') ? [held] : []) : undefined) });
@@ -876,7 +885,7 @@ describe('the reader’s own copy', () => {
     expect(await screen.findByRole('link', { name: /Open version/ })).toBeInTheDocument();
   });
 
-  it('gives each coverage request of the page and of the version lookup 30 s, and every other request 15 s', async () => {
+  it('gives the source 60 s, each other coverage request of the page and of the version lookup 30 s, and every other request 15 s', async () => {
     const timers = jest.spyOn(globalThis, 'setTimeout');
     const api = fromReads(copyFrame(), '', { answer: partly([], []) });
     await pickOther();
@@ -884,7 +893,9 @@ describe('the reader’s own copy', () => {
     const budgets = (ms: number) => timers.mock.calls.filter(([, delay]) => delay === ms).length;
     const coverage = api.urls().filter((url) => url.includes('/coverage/'));
     expect(coverage.map((url) => url.split('?')[0].split('/').pop())).toEqual(expect.arrayContaining(['file', 'source', 'files', RUN]));
-    expect([budgets(30_000), budgets(15_000)]).toEqual([coverage.length, api.urls().length - coverage.length]);
+    const sources = api.asked('/source').length;
+    expect(sources).toBeGreaterThan(0);
+    expect([budgets(60_000), budgets(30_000), budgets(15_000)]).toEqual([sources, coverage.length - sources, api.urls().length - coverage.length]);
     timers.mockRestore();
   });
 
@@ -1551,8 +1562,10 @@ describe('“‹ Files” returns to the list as it was', () => {
 });
 
 describe('a list’s scroll position is that list’s alone', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   const main = () => document.querySelector<HTMLElement>('main')!;
-  const OTHER = RUNS.find((r) => r.runId !== RUN && r.tier === 'deep' && !r.imported)!.runId;
+  const OTHER = RUNS.find((r) => r.runId !== RUN && inCoverage(r))!.runId;
   const list = (run: string, query = '') => `#/r/${ID}/run/${run}/reads${query}`;
   const go = async (hash: string) => {
     await act(async () => {
@@ -1594,6 +1607,11 @@ describe('a list’s scroll position is that list’s alone', () => {
   });
 
   it('is taken as the list is left, though no scroll event has told of it', async () => {
+    // Chromium runs the window's listeners in the order they were added, capturing or not; jsdom would run a capturing one first.
+    const add = window.addEventListener.bind(window) as (type: string, on: EventListener, options?: unknown) => void;
+    jest
+      .spyOn(window, 'addEventListener')
+      .mockImplementation((type: string, on: unknown, options?: unknown) => add(type, on as EventListener, type === 'hashchange' ? undefined : options));
     await openFromScrolled();
     await back();
     main().scrollTop = 820;

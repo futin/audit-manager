@@ -6,11 +6,11 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { measure, snapshot } from "../tools/tests-sync.mjs";
+import { shellQuote as q } from "../../audit/shell-quote.mjs";
 import { git, makeRepo } from "./helpers.mjs";
 
 const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-suite.mjs");
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "tools", "tests-sync.mjs");
-const q = (p) => `'${p.replace(/'/g, "'\\''")}'`;
 
 const scratch = [];
 after(() => {

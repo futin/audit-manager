@@ -10,7 +10,7 @@ import type { CoverageFiles } from '../../shared/coverage';
 import type { Meta, RowSummary, RunListItem } from '../../shared/types';
 import { DEFAULT_BOARD_SETTINGS } from '../../shared/settings';
 import { BANDS } from '../bands';
-import { loadFrame, type CoverageFrame, type FrameRun } from './fixtures/coverage-frames';
+import { inCoverage, loadFrame, type CoverageFrame, type FrameRun } from './fixtures/coverage-frames';
 
 const ID = 'cad';
 const TODAY = '2026-12-22';
@@ -19,7 +19,7 @@ const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs',
 const meta: Meta = { projectsRoot: '/p', registryCount: 6, dimensions: DIMS, scriptDimensions: ['dependencies'], bands: BANDS };
 
 const RUNS = (JSON.parse(readFileSync(join(__dirname, 'fixtures', 'coverage-runs.json'), 'utf8')) as { runs: FrameRun[] }).runs.slice(1);
-const runList = (runs: FrameRun[]) => runs.map((r) => ({ runId: r.runId, runDay: r.day, tier: r.tier, imported: r.imported }) as RunListItem);
+const runList = (runs: FrameRun[]) => runs.map((r) => ({ runId: r.runId, runDay: r.day, tier: r.tier, imported: r.imported, inCoverage: inCoverage(r) }) as RunListItem);
 
 const okRow = (over: Partial<RowSummary> = {}): RowSummary => ({
   id: ID, name: 'claude-agents-dashboard', path: '/p/cad', scope: '', state: 'ok',
@@ -592,10 +592,18 @@ describe('in place of the page', () => {
   const retry = () => screen.queryByRole('button', { name: 'Retry' });
 
   it('coverage-no-audits says so and requests no coverage', async () => {
-    const quick = runList(RUNS).map((r, i) => (i % 2 ? { ...r, tier: 'quick' } : { ...r, imported: true }));
+    const quick = runList(RUNS).map((r, i) => ({ ...r, ...(i % 2 ? { tier: 'quick' } : { imported: true }), inCoverage: false }));
     const api = open('coverage-no-audits', { runs: quick });
     expect(await screen.findByRole('heading', { name: 'No deep audits yet' })).toBeInTheDocument();
     expect(screen.getByText('/audit deep')).toBeInTheDocument();
+    expect(api.coverage()).toEqual([]);
+    nothingBelow();
+  });
+
+  it('a repo whose deep audits are all of another scope has none yet either, and requests no coverage', async () => {
+    const api = open('coverage-no-history', { runs: runList(RUNS).map((r) => ({ ...r, inCoverage: false })) });
+    expect(await screen.findByRole('heading', { name: 'No deep audits yet' })).toBeInTheDocument();
+    expect(screen.queryByText(/recorded on another machine/)).not.toBeInTheDocument();
     expect(api.coverage()).toEqual([]);
     nothingBelow();
   });
@@ -759,6 +767,32 @@ describe('the coverage routes in the app', () => {
     window.location.hash = `#/r/${ID}/${path}`;
     render(<App />);
     expect(await region(pane)).toBeInTheDocument();
+  });
+
+  it('starts anew when the repo is registered again under another scope, which changes neither its newest run nor its run count', async () => {
+    let scope = '.';
+    let list: Reply | undefined;
+    const now = loadFrame('coverage-now');
+    serve(now, {
+      answer: (url) =>
+        url === '/api/meta' ? ok(meta)
+        : url === '/api/rows' ? ok({ registry: { readable: true }, rows: [okRow({ scope })] })
+        : url === '/api/settings' ? ok(DEFAULT_BOARD_SETTINGS)
+        : url === `/api/rows/${ID}/runs` ? list
+        : undefined
+    });
+    window.location.hash = `#/r/${ID}/coverage`;
+    render(<App />);
+    expect(await region('Read so far')).toBeInTheDocument();
+    scope = 'apps/web';
+    list = { status: 500, body: { message: 'The list broke.' } };
+    showTab();
+    // The old scope's numbers and list say nothing about this one, so neither stays behind the error.
+    expect(await screen.findByText(/The list broke\./)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Read so far' })).not.toBeInTheDocument();
+    list = ok(runList(RUNS).map((r) => ({ ...r, inCoverage: false })));
+    showTab();
+    expect(await screen.findByRole('heading', { name: 'No deep audits yet' })).toBeInTheDocument();
   });
 });
 

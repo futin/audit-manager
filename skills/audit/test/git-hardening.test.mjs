@@ -10,12 +10,13 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { snapshot } from "../../docs-sync/tools/provenance.mjs";
+import * as testsSync from "../../tests-sync/tools/tests-sync.mjs";
 import { runCensus } from "../census.mjs";
 import { DIMENSIONS } from "../dimensions.mjs";
 import { gitSafe, hardening } from "../git.mjs";
 import { contentVersions, templateHash } from "../ledger.mjs";
 import { computeScope } from "../scope-plan.mjs";
-import { cliEnv, makeTmpRepo, OTHER_OWNER, withEnv } from "./helpers.mjs";
+import { cliEnv, makeTestsSyncRepo, makeTmpRepo, OTHER_OWNER, withEnv } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SKILL_DIR = path.join(__dirname, "..");
@@ -26,7 +27,16 @@ function git(dir, ...args) {
   return execFileSync("git", [...GIT_ID, ...args], { cwd: dir, encoding: "utf8" }).trim();
 }
 
-/** A committed repo holding `files`, plus a marker path and a hook script that appends to it (and passes stdin through, as a filter must). */
+/** A marker path in a folder of its own, and a hook script that appends to it (and passes stdin through, as a filter must). */
+function markerHook() {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "audit-hook-"));
+  const marker = path.join(scratch, "ran");
+  const hook = path.join(scratch, "hook.sh");
+  fs.writeFileSync(hook, `#!/bin/sh\necho ran >> '${marker}'\ncat\n`, { mode: 0o755 });
+  return { marker, hook };
+}
+
+/** A committed repo holding `files`, plus a `markerHook`. */
 function evilRepo(files) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-evil-")));
   for (const [rel, content] of Object.entries(files)) {
@@ -36,11 +46,7 @@ function evilRepo(files) {
   git(dir, "init", "-q");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "c");
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "audit-hook-"));
-  const marker = path.join(scratch, "ran");
-  const hook = path.join(scratch, "hook.sh");
-  fs.writeFileSync(hook, `#!/bin/sh\necho ran >> '${marker}'\ncat\n`, { mode: 0o755 });
-  return { dir, marker, hook };
+  return { dir, ...markerHook() };
 }
 
 const FILES = { "src/a.ts": "export const a = 1;\n", "src/b.ts": 'import { a } from "./a";\nexport const b = a;\n', "README.md": "# r\n" };
@@ -419,6 +425,30 @@ test("the docs-sync snapshot the census takes never runs the repo's core.fsmonit
   assert.equal(docs.docs.find((d) => d.path === "docs/a.md").sync.state, "stale");
 });
 
+test("neither tests-sync snapshot the census takes, stamped or fresh, runs the repo's core.fsmonitor", async () => {
+  const { repo } = await makeTestsSyncRepo();
+  const { marker, hook } = markerHook();
+  const coverage = path.join(path.dirname(marker), "coverage.json");
+  const files = [{ path: "src/a.js", loaded: true, lines: [10, 10], branches: [4, 4], uncovered: "" }];
+  fs.writeFileSync(coverage, JSON.stringify({ schema: 1, commit: git(repo, "rev-parse", "HEAD"), suites: [{ name: "unit", ok: true }], files }));
+  git(repo, "config", "core.fsmonitor", hook);
+
+  for (const [name, plain, opts, state] of [
+    ["snapshot", () => testsSync.snapshot(repo), {}, "unmeasured"],
+    ["freshSnapshot", () => testsSync.freshSnapshot(repo, coverage), { testsCoverage: coverage }, "covered"],
+  ]) {
+    // Control: the checker's own default runner honours the repo's config, so the fixture bites.
+    assert.equal(plain().files.find((f) => f.path === "src/a.js").state, state, name);
+    assert.ok(fs.existsSync(marker), `fixture did not trigger core.fsmonitor through ${name}`);
+    fs.rmSync(marker);
+
+    const { tests } = runCensus(repo, opts);
+    assert.equal(fs.existsSync(marker), false, `the repo's fsmonitor hook ran through ${name}`);
+    assert.equal(tests.planError, undefined);
+    assert.equal(tests.coverage.find((r) => r.path === "src/a.js").state, state, name);
+  }
+});
+
 const DIRECT_GIT = /\b(execFileSync|spawnSync|execFile|spawn|execSync|exec)\(\s*["'`]git["'`]/g;
 
 test("no skill script runs git except through git.mjs", () => {
@@ -429,7 +459,9 @@ test("no skill script runs git except through git.mjs", () => {
   assert.deepEqual(offenders, []);
 });
 
-test("the docs-sync checker the census calls spawns git in exactly one place, its injectable default runner", () => {
-  const src = fs.readFileSync(path.join(SKILL_DIR, "..", "docs-sync", "tools", "provenance.mjs"), "utf8");
-  assert.equal(src.match(DIRECT_GIT)?.length ?? 0, 1);
+test("the docs-sync and tests-sync checkers the census calls each spawn git in exactly one place, their injectable default runner", () => {
+  for (const file of ["docs-sync/tools/provenance.mjs", "tests-sync/tools/tests-sync.mjs"]) {
+    const src = fs.readFileSync(path.join(SKILL_DIR, "..", file), "utf8");
+    assert.equal(src.match(DIRECT_GIT)?.length ?? 0, 1, file);
+  }
 });

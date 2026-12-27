@@ -36,14 +36,15 @@ import { identityOf } from "./identity.mjs";
 import { serializeLedger, writeLedgerFile } from "./ledger.mjs";
 import { readPlan } from "./plan-facts.mjs";
 import { readProcess } from "./process-identity.mjs";
+import { shellWord } from "./shell-quote.mjs";
 import { claimRecovery, physicalPath, releaseRecovery, stateClaimCheck } from "./state-owner.mjs";
 import { RETENTION_DAYS, trySweep } from "./sweep.mjs";
 
 export { assembleBatch } from "./evidence-batch.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
-const RECOVER_HINT = (e) => `node "${SELF}" recover-ledger ${e} --repo .`;
-const ABANDON_HINT = (state) => `node "${SELF}" abandon --state "${state}" --token "$TOKEN"`;
+const RECOVER_HINT = (e) => `node ${shellWord(SELF)} recover-ledger ${e} --repo .`;
+const ABANDON_HINT = (state) => `node ${shellWord(SELF)} abandon --state ${shellWord(state)} --token "$TOKEN"`;
 
 /**
  * Stages an /improve round's link to the evidence of the audit it used, as `round-<loopId>-<n>` under `<home>/coverage/pending/` (spec §3.3 step 5). The
@@ -92,12 +93,11 @@ const WHY_PREVIEW_FAILED = {
 const previewWarning = ({ kind, message }) => (kind === "threw"
   ? `evidence: the next-plan preview could not be computed (${message}); it is not retried for this run`
   : `evidence: the next-plan preview ${message}; it was withheld`);
-const inDoubleQuotes = (p) => p.replace(/[\\"$`]/g, "\\$&");
 
 /**
  * The one stdout line a deep audit's final summary copies verbatim (spec §4): the independent check of the saved preview as a command with the installed
- * skill's absolute directory (symlinks resolved, quoted, so a directory with a space works) and the evidence id; or, with no usable preview, the id and why
- * there is nothing to verify. Printed to the user only; never stored in a package or the database.
+ * skill's absolute directory (symlinks resolved, shell-quoted when it needs it, so a directory with a space works) and the evidence id; or, with no usable
+ * preview, the id and why there is nothing to verify. Printed to the user only; never stored in a package or the database.
  * @param {{ e: string, settled: boolean, preview: object | null, previewStatus: string | null,
  *   previewFailure?: { kind: "threw" | "withheld", message: string } | null, abandoned?: boolean, skillDir?: string }} a of `previewFailure` only the kind is
  *   used
@@ -109,7 +109,7 @@ export function verificationLine({ e, settled, preview, previewStatus, previewFa
   else if (!preview) why = WHY_PREVIEW_FAILED[previewFailure?.kind] ?? WHY_NO_PREVIEW[previewStatus] ?? WHY_NO_PREVIEW.withheld;
   else if (preview.status === "unavailable" || !preview.plan || !preview.next_inputs) why = "the next-run preview was unavailable when it was taken";
   if (why) return `verify: no preview to verify for evidence ${e}: ${why}`;
-  return `verify: node "${inDoubleQuotes(path.join(skillDir, "verify-preview.mjs"))}" . --evidence ${e}`;
+  return `verify: node ${shellWord(path.join(skillDir, "verify-preview.mjs"))} . --evidence ${e}`;
 }
 
 /** The run's evidence id from `evidence-id.txt` when it is a UUID, else null. Never created here. */

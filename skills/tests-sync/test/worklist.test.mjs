@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+import { STATUSES } from "../../audit/run-schema.mjs";
 import { main } from "../tools/tests-sync.mjs";
 import { WorklistUsage, buildWorklist, gapOf, need } from "../tools/worklist.mjs";
 import { commitAll, git, makeRepo } from "./helpers.mjs";
@@ -187,16 +188,39 @@ test("explicit paths are never cut to the default limit", () => {
   assert.deepEqual(r.dropped, []);
 });
 
-test("the audit filter keeps only graded findings: a resolved or refuted finding does not reach the worklist", () => {
-  const f = fixture(["a.mjs", "b.mjs", "c.mjs"], {
-    "audits/2026-12-01-audit.json": record([
-      finding("OPEN", "a.mjs"),
-      finding("DONE", "b.mjs", [], { status: "resolved" }),
-      finding("NOPE", "c.mjs", [], { status: "refuted" }),
-    ]),
+test("the audit filter keeps every open finding, carried-not-run among them: a resolved or refuted one does not reach the worklist", () => {
+  const open = ["new", "still-open", "carried-unchanged", "carried-deferred", "carried-not-run"];
+  const closed = ["resolved", "refuted"];
+  assert.deepEqual([...open, ...closed].sort(), [...STATUSES].sort(), "a new status belongs on one of the two lists");
+  // The closed ones cite the files that sort first by path, so only the findings can put the open ones ahead of them.
+  const cites = [...closed, ...open].map((status, i) => ({ status, file: `${"abcdefg"[i]}.mjs` }));
+  const f = fixture([...cites.map((c) => c.file), "h.mjs"], {
+    "audits/2026-12-01-audit.json": record(cites.map(({ status, file }) => finding(status, file, [], { status }))),
   });
-  const r = buildWorklist(f.repo, {});
-  assert.deepEqual(r.entries.map((e) => [e.path, e.findings]), [["a.mjs", ["OPEN"]], ["b.mjs", []], ["c.mjs", []]]);
+  const r = buildWorklist(f.repo, { limit: 8 });
+  assert.deepEqual(r.entries.map((e) => [e.path, e.findings]), [
+    ["c.mjs", ["new"]],
+    ["d.mjs", ["still-open"]],
+    ["e.mjs", ["carried-unchanged"]],
+    ["f.mjs", ["carried-deferred"]],
+    ["g.mjs", ["carried-not-run"]],
+    ["a.mjs", []],
+    ["b.mjs", []],
+    ["h.mjs", []],
+  ]);
+});
+
+test("a carried-not-run finding on a covered file lists that file and the path it cites, from the newest record and from --audit", () => {
+  const carried = record([finding("F1", "a.mjs", ["README.md"], { status: "carried-not-run" })]);
+  const covered = [row("a.mjs", [10, 10], [10, 10])];
+  const expected = [["a.mjs", "covered", ["F1"]], ["README.md", "finding-only", ["F1"]]];
+  const list = (r) => r.entries.map((e) => [e.path, e.state, e.findings]);
+
+  const newest = fixture(["a.mjs"], { "README.md": "x\n", "audits/2026-12-01-audit.json": carried });
+  assert.deepEqual(list(buildWorklist(newest.repo, { numbers: newest.numbers(covered) })), expected);
+
+  const given = fixture(["a.mjs"], { "README.md": "x\n", "audits/2026-12-01-audit.json": record([]) });
+  assert.deepEqual(list(buildWorklist(given.repo, { numbers: given.numbers(covered), audit: tmpFile(carried) })), expected);
 });
 
 test("--audit reads findings from the given record instead of the newest one, stripping a ./ prefix from cited paths", () => {

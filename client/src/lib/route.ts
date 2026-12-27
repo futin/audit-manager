@@ -4,6 +4,7 @@ import { isDay } from '../../../shared/derive';
 import { BOARD_SETTING_VALUES } from '../../../shared/settings';
 import type { BoardSettings } from '../../../shared/types';
 import { TABS, type Tab } from './findings';
+import { leavePage } from './scroll';
 
 export type RangeValue = { preset: BoardSettings['trendsRange'] } | { from: string; to: string };
 
@@ -238,14 +239,35 @@ export function pageKey(route: Route): string {
   return JSON.stringify([view, rowId, runId, v]);
 }
 
+const hashOf = (url: string) => (url.includes('#') ? url.slice(url.indexOf('#')) : '');
+
+/**
+ * Another page (`pageKey`) opens at its top, on Back too. Every page is drawn into the one scroller, and a browser changes its position only by clamping it
+ * when a layout finds the page shorter: a page that got its data before the next frame would open where the last one was left. The move is read from the event,
+ * not from a page remembered here: the Run page names its run in its own address with `replaceState`, which is no move.
+ */
+function toTopOfAnother({ oldURL, newURL }: HashChangeEvent): void {
+  if (pageKey(parseRoute(hashOf(oldURL))) !== pageKey(parseRoute(hashOf(newURL)))) leavePage();
+}
+
 function subscribe(onChange: () => void): () => void {
-  window.addEventListener('hashchange', onChange);
-  return () => window.removeEventListener('hashchange', onChange);
+  // One listener for both: Chromium runs the window's listeners in the order they were added, capturing or not, and React may draw the next page as soon as one
+  // returns. So the position is read while the old page still stands, and a page that sets one of its own as it is drawn (a list come back to from a file, a
+  // run opened on its findings) has the last word.
+  const onHash = (e: HashChangeEvent) => {
+    toTopOfAnother(e);
+    onChange();
+  };
+  window.addEventListener('hashchange', onHash);
+  return () => window.removeEventListener('hashchange', onHash);
 }
 
 const hash = () => window.location.hash;
 
-/** The current route; re-renders on `hashchange`. */
+/**
+ * The current route; re-renders on `hashchange`, with the scroll at the top when it names another page. Called once, by the shell: a second listener would
+ * reset after the first had drawn the page.
+ */
 export function useRoute(): Route {
   // Parsing happens outside the store snapshot (a string), so React gets a stable value to compare.
   return parseRoute(useSyncExternalStore(subscribe, hash));

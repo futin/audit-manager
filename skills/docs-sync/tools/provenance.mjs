@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 
 import { writeThrough } from '../../audit/atomic-write.mjs'
 import { readRepoFile } from '../../audit/repo-file.mjs'
-import { linkText, parseLinks, resolveLinkTarget, stripCode } from './md-links.mjs'
+import { blockLines, parseLinks, renderInline, resolveLinkTarget } from './md-links.mjs'
 
 const FENCE = /^---\n([\s\S]*?)\n---\n/
 
@@ -544,55 +544,85 @@ export function planDrift(repo, plan, docs, run = git) {
   return drift
 }
 
-export function slugify(heading) {
-  // GitHub slugs the rendered text: a markdown link contributes its text, never its URL.
-  return linkText(heading)
-    // The markdown parser trims the heading and drops a closing `#` run before the slugger sees it. Nothing is trimmed after the removal below: GitHub
-    // keeps the space an emoji leaves behind, so `## 🚀 Go` anchors as `-go`.
-    .trim()
-    .replace(/(?:^|\s)#+$/, '')
-    .trimEnd()
-    .toLowerCase()
-    // Unicode-aware, as GitHub's slugger is: letters, marks and numbers in any script survive (`## Café` → `café`), and so do `_` and `-`.
-    .replace(/[^\p{L}\p{M}\p{N}\s_-]/gu, '')
-    // One hyphen per space, not per run: GitHub strips "&" and keeps the two
-    // spaces around it, so "Reports & exit" anchors as "reports--exit".
-    .replace(/\s/g, '-')
+// GitHub's slug of a heading's rendered text. Unicode-aware, as its slugger is: letters, marks and digits in any script survive (`## Café` → `café`), and so
+// do `_`, `-` and the joiners inside a word, but not `²` or `½`. One hyphen per space, not per run: GitHub strips "&" and keeps the two spaces around it, so
+// "Reports & exit" anchors as "reports--exit". Only the space itself counts: a line break, a tab and a no-break space go without a hyphen.
+const slugOf = (rendered) => rendered.toLowerCase().replace(/[^\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\u200c\u200d -]/gu, '').replaceAll(' ', '-')
+
+// A heading's slug before any `-1` suffix. GitHub slugs what the heading renders to, so a link counts by its text, `_emphasis_` without its markers and a tag
+// not at all. Nothing is trimmed here: blockLines trimmed the source, and the space an emoji leaves behind stays, so `## 🚀 Go` anchors as `-go`. `labels` holds
+// the doc's link reference definitions.
+export function slugify(heading, labels = new Set()) {
+  return slugOf(renderInline(heading, { labels }).text)
 }
 
-// Headings outside fenced blocks: `stripCode` only decides which lines are headings, so a `# comment` inside a fenced shell block is not one. The
-// slug comes from the original line, because a heading's inline code span is part of its GitHub slug (`## The \`foo\` option` → `the-foo-option`).
-// A slug already taken in this doc gets GitHub's `-1`, `-2`, … suffix, skipping any suffixed form that is itself taken (`## Notes` twice → `notes`,
-// `notes-1`).
-// Known gap (#380): only `#` headings at the margin count, so `checkLinks` reports an anchor to a setext heading or to an explicit `<a id="…">` as dead,
-// though it works on GitHub.
-export function headingsOf(text) {
-  const lf = toLf(text)
-  const raw = lf.split('\n')
+// The headings and the link reference labels of a doc, as blockLines reads them; the other blocks that hold text or HTML come along for their tags.
+function blocksOf(text) {
+  const lines = blockLines(toLf(text))
+  return { blocks: lines.filter((line) => line.text !== undefined), labels: new Set(lines.flatMap((line) => line.labels ?? [])) }
+}
+
+const tagsOf = (block, labels) => renderInline(block.text, { labels, html: block.kind === 'html' }).tags
+
+// The slugs of the raw `<h1>` to `<h6>` elements in one block. GitHub does not trim these, and in an HTML block their content is not Markdown.
+function rawHeadingSlugs(block, labels) {
+  const slugs = []
+  let open = null
+  for (const tag of tagsOf(block, labels)) {
+    if (!/^h[1-6]$/.test(tag.name)) continue
+    if (tag.closing && open?.name === tag.name) {
+      slugs.push(slugOf(renderInline(block.text.slice(open.end, tag.start), { labels, html: block.kind === 'html' }).text))
+    }
+    open = tag.closing ? null : tag
+  }
+  return slugs
+}
+
+function slugsOf({ blocks, labels }) {
   const seen = new Set()
   const nextSuffix = new Map() // base slug → the first suffix not tried yet, so many equal headings do not each count from 1
-  return stripCode(lf)
-    .split('\n')
-    .flatMap((line, i) => {
-      if (!/^#{1,6}\s/.test(line)) return []
-      const base = slugify(raw[i].replace(/^#+\s+/, ''))
-      let slug = base
-      if (seen.has(base)) {
-        let n = nextSuffix.get(base) ?? 1
-        while (seen.has(`${base}-${n}`)) n++
-        slug = `${base}-${n}`
-        nextSuffix.set(base, n + 1)
-      }
-      seen.add(slug)
-      return [slug]
-    })
+  const slugs = blocks.flatMap((block) => {
+    if (block.kind !== 'heading') return rawHeadingSlugs(block, labels)
+    return block.text === '' ? [] : [slugify(block.text, labels)]
+  })
+  return slugs.map((base) => {
+    let slug = base
+    if (seen.has(base)) {
+      let n = nextSuffix.get(base) ?? 1
+      while (seen.has(`${base}-${n}`)) n++
+      slug = `${base}-${n}`
+      nextSuffix.set(base, n + 1)
+    }
+    seen.add(slug)
+    return slug
+  })
+}
+
+// The anchor GitHub gives each heading of a doc, in document order: `#` headings, underlined ones and raw `<h2>` elements, in a list item or a quote too, but
+// none in code, a comment or frontmatter. A slug already taken in this doc gets GitHub's `-1`, `-2`, … suffix, skipping any suffixed form that is itself taken
+// (`## Notes` twice → `notes`, `notes-1`). The table in provenance.test.mjs holds the anchors GitHub's own renderer gave.
+export function headingsOf(text) {
+  return slugsOf(blocksOf(text))
+}
+
+// Every anchor a link into this doc can name: its headings' slugs, each `id` of an HTML tag and each `name` of an `<a>`, compared as written.
+export function anchorsOf(text) {
+  const doc = blocksOf(text)
+  const anchors = new Set(slugsOf(doc))
+  for (const block of doc.blocks) {
+    for (const { name, attributes } of tagsOf(block, doc.labels)) {
+      if (attributes.has('id')) anchors.add(attributes.get('id'))
+      if (name === 'a' && attributes.has('name')) anchors.add(attributes.get('name'))
+    }
+  }
+  return anchors
 }
 
 // Dead links and anchors in one doc, read through md-links.mjs's parser (code spans and fenced blocks are not links). A leading `/` is the repo root;
 // anything else is tried doc-relative first, then repo-relative, since docs here are written both ways. `target` is the link as written.
 export function checkLinks(repo, docPath, text) {
-  const own = new Set(headingsOf(text))
-  const targetHeadings = new Map() // target file → its slugs, so many links to one doc read and parse it once
+  const own = anchorsOf(text)
+  const targetAnchors = new Map() // target file → its anchors, so many links to one doc read and parse it once
   const docRel = docPath.split(path.sep).join('/')
   const dead = []
 
@@ -625,8 +655,8 @@ export function checkLinks(repo, docPath, text) {
         dead.push({ ...at, reason: 'not a file' })
         continue
       }
-      if (!targetHeadings.has(found)) targetHeadings.set(found, new Set(headingsOf(fs.readFileSync(found, 'utf8'))))
-      if (!targetHeadings.get(found).has(link.anchor)) dead.push({ ...at, reason: 'no such heading in the target doc' })
+      if (!targetAnchors.has(found)) targetAnchors.set(found, anchorsOf(fs.readFileSync(found, 'utf8')))
+      if (!targetAnchors.get(found).has(link.anchor)) dead.push({ ...at, reason: 'no such heading in the target doc' })
     }
   }
 

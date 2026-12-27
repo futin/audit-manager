@@ -52,8 +52,8 @@ run with paired auditors (it stays in `coverage/rejected/` under the audit-manag
 
 - `agents/` — `auditor.md`, the agent `/audit` dispatches its auditors as
 - `skills/audit/` — `SKILL.md`, `references/` (auditor templates, and the step files `SKILL.md` points at), zero-dependency Node scripts, `test/`
-- `skills/docs-sync/` — `SKILL.md`, `references/`, `tools/provenance.mjs` (the zero-dependency checker), `tools/md-links.mjs` (the markdown-link parser
-  the checker and `/audit` share) and their tests
+- `skills/docs-sync/` — `SKILL.md`, `references/`, `tools/provenance.mjs` (the zero-dependency checker), `tools/md-links.mjs` (the Markdown parser the
+  checker and `/audit` share: links, headings, code) and their tests
 - `skills/tests-sync/` — `SKILL.md`, `tools/` (the zero-dependency coverage checker: `measure`, `check`) and `test/`
 - `skills/fe-arch/` — `SKILL.md`, `references/` (42 upstream rules, verbatim), `UPSTREAM.md`, `tools/fe-metrics.mjs` (zero-dependency) and `test/`
 - `skills/improve/` — `SKILL.md`, `loop.mjs` (the driver, no model) and its zero-dependency helpers, `references/specialists.md` and `test/`;
@@ -78,7 +78,7 @@ Optional settings go in `.env` (copy `.env.example`; every key is commented with
 | `AM_WEB_PORT` | Host port of the web UI (default 5179); also the tailnet port |
 | `AM_API_PORT` | Host port of the API (default 4323) |
 | `AM_PROJECTS_ROOT` | Tree mounted read-only into the server so registered repos resolve (default `~/Documents/custom-projects`) |
-| `AM_HOME` | Registry, run state and unfinished audits' state folder (default `~/.audit-manager`); ended runs older than 30 days are pruned when a loop starts, and a sweep, run when an audit cleans up, a loop starts or `evidence.mjs status` runs, removes what audits left there: next-run previews older than 30 days, interrupted evidence staging older than an hour, recovery journals older than 30 days that can no longer be applied, claim files whose run is gone, and the run state of dead audits whose checkout was deleted |
+| `AM_HOME` | Registry, run state, unfinished audits' state folder and `tailnet.json`, the ports `pnpm run tailnet` registered (default `~/.audit-manager`); ended runs older than 30 days are pruned when a loop starts, and a sweep, run when an audit cleans up, a loop starts or `evidence.mjs status` runs, removes what audits left there: next-run previews older than 30 days, interrupted evidence staging older than an hour, recovery journals older than 30 days that can no longer be applied, claim files whose run is gone, and the run state of dead audits whose checkout was deleted |
 | `AM_AGENTS_URL` | claude-agents-dashboard's API as the server reaches it (default `http://host.docker.internal:4173`) |
 | `AM_AGENTS_PUBLIC_URL` | The dashboard as your browser reaches it, for the Session links (default `http://localhost:4173`) |
 | `AM_AGENTS_TOKEN` | The dashboard's token, sent as a bearer token on every call; from Docker the dashboard refuses writes without it |
@@ -284,5 +284,5 @@ check and the tests-sync coverage gate. Merged `feat` / `fix` /
     - server/src/db/
     - server/src/settings/
   kind: readme
-  verified: 72aaf4a7a0e614a54bb782a60feffb1ca681d4e9
+  verified: 57300626063802fdcf8cf16770e93ca938d45a0a
 -->

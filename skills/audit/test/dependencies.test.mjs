@@ -58,8 +58,8 @@ const node = (args, env) =>
     const child = spawn(process.execPath, args, { env, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
-    child.stdout.on("data", (d) => (stdout += d));
-    child.stderr.on("data", (d) => (stderr += d));
+    child.stdout.setEncoding("utf8").on("data", (d) => (stdout += d));
+    child.stderr.setEncoding("utf8").on("data", (d) => (stderr += d));
     child.once("close", (status) => resolve({ status, stdout, stderr }));
   });
 
@@ -330,6 +330,31 @@ describe("dependencies.mjs", { concurrency: 6 }, () => {
     assert.equal(second.events.length, first.events.length);
     fs.writeFileSync(path.join(fx.state, "dependencies.json"), '{"status":"ra');
     assert.equal((await run(fx)).out.status, "ran", "a torn file is written again");
+  });
+
+  test("a second run over a not-checked result keeps it and asks nothing, even when pnpm would answer by now", async () => {
+    const fx = fixture();
+    const first = await run(fx, { pnpm: { audit: [{ stderr: "boom\n", exit: 1 }] } });
+    notChecked(first, "pnpm audit failed: boom");
+    const second = await run(fx);
+    notChecked(second, "pnpm audit failed: boom");
+    assert.equal(second.text, first.text);
+    assert.equal(second.events.length, first.events.length);
+  });
+
+  test("a workspace outside the audited directory, or without a package.json, is cited at the root manifest", async () => {
+    const outside = fixture({ lock: LOCK.replace("apps/web:", "../lib:") });
+    const lib = path.join(outside.repo, "..", "lib");
+    fs.mkdirSync(lib);
+    fs.copyFileSync(path.join(outside.repo, "apps", "web", "package.json"), path.join(lib, "package.json"));
+    const missing = fixture();
+    fs.rmSync(path.join(missing.repo, "apps", "web", "package.json"));
+    for (const [name, fx] of Object.entries({ outside, missing })) {
+      const r = await run(fx);
+      assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+      const vite = r.out.findings.find((f) => f.key === "deps:vite");
+      assert.deepEqual([vite?.file, vite?.line], ["package.json", 1], name);
+    }
   });
 
   test("bad usage exits 2 with the usage line", async () => {

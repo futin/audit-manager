@@ -17,6 +17,8 @@ export const TIMEOUTS = Object.freeze({
   checkMs: 45 * 60_000,
   noChecksMs: 10 * 60_000,
   sessionMs: 90 * 60_000,
+  // The waits before a failed remote call is tried again: 7 attempts over 7 min 50 s, which outlasts a dropped connection or a short GitHub outage.
+  retryMs: Object.freeze([5_000, 15_000, 30_000, 60_000, 120_000, 240_000]),
   // A session the account's usage limit stopped (bug #156): the driver waits for the reset plus `limitMarginMs` and replays the step, when the reset is
   // at most `limitWaitMs` away (a five-hour window, not a weekly one) and the loop has waited fewer than `limitWaits` times.
   limitWaitMs: 6 * 60 * 60_000,
@@ -123,8 +125,8 @@ export function makeAsyncRunner(timeoutMs, { graceMs = 2000 } = {}) {
         return done(1, e.message);
       }
       groups.track(child.pid);
-      child.stdout.on("data", (d) => (stdout += d));
-      child.stderr.on("data", (d) => (stderr += d));
+      child.stdout.setEncoding("utf8").on("data", (d) => (stdout += d));
+      child.stderr.setEncoding("utf8").on("data", (d) => (stderr += d));
       child.once("error", (e) => done(1, e.message));
       child.once("exit", endWithoutClose);
       child.once("close", ended);
@@ -192,7 +194,7 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
     let startError = null; // the guard started but `command` did not
     child.on("message", (m) => (startError = m?.error ?? null));
     const rd = onSession ? fs.openSync(outFile, "r") : null; // `out` is append-only: the id is read through a second descriptor
-    let partial = "";
+    let partial = Buffer.alloc(0); // the bytes after the last newline: a read can end inside a character, so only whole lines are decoded
     let reported = false;
     /** Reads what the session appended since the last look and reports its id from the first complete `init` line. */
     const scan = () => {
@@ -203,9 +205,10 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
         const buf = Buffer.alloc(size - pos);
         const n = fs.readSync(rd, buf, 0, buf.length, pos);
         pos += n;
-        const chunks = (partial + buf.subarray(0, n).toString("utf8")).split("\n");
-        partial = chunks.pop();
-        for (const line of chunks) {
+        const bytes = Buffer.concat([partial, buf.subarray(0, n)]);
+        const whole = bytes.lastIndexOf(0x0a) + 1;
+        partial = bytes.subarray(whole);
+        for (const line of bytes.toString("utf8", 0, whole).split("\n")) {
           let ev;
           try {
             ev = JSON.parse(line);

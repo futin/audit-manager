@@ -10,7 +10,7 @@ import type { CoverageFiles, CoverageSummary, FileRow } from '../../shared/cover
 import type { Meta, RowSummary, RunListItem } from '../../shared/types';
 import { DEFAULT_BOARD_SETTINGS } from '../../shared/settings';
 import { BANDS } from '../bands';
-import { frameRuns, loadFrame, type CoverageFrame, type FrameRun } from './fixtures/coverage-frames';
+import { frameRuns, inCoverage, loadFrame, type CoverageFrame, type FrameRun } from './fixtures/coverage-frames';
 
 const ID = 'cad';
 const TODAY = '2026-12-22';
@@ -28,7 +28,7 @@ const okRow: RowSummary = {
 const runList = (runs: FrameRun[]) =>
   [...runs].sort((a, b) => a.runId.localeCompare(b.runId)).map((r) => ({
     runId: r.runId, runDay: r.day, tier: r.tier, imported: r.imported, overall: { grade: 'B', score: 80, heldBy: null, regraded: null },
-    open: { C: 0, I: 0, M: 0 }, measured: { dims: [], all: true }
+    open: { C: 0, I: 0, M: 0 }, measured: { dims: [], all: true }, inCoverage: inCoverage(r)
   }) as RunListItem);
 const detailOf = (run: RunListItem) => ({ runDay: run.runDay, run: { runId: run.runId, tier: run.tier, commit: `${run.runId.slice(-7)}0123` } });
 
@@ -533,9 +533,21 @@ describe('the other states of one audit’s page', () => {
   });
 
   it('an imported run is summary only too', async () => {
-    const runs = runList(frameRuns(loadFrame('reads-complete'))).map((r) => (r.runId === RUN ? { ...r, imported: true } : r));
+    const runs = runList(frameRuns(loadFrame('reads-complete'))).map((r) => (r.runId === RUN ? { ...r, imported: true, inCoverage: false } : r));
     const api = open('reads-complete', { runs });
     expect(await screen.findByRole('heading', { name: 'Summary only' })).toBeInTheDocument();
+    expect(api.coverage()).toEqual([]);
+  });
+
+  it('a deep run of another scope says so, links its report and asks for no coverage', async () => {
+    const runs = runList(frameRuns(loadFrame('reads-complete'))).map((r) => (r.runId === RUN ? { ...r, inCoverage: false } : r));
+    const api = open('reads-complete', { runs });
+    expect(await screen.findByRole('heading', { name: 'Audited under another scope' })).toBeInTheDocument();
+    expect(
+      screen.getByText('This repo is registered under a different scope now, so what this run read is not looked up here. Its report and grades are unaffected.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open its report ›' })).toHaveAttribute('href', `#/r/${ID}/run/${RUN}`);
+    expect(screen.queryByRole('heading', { name: 'Summary only' })).not.toBeInTheDocument();
     expect(api.coverage()).toEqual([]);
   });
 
@@ -728,15 +740,40 @@ describe('the run chip', () => {
   const older = async () => (await screen.findByRole('link', { name: 'Older run' })).getAttribute('href');
 
   it('steps over deep runs that are not imported, on the Reads route', async () => {
-    const runs = runList(frameRuns(loadFrame('reads-complete'))).map((r) => (r.runId.startsWith('20261216') ? { ...r, imported: true } : r));
+    const runs = runList(frameRuns(loadFrame('reads-complete'))).map((r) => (r.runId.startsWith('20261216') ? { ...r, imported: true, inCoverage: false } : r));
     open('reads-complete', { runs });
     // 16 Dec is imported and 15 Dec is a quick run.
     expect(await older()).toBe(`#/r/${ID}/run/20261214T170500-4da90c1/reads`);
     expect(screen.getByRole('button', { name: 'Newer run' })).toHaveAttribute('aria-disabled', 'true');
   });
+
+  it('steps over a deep run of another scope', async () => {
+    const runs = runList(frameRuns(loadFrame('reads-complete'))).map((r) => (r.runId.startsWith('20261216') ? { ...r, inCoverage: false } : r));
+    open('reads-complete', { runs });
+    expect(await older()).toBe(`#/r/${ID}/run/20261214T170500-4da90c1/reads`);
+  });
 });
 
 describe('the reads routes in the app', () => {
+  it('starts anew when the repo is registered again under another scope', async () => {
+    let scope = '.';
+    const reads = loadFrame('reads-complete');
+    serve(reads, {
+      answer: (url) =>
+        url === '/api/meta' ? ok(meta)
+        : url === '/api/rows' ? ok({ registry: { readable: true }, rows: [{ ...okRow, scope }] })
+        : url === '/api/settings' ? ok(DEFAULT_BOARD_SETTINGS)
+        : url === `/api/rows/${ID}/runs` && scope !== '.' ? ok(runList(frameRuns(reads)).map((r) => ({ ...r, inCoverage: false })))
+        : undefined
+    });
+    window.location.hash = `#/r/${ID}/run/${RUN}/reads`;
+    render(<App />);
+    expect(await region('Summary')).toBeInTheDocument();
+    scope = 'apps/web';
+    act(() => void fireEvent(document, new Event('visibilitychange')));
+    expect(await screen.findByRole('heading', { name: 'Audited under another scope' })).toBeInTheDocument();
+  });
+
   it.each([
     ['reads', 'Summary'],
     ['reads/file?v=7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44%3A401', 'File']

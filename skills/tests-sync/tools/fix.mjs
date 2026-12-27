@@ -3,7 +3,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { isMain, parseCli } from "../../audit/cli.mjs";
+import { parseCli } from "../../audit/cli.mjs";
 import { isTestSide } from "../../audit/test-paths.mjs";
 import { DEFAULT_TIMEOUT_MINUTES, failureOf, git as runGit, loadPlan, makeTempDir, removeTempDir, runSuiteShell, shellQuote } from "./tests-sync.mjs";
 import { isConfig, matchGlob } from "./plan.mjs";
@@ -200,15 +200,5 @@ export function guardMain(argv, cwd = process.cwd()) {
     if (!(err instanceof FixUsage)) throw err;
     console.error(err.message);
     return 2;
-  }
-}
-
-if (isMain(import.meta.url)) {
-  const [command, ...rest] = process.argv.slice(2);
-  const handlers = { "run-tests": runTestsMain, gain: gainMain, guard: guardMain };
-  if (handlers[command]) Promise.resolve(handlers[command](rest)).then((code) => (process.exitCode = code));
-  else {
-    console.error([RUN_TESTS_USAGE, GAIN_USAGE, GUARD_USAGE].join("\n"));
-    process.exitCode = 2;
   }
 }

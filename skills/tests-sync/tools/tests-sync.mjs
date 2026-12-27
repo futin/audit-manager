@@ -6,16 +6,18 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { writeAtomic, writeTarget, writeThrough } from "../../audit/atomic-write.mjs";
 import { isMain, parseCli } from "../../audit/cli.mjs";
 import { fmtPct, pct } from "../../audit/pct.mjs";
-import { processGroups } from "../../audit/process-group.mjs";
+import { STOP_SIGNALS, processGroups } from "../../audit/process-group.mjs";
 import { readRepoFile } from "../../audit/repo-file.mjs";
+import { shellQuote } from "../../audit/shell-quote.mjs";
 import { isTestSide } from "../../audit/test-paths.mjs";
 import { parseLcov, reduceCoverage } from "./lcov.mjs";
 import { PlanError, inScopeSources, isConfig, readPlan } from "./plan.mjs";
 
-export { fmtPct, pct };
+export { fmtPct, pct, shellQuote };
 
 const SNAPSHOT_PATH = ".tests-sync/snapshot.json";
 const PLAN_PATH = ".tests-sync/plan.json";
@@ -283,9 +285,6 @@ export function formatReport(files, suites = []) {
   for (const s of suites) if (!s.ok) lines.push(`suite ${s.name} failed: ${s.reason}`);
   return lines.join("\n");
 }
-
-/** `p` as one POSIX-shell single-quoted word; an embedded quote is closed, escaped and reopened. */
-export const shellQuote = (p) => `'${p.replace(/'/g, "'\\''")}'`;
 
 /** The bound on `setup` and on each suite when the plan sets no `timeoutMinutes`. */
 export const DEFAULT_TIMEOUT_MINUTES = 30;
@@ -616,13 +615,20 @@ export async function main(argv) {
 }
 
 if (isMain(import.meta.url)) {
-  // The suites run in their own process groups, so a Ctrl-C or a cancelled CI job would not reach them: pass it on, then exit as the signal would.
-  for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+  // The suites run in their own process groups, so a Ctrl-C, a cancelled CI job or a closed terminal would not reach them: pass it on, then exit
+  // as the signal would.
+  for (const [signal, code] of Object.entries(STOP_SIGNALS)) {
     process.once(signal, () => {
       groups.killAll();
       for (const dir of tempDirs) removeTempDir(dir);
       process.exit(code);
     });
   }
-  main(process.argv.slice(2)).then((code) => (process.exitCode = code));
+  // A listener runs only when the event loop polls, and `check` and `worklist` do all their work without waiting once: a signal that arrived meanwhile would
+  // be lost with the exit. Two turns, because the work can end inside a poll, after which the first turn comes before the next poll.
+  const heard = async () => {
+    await nextTurn();
+    await nextTurn();
+  };
+  main(process.argv.slice(2)).finally(heard).then((code) => (process.exitCode = code));
 }

@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import "./tmp-cleanup.mjs";
+import { shellQuote } from "../shell-quote.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_DIR = path.join(__dirname, "fixture");
@@ -84,6 +85,9 @@ function copyDir(src, dest) {
  * Copies test/fixture/ into a fresh fs.mkdtempSync tmpdir, optionally
  * mutates it, and optionally turns it into a git repo.
  *
+ * One file of the copy is written here and not copied: `.env`, a dummy line the census must list and count. Git does not keep it in the fixture, so no
+ * tracked file has a name that holds real credentials elsewhere.
+ *
  * @param {object} [options]
  * @param {boolean} [options.git=false] - when true, runs
  *   `git init && git add -A && git commit` in the tmpdir so callers can
@@ -96,6 +100,7 @@ function copyDir(src, dest) {
 export function makeTmpRepo({ git = false, mutate } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-"));
   copyDir(FIXTURE_DIR, dir);
+  fs.writeFileSync(path.join(dir, ".env"), "SECRET=1\n");
 
   if (typeof mutate === "function") {
     mutate(dir);
@@ -307,7 +312,6 @@ export function commitManyFiles(repo, { dir, count = 12_000, nameLength = 100 })
 }
 
 const FAKE_SUITE = path.join(__dirname, "..", "..", "tests-sync", "test", "fake-suite.mjs");
-const shq = (p) => `'${p.replace(/'/g, "'\\''")}'`;
 
 /**
  * A git repo carrying a tests-sync plan (`.tests-sync/plan.json`: sources `src/**`, one suite `unit` that copies an lcov file to `{lcov}` through
@@ -334,7 +338,7 @@ export async function makeTestsSyncRepo({ files = {}, plan = {}, stamp = false }
   const body = {
     schema: 1,
     sources: ["src/**"],
-    suites: [{ name: "unit", command: `node ${shq(FAKE_SUITE)} ${shq(lcovFile)} {lcov}` }],
+    suites: [{ name: "unit", command: `node ${shellQuote(FAKE_SUITE)} ${shellQuote(lcovFile)} {lcov}` }],
     ...plan,
   };
   const all = {

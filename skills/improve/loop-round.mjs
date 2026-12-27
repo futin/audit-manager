@@ -287,7 +287,7 @@ export function reasonOf(ctx, outcome, { round, fixCommits, entry, share }, n) {
  * the reset is unknown, more than `limitWaitMs` away, or this is wait number `limitWaits + 1`.
  */
 export async function waitOutLimit(ctx, ended, nth) {
-  const { save, sleep, now, t, loop } = ctx;
+  const { save, sleepUntil, now, t, loop } = ctx;
   const kind = [ended.limitType, ended.resetsAt !== null && `resets ${new Date(ended.resetsAt).toISOString()}`].filter(Boolean).join(", ");
   const why = `${ctx.where}: usage limit reached${kind ? ` (${kind})` : ""}: ${ended.text || ended.apiError}`;
   if (ended.resetsAt === null || ended.resetsAt - now() > t.limitWaitMs) fail(why);
@@ -295,7 +295,7 @@ export async function waitOutLimit(ctx, ended, nth) {
   const until = ended.resetsAt + t.limitMarginMs;
   loop.step.waitUntil = new Date(until).toISOString();
   save();
-  await sleep(Math.max(0, until - now()));
+  await sleepUntil(until);
   delete loop.step.waitUntil;
   save();
 }
