@@ -111,7 +111,13 @@ function linkEntry(line, raw, address) {
   return { line, raw, path: cleanTarget(target), anchor };
 }
 
-/** The address in a tag's `href` or `src`, as `{ raw, target }`; null for a tag that has none. The value may run over lines, and `raw` is printed on one. */
+/**
+ * The address in an `<a href>` or `<img src>`, as `{ start, raw, target }`; null for any other tag, and for one of these without a value. The value may run
+ * over lines, and `raw` is printed on one.
+ *
+ * `<source srcset>` names files too, and GitHub loads them. It is left out on purpose, because a `srcset` is a list with a syntax of its own: a dead file in
+ * one is not reported. `test/github-cases.mjs` records it as a known difference.
+ */
 function tagTarget({ name, start, attributes }) {
   const attribute = name === "a" ? "href" : name === "img" ? "src" : null;
   const value = attributes.get(attribute)?.trim();
@@ -119,9 +125,10 @@ function tagTarget({ name, start, attributes }) {
 }
 
 /**
- * Every link in `content` that GitHub renders, in document order: `{ line, raw, path, anchor }`, `line` 1-based. These are inline links and images, the
- * definitions that a reference uses, and the `<a href>` and `<img src>` tags; none in code or a comment, and no Markdown link in an HTML block. A definition
- * gives one entry however often it is used, with its own `line` and target, because that is the line to correct; the first of two with one label counts.
+ * The links in `content` that GitHub renders, in document order: `{ line, raw, path, anchor }`, `line` 1-based. These are inline links and images, the
+ * definitions that a reference uses, and the `<a href>` and `<img src>` tags, but not `<source srcset>` (see `tagTarget`); none in code or a comment, and no
+ * Markdown link in an HTML block. A definition gives one entry however often it is used, with its own `line` and target, because that is the line to correct;
+ * the first of two with one label counts.
  *
  * `raw` is the target as written — the bracket content of a `<…>` target, otherwise the bare target (a link title is dropped), or the attribute's value; `path`
  * is `cleanTarget` of it with its entities and backslash escapes resolved (null for an anchor-only link); `anchor` the text after the first `#`,
