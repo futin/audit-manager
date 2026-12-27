@@ -55,7 +55,10 @@ const read = (w, rel, extra = {}, opts = {}) => {
   const limit = Number(extra.limit) > 0 ? Number(extra.limit) : 2000;
   return call("Read", { file_path: w.file(rel), ...extra }, { result: numbered(offset, offset + limit - 1), ...opts });
 };
-const bash = (command, opts) => call("Bash", { command }, opts);
+/** `n` lines of shell output. */
+const printed = (n, line = "text") => Array.from({ length: n }, () => line).join("\n");
+/** A Bash call; the default result is longer than anything a test here prints. */
+const bash = (command, opts) => call("Bash", { command }, { result: printed(5000), ...opts });
 const capture = (w, text, extra = {}) =>
   captureAttempt({ state: w.state, agentId: "agent1", role: "auditor", dispatchKey: "db-1of2", attempt: 1, accepted: true, repo: w.repo, jsonl: text, ...extra });
 const spanTotal = (a) => a.spans.reduce((n, s) => n + s.hi - s.lo + 1, 0);
@@ -185,6 +188,15 @@ test("a shell loop is one event with a fragment per item, and one call can read 
   assert.deepEqual(a.event_files.filter((f) => f.tool_id === a.events[1].tool_id).map((f) => f.file_id), [1, 2]);
 });
 
+test("a shell read whose output is too short earns no span and is an issue", (t) => {
+  const w = world(t);
+  const a = capture(w, jsonl(bash("cat src/a.ts", { result: printed(20) }), bash("cat src/b.ts", { result: printed(50) })));
+  assert.deepEqual(a.events.map((e) => [e.tool_kind, e.outcome]), [["shell", "unsupported"], ["shell", "ok"]]);
+  assert.deepEqual(a.event_files.map((f) => [f.file_id, f.kind]), [[1, "read"], [2, "read"]]);
+  assert.deepEqual(a.spans.map((s) => [s.tool_id, s.file_id, s.lo, s.hi]), [[a.events[1].tool_id, 2, 1, 50]]);
+  assert.equal(issue(a, "shell_output_short").count, 1);
+});
+
 test("a saved output is credited per retrieval, and the call that saved it earns nothing itself", (t) => {
   const w = world(t);
   const saved = "/tmp/claude/tool-results/out.txt";
@@ -242,7 +254,7 @@ test("timestamps keep only ISO instants", (t) => {
 test("nothing serialized holds a command, tool output, source line, absolute path or the sample secret, and the rows fit the batch schema", (t) => {
   const w = world(t);
   const a = capture(w, jsonl(
-    bash(`grep ${SECRET} src/a.ts`), bash("cat src/a.ts src/b.ts", { result: `secret ${SECRET}` }), read(w, "src/big.ts", { limit: 10 }),
+    bash(`grep ${SECRET} src/a.ts`), bash("cat src/a.ts src/b.ts", { result: printed(250, `secret ${SECRET}`) }), read(w, "src/big.ts", { limit: 10 }),
     call("Read", { file_path: "/etc/passwd" }, { result: numbered(1, 3) }),
   ));
   const text = JSON.stringify(a);

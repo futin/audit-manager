@@ -216,14 +216,14 @@ export function siblingRecords(outPath) {
 
 /**
  * How many of `files` (a dimension's census scope list) changed between two commits, by `git diff --name-only --relative`; null when the repo has no git,
- * either commit is null, there is no file list, or git fails. `core.quotePath=false` keeps non-ASCII paths unquoted so they match census paths.
+ * either commit is null, there is no file list, or git fails. `-z` gives every path as it is on disk, so it matches the census path.
  */
 export function changedSinceOf(repoRoot, entryCommit, runCommit, files) {
   if (!entryCommit || !runCommit || !Array.isArray(files)) return null;
   try {
-    const out = gitSafe(repoRoot, ["-c", "core.quotePath=false", "diff", "--name-only", "--relative", entryCommit, runCommit], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+    const out = gitSafe(repoRoot, ["diff", "--name-only", "-z", "--relative", entryCommit, runCommit], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
     const scope = new Set(files);
-    return out.split("\n").filter((p) => p !== "" && scope.has(p)).length;
+    return out.split("\0").filter((p) => p !== "" && scope.has(p)).length;
   } catch {
     return null;
   }

@@ -10,7 +10,7 @@ import { Refusal, mergeSides } from "../audit/merge-rules.mjs";
 import { parseReportName } from "../audit/report-name.mjs";
 import { storedState } from "../audit/state.mjs";
 import { classifyPr, failingChecks } from "./github.mjs";
-import { Halt, fail, lastLine, lines, minutes, recordName } from "./loop-errors.mjs";
+import { Halt, fail, lastLine, lines, minutes, paths, recordName } from "./loop-errors.mjs";
 import { readCiFix, readResolve } from "./round.mjs";
 
 export const RECONCILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "audit", "reconcile-land.mjs");
@@ -34,7 +34,7 @@ export async function discardRound(ctx, n, wt, base) {
   const have = lines(await git(wt, "for-each-ref", "--format=%(refname:short)", `refs/heads/${auditB}`, `refs/heads/${fixB}`));
   if (have.includes(fixB)) await git(wt, "branch", "-D", fixB);
   if (!have.includes(auditB)) return null;
-  const files = lines(await git(wt, "diff", "--name-only", base, auditB, "--", "audits/")).map((f) => f.replace(/^audits\//, ""));
+  const files = paths(await git(wt, "diff", "--name-only", "-z", base, auditB, "--", "audits/")).map((f) => f.replace(/^audits\//, ""));
   const run = files.find((f) => parseReportName(f)?.ext === "json") ?? null;
   if (!run) await git(wt, "branch", "-D", auditB);
   return run;
@@ -99,7 +99,7 @@ export async function updateBranch(ctx, wt, branch, kind, resolve) {
     fail(`${ctx.where}: merging origin/${ctx.def} into ${branch} conflicts${named}; PR left open`, { conflicts });
   }
   // Three-dot, so the audits PR files the default branch brought in with this merge are not the fix branch's own.
-  const touched = kind === "fix" ? lines(await git(wt, "diff", "--name-only", `origin/${ctx.def}...${branch}`, "--", "audits/")) : [];
+  const touched = kind === "fix" ? paths(await git(wt, "diff", "--name-only", "-z", `origin/${ctx.def}...${branch}`, "--", "audits/")) : [];
   if (touched.length) fail(`${ctx.where}: the fix commits change ${touched.join(", ")}; only /audit writes there; nothing pushed, PR left open`);
   await git(wt, "push", "origin", branch);
   return null;
@@ -108,7 +108,7 @@ export async function updateBranch(ctx, wt, branch, kind, resolve) {
 /** Fails unless the audits branch's own changes (three-dot against the default branch, so merged-in default files do not count) are all under audits/. */
 export async function auditsOnly(ctx, wt, branch) {
   const { git } = ctx;
-  const outside = lines(await git(wt, "diff", "--name-only", `origin/${ctx.def}...${branch}`)).filter((f) => !f.startsWith("audits/"));
+  const outside = paths(await git(wt, "diff", "--name-only", "-z", `origin/${ctx.def}...${branch}`)).filter((f) => !f.startsWith("audits/"));
   if (outside.length) fail(`${ctx.where}: the audits branch changes files outside audits/ (${outside.join(", ")}); nothing pushed, PR left open`);
 }
 
@@ -124,7 +124,7 @@ export async function baseMoved(ctx, wt, branch) {
 /** The one `audits/*.json` report a branch adds over the default branch (a Measure whose measure.json names no run); null for none or several. */
 export async function addedRecord(ctx, wt, branch) {
   const { git } = ctx;
-  const added = lines(await git(wt, "diff", "--name-only", "--diff-filter=A", `origin/${ctx.def}...${branch}`, "--", "audits/"));
+  const added = paths(await git(wt, "diff", "--name-only", "-z", "--diff-filter=A", `origin/${ctx.def}...${branch}`, "--", "audits/"));
   const names = added.map((f) => path.posix.basename(f)).filter((f) => f !== "coverage.json" && parseReportName(f)?.ext === "json");
   return names.length === 1 ? names[0] : null;
 }
@@ -304,7 +304,7 @@ export async function runResolve(ctx, n, wt, step, branch, pr, started) {
   if ((await probe(wt, "rev-parse", "-q", "--verify", "MERGE_HEAD")).status === 0 || (await baseMoved(ctx, wt, branch))) {
     fail(`${ctx.where}: the resolve session left the merge unfinished; nothing pushed, PR left open`);
   }
-  const touched = lines(await git(wt, "diff", "--name-only", `origin/${ctx.def}...${branch}`, "--", "audits/"));
+  const touched = paths(await git(wt, "diff", "--name-only", "-z", `origin/${ctx.def}...${branch}`, "--", "audits/"));
   if (touched.length) fail(`${ctx.where}: the resolve session changed audits/ (${touched.join(", ")}); nothing pushed, PR left open`);
   await git(wt, "push", "origin", branch);
   step.at = "pr-fix";
@@ -390,7 +390,7 @@ export async function repairLastWindow(ctx, { n, wt, step, branch, name: given, 
       return r.status === 0 ? r.stdout : null;
     };
     const records = [];
-    for (const f of lines(await git(rwt, "ls-tree", "--name-only", tip, "audits/")).map((x) => path.posix.basename(x))) {
+    for (const f of paths(await git(rwt, "ls-tree", "--name-only", "-z", tip, "audits/")).map((x) => path.posix.basename(x))) {
       if (f === "coverage.json" || parseReportName(f)?.ext !== "json") continue;
       try {
         records.push({ file: f, run: JSON.parse(await showAt(tip, f)) });
@@ -430,7 +430,7 @@ export async function repairLastWindow(ctx, { n, wt, step, branch, name: given, 
       const what = r.status === 1 ? "reconcile refused" : `reconcile failed (exit ${r.status})`;
       fail(`${ctx.where}: ${what}: ${why}; the PR is already merged, nothing repaired`);
     }
-    if (!lines(await git(rwt, "diff", "--cached", "--name-only")).length) {
+    if (!paths(await git(rwt, "diff", "--cached", "--name-only", "-z")).length) {
       await repaired(tip);
       return;
     }

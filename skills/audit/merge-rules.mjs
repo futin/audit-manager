@@ -104,7 +104,7 @@ function onDisk(abs) {
 
 /** Whether `rel` is held on the checked-out tree or in the index, or (given `defaultRef`) at that ref. */
 function held(repo, rel, defaultRef) {
-  return onDisk(path.join(repo, rel)) || git(repo, ["ls-files", "--", rel]).trim() !== "" || (defaultRef != null && showAt(repo, defaultRef, rel) !== null);
+  return onDisk(path.join(repo, rel)) || git(repo, ["ls-files", "-z", "--", rel]) !== "" || (defaultRef != null && showAt(repo, defaultRef, rel) !== null);
 }
 
 /** The first number from 2 of `date` that is free: no .md or .json of it, in either spelling, on the tree, in the index or (given) at `defaultRef`. */

@@ -34,7 +34,10 @@ const read = (file_path, extra = {}, opts = {}) => {
   const [first, last] = shows ?? [offset, offset + limit - 1];
   return call("Read", { file_path, ...extra }, { result: numbered(first, last), ...callOpts });
 };
-const bash = (command, opts) => call("Bash", { command }, opts);
+/** `n` lines of shell output. */
+const printed = (n) => Array.from({ length: n }, () => "text").join("\n");
+/** A Bash call. The default result is longer than anything a test here prints, so only a test of the output itself has to say what it was. */
+const bash = (command, opts) => call("Bash", { command }, { result: printed(5000), ...opts });
 const lines = (map) => (rel) => map[rel] ?? 100;
 const spansOf = (j, lineMap = {}, opts = {}) => readSpans(j, { repoRoot: ROOT, aliases: [], lineCount: lines(lineMap), ...opts });
 
@@ -1380,7 +1383,123 @@ test("a Bash read that runs in the background credits nothing: its result only s
     `const s = "${started}";\n  ${movedOn}\n     3\t${movedByHand}`,
     "Command did not complete within the limit.\nCommand running in background with ID",
   ];
-  for (const result of ordinary) assert.deepEqual(ledger({ "a.mjs": 400 }, bash("cat a.mjs", { cwd: ROOT, result })).credits, { "a.mjs": [[1, 400]] }, result);
+  for (const text of ordinary) {
+    const result = `${text}\n${printed(400)}`;
+    assert.deepEqual(ledger({ "a.mjs": 400 }, bash("cat a.mjs", { cwd: ROOT, result })).credits, { "a.mjs": [[1, 400]] }, text);
+  }
   const failed = ledger({ "a.mjs": 400 }, call("Bash", { command: "cat a.mjs", run_in_background: true }, { cwd: ROOT, isError: true, result: "no" }));
   assert.deepEqual([failed.credits, failed.events[0].outcome], [{}, "failed"]);
+});
+
+// --- shell output shown in the result earns no more lines than it holds ---------------------------------------------------------------------------------
+
+test("a Bash read earns its lines only when the output holds them: a new command shape is a row here", () => {
+  const lineMap = { "a.mjs": 50, "b.mjs": 50, "two.mjs": 2 };
+  const a = { "a.mjs": [[1, 50]] };
+  const both = { ...a, "b.mjs": [[1, 50]] };
+  const heredoc = "cat > /tmp/x <<'EOF'\ncat a.mjs\nEOF";
+  // command, lines of output, what it credits. A shape the parser knows to print nothing earns nothing however long the output is.
+  const cases = [
+    ["cat a.mjs", 50, a],
+    ["cat a.mjs", 47, a], // blank lines at the ends may be cut
+    ["cat a.mjs", 46, {}],
+    ["cat a.mjs", 0, {}],
+    ["cat a.mjs b.mjs", 100, both],
+    ["cat a.mjs b.mjs", 60, {}],
+    ["cat a.mjs; ls", 80, a],
+    ["cat a.mjs || cat b.mjs", 50, {}],
+    ["for f in a.mjs b.mjs; do cat $f; done", 100, both],
+    ["for f in a.mjs b.mjs; do cat $f; done", 50, {}],
+    ["cat two.mjs a.mjs", 52, { "two.mjs": [[1, 2]], ...a }],
+    ["cat two.mjs a.mjs", 2, {}],
+    // The same lines printed twice are needed twice, though they count once.
+    ["sed -n 1,30p a.mjs; sed -n 1,30p a.mjs", 60, { "a.mjs": [[1, 30]] }],
+    ["sed -n 1,30p a.mjs; sed -n 1,30p a.mjs", 30, {}],
+    // #233: a byte read.
+    ["head -c 20 a.mjs", 1, {}],
+    ["head -20 a.mjs", 20, { "a.mjs": [[1, 20]] }],
+    ["head -20 a.mjs", 1, {}],
+    // #300: a sed over several files, stdout sent away, a comment, several scripts.
+    ["sed -n 1,30p a.mjs b.mjs", 30, { "a.mjs": [[1, 30]] }],
+    ["sed -n 1,30p a.mjs b.mjs", 10, {}],
+    ["sed -n 41,60p a.mjs b.mjs", 20, { "a.mjs": [[41, 50]], "b.mjs": [[1, 10]] }],
+    ["sed -n 41,60p a.mjs b.mjs", 10, {}],
+    ["cat a.mjs > x", 0, {}],
+    ["cat a.mjs > x; cat b.mjs", 50, { "b.mjs": [[1, 50]] }],
+    ["cat a.mjs > x; cat b.mjs", 10, {}],
+    ["# what's in it\ncat a.mjs", 50, a],
+    ["# what's in it\ncat a.mjs", 10, {}],
+    ["sed -n -e 1,20p -e 31,50p a.mjs", 40, { "a.mjs": [[1, 20], [31, 50]] }],
+    ["sed -n -e 1,20p -e 31,50p a.mjs", 20, {}],
+    // #378: a here-document's body.
+    [heredoc, 0, {}],
+    [`${heredoc}\ncat b.mjs`, 50, { "b.mjs": [[1, 50]] }],
+    [`${heredoc}\ncat b.mjs`, 10, {}],
+  ];
+  for (const [command, lines, expected] of cases) {
+    const label = `${command} with ${lines} lines`;
+    assert.deepEqual(ledger(lineMap, bash(command, { cwd: ROOT, result: printed(lines) })).credits, expected, label);
+    // However the result is written: one string, one that ends in a newline, or text blocks.
+    if (lines) assert.deepEqual(ledger(lineMap, bash(command, { cwd: ROOT, result: `${printed(lines)}\n` })).credits, expected, `${label}, a newline at the end`);
+    const blocks = [{ type: "text", text: printed(lines) }];
+    assert.deepEqual(ledger(lineMap, bash(command, { cwd: ROOT, result: blocks })).credits, expected, `${label}, as a text block`);
+  }
+});
+
+test("a Bash read whose output is too short is one unsupported event and one issue, and leaves no trace in the Map", () => {
+  const lineMap = { "a.mjs": 50, "b.mjs": 50 };
+  const short = bash("cat a.mjs b.mjs", { cwd: ROOT, result: printed(60) });
+  const { events, issues } = ledger(lineMap, short);
+  assert.deepEqual(events.map((e) => [e.toolKind, e.outcome, e.files, e.fragments]), [
+    ["shell", "unsupported", [{ rel: "a.mjs", kind: "read" }, { rel: "b.mjs", kind: "read" }], []],
+  ]);
+  assert.deepEqual(issues, [{ code: "shell_output_short", rel: null }]);
+  assert.deepEqual(ledger(lineMap, short, short).issues.length, 1, "a replayed call is no second issue");
+
+  const calls = jsonl(short, bash("sed -n 1,10p b.mjs", { cwd: ROOT, result: printed(10) }));
+  const plain = spansOf(calls, lineMap);
+  assert.equal(plain.get("a.mjs")?.okReads ?? 0, 0);
+  assert.deepEqual([...plain].filter(([, e]) => e.okReads), [["b.mjs", { spans: [[1, 10]], okReads: 1, errored: false }]]);
+  assert.deepEqual([...spansOf(calls, lineMap, { onEvent: () => {}, onIssue: () => {} })], [...plain]);
+});
+
+test("a shape the parser knows to print nothing raises no issue, whatever the output", () => {
+  for (const command of ["head -c 20 a.mjs", "cat a.mjs > x", "cat > /tmp/x <<'EOF'\ncat a.mjs\nEOF"]) {
+    const { credits, events, issues } = ledger({ "a.mjs": 50 }, bash(command, { cwd: ROOT, result: "" }));
+    assert.deepEqual([credits, events[0].outcome, issues], [{}, "ok", []], command);
+  }
+});
+
+test("a cat of an empty file has no lines to show and counts as a successful read", () => {
+  const { events, issues } = ledger({ "empty.mjs": 0 }, bash("cat empty.mjs", { cwd: ROOT, result: "" }));
+  assert.deepEqual([events[0].outcome, issues], ["ok", []]);
+  const e = only(jsonl(bash("cat empty.mjs", { cwd: ROOT, result: "" })), "empty.mjs", 0);
+  assert.equal(e.okReads, 1);
+  assert.equal(coveredFraction(e, 0), 1);
+});
+
+test("a Bash read of a saved output earns the source lines behind it only when its own output holds them", () => {
+  const lineMap = { "a.mjs": 50, "b.mjs": 50 };
+  const cases = [
+    // The saved output is `echo`'s line, a.mjs and b.mjs.
+    [`sed -n 1,40p ${SAVED}`, 40, { "a.mjs": [[1, 39]] }],
+    [`sed -n 1,40p ${SAVED}`, 10, {}],
+    [`sed -n 42,61p ${SAVED}`, 20, { "a.mjs": [[41, 50]], "b.mjs": [[1, 10]] }],
+    [`sed -n 42,61p ${SAVED}`, 10, {}],
+    // Repo files and saved lines of one call are added up.
+    [`sed -n 2,31p ${SAVED}; cat b.mjs`, 80, { "a.mjs": [[1, 30]], "b.mjs": [[1, 50]] }],
+    [`sed -n 2,31p ${SAVED}; cat b.mjs`, 50, {}],
+  ];
+  for (const [command, lines, expected] of cases) {
+    const { credits, events, issues } = ledger(lineMap, savedBash("echo x; cat a.mjs b.mjs"), bash(command, { cwd: ROOT, result: printed(lines) }));
+    const label = `${command} with ${lines} lines`;
+    const refused = !Object.keys(expected).length;
+    assert.deepEqual(credits, expected, label);
+    assert.deepEqual(issues, refused ? [{ code: "shell_output_short", rel: null }] : [], label);
+    assert.equal(events[1].outcome, refused ? "unsupported" : "ok", label);
+    assert.ok(events[1].files.some((f) => f.rel === "a.mjs" && f.kind === "read"), label);
+  }
+  // Of a saved output of unknown length only the lines a source file is known to stand behind are asked for.
+  const inDoubt = ledger(lineMap, savedBash("cat a.mjs; sed -n '1,5p' nothere*.ts"), bash(`cat ${SAVED}`, { cwd: ROOT, result: printed(50) }));
+  assert.deepEqual([inDoubt.credits, inDoubt.issues], [{ "a.mjs": [[1, 50]] }, []]);
 });

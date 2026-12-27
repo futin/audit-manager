@@ -10,7 +10,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { writeAtomic, writeTarget, writeThrough } from "../../audit/atomic-write.mjs";
 import { isMain, parseCli } from "../../audit/cli.mjs";
 import { fmtPct, pct } from "../../audit/pct.mjs";
-import { STOP_SIGNALS, processGroups } from "../../audit/process-group.mjs";
+import { endGroupsOnStop, processGroups } from "../../audit/process-group.mjs";
 import { readRepoFile } from "../../audit/repo-file.mjs";
 import { shellQuote } from "../../audit/shell-quote.mjs";
 import { isTestSide } from "../../audit/test-paths.mjs";
@@ -605,15 +605,9 @@ export async function main(argv) {
 }
 
 if (isMain(import.meta.url)) {
-  // The suites run in their own process groups, so a Ctrl-C, a cancelled CI job or a closed terminal would not reach them: pass it on, then exit
-  // as the signal would.
-  for (const [signal, code] of Object.entries(STOP_SIGNALS)) {
-    process.once(signal, () => {
-      groups.killAll();
-      for (const dir of tempDirs) removeTempDir(dir);
-      process.exit(code);
-    });
-  }
+  endGroupsOnStop(groups, () => {
+    for (const dir of tempDirs) removeTempDir(dir);
+  });
   // A listener runs only when the event loop polls, and `check` and `worklist` do all their work without waiting once: a signal that arrived meanwhile would
   // be lost with the exit. Two turns, because the work can end inside a poll, after which the first turn comes before the next poll.
   const heard = async () => {

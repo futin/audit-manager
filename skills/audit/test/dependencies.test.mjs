@@ -203,18 +203,20 @@ describe("dependencies.mjs", { concurrency: 6 }, () => {
     assert.equal(await ended(outdated[0].pid), true);
   });
 
-  test("stopped from outside, it takes pnpm along and writes nothing", async () => {
-    const fx = fixture();
-    const env = cliEnv({ AUDIT_PNPM_BIN: FAKE, FAKE_PNPM: JSON.stringify({ ...OK, version: [{ hang: true }] }), FAKE_PNPM_RECORD: fx.record });
-    const child = spawn(process.execPath, [CLI, fx.repo, "--state", fx.state, "--trusted"], { env, stdio: "ignore" });
-    const closed = new Promise((resolve) => child.once("close", resolve));
-    while (!fs.existsSync(fx.record) || !fs.readFileSync(fx.record, "utf8").endsWith("\n")) await new Promise((resolve) => setTimeout(resolve, 20));
-    const { pid } = JSON.parse(fs.readFileSync(fx.record, "utf8"));
-    child.kill("SIGTERM");
-    await closed;
-    assert.equal(await ended(pid), true);
-    assert.equal(fs.existsSync(fx.state), false);
-  });
+  for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) {
+    test(`stopped from outside with ${signal}, it takes pnpm along, writes nothing and exits ${code}`, async () => {
+      const fx = fixture();
+      const env = cliEnv({ AUDIT_PNPM_BIN: FAKE, FAKE_PNPM: JSON.stringify({ ...OK, version: [{ hang: true }] }), FAKE_PNPM_RECORD: fx.record });
+      const child = spawn(process.execPath, [CLI, fx.repo, "--state", fx.state, "--trusted"], { env, stdio: "ignore" });
+      const closed = new Promise((resolve) => child.once("close", (...end) => resolve(end)));
+      while (!fs.existsSync(fx.record) || !fs.readFileSync(fx.record, "utf8").endsWith("\n")) await new Promise((resolve) => setTimeout(resolve, 20));
+      const { pid } = JSON.parse(fs.readFileSync(fx.record, "utf8"));
+      child.kill(signal);
+      assert.deepEqual(await closed, [code, null]);
+      assert.equal(await ended(pid), true);
+      assert.equal(fs.existsSync(fx.state), false);
+    });
+  }
 
   test("parsed output of another shape is unrecognised, and is not tried again", async () => {
     const r = await run(fixture(), { pnpm: { audit: [{ stdout: '{"foo":1}' }] } });

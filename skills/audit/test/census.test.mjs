@@ -679,6 +679,15 @@ test("docs: root-relative, encoded and <…> links resolve; mailto/ftp/https/anc
   assert.deepEqual(readme.deadLinks, ["docs/missing.md"]);
 });
 
+test("docs: a link by reference counts once, and is dead when its file is missing", () => {
+  const files = { "README.md": "[t][r], [r]\n\n[r]: docs/x.md\n[unused]: docs/y.md\n" };
+  const readmeOf = (dir) => runCensus(dir).docs.docs.find((d) => d.path === "README.md");
+  const missing = readmeOf(writeRepo(files));
+  assert.deepEqual([missing.links, missing.deadLinks], [1, ["docs/x.md"]]);
+  const present = readmeOf(writeRepo({ ...files, "docs/x.md": "# x\n" }));
+  assert.deepEqual([present.links, present.deadLinks], [1, []]);
+});
+
 test("docs: a nested doc's root-relative and ../ links resolve", () => {
   const { dir } = makeTmpRepo({
     mutate: (repoDir) => {
@@ -1035,9 +1044,10 @@ test("meta.churnTop paths are raw POSIX: unquoted non-ASCII, untrimmed padding",
   const { dir } = makeTmpRepo({
     git: true,
     mutate: (repoDir) => {
-      // Non-ASCII proves the core.quotePath=false fix: git's default
-      // quoting would emit this as a literal `"caf\303\251.md"` string.
+      // Non-ASCII proves the -z: git's default quoting would emit this as a literal `"caf\303\251.md"` string.
       fs.writeFileSync(path.join(repoDir, "café.md"), "hola\n");
+      // A quote is still quoted under core.quotePath=false, so this name proves that only -z will do.
+      fs.writeFileSync(path.join(repoDir, 'quo"te.md'), "hey\n");
       // A legal leading space proves the length-not-trim fix: .trim()
       // would silently turn this into "padded.md".
       fs.writeFileSync(path.join(repoDir, " padded.md"), "hi\n");
@@ -1054,6 +1064,7 @@ test("meta.churnTop paths are raw POSIX: unquoted non-ASCII, untrimmed padding",
     paths.includes(" padded.md"),
     `expected an untrimmed " padded.md" entry, got: ${JSON.stringify(paths)}`,
   );
+  assert.ok(paths.includes('quo"te.md'), `expected an unescaped 'quo"te.md' entry, got: ${JSON.stringify(paths)}`);
 });
 
 test("meta.churnTop is relative to and scoped to the audited subdirectory", () => {

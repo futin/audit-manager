@@ -8,6 +8,7 @@
 // once per item, a `sed -n` over several files numbers its lines across them (from a glob whose matches or their order are in doubt on, it covers nothing), and
 // a Bash output Claude Code persisted to a tool-results file is credited only for the lines of that file the agent later sees: those the result of a Read of
 // it shows, or those a later Bash read of it prints. A Bash command that ran in the background counts for nothing, and so does a later read of its output.
+// Whatever its command says, a Bash call never earns more lines than its result holds: one that does was misread, and earns nothing (`shell_output_short`).
 // transcriptUsage sums token usage once per API message (`message.id`): Claude Code writes one record per content block, each repeating the message's usage.
 //
 // Two optional hooks on readSpans (onEvent, onIssue) tap the parse per tool call before the union (audit-observability spec §3.2);
@@ -18,12 +19,15 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { gitSafe } from "./git.mjs";
+import { countLines } from "./lines.mjs";
 
 /** Share of a file's lines a dimension's auditor must have read for its coverage to be `read` rather than `listed` (spec D3). */
 export const READ_THRESHOLD = 0.5;
 /** Lines a `Read` without a limit asks for. It only tells a page that was cut short (`truncated`); credit comes from the lines the result shows. */
 export const WHOLE_READ_CAP = 2000;
 const HEAD_TAIL_DEFAULT = 10;
+/** How many lines a Bash result may fall short of the lines its command earns: the tool may cut blank lines at both ends of the output. */
+const CUT_BLANK_LINES = 3;
 
 /** Parsed JSONL records, malformed lines skipped. */
 function records(jsonl, onBad) {
@@ -831,9 +835,14 @@ const EVENT_KINDS = { Read: "read", Bash: "shell", Grep: "search", Glob: "search
  * Two optional hooks tap the parse before `unionSpans` merges anything and change nothing it returns. `onEvent(event)` gets one event per logical tool call
  * (Read, Bash, Grep, Glob) in transcript order: `{ toolId, toolKind: "read" | "saved_read" | "shell" | "search", outcome, timestamp, files: [{ rel, kind }],
  * fragments: [{ rel, lo, hi, confidence }] }`. A replayed call (same id, same input) gives no second event. `kind` is read | search | filtered | saved;
- * `outcome` is ok | failed | unpaired | truncated | empty | unnumbered | saved (also a background command) | unsupported; `confidence` is observed (a
- * numbered Read, with gaps in the numbering split into separate fragments) or inferred (shell output, a saved output). `onIssue({ code, rel })` reports what
- * could not be trusted: record_malformed, tool_id_missing, tool_id_conflict, tool_unpaired, read_unnumbered, saved_output_unresolved, tool_input_unsupported.
+ * `outcome` is ok | failed | unpaired | truncated | empty | unnumbered | saved (also a background command) | unsupported (also a shell read whose result is
+ * too short for it); `confidence` is observed (a numbered Read, with gaps in the numbering split into separate fragments) or inferred (shell output, a saved
+ * output). `onIssue({ code, rel })` reports what could not be trusted: record_malformed, tool_id_missing, tool_id_conflict, tool_unpaired,
+ * read_unnumbered, saved_output_unresolved, tool_input_unsupported, shell_output_short.
+ *
+ * What a shell read earns comes from its parsed command, with the result as a ceiling: when the lines of all its reads together, one printed twice counted
+ * twice, are more than the result holds (`CUT_BLANK_LINES` aside), the whole call earns nothing. The count is no proof of which lines were shown; it keeps a
+ * command shape the parser misreads from marking a file nobody saw as read. Text the tool adds to a result only makes the check weaker.
  * @param {string} jsonl
  * @param {{ repoRoot: string, aliases?: string[], lineCount: (rel: string) => number, files?: string[],
  *   onEvent?: (event: object) => void, onIssue?: (issue: { code: string, rel: string | null }) => void }} opts
@@ -918,29 +927,35 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
   // `UNKNOWN_OUTPUT` in it, its length is Infinity.
   const saved = new Map();
   const layoutLength = (layout) => layout.reduce((n, b) => n + (b.lines ?? b.spans.reduce((m, [a, z]) => m + z - a + 1, 0)), 0);
-  /** Credits the files behind a persisted output for the output lines in `[from, to]`. */
-  const creditSaved = (layout, from, to, ev) => {
+  /** The source lines behind the lines `[from, to]` of a persisted output: `{ rel, spans }` blocks in print order, none without a span. */
+  const linesBehind = (layout, from, to) => {
+    const blocks = [];
     let pos = 1;
-    const hit = new Set();
     for (const b of layout) {
       if (b.lines) {
         pos += b.lines;
         if (pos === Infinity) break;
         continue;
       }
+      const spans = [];
       for (const [a, z] of b.spans) {
         const lo = Math.max(from, pos);
         const hi = Math.min(to, pos + (z - a));
-        if (lo <= hi) {
-          entry(b.rel).spans.push([a + (lo - pos), a + (hi - pos)]);
-          fragment(ev, b.rel, a + (lo - pos), a + (hi - pos), "inferred");
-          touch(ev, b.rel, "read");
-          hit.add(b.rel);
-        }
+        if (lo <= hi) spans.push([a + (lo - pos), a + (hi - pos)]);
         pos += z - a + 1;
       }
+      if (spans.length) blocks.push({ rel: b.rel, spans });
     }
-    for (const rel of hit) entry(rel).okReads += 1;
+    return blocks;
+  };
+  /** Credits one successful read with its `{ rel, spans }` blocks; a block without a span (an empty file) still counts as read. */
+  const credit = (blocks, ev) => {
+    for (const { rel, spans } of blocks) {
+      entry(rel).spans.push(...spans);
+      touch(ev, rel, "read");
+      for (const [lo, hi] of spans) fragment(ev, rel, lo, hi, "inferred");
+    }
+    for (const rel of new Set(blocks.map((b) => b.rel))) entry(rel).okReads += 1;
   };
 
   /**
@@ -988,7 +1003,7 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
         if (ev) ev.toolKind = "saved_read";
         if (failed) return;
         const { runs, outcome } = shownLines(c.input, result, layoutLength(layout));
-        for (const [lo, hi] of runs) creditSaved(layout, lo, hi, ev);
+        for (const [lo, hi] of runs) credit(linesBehind(layout, lo, hi), ev);
         if (ev) ev.outcome = outcome;
         if (ev && outcome === "unnumbered") issue("read_unnumbered");
         return;
@@ -1059,28 +1074,35 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
         saved.set(path.resolve(where), layout);
         return;
       }
+      const reads = []; // what each read earns if the output holds it, as the blocks `credit` takes
       for (const p of printed) {
         if (p.lines) continue;
         const layout = saved.get(path.resolve(p.cwd, p.file));
         if (layout) {
           if (failed) continue;
-          const total = layoutLength(layout);
-          for (const [a, z] of spansOfRead(p, total) ?? []) creditSaved(layout, a, z, ev);
+          for (const [a, z] of spansOfRead(p, layoutLength(layout)) ?? []) reads.push(linesBehind(layout, a, z));
           continue;
         }
         const rel = mapPath(p.file, p.cwd);
         if (rel === null) continue;
-        const e = entry(rel);
-        touch(ev, rel, "read");
         if (failed) {
-          e.errored = true;
+          entry(rel).errored = true;
+          touch(ev, rel, "read");
           continue;
         }
-        e.okReads += 1;
-        const spans = spansOfRead(p, safeCount(rel)) ?? [];
-        e.spans.push(...spans);
-        for (const [lo, hi] of spans) fragment(ev, rel, lo, hi, "inferred");
+        reads.push([{ rel, spans: spansOfRead(p, safeCount(rel)) ?? [] }]);
       }
+      // Counted before any union: a line printed twice stands in the output twice.
+      const earned = layoutLength(reads.flat());
+      if (earned > countLines(resultText(result)) + CUT_BLANK_LINES) {
+        for (const { rel } of reads.flat()) touch(ev, rel, "read");
+        if (ev) {
+          ev.outcome = "unsupported";
+          issue("shell_output_short"); // a replayed call changes no count
+        }
+        return;
+      }
+      for (const blocks of reads) credit(blocks, ev);
     } else if (ev && c.name === "Bash") {
       ev.outcome = "unsupported";
       issue("tool_input_unsupported");

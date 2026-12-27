@@ -1,15 +1,12 @@
 // process-group.mjs — ends the process groups of the children a skill spawned `detached`, each the leader of its own group, so one signal reaches a session's
-// or a test runner's whole tree. Shared by /improve's runners (skills/improve/process.mjs) and tests-sync's `runShell`. Built-ins only.
+// or a test runner's whole tree. Shared by /improve's runners (skills/improve/process.mjs), tests-sync's `runShell` and dependencies.mjs. Built-ins only.
 //
 // Why `release` sends SIGKILL: a leader can exit on SIGTERM while a child of its group ignores it and lives on. Once the leader has closed nobody is left
 // waiting for that group, so whatever outlived a `terminate` is killed at that moment, not after the rest of the grace. A command that ended by itself was
 // never terminated and gets no signal: what it left running it may have left on purpose.
 
-/**
- * The signals that ask a CLI to stop, each with the exit code a shell reports for it (128 + its number): Ctrl-C, a cancelled job, a closed terminal. A
- * terminal's signal does not reach a `detached` child, so a CLI that runs in one and spawns such children handles all three and takes its groups along.
- */
-export const STOP_SIGNALS = Object.freeze({ SIGINT: 130, SIGTERM: 143, SIGHUP: 129 });
+/** The signals that ask a CLI to stop, each with the exit code a shell reports for it (128 + its number): Ctrl-C, a cancelled job, a closed terminal. */
+const STOP_SIGNALS = Object.freeze({ SIGINT: 130, SIGTERM: 143, SIGHUP: 129 });
 
 /** A signal to the whole group `pid` leads; a group that is already gone is no error. */
 const signalGroup = (pid, signal) => {
@@ -57,4 +54,21 @@ export function processGroups() {
       signalGroup(pid, "SIGKILL");
     },
   };
+}
+
+/**
+ * For a CLI that spawns `detached` children: such a child does not receive the signals its parent gets, so told to stop, this process kills `groups` itself,
+ * runs `cleanup`, and exits as the signal would have made it. It exits even when `cleanup` throws, and `cleanup` must be synchronous.
+ */
+export function endGroupsOnStop(groups, cleanup) {
+  for (const [signal, code] of Object.entries(STOP_SIGNALS)) {
+    process.once(signal, () => {
+      try {
+        groups.killAll();
+        cleanup?.();
+      } finally {
+        process.exit(code);
+      }
+    });
+  }
 }

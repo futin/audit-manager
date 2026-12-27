@@ -12,7 +12,7 @@ import { identityOf } from "../../audit/identity.mjs";
 import { makeContext } from "../loop-context.mjs";
 import { Halt, Limited } from "../loop-errors.mjs";
 import { SCHEMA, loopDir, readLoop, writeLoop } from "../loop-state.mjs";
-import { MAX_RECONCILES, MAX_UPDATES, RECONCILE, dropBranch, land, openPr, reconcileAudits, runCiFix, runResolve, writeCiLog } from "../loop-steps.mjs";
+import { MAX_RECONCILES, MAX_UPDATES, RECONCILE, auditsOnly, dropBranch, land, openPr, reconcileAudits, runCiFix, runResolve, writeCiLog } from "../loop-steps.mjs";
 import { TIMEOUTS, cliMain, makeRunner, spawnDetachedDriver } from "../loop.mjs";
 
 const LOOP_MJS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "loop.mjs");
@@ -150,7 +150,7 @@ test("reconcileAudits: a conflict outside audits/ aborts the merge and names the
   const h = harness({
     script: [
       { match: /merge --no-commit --no-ff origin\/main$/, result: { status: 1, stderr: "CONFLICT (content)" } },
-      { match: /diff --name-only --diff-filter=U$/, result: ok("audits/x.json\nsrc/a.js\n") },
+      { match: /diff --name-only -z --diff-filter=U$/, result: ok("audits/x.json\0src/a.js\0") },
     ],
   });
   h.ctx.where = "round 1 pr-audit (PR #10)";
@@ -160,6 +160,24 @@ test("reconcileAudits: a conflict outside audits/ aborts the merge and names the
   assert.deepEqual(e.extra.conflicts, ["audits/x.json", "src/a.js"]);
   assert.ok(at(h.calls, /merge --abort$/) >= 0);
   assert.equal(at(h.calls, /reconcile-land\.mjs/), -1);
+});
+
+// ---- the driver's path lists ----
+
+test("auditsOnly takes a non-ASCII report as one under audits/, and names a file outside as it is on disk", async () => {
+  const branchHas = (out) => harness({ script: [{ match: new RegExp(`diff --name-only -z origin/main\\.\\.\\.${AUDIT_B}$`), result: ok(out) }] });
+  const inside = branchHas("audits/café.md\0");
+  await auditsOnly(inside.ctx, inside.wt, AUDIT_B);
+  const outside = branchHas("audits/café.md\0src/é.js\0");
+  outside.ctx.where = "round 1 pr-audit (PR #10)";
+  const e = await thrown(auditsOnly(outside.ctx, outside.wt, AUDIT_B));
+  assert.ok(e instanceof Halt);
+  assert.equal(e.message, "round 1 pr-audit (PR #10): the audits branch changes files outside audits/ (src/é.js); nothing pushed, PR left open");
+});
+
+test("unmerged gives every conflicted path, untrimmed", async () => {
+  const h = harness({ script: [{ match: /diff --name-only -z --diff-filter=U$/, result: ok("audits/x.json\0src/a.js\0 padded.md\0") }] });
+  assert.deepEqual(await h.ctx.unmerged(h.wt), ["audits/x.json", "src/a.js", " padded.md"]);
 });
 
 // ---- runResolve ----
@@ -218,7 +236,7 @@ test("runCiFix on resume measures from the recorded ciBase, pushes a clean fix, 
   const head = await runCiFix(h.ctx, 1, h.wt, h.step, FIX_B, pr, VIEW);
   assert.equal(baseAtSession, "aaa");
   assert.equal(at(h.calls, new RegExp(`rev-parse ${FIX_B}$`)) > at(h.calls, /^session /), true, "the branch is read only after the session");
-  assert.ok(h.calls.some((c) => c.endsWith("diff --name-only aaa..bbb -- audits/")), h.calls.join("\n"));
+  assert.ok(h.calls.some((c) => c.endsWith("diff --name-only -z aaa..bbb -- audits/")), h.calls.join("\n"));
   assert.ok(at(h.calls, new RegExp(`push origin ${FIX_B}$`)) >= 0);
   assert.equal(head, "bbb");
   assert.equal(h.step.ciBase, undefined);
@@ -260,7 +278,7 @@ test("runCiFix: a CI-fix commit that changes audits/ halts with nothing pushed",
     step: { at: "ci-fix", ciFix: true, ciBase: "aaa" },
     script: [
       { match: new RegExp(`rev-parse ${FIX_B}$`), result: ok("bbb\n"), times: 9 },
-      { match: /diff --name-only aaa\.\.bbb -- audits\/$/, result: ok("audits/coverage.json\n") },
+      { match: /diff --name-only -z aaa\.\.bbb -- audits\/$/, result: ok("audits/coverage.json\0") },
     ],
     sessions: [() => report(h.dir, "ci-fix-r1.json", 1)],
   });
