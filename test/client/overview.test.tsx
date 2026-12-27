@@ -112,6 +112,23 @@ describe('OverviewView', () => {
     expect(kpi('Repos audited')).toHaveTextContent('all audited');
   });
 
+  it('the audited card names the repos with no run record together, and the ones whose folder is gone', () => {
+    renderView([...fixture, bare('e', 'empty', 'no-run-record'), bare('f', 'gone', 'folder-not-found')]);
+    expect(kpi('Repos audited').querySelector('.kpi-v')).toHaveTextContent(/^3 \/ 6$/);
+    expect(kpi('Repos audited').querySelector('.kpi-s')).toHaveTextContent(/^noted · empty have no run record yet · gone folder not found$/);
+  });
+
+  it('a deleted folder alone keeps the audited card from saying all audited', () => {
+    renderView([fixture[0], bare('f', 'gone', 'folder-not-found')]);
+    expect(kpi('Repos audited').querySelector('.kpi-s')).toHaveTextContent(/^gone folder not found$/);
+  });
+
+  it('the Critical card says none open when no repo has one', () => {
+    renderView([fixture[1]]);
+    expect(kpi('Open Critical').querySelector('.kpi-v')).toHaveTextContent(/^0$/);
+    expect(kpi('Open Critical').querySelector('.kpi-s')).toHaveTextContent(/^none open$/);
+  });
+
   it('draws one column per dimension in meta order, with a dash for a dimension never measured', () => {
     renderView(fixture);
     const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
