@@ -186,6 +186,8 @@ test("Bash: head and tail byte reads (-c, --bytes) cover nothing, and the byte c
     "head -c200 src/a.ts",
     "head --bytes=200 src/a.ts",
     "head --bytes 200 src/a.ts",
+    "tail -qc 200 src/a.ts",
+    "head -vc200 src/a.ts",
   ]) {
     const m = spansOf(jsonl(bash(command, { cwd: ROOT })), { "src/a.ts": 100, "200": 100, "50": 100 });
     assert.equal(m.get("src/a.ts")?.spans?.length ?? 0, 0, command);
@@ -774,6 +776,14 @@ test("transcriptUsage counts each message.id once", () => {
   assert.deepEqual(transcriptUsage(j), { inputTotal: 116, input: 11, cacheRead: 100, cacheCreation: 5, output: 9, messages: 2, toolCalls: 0, peakContext: 115, compacted: 0 });
 });
 
+test("transcriptUsage: the last record of a message wins, since the earlier ones hold a partial output count", () => {
+  const j = [
+    textRec("m1", { input_tokens: 10, output_tokens: 1 }), textRec("m1", { input_tokens: 10, output_tokens: 40 }),
+    textRec("m2", { input_tokens: 3, output_tokens: 5 }), textRec("m1", { input_tokens: 10, output_tokens: 250 }),
+  ].join("\n");
+  assert.deepEqual(transcriptUsage(j), { ...ZERO_USAGE, inputTotal: 13, input: 13, output: 255, messages: 2, peakContext: 10 });
+});
+
 const toolRec = (id, toolId) => JSON.stringify({
   type: "assistant", message: { id, role: "assistant", content: [{ type: "tool_use", id: toolId, name: "Read", input: {} }], usage: { input_tokens: 1, output_tokens: 1 } },
 });
@@ -993,6 +1003,39 @@ test("a persisted multi-file sed the agent then Reads credits the same spans as 
   assert.deepEqual(part.get("src/b.ts").spans, [[1, 2]]);
 });
 
+test("the ==> file <== headings of a head or tail over several files take lines in a persisted layout", () => {
+  const lineMap = { "a.ts": 30, "b.ts": 20, "c.ts": 10 };
+  /** The source line each output line of `command` shows, as `a.ts:1`; a line that shows none (a heading, a blank) is left out. */
+  const shows = (command, last) => {
+    const at = {};
+    for (let n = 1; n <= last; n++) {
+      const m = spansOf(jsonl(bash(command, { cwd: ROOT, result: persistedTo(SAVED) }), read(SAVED, { offset: n, limit: 1 })), lineMap, { files: Object.keys(lineMap) });
+      for (const [rel, e] of m) for (const [lo] of e.spans) at[n] = `${rel}:${lo}`;
+    }
+    return at;
+  };
+  const headed = { 2: "a.ts:1", 3: "a.ts:2", 6: "b.ts:1", 7: "b.ts:2" };
+  const bare = { 1: "a.ts:1", 2: "a.ts:2", 3: "b.ts:1", 4: "b.ts:2" };
+  for (const command of ["head -n 2 a.ts b.ts", "head -2 a.ts b.ts", "head -n 2 [ab].ts", "head -qv -n 2 a.ts b.ts"]) assert.deepEqual(shows(command, 9), headed, command);
+  for (const flag of ["-q -n 2", "-qn 2", "-qn2", "-vqn2", "--quiet --lines=2", "--silent --lines 2"]) assert.deepEqual(shows(`head ${flag} a.ts b.ts`, 9), bare, flag);
+  assert.deepEqual(shows("tail -n 2 a.ts b.ts", 9), { 2: "a.ts:29", 3: "a.ts:30", 6: "b.ts:19", 7: "b.ts:20" });
+  assert.deepEqual(shows("tail -n +29 a.ts b.ts; cat c.ts", 7), { 2: "a.ts:29", 3: "a.ts:30", 6: "c.ts:1", 7: "c.ts:2" });
+  // One file has no heading unless -v asks for it, and each run of a loop is a command of its own.
+  assert.deepEqual(shows("tail -n 2 a.ts", 5), { 1: "a.ts:29", 2: "a.ts:30" });
+  for (const flag of ["-v -n 2", "-vn 2", "--verbose -n 2"]) assert.deepEqual(shows(`head ${flag} a.ts`, 5), { 2: "a.ts:1", 3: "a.ts:2" }, flag);
+  assert.deepEqual(shows("for f in a.ts b.ts; do head -n 2 $f; done", 6), bare);
+  // Standard input has a heading too, and content we know nothing of: nothing after it is credited.
+  assert.deepEqual(shows("head -n 2 a.ts - b.ts", 12), { 2: "a.ts:1", 3: "a.ts:2" });
+});
+
+test("a tail with an old-style count over several files credits none of them: GNU tail refuses it", () => {
+  const credits = (...calls) => Object.fromEntries([...spansOf(jsonl(...calls), {}, { files: ["a.ts", "b.ts"] })].map(([rel, e]) => [rel, e.spans]));
+  assert.deepEqual(credits(bash("tail -20 a.ts b.ts; cat c.ts", { cwd: ROOT })), { "c.ts": [[1, 100]] });
+  assert.deepEqual(credits(bash("tail -20 a.ts b.ts; cat c.ts", { cwd: ROOT, result: persistedTo(SAVED) }), read(SAVED)), {}, "BSD tail prints them, so the layout ends in doubt");
+  assert.deepEqual(credits(bash("tail -20 a.ts", { cwd: ROOT })), { "a.ts": [[81, 100]] });
+  assert.deepEqual(credits(bash("head -20 a.ts b.ts", { cwd: ROOT })), { "a.ts": [[1, 20]], "b.ts": [[1, 20]] });
+});
+
 test("a persisted sed lays its ranges out in line order, whatever order the scripts came in", () => {
   const persisted = bash("sed -n -e '50,59p' -e '1,10p' src/a.ts", { cwd: ROOT, result: persistedTo(SAVED) });
   const m = spansOf(jsonl(persisted, read(SAVED, { offset: 1, limit: 10 })), LOOP_LINES, { files: FILES });
@@ -1024,6 +1067,15 @@ test("a failed Bash read of a persisted output file credits nothing", () => {
   const m = spansOf(jsonl(bash(cmd, { cwd: ROOT, result: persistedTo(SAVED) }), failed), LOOP_LINES, { files: FILES });
   assert.equal(m.get("src/a.ts")?.spans?.length ?? 0, 0);
   assert.equal(m.get("src/b.ts")?.spans?.length ?? 0, 0);
+});
+
+test("a failed Bash read of a repo file credits nothing and flags errored", () => {
+  for (const result of ["cat: src/a.ts: No such file or directory", "cat: src/a.ts: Permission denied"]) {
+    const events = [];
+    const m = spansOf(jsonl(bash("cat src/a.ts", { cwd: ROOT, isError: true, result })), LOOP_LINES, { onEvent: (e) => events.push(e) });
+    assert.deepEqual(m.get("src/a.ts"), { spans: [], okReads: 0, errored: true }, result);
+    assert.deepEqual(events.map((e) => [e.outcome, e.files, e.fragments]), [["failed", [{ rel: "src/a.ts", kind: "read" }], []]], result);
+  }
 });
 
 test("a failed Read of the persisted output file credits nothing", () => {
@@ -1125,6 +1177,19 @@ test("a quoted glob character reaches a search's operands as itself", () => {
   const events = [];
   spansOf(jsonl(bash('grep -n "x[0-9]*" "app/[id]/page.ts"', { cwd: ROOT })), {}, { files: ["app/[id]/page.ts"], onEvent: (e) => events.push(e) });
   assert.deepEqual(events[0].files, [{ rel: "app/[id]/page.ts", kind: "search" }]);
+});
+
+test("a pattern given by -e, -f, --regexp or --file is no file operand of a search, and leaves every other operand a file", () => {
+  const searched = (command) => {
+    const events = [];
+    spansOf(jsonl(bash(command, { cwd: ROOT })), {}, { onEvent: (e) => events.push(e) });
+    return events[0].files;
+  };
+  const files = [{ rel: "src/a.ts", kind: "search" }, { rel: "src/b.ts", kind: "search" }];
+  for (const flag of ["-e", "-f", "--regexp", "--file"]) {
+    assert.deepEqual(searched(`grep ${flag} one src/a.ts src/b.ts`), files, `one ${flag}`);
+    assert.deepEqual(searched(`grep ${flag} one ${flag} two src/a.ts src/b.ts`), files, `two ${flag}`);
+  }
 });
 
 test("Bash: head with a negative count prints all but the last lines", () => {
@@ -1248,6 +1313,18 @@ test("a Read of a saved output past the 2,000-line default credits every line it
   const r = ledger({ "src/big.ts": 2549 }, savedBash("cat src/big.ts"), call("Read", { file_path: SAVED }, { result: numbered(1, 2549) }));
   assert.deepEqual(r.credits, { "src/big.ts": [[1, 2549]] });
   assert.equal(r.events[1].outcome, "ok");
+});
+
+test("a Read without a limit that shows 2,000 lines of a longer file is a full page: it credits those lines and is not cut short", () => {
+  const credits = (...calls) => {
+    const r = ledger({ "src/big.ts": 3000 }, ...calls);
+    return [r.credits, r.events.at(-1).outcome];
+  };
+  for (const [shown, outcome] of [[2000, "ok"], [1999, "truncated"]]) {
+    const want = [{ "src/big.ts": [[1, shown]] }, outcome];
+    assert.deepEqual(credits(call("Read", { file_path: BIG }, { result: numbered(1, shown) })), want, `repo file, ${shown} lines`);
+    assert.deepEqual(credits(savedBash("cat src/big.ts"), call("Read", { file_path: SAVED }, { result: numbered(1, shown) })), want, `saved, ${shown} lines`);
+  }
 });
 
 test("a Read of a saved output of unknown length, or past the lines the layout knows, is no short page", () => {

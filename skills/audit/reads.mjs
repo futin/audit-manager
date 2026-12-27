@@ -422,7 +422,8 @@ function shellSegments(command) {
 
 /**
  * `[{ file, spanFor(lineCount, before) }]` for one non-piped segment, or [] when the segment is not a read command we parse. An entry with `earlier` (a sed
- * over several files) numbers its lines across them: `before` is the line count of those earlier operands together.
+ * over several files) numbers its lines across them: `before` is the line count of those earlier operands together. Between the reads stand `{ lines }`, output
+ * lines that show no file: the headings `head` and `tail` print over several files, Infinity where how many lines there are is unknown.
  */
 function readsInSegment(words) {
   const [cmd, ...args] = words;
@@ -432,19 +433,28 @@ function readsInSegment(words) {
   }
   if (cmd === "head" || cmd === "tail") {
     // A byte read shows an unknown number of lines, possibly a fraction of one, so it credits nothing (an under-credit is the safe side).
-    if (args.some((a) => a === "-c" || a === "--bytes" || a.startsWith("--bytes=") || /^-c.+/.test(a))) return [];
+    if (args.some((a) => a === "--bytes" || a.startsWith("--bytes=") || /^-[qv]*c/.test(a))) return [];
     let n = HEAD_TAIL_DEFAULT;
     let allBut = false; // `head -n -5`: all but the last 5
     let fromStart = null;
+    let headings = null; // what the last of `-q` and `-v` says; without either, several files get headings and one does not
+    let oldCount = false;
     const files = [];
     for (let i = 0; i < args.length; i++) {
       const a = args[i];
       let value = null;
-      if (a === "-n" || a === "--lines") value = args[++i];
+      // Short flags cluster (`-qn 5`), and `-n` takes the rest of the word or the next one.
+      const [, flags, count] = a.match(/^-([qv]*)(?:n(.*))?$/s) ?? [];
+      if (flags) headings = flags.endsWith("v");
+      if (count !== undefined) value = count || args[++i];
+      else if (a === "--lines") value = args[++i];
       else if (a.startsWith("--lines=")) value = a.slice("--lines=".length);
-      else if (/^-n.+/.test(a)) value = a.slice(2);
-      else if (/^-\d+$/.test(a)) value = a.slice(1);
-      else if (a.startsWith("-")) continue;
+      else if (/^-\d+$/.test(a)) {
+        value = a.slice(1);
+        oldCount = true;
+      } else if (a === "--quiet" || a === "--silent") headings = false;
+      else if (a === "--verbose") headings = true;
+      else if (a.startsWith("-") && a !== "-") continue;
       else {
         files.push(a);
         continue;
@@ -457,7 +467,10 @@ function readsInSegment(words) {
       }
     }
     if (!Number.isFinite(n) || (fromStart !== null && !Number.isFinite(fromStart))) return [];
-    return files.map((file) => ({
+    // GNU tail refuses `tail -20 a b`, BSD tail runs it: whether the files were printed is unknown.
+    if (cmd === "tail" && oldCount && files.length > 1) return [UNKNOWN_OUTPUT];
+    headings ??= files.length > 1;
+    const read = (file) => ({
       file,
       spanFor: (lc) => {
         if (lc <= 0) return [];
@@ -465,7 +478,10 @@ function readsInSegment(words) {
         if (fromStart !== null) return fromStart <= lc ? [[Math.max(1, fromStart), lc]] : [];
         return n > 0 ? [[Math.max(1, lc - n + 1), lc]] : [];
       },
-    }));
+    });
+    // `==> file <==`, after a blank line from the second on. (After a file without a last newline that blank line only ends its last line.) Stdin, `-`, gets a
+    // heading too, and what it holds is unknown.
+    return files.flatMap((file, k) => [...(headings ? [{ lines: k ? 2 : 1 }] : []), file === "-" ? UNKNOWN_OUTPUT : read(file)]);
   }
   if (cmd === "sed") {
     let quiet = false;
@@ -638,10 +654,10 @@ function substitute(word, name, value) {
 const NOWHERE = "/dev/null";
 
 /**
- * What one Bash command printed, in order, as far as reads go: `{ file, cwd, earlier, spanFor }` per read, `{ lines: 1 }` per `echo` and `UNKNOWN_OUTPUT` for a
- * glob without a sure match, piped and redirected ones left out. `expand(words, cwd)` expands globs. A `for v in …; do …; done` loop runs its body once per
- * (expanded) item; a loop piped after `done`, or nested, prints nothing we credit. A `cd` holds up to the `)` of its subshell. Other commands' output is not
- * counted, so a persisted-output layout can drift by those lines.
+ * What one Bash command printed, in order, as far as reads go: `{ file, cwd, earlier, spanFor }` per read, `{ lines: 1 }` per `echo`, `{ lines }` for the
+ * headings of a `head` or `tail` over several files and `UNKNOWN_OUTPUT` for a glob without a sure match, piped and redirected ones left out.
+ * `expand(words, cwd)` expands globs. A `for v in …; do …; done` loop runs its body once per (expanded) item; a loop piped after `done`, or nested, prints
+ * nothing we credit. A `cd` holds up to the `)` of its subshell. Other commands' output is not counted, so a persisted-output layout can drift by those lines.
  */
 function bashOutput(command, startCwd, expand) {
   const out = [];
@@ -669,7 +685,7 @@ function bashOutput(command, startCwd, expand) {
       return;
     }
     // A path still holding `*` or `?` is a quoted one, or a glob without a match we know of; bash may know one. A literal `[` stays, as in Next.js's `[id].tsx`.
-    for (const r of readsInSegment(expand(words, cwd))) out.push(/[*?]/.test(r.file) ? UNKNOWN_OUTPUT : { ...r, cwd });
+    for (const r of readsInSegment(expand(words, cwd))) out.push(r.lines ? r : /[*?]/.test(r.file) ? UNKNOWN_OUTPUT : { ...r, cwd });
   };
   const segs = shellSegments(command);
   for (let i = 0; i < segs.length; i++) {
@@ -939,7 +955,7 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
         }
       } else if (seg.piped && seg.to !== null) {
         for (const r of readsInSegment(expand(words, cwd))) {
-          const rel = r.file === DOUBT ? null : mapPath(r.file, cwd);
+          const rel = r.lines || r.file === DOUBT ? null : mapPath(r.file, cwd);
           if (rel !== null) touch(ev, rel, "filtered");
         }
       }
