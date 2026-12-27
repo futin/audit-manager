@@ -71,3 +71,6 @@ export const frameRuns = (frame: CoverageFrame): FrameRun[] => {
   const { runs } = JSON.parse(readFileSync(join(__dirname, 'coverage-runs.json'), 'utf8')) as { runs: FrameRun[] };
   return runs.filter((run) => frame.run !== null && (run !== runs[0] || run.runId === frame.newerRun));
 };
+
+/** The server's rule for `RunListItem.inCoverage`, for runs that are all of the registered scope. */
+export const inCoverage = ({ tier, imported }: Pick<FrameRun, 'tier' | 'imported'>): boolean => tier === 'deep' && !imported;

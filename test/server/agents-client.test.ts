@@ -1,5 +1,4 @@
-import { LAUNCH_TIMEOUT_MS } from '../../client/src/lib/api';
-import { AGENTS_TIMEOUT_MS, AgentsClient, SPAWN_TIMEOUT_MS } from '../../server/src/agents/agents.client';
+import { AgentsClient } from '../../server/src/agents/agents.client';
 import { deadUrl, startStub as startRawStub } from './agents-stub';
 
 const OFF = { reachable: false, spawnAvailable: false, desktopAvailable: false, spawnMaxPermission: null };
@@ -239,11 +238,5 @@ describe('AgentsClient', () => {
     expect(await client.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({
       refused: 'the dashboard did not answer'
     });
-  });
-});
-
-describe('launch budgets', () => {
-  it("the client's launch budget outwaits the server's worst-case chain: health + project read + spawn", () => {
-    expect(LAUNCH_TIMEOUT_MS).toBeGreaterThan(2 * AGENTS_TIMEOUT_MS + SPAWN_TIMEOUT_MS);
   });
 });

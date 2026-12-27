@@ -25,6 +25,7 @@ import {
   type WindowContext
 } from './reader';
 import { type FileRow, isConfirmed, type SelectedFacts } from './signals';
+import { SOURCE_DEADLINE_MS, type SourceRequest, type SourceResult } from './source';
 
 /** The words the board shows for each 503; nothing of the failure itself leaves the server. */
 const REFUSALS = {
@@ -41,7 +42,7 @@ const isBusy = (err: unknown) =>
 
 const noSuchFile = () => new NotFoundException({ message: 'No such file version.', code: ERROR_CODES.noSuchFile });
 
-const SLOW_SOURCE = 'Reading the source took too long. Retry shortly.';
+const slowSource = () => new ServiceUnavailableException({ message: 'Reading the source took too long. Retry shortly.', code: 'busy' });
 
 const isDefault = (range: CoverageRange, f: CoverageFilters) =>
   range.last === undefined && range.loop === undefined && f.dim === undefined && f.agent === undefined && f.confidence !== 'both' && !f.attempts &&
@@ -231,10 +232,24 @@ export class CoverageService {
     const { commit } = reports.find((r) => r.runId === runId)!;
     if (!commit) return { state: 'commit-missing' };
     const request = { repoRoot: repo, commit, relPath: stored.path, expected: { sha256: stored.byte_sha256! } };
-    const result = await this.work(() => this.aggregator.source(request, signal));
+    const result = await this.work(() => this.sourceInTime(request, signal));
     if ('bytes' in result) return result;
-    if (result.state === 'busy') throw new ServiceUnavailableException({ message: SLOW_SOURCE, code: 'busy' });
+    if (result.state === 'busy') throw slowSource();
     return { state: result.state };
+  }
+
+  /** The source job, stopped at its deadline. That is a 503 in the source's own words; a full queue and a client that left stay what they are. */
+  private async sourceInTime(request: SourceRequest, signal?: AbortSignal): Promise<SourceResult> {
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(), SOURCE_DEADLINE_MS);
+    try {
+      return await this.aggregator.source(request, signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal);
+    } catch (err) {
+      if (err instanceof Cancelled && deadline.signal.aborted && !signal?.aborted) throw slowSource();
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**

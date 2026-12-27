@@ -51,6 +51,7 @@ const runsList = (...days: [string, string, Partial<RunListItem>?][]): RunListIt
     open: { C: 0, I: 0, M: 0 },
     measured: { dims: [], all: false },
     imported: false,
+    inCoverage: true,
     ...over
   }));
 
@@ -808,12 +809,19 @@ describe('RunView findings', () => {
     expect(pressed('Status')).toBe('Still open 1');
   });
 
-  it('a filter button keeps the tab, even an empty one', async () => {
+  it('a filter button moves off a tab empty under it, and keeps one that still has rows', async () => {
     await show(baseRun());
-    fireEvent.click(tabButton('Resolved'));
+    // tests has one finding, a resolved one: New is empty under it.
+    fireEvent.click(dimButton('tests'));
+    expect(labels('Status')).toEqual(['New 0', 'Still open 0', 'Resolved 1', 'Refuted 0']);
+    expect(pressed('Status')).toBe('Resolved 1');
+    expect(rowButtons()).toHaveLength(1);
     fireEvent.click(dimButton('docs'));
-    expect(pressed('Status')).toBe('Resolved 0');
-    expect(within(list()).getByText('No findings for docs in this tab.')).toBeInTheDocument();
+    expect(pressed('Status')).toBe('New 1');
+    // fe-be has a row in New too, and New comes first: only the "tab is empty" rule keeps the reader here.
+    fireEvent.click(tabButton('Still open'));
+    fireEvent.click(dimButton('fe-be'));
+    expect(pressed('Status')).toBe('Still open 1');
   });
 
   it('another run opens on All dimensions, and so does the first run again', async () => {
@@ -1166,6 +1174,91 @@ describe('RunView findings filter in the address', () => {
     expect(pressedIn('Status')).toBe('New');
   });
 
+  it('a dimension named without a tab opens on the first tab with its rows, and that tab goes unsaid', async () => {
+    await mount(`${base}?dim=tests`);
+    expect(pressedIn('Dimension')).toBe('tests');
+    expect(pressedIn('Status')).toBe('Resolved');
+    expect(within(list()).getAllByTitle('Open the finding')).toHaveLength(1);
+    pickDim('All dimensions');
+    expect(window.location.hash).toBe(`${base}?tab=resolved`);
+    pickDim('tests');
+    expect(window.location.hash).toBe(`${base}?dim=tests`);
+    // An empty tab picked by hand is kept and written: it is not the one the page opens on.
+    pickTab('New');
+    expect(window.location.hash).toBe(`${base}?dim=tests&tab=new`);
+    await reload();
+    expect(pressedIn('Status')).toBe('New');
+    navigate(base);
+    await waitFor(() => expect(pressedIn('Dimension')).toBe('All dimensions'));
+    navigate(`${base}?dim=tests`);
+    await waitFor(() => expect(pressedIn('Status')).toBe('Resolved'));
+  });
+
+  it('an address that names a dimension lands on the findings list, once; any other opens at the top', async () => {
+    const scroll = jest.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      await mount(`${base}?dim=docs`);
+      expect(scroll).toHaveBeenCalledTimes(1);
+      // At once: the page is opening, there is no position to glide from.
+      expect(scroll).toHaveBeenCalledWith({ block: 'start' });
+      const receiver = scroll.mock.contexts[0] as Element;
+      expect(receiver.contains(list())).toBe(true);
+      expect(receiver.contains(screen.getByRole('table', { name: 'Dimensions of this run' }))).toBe(false);
+      // A pick by hand is made at the list already.
+      pickDim('fe-be');
+      expect(scroll).toHaveBeenCalledTimes(1);
+      cleanup();
+      scroll.mockClear();
+      await mount(base);
+      pickDim('fe-be');
+      cleanup();
+      // No finding of this run has the dimension, so the page opens on All, at the top.
+      await mount(`${base}?dim=architecture`);
+      expect(scroll).not.toHaveBeenCalled();
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  it('opens on its findings from a page scrolled elsewhere, stays there under a filter, and leaves the next page at the top', async () => {
+    const page = document.documentElement;
+    // jsdom lays nothing out: 500 stands for where the findings list is.
+    Element.prototype.scrollIntoView = () => void (page.scrollTop = 500);
+    // The browser's own `hashchange`, which names the address left.
+    const follow = (hash: string) =>
+      act(async () => {
+        window.location.hash = hash;
+        await new Promise((r) => setTimeout(r, 20));
+      });
+    try {
+      mockApi({ detail: detailOf(run) });
+      window.location.hash = `#/r/${ID}`;
+      render(<Routed />);
+      page.scrollTop = 1014;
+      await follow(`${base}?dim=docs`);
+      await loaded();
+      expect(page.scrollTop).toBe(500);
+      pickDim('fe-be');
+      expect(page.scrollTop).toBe(500);
+      await follow(`#/r/${ID}`);
+      expect(screen.queryByRole('region', { name: 'Findings' })).toBeNull();
+      expect(page.scrollTop).toBe(0);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+      page.scrollTop = 0;
+    }
+  });
+
+  it('a filter pick that moves the tab writes the filter alone', async () => {
+    await mount(base);
+    pickDim('tests');
+    expect(pressedIn('Status')).toBe('Resolved');
+    expect(window.location.hash).toBe(`${base}?dim=tests`);
+    await reload();
+    expect(pressedIn('Status')).toBe('Resolved');
+  });
+
   it("writes the report card's Found with the tab it lands on", async () => {
     await mount(base);
     pickTab('Refuted');
@@ -1262,18 +1355,25 @@ describe('RunView run picker', () => {
   it('each row says what the run measured, then its grade and score', async () => {
     const X1 = '20261130T120000-c0ffee3';
     const X2 = '20261130T130000-c0ffee4';
+    const X3 = '20261130T140000-c0ffee5';
+    const X4 = '20261130T150000-c0ffee6';
     const overall = { grade: 'B', score: 77, heldBy: null, regraded: null };
     const runs = runsList(
       [A, '2026-11-27'],
       [C1, '2026-11-30', { measured: { dims: DIMS, all: true }, overall }],
       [C2, '2026-11-30', { measured: { dims: ['docs'], all: false } }],
       [X1, '2026-11-30', { measured: { dims: ['docs', 'tests'], all: false } }],
-      [X2, '2026-11-30', { measured: { dims: ['tests', 'docs', 'security'], all: false } }]
+      [X2, '2026-11-30', { measured: { dims: ['tests', 'docs', 'security'], all: false } }],
+      // Everything that applies to a repo where one dimension, or all but one, does not.
+      [X3, '2026-11-30', { measured: { dims: DIMS.filter((d) => d !== 'fe-be'), all: true } }],
+      [X4, '2026-11-30', { measured: { dims: ['docs'], all: true } }]
     );
     await loadAt(C1, runs);
     open();
-    expect(rows().map((r) => r.querySelector('.rv-pk-wh')?.textContent)).toEqual(['3 of 8 dims', 'docs · tests', 'docs', 'all 8 dims']);
-    const c1 = rows()[3];
+    expect(rows().map((r) => r.querySelector('.rv-pk-wh')?.textContent)).toEqual([
+      'all 1 dim', 'all 7 dims', '3 of 8 dims', 'docs · tests', 'docs', 'all 8 dims'
+    ]);
+    const c1 = rows()[5];
     expect(c1.querySelector('.gr')).toHaveTextContent(/^B$/);
     expect(c1.querySelector('.gr')).toHaveClass(gradeClass('B'));
     expect(c1.querySelector('.rv-pk-sc')).toHaveTextContent(/^77$/);

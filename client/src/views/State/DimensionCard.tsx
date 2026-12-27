@@ -30,8 +30,16 @@ function CopyButton({ dim }: { dim: string }) {
   );
 }
 
-/** The Open row: the dimension's open C / I / M on the newest record, linking to that record's Run page. */
+/** The Open row: the dimension's open C / I / M on the newest record, linking to them on that record's Run page. With nothing open there is nothing to link to. */
 function OpenRow({ open, href }: { open: Counts; href?: string }) {
+  if (open.C + open.I + open.M === 0) {
+    return (
+      <div className="sv-line xs">
+        <span className="sv-lab">Open</span>
+        <SeverityCounts counts={open} />
+      </div>
+    );
+  }
   return (
     <a className="sv-line xs" href={href} title="Open findings of this dimension, on the newest run">
       <span className="sv-lab">Open</span>

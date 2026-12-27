@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ERROR_CODES } from '../../../../shared/errors';
 import type { Meta, RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
 import { useRowLoad } from '../../hooks/useRowLoad';
@@ -50,8 +50,8 @@ export function RunView({ rows, meta, rowId, runId, findingId, dim, tab, firmRea
     ]);
     return { detail, runs };
   });
-  // The findings' dimension filter, tagged with the run it belongs to. `found` counts the report card's Found clicks, so the list can move off a tab the new
-  // filter leaves empty (a filter button keeps the tab).
+  // The findings' dimension filter, tagged with the run it belongs to. `found` counts the report card's Found clicks, so the list, which owns the tab, can move
+  // off one the new filter leaves empty.
   const [filterOn, setFilterOn] = useState<{ runId: string; dim: DimFilter }>({ runId: '', dim: null });
   const [found, setFound] = useState(0);
   const list = useRef<HTMLDivElement>(null);
@@ -60,6 +60,12 @@ export function RunView({ rows, meta, rowId, runId, findingId, dim, tab, firmRea
   const loadedRun = current && 'loaded' in current ? current.loaded.detail.run : undefined;
   const opening = { runId: loadedRun?.runId ?? '', dim: loadedRun ? openingDim(loadedRun, meta.dimensions, dim, findingId) : null };
   if (filterOn.runId !== opening.runId) setFilterOn(opening);
+  // An address that names a dimension (a State card's Open row) asks for its findings, so the page opens on the list and not on the report card above it.
+  // Once per run: later values of the prop are the list's own writes echoed back. jsdom has no scrollIntoView.
+  useLayoutEffect(() => {
+    if (opening.dim !== null) list.current?.scrollIntoView?.({ block: 'start' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opening.runId]);
 
   if (!row) return <p className="rv-state">No such repo.</p>;
   if (row.state !== 'ok') {
