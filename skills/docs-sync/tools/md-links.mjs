@@ -15,17 +15,18 @@ const LINK_START_RE = /\(\s*/y;
 // CommonMark lets a parser cap the nesting; the cap also keeps an untrusted doc of repeated `[a](` from rescanning to its end at each one.
 const MAX_PARENS = 32;
 const ESCAPE_RE = /\\([!-/:-@[-`{-~])/g;
-// An RFC 3986 scheme (`https:`, `git+ssh:`, `x-man-page:`, `s3:`), but not a `path:<line>` editor hint such as `a.ts:12` or `README.md:3#h`.
-const SCHEME_RE = /^[a-z][a-z0-9+.-]*:(?!\d+(?:#|$))/i;
+// An address outside the repo: a leading `//` (the page's own scheme, then a host) or an RFC 3986 scheme (`https:`, `git+ssh:`, `x-man-page:`, `s3:`), but not
+// a `path:<line>` editor hint such as `a.ts:12` or `README.md:3#h`.
+const EXTERNAL_RE = /^(?:\/\/|[a-z][a-z0-9+.-]*:(?!\d+(?:#|$)))/i;
 
 /**
  * A raw link target or path-shaped span, cleaned to the path it names, or null when it names none: trimmed; null for a URL scheme (`https:`, `mailto:`,
- * `ftp:`, …) or an anchor-only `#…`; cut at the first `#`; one leading `<` and one trailing `>` stripped; a trailing `:<digits>` editor hint dropped
- * (`src/a.ts:12` → `src/a.ts`); percent-decoded (kept as is when the escape is malformed); null when nothing is left.
+ * `ftp:`, …), a leading `//` or an anchor-only `#…`; cut at the first `#`; one leading `<` and one trailing `>` stripped; a trailing `:<digits>` editor hint
+ * dropped (`src/a.ts:12` → `src/a.ts`); percent-decoded (kept as is when the escape is malformed); null when nothing is left.
  */
 export function cleanTarget(raw) {
   let target = raw.trim();
-  if (SCHEME_RE.test(target) || target.startsWith("#")) return null;
+  if (EXTERNAL_RE.test(target) || target.startsWith("#")) return null;
   target = target.split("#")[0].replace(/^</, "").replace(/>$/, "").replace(/:\d+$/, "");
   try {
     target = decodeURI(target);
@@ -91,9 +92,9 @@ function readTarget(text, at) {
 /** A target written in Markdown, as the address it names. Entities go before escapes, as on GitHub, so `\&amp;` is `&`. */
 const unescapeTarget = (raw) => decodeEntities(raw).replace(ESCAPE_RE, "$1");
 
-/** The entry of `parseLinks` for a target written as `raw` that names the address `target`; null when it names none, or one with a URL scheme. */
+/** The entry of `parseLinks` for a target written as `raw` that names the address `target`; null when it names none, or one outside the repo. */
 function linkEntry(line, raw, target) {
-  if (target === "" || SCHEME_RE.test(target)) return null;
+  if (target === "" || EXTERNAL_RE.test(target)) return null;
   const hash = target.indexOf("#");
   let anchor = hash >= 0 && hash < target.length - 1 ? target.slice(hash + 1) : null;
   if (anchor !== null) {
@@ -108,7 +109,8 @@ function linkEntry(line, raw, target) {
 
 /** The address in a tag's `href` or `src`, as `{ raw, target }`; null for a tag that has none. The value may run over lines, and `raw` is printed on one. */
 function tagTarget({ name, start, attributes }) {
-  const value = { a: attributes.get("href"), img: attributes.get("src") }[name]?.trim();
+  const attribute = name === "a" ? "href" : name === "img" ? "src" : null;
+  const value = attributes.get(attribute)?.trim();
   return value ? { start, raw: value.replace(/\s+/g, " "), target: decodeEntities(value) } : null;
 }
 
@@ -120,7 +122,7 @@ function tagTarget({ name, start, attributes }) {
  * `raw` is the target as written — the bracket content of a `<…>` target, otherwise the bare target (a link title is dropped), or the attribute's value; `path`
  * is `cleanTarget` of it with its entities and backslash escapes resolved (null for an anchor-only link); `anchor` the text after the first `#`,
  * percent-decoded (kept as is when the escape is malformed), or null — so `#%C3%BCberblick` compares equal to the heading slug `überblick`. Links with a URL
- * scheme are dropped entirely.
+ * scheme or a leading `//` are dropped entirely.
  *
  * `test/github-cases.mjs` holds what GitHub gives, and names the known differences.
  */

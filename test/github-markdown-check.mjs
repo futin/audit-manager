@@ -58,7 +58,7 @@ function valuesOf(html) {
     }
     const targets = [name === "a" && attributes.href, name === "img" && attributes.src];
     if (name === "source") targets.push(...(attributes.srcset ?? "").split(",").map((candidate) => candidate.trim().split(/\s/)[0]));
-    for (const target of targets) if (target && !/^(?:#|[a-z][a-z\d+.-]*:)/i.test(target)) links.add(decodePercent(target));
+    for (const target of targets) if (target && !/^(?:#|\/\/|[a-z][a-z\d+.-]*:)/i.test(target)) links.add(decodePercent(target));
   }
   return { links: [...links], slugs, ids: [...ids] };
 }

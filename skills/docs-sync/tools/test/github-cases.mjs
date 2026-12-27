@@ -3,7 +3,7 @@
 // asks GitHub, and prints each value that differs from the recorded one.
 //
 // A case holds any of these; what it leaves out is not checked:
-//   links   the targets GitHub links to or loads, in any order and each once, percent-decoded: no URL with a scheme and no anchor on the page itself
+//   links   the targets GitHub links to or loads, in any order and each once, percent-decoded: no URL with a scheme or a leading `//`, no anchor on the page
 //   slugs   the anchors of its headings, in the page's order
 //   ids     the anchors that come from an `id` or a `name`, in any order; none when a case has `slugs` and no `ids`
 //   ours    `{ links?, slugs?, ids? }`: what we read instead, where we differ on purpose, with the reason in `why`. A test fails when it equals GitHub's value,
@@ -218,6 +218,13 @@ export const GITHUB_CASES = [
   { name: "<a href> in a comment", markdown: "a <!-- <a href=\"x.md\">t</a> --> b", links: [] },
   { name: "<a href> in a link's text", markdown: "[a <a href=\"x.md\">b</a>](y.md)", links: ["x.md", "y.md"] },
   { name: "a closing tag with an attribute", markdown: "a </a href=\"x.md\"> b", links: [] },
+  { name: "a tag whose name is one that every object has", markdown: "The <constructor> runs. [a](a.md)", links: ["a.md"] },
+  { name: "such a tag in an HTML block", markdown: "<div>\n<constructor>\n<img src=\"x.png\">\n</div>\n", links: ["x.png"] },
+  {
+    name: "an address that starts with //",
+    markdown: "<a href=\"//e.com/x\">e</a> <img src=\"//e.com/x.png\"> [a](//e.com/a) [r] [b](b.md)\n\n[r]: //e.com/r\n",
+    links: ["b.md"],
+  },
   // Links in links, titles and targets.
   { name: "a link in a link's text", markdown: "[a [b](in.md) c](out.md)", links: ["in.md"] },
   { name: "an image in a link's text", markdown: "[![i](x.png)](o.md)", links: ["x.png", "o.md"] },

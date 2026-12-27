@@ -12,6 +12,8 @@ test("cleanTarget: trims, drops scheme and anchor-only links, cuts anchors, unwr
     ["mailto:a@b.c", null],
     ["https://x.y/z.md", null],
     ["FTP://h/x", null],
+    ["//h/x.md", null],
+    ["/docs/a.md", "/docs/a.md"],
     ["#top", null],
     ["docs/a.md#sec", "docs/a.md"],
     ["<docs/a b.md>", "docs/a b.md"],

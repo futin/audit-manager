@@ -838,8 +838,8 @@ function tripDocsGitBreaker(ctx) {
  * and links whose target's mtime is newer than `relPath`'s own mtime (a
  * staleness hint — the doc may not reflect what it links to any more).
  * Targets come from the shared `linkTargets` parser, which reads the links GitHub renders: a definition that references use counts once, `<a href>` and
- * `<img src>` count, and a link in code or in a comment does not. Scheme links (`https:`, `mailto:`, …) and anchor-only links are not counted, and a leading
- * `/` is the repo root. */
+ * `<img src>` count, and a link in code or in a comment does not. Links with a scheme (`https:`, `mailto:`, …) or a leading `//` and anchor-only links are
+ * not counted, and a leading `/` is the repo root. */
 function analyzeDoc(ctx, relPath) {
   const content = readFileIfSmall(ctx.repoPath, relPath) || "";
   const docAbs = path.join(ctx.repoPath, ...relPath.split("/"));
