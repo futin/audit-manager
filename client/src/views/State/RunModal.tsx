@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { AgentsHealth, Box, LaunchBody, LaunchSurface, Meta, RunView } from '../../../../shared/types';
+import { missingPlan, type PlanDim, PLANS } from '../../../../shared/plans';
 import { composeCommand, EFFORTS, launchClaim, launchContext, MAX_ROUNDS, MODELS, validateLaunchBody } from '../../../../shared/launch';
 import { useCopy } from '../../components/copy';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
@@ -54,6 +55,36 @@ const Note = ({ red, children }: { red?: boolean; children: ReactNode }) => (
     <span>{children}</span>
   </div>
 );
+
+const COPY_FAILED = 'Copy failed: the command is selected, press Ctrl+C';
+
+const CopyIcon = () => (
+  <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+    <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+    <path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" />
+  </svg>
+);
+
+/** What an improve loop leaves out while the dimension's sync plan is missing. */
+const LOOP_WITHOUT_PLAN: Record<PlanDim, string> = {
+  tests: 'it does not measure coverage or write tests for under-covered files',
+  docs: 'it does not check the docs against the code they describe'
+};
+
+/** The repo has no sync plan for the picked dimension: what the loop will not do, and the one-time setup command. It never blocks the launch. */
+function PlanNote({ dim }: { dim: PlanDim }) {
+  const { name, command } = PLANS[dim];
+  const { ref, failed, copy } = useCopy<HTMLButtonElement>(command);
+  return (
+    <Note>
+      {`No ${name} plan in this repo. This run fixes audit findings only: ${LOOP_WITHOUT_PLAN[dim]}. Set it up once, then merge the plan: `}
+      <button ref={ref} type="button" className="rm-cmd" aria-label={`Copy ${command}`} title={failed ? COPY_FAILED : `Copy ${command}`} onClick={copy}>
+        <CopyIcon />
+        {command}
+      </button>
+    </Note>
+  );
+}
 
 /** One row of the form grid: the label cell and its controls. */
 const Field = ({ label, htmlFor, children, tight }: { label: string; htmlFor?: string; children: ReactNode; tight?: boolean }) => (
@@ -147,6 +178,7 @@ export function RunModal({ rowId, repoName, state, dims, scriptDims, bands, from
   const desk = isMeasure && surface === 'desktop';
   const fullOn = deep && full;
   const now = idim === null ? null : (scores[idim] as number);
+  const noPlan = isMeasure ? null : missingPlan(state.plans, idim);
   const target = /^\d+$/.test(targetText) ? Number(targetText) : NaN;
   const targetBad = now === null || !(target > now && target <= 100);
 
@@ -323,6 +355,7 @@ export function RunModal({ rowId, repoName, state, dims, scriptDims, bands, from
             checks again)
           </Note>
         )}
+        {noPlan && <PlanNote key={noPlan} dim={noPlan} />}
 
         {isMeasure ? (
           <>
@@ -496,11 +529,8 @@ export function RunModal({ rowId, repoName, state, dims, scriptDims, bands, from
 
         <div className="rm-foot">
           {!noPick && (
-            <button ref={cmdRef} type="button" className="rm-cmd" title={copyFailed ? 'Copy failed: the command is selected, press Ctrl+C' : 'Copy the command, to type it yourself'} onClick={copy}>
-              <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
-                <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
-                <path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" />
-              </svg>
+            <button ref={cmdRef} type="button" className="rm-cmd" title={copyFailed ? COPY_FAILED : 'Copy the command, to type it yourself'} onClick={copy}>
+              <CopyIcon />
               {command}
             </button>
           )}

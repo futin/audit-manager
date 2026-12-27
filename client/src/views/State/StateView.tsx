@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { missingPlan } from '../../../../shared/plans';
 import type { Box, Meta, RowSummary, RunView, StateView as StateViewData } from '../../../../shared/types';
 import { useLiveRun } from '../../hooks/useLiveRun';
 import { useRowLoad } from '../../hooks/useRowLoad';
@@ -168,6 +169,7 @@ export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = t
               staleDays={staleDays}
               firmReadPct={firmReadPct}
               today={today}
+              noPlan={missingPlan(state.plans, dim)}
               onRun={() => setRunFrom(dim)}
               busy={runView?.busy.dims[dim] ?? null}
               box={runView?.dims[dim] ?? null}

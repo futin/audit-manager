@@ -1,3 +1,4 @@
+import { type PlanDim, PLANS } from '../../../../shared/plans';
 import { isProvisional, shownPct } from '../../../../shared/provisional';
 import type { Box, Counts, Meta } from '../../../../shared/types';
 import { useCopy } from '../../components/copy';
@@ -73,6 +74,8 @@ type Props = {
   /** The Settings threshold for a firm score, in whole percent. */
   firmReadPct: number;
   today: string;
+  /** This dimension when the repo has no sync plan for it; null or absent draws nothing. */
+  noPlan?: PlanDim | null;
   /** Opens the Run modal on this dimension. */
   onRun?: () => void;
   /** The run view's box on this dimension, drawn above Run; null when it has none. */
@@ -98,8 +101,20 @@ function CardFoot({ dim, box, busy, bands, now, onRun, onDismiss }: Pick<Props, 
   );
 }
 
+/** What an audit alone leaves out while the plan is missing. */
+const WITHOUT_PLAN: Record<PlanDim, string> = { tests: 'coverage not measured', docs: 'docs not tracked' };
+
+function NoPlanLine({ dim }: { dim: PlanDim }) {
+  const { name, command } = PLANS[dim];
+  return (
+    <span className="sv-noplan xs" title={`Set up once: run ${command} in this repo`}>
+      {`${WITHOUT_PLAN[dim]} · no ${name} plan`}
+    </span>
+  );
+}
+
 /** One dimension of the State view: its latest measurement, why it does not apply, or that nobody has measured it yet. */
-export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays, firmReadPct, today, onRun, box, busy, bands, now, onDismiss }: Props) {
+export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays, firmReadPct, today, noPlan, onRun, box, busy, bands, now, onDismiss }: Props) {
   const foot = <CardFoot dim={dim} box={box} busy={busy} bands={bands} now={now} onRun={onRun} onDismiss={onDismiss} />;
   const name = <h3 className="sv-name">{dim}</h3>;
   if (entry === null || entry.status === 'not-applicable') {
@@ -110,6 +125,7 @@ export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays
         <div className="sv-na">
           <span className="sm sv-na-title">{applies ? 'not measured yet' : 'not measured'}</span>
           {!applies && <span className="xs muted">{entry.reason}</span>}
+          {applies && noPlan && <NoPlanLine dim={noPlan} />}
         </div>
         {applies && foot}
       </div>
@@ -145,6 +161,7 @@ export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays
             <span className="muted">· firm at {firmReadPct}% read</span>
           </div>
         )}
+        {noPlan && <NoPlanLine dim={noPlan} />}
         <div className="sv-tiles">
           <StatTile value={ageText(age)} label="since measured" warn={stale} />
           <StatTile

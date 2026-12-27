@@ -1,5 +1,5 @@
-import fs, { chmodSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import fs, { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
@@ -417,6 +417,84 @@ describe('rows API', () => {
       writeRegistry(home, [entry(p)]);
       return (await get(`/api/rows/${rowId(p)}/state`).expect(200)).body;
     };
+
+    describe('plans: whether the repo has its tests-sync and docs-sync plans', () => {
+      const TESTS_PLAN = '.tests-sync/plan.json';
+      const DOCS_PLAN = 'docs/.docs-sync.yml';
+      const record = [{ file: '2026-12-03-audit.json', run: measuredRun('20261203T090000-aaaaaaa', SEVEN, NOT_HERE) }];
+      const put = (dir: string, file: string) => {
+        mkdirSync(dirname(join(dir, file)), { recursive: true });
+        writeFileSync(join(dir, file), '{}');
+      };
+      const plansAt = async (path: string, scope = '.') => {
+        writeRegistry(home, [entry(path, { scope })]);
+        return (await get(`/api/rows/${rowId(path)}/state`).expect(200)).body.state.plans;
+      };
+
+      it.each([
+        ['neither', [], { tests: false, docs: false }],
+        ['only the tests-sync plan', [TESTS_PLAN], { tests: true, docs: false }],
+        ['only the docs-sync plan', [DOCS_PLAN], { tests: false, docs: true }]
+      ])('%s', async (_name, files, plans) => {
+        const p = makeRepo(root, 'plans', record);
+        for (const f of files) put(p, f);
+        expect(await plansAt(p)).toEqual(plans);
+      });
+
+      it.each([
+        ['tests', TESTS_PLAN, DOCS_PLAN, { tests: false, docs: true }],
+        ['docs', DOCS_PLAN, TESTS_PLAN, { tests: true, docs: false }]
+      ])('a folder or a symlink at the %s plan is not a plan', async (_dim, file, other, plans) => {
+        const p = makeRepo(root, 'plans', record);
+        put(p, other);
+        mkdirSync(join(p, file), { recursive: true });
+        expect(await plansAt(p)).toEqual(plans);
+        rmSync(join(p, file), { recursive: true });
+        symlinkSync(join(p, other), join(p, file));
+        expect(await plansAt(p)).toEqual(plans);
+      });
+
+      it.each([
+        ['tests', TESTS_PLAN, { tests: null, docs: false }],
+        ['docs', DOCS_PLAN, { tests: false, docs: null }]
+      ])('a %s plan that cannot be looked at (EACCES) is unknown, not missing', async (_dim, file, plans) => {
+        const p = makeRepo(root, 'plans', record);
+        const real = fs.lstatSync as (...args: unknown[]) => unknown;
+        const spy = jest.spyOn(fs, 'lstatSync').mockImplementation(((...args: unknown[]) => {
+          if (args[0] === join(p, file)) throw Object.assign(new Error('EACCES: planted'), { code: 'EACCES' });
+          return real.apply(fs, args);
+        }) as never);
+        try {
+          expect(await plansAt(p)).toEqual(plans);
+        } finally {
+          spy.mockRestore();
+        }
+      });
+
+      it('a scoped entry is asked at the git root, where the plans live, never in its package', async () => {
+        const mono = makeRepo(root, 'mono', []);
+        const web = makeRepo(mono, 'apps/web', record);
+        put(web, TESTS_PLAN);
+        put(web, DOCS_PLAN);
+        expect(await plansAt(web, 'apps/web')).toEqual({ tests: false, docs: false });
+        put(mono, TESTS_PLAN);
+        put(mono, DOCS_PLAN);
+        expect(await plansAt(web, 'apps/web')).toEqual({ tests: true, docs: true });
+      });
+
+      it('a scoped entry whose path does not end in its scope has no known root: unknown', async () => {
+        const p = makeRepo(root, 'plans', record);
+        put(p, TESTS_PLAN);
+        expect(await plansAt(p, 'apps/web')).toEqual({ tests: null, docs: null });
+      });
+
+      it('a plan added after the first answer is in the next one', async () => {
+        const p = makeRepo(root, 'plans', record);
+        expect(await plansAt(p)).toEqual({ tests: false, docs: false });
+        put(p, TESTS_PLAN);
+        expect(await plansAt(p)).toEqual({ tests: true, docs: false });
+      });
+    });
 
     it('the worked example: overall B 86 capped by fe-be, mean 87', async () => {
       const p = makeRepo(root, 'w', [{ file: '2026-12-03-audit.json', run: measuredRun('20261203T090000-aaaaaaa', SEVEN, NOT_HERE) }]);

@@ -38,6 +38,8 @@
 .sv-on-null { line-height: 1.05 }
 .sv-prov { display: flex; align-items: center; gap: 5px; margin-top: -4px }
 .sv-provw { color: var(--amber-ink); font-weight: 600 }
+.sv-noplan { color: var(--amber-ink) }
+.sv-body > .sv-noplan { margin-top: -4px }
 .sv-ovprov { vertical-align: 2px }
 .sv-score { font-size: 28px; font-weight: 700; letter-spacing: -.02em; line-height: 1 }
 .sv-day { white-space: nowrap; flex: none }
@@ -165,6 +167,8 @@ a.sv-line:hover { color: var(--ink) }
   display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--hairline2); background: var(--strip);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--ink2); white-space: nowrap; cursor: pointer; min-width: 0; overflow: hidden; text-overflow: ellipsis;
 }
+.rm-note .rm-cmd { height: 22px; padding: 0 7px; margin-left: 1px; border-radius: 6px; font-size: 11px; vertical-align: 1px }
+.rm-note .rm-cmd .i { margin-top: 0 }
 .rm-btn { height: 36px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--hairline2); background: var(--strip); font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 7px }
 .rm-btn.p { background: var(--ink); border-color: var(--ink); color: var(--strip) }
 .rm-btn:disabled { opacity: .4; cursor: default }
