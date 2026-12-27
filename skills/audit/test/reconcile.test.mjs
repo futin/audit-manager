@@ -80,6 +80,15 @@ test("priorRun null → []; a version-less prior (markdown only) → every findi
   ]);
 });
 
+test("a prior with no cited paths, empty or absent, is routed by its own file", () => {
+  const scope = scopeOf({ bugs: dimOf({ changed: ["a.ts", "b.ts"], shards: [["b.ts"], ["a.ts"]] }) }, ["a.ts", "b.ts"]);
+  const { cited, ...absent } = finding("F2", ["bugs"], ["a.ts"]);
+  assert.deepEqual(route([{ ...absent, id: "F1", cited: [] }, absent], scope), [
+    { id: "F1", route: "auditor", dim: "bugs", shard: 2 },
+    { id: "F2", route: "auditor", dim: "bugs", shard: 2 },
+  ]);
+});
+
 test("full: true → every finding auditor", () => {
   const scope = scopeOf({ bugs: dimOf({ skipped: ["a.ts"], changed: ["b.ts"] }) }, ["a.ts", "b.ts"]);
   assert.deepEqual(route([finding("F1", ["bugs"], ["a.ts"]), finding("F2", ["bugs"], ["gone.ts"])], scope, true), [

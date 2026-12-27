@@ -387,6 +387,18 @@ test("coverageStats: a quick-tier dim without inScope counts every captured vers
   });
 });
 
+test("coverageStats: oldestCoverage is the earliest date the dimension holds, wherever that entry sits", () => {
+  const rels = ["a.ts", "b.ts", "c.ts"];
+  const scope = scopeOf({ bugs: dimOf({ skipped: rels }) }, { "a.ts": 10, "b.ts": 10, "c.ts": 10 });
+  // The oldest is neither the first nor the last entry, and another dimension's older date does not count.
+  const ledger = ledgerOf({
+    "a.ts": { bugs: entry({ date: "2026-11-15" }), security: entry({ date: "2026-09-01", tpl: "t:security" }) },
+    "b.ts": { bugs: entry({ date: "2026-10-01" }) },
+    "c.ts": { bugs: entry({ date: "2026-11-30" }) },
+  });
+  assert.equal(coverageStats(scope, {}, ledger).bugs.oldestCoverage, "2026-10-01");
+});
+
 test("applyRun on the quick tier prunes a dimension's entry on a file only another dimension's inScope holds", () => {
   const quickDim = (inScope) => ({ ...dimOf({ mode: "full", reason: "quick tier", shards: null }), inScope });
   const scope = scopeOf({ docs: quickDim(["a.md"]), bugs: quickDim(["a.md", "x.ts"]) }, { "a.md": 5, "x.ts": 10 });

@@ -31,25 +31,30 @@ function transcript(ts, prompt, reads) {
   return recs.map((r) => JSON.stringify(r)).join("\n") + "\n";
 }
 
-/** A git repo (src/a.ts 100 lines, src/b.ts and src/c.ts 10 lines each at commit C; a.ts 300 lines in the working tree) and a fake HOME holding session SID. */
-function fixture(agents) {
-  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-seed-repo-")));
-  fs.mkdirSync(path.join(repo, "src"));
+/**
+ * A git repo (src/a.ts 100 lines, src/b.ts and src/c.ts 10 lines each at commit C; a.ts 300 lines in the working tree) and a fake HOME holding session SID.
+ * `pkg` puts the files in that package of the git repo, and `repo` is the package. An agent with no `description` has no meta file; `head` is text
+ * written before the transcript's first record.
+ */
+function fixture(agents, { pkg = "." } = {}) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-seed-repo-")));
+  const repo = path.join(root, pkg);
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
   fs.writeFileSync(path.join(repo, "src", "a.ts"), "a\n".repeat(100));
   fs.writeFileSync(path.join(repo, "src", "b.ts"), "b\n".repeat(10));
   fs.writeFileSync(path.join(repo, "src", "c.ts"), "c\n".repeat(10));
-  git(repo, "init", "-q");
+  git(root, "init", "-q");
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "c");
   const commit = git(repo, "rev-parse", "HEAD");
-  const versions = { "src/a.ts": git(repo, "rev-parse", "HEAD:src/a.ts"), "src/b.ts": git(repo, "rev-parse", "HEAD:src/b.ts") };
+  const versions = { "src/a.ts": git(repo, "rev-parse", "HEAD:./src/a.ts"), "src/b.ts": git(repo, "rev-parse", "HEAD:./src/b.ts") };
   fs.writeFileSync(path.join(repo, "src", "a.ts"), "a\n".repeat(300));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "audit-seed-home-"));
   const dir = path.join(home, ".claude", "projects", "-repo", SID, "subagents");
   fs.mkdirSync(dir, { recursive: true });
-  for (const [id, { description, ts, prompt, reads }] of Object.entries(agents)) {
-    fs.writeFileSync(path.join(dir, `agent-${id}.meta.json`), JSON.stringify({ agentType: "Explore", description }));
-    fs.writeFileSync(path.join(dir, `agent-${id}.jsonl`), transcript(ts, prompt, reads.map(([rel, o, l]) => [path.join(repo, rel), o, l])));
+  for (const [id, { description, ts, prompt, reads, head = "" }] of Object.entries(agents)) {
+    if (description !== undefined) fs.writeFileSync(path.join(dir, `agent-${id}.meta.json`), JSON.stringify({ agentType: "Explore", description }));
+    fs.writeFileSync(path.join(dir, `agent-${id}.jsonl`), head + transcript(ts, prompt, reads.map(([rel, o, l]) => [path.join(repo, rel), o, l])));
   }
   return { repo, home, commit, versions };
 }
@@ -78,6 +83,32 @@ test("seeds read entries: dimension from the dispatch file or the description; v
   });
   assert.deepEqual([ledger.schema, ledger.scope, ledger.lastFull], [1, ".", null]);
 });
+
+test("--repo on a package of the git repo: paths resolve from the package and the ledger's scope names it", () => {
+  const fx = fixture(AGENTS, { pkg: "packages/api" });
+  const r = seed(fx);
+  assert.equal(r.status, 0, r.stderr);
+  const ledger = ledgerOf(fx.repo);
+  assert.equal(ledger.scope, "packages/api");
+  assert.deepEqual(Object.keys(ledger.entries), ["src/a.ts", "src/b.ts"]);
+  assert.equal(ledger.entries["src/a.ts"].security.v, fx.versions["src/a.ts"]);
+});
+
+const DISPATCHED = "Read /tmp/audit-state/x/dispatch-bugs-1of2.md in full and follow it exactly.";
+for (const [name, agent] of [
+  ["a prompt made of content blocks", { description: "auditor", prompt: [{ type: "image", source: {} }, { type: "text", text: DISPATCHED }] }],
+  ["a torn first line before the prompt", { description: "auditor", prompt: DISPATCHED, head: '{"type":"user","mess\n' }],
+  ["no meta file", { prompt: DISPATCHED }],
+]) {
+  test(`${name}: the dispatch file the prompt names still gives the dimension`, () => {
+    const fx = fixture({ bug: { ts: "2026-11-29T12:15:00.000Z", reads: [["src/b.ts"]], ...agent } });
+    const r = seed(fx);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), "seeded 1 entries from 1 auditors; skipped 0 agents (no dimension); dirty assumed false");
+    assert.deepEqual(Object.keys(ledgerOf(fx.repo).entries["src/b.ts"]), ["bugs"]);
+    assert.match(Object.keys(ledgerOf(fx.repo).runs)[0], /^20261129T121500-/);
+  });
+}
 
 test("an existing coverage.json is refused without --force", () => {
   const fx = fixture(AGENTS);

@@ -268,6 +268,16 @@ test("a missing deep scope fails only its dimension", (t) => {
   assert.deepEqual(f.outputs(), ["dispatch-tests.md"]);
 });
 
+test("a failed save of the dispatch facts only warns: the dispatch files are written and the run exits 0", (t) => {
+  const f = fixture(t, { dims: { docs: [], tests: [] } });
+  fs.mkdirSync(f.file("dispatch-facts.json")); // a directory in the way: the atomic write's rename fails
+  const r = spawnSync(process.execPath, [CLI, "--state", f.file("")], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /^dispatch: dispatch facts not saved: .+\n$/);
+  assert.deepEqual(f.outputs(), ["dispatch-docs.md", "dispatch-tests.md"]);
+  assert.ok(fs.statSync(f.file("dispatch-facts.json")).isDirectory());
+});
+
 test("unknown flags, positionals, omitted state and non-manifest census filing are usage errors", (t) => {
   const f = fixture(t);
   for (const args of [["--unknown"], ["extra"], ["--census-filed", "db"]]) {

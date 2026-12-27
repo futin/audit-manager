@@ -487,6 +487,17 @@ test("CLI: an unknown flag → exit 2 with usage, writes nothing", () => {
   assert.ok(!fs.existsSync(path.join(state, "scope.json")));
 });
 
+test("CLI: a --tier that is missing or neither quick nor deep → exit 2 with usage, writes nothing", () => {
+  const { dir } = makeTmpRepo();
+  for (const tier of [[], ["--tier", "Quick"], ["--tier", "full"]]) {
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-state-"));
+    const r = spawnSync(process.execPath, [SCOPE_CLI, dir, "--state", state, ...tier, "--dims", "bugs"], { encoding: "utf8" });
+    assert.equal(r.status, 2, tier.join(" "));
+    assert.match(r.stderr, /^usage: scope\.mjs/);
+    assert.ok(!fs.existsSync(path.join(state, "scope.json")), tier.join(" "));
+  }
+});
+
 test("CLI: --dims naming an unknown dimension → exit 2 naming it, writes nothing", () => {
   const { dir } = makeTmpRepo();
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-state-"));
