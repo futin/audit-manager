@@ -479,9 +479,9 @@ function readsInSegment(words) {
         return n > 0 ? [[Math.max(1, lc - n + 1), lc]] : [];
       },
     });
-    // `==> file <==`, after a blank line from the second on. (After a file without a last newline that blank line only ends its last line.) Stdin, `-`, gets a
+    // `==> file <==`, after a newline from the second on: a blank line, or only the end of a last line that has no newline of its own. Stdin, `-`, gets a
     // heading too, and what it holds is unknown.
-    return files.flatMap((file, k) => [...(headings ? [{ lines: k ? 2 : 1 }] : []), file === "-" ? UNKNOWN_OUTPUT : read(file)]);
+    return files.flatMap((file, k) => [...(headings ? [k ? { lines: 2, newline: true } : { lines: 1 }] : []), file === "-" ? UNKNOWN_OUTPUT : read(file)]);
   }
   if (cmd === "sed") {
     let quiet = false;
@@ -652,6 +652,22 @@ function substitute(word, name, value) {
 
 /** The working directory after a `cd` whose effect the parse cannot tell: no repo holds it, so no relative path under it is credited. */
 const NOWHERE = "/dev/null";
+
+/** Whether the last line of the file at `abs` has no newline; false when that cannot be told. Only a regular file is opened: a FIFO would block. */
+function endsMidLine(abs) {
+  let fd = null;
+  try {
+    const stat = fs.statSync(abs);
+    if (!stat.isFile() || stat.size === 0) return false;
+    fd = fs.openSync(abs, "r");
+    const last = Buffer.alloc(1);
+    return fs.readSync(fd, last, 0, 1, stat.size - 1) === 1 && last[0] !== 0x0a;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
+  }
+}
 
 /**
  * What one Bash command printed, in order, as far as reads go: `{ file, cwd, earlier, spanFor }` per read, `{ lines: 1 }` per `echo`, `{ lines }` for the
@@ -1026,15 +1042,18 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
           return;
         }
         const layout = [];
+        let midLine = false; // whether the file printed last left its last line without a newline
         for (const p of printed) {
           if (p.lines) {
-            layout.push(p);
+            layout.push(p.newline && midLine ? { lines: p.lines - 1 } : p);
+            midLine = false;
             continue;
           }
           const rel = mapPath(p.file, p.cwd);
           const lc = rel === null ? 0 : safeCount(rel);
           const spans = lc ? spansOfRead(p, lc) : null; // no count: outside the repo, ignored, gone or empty
           layout.push(spans ? { rel, spans } : UNKNOWN_OUTPUT);
+          midLine = spans?.at(-1)?.[1] === lc && endsMidLine(path.join(repoRoot, rel));
           if (rel !== null) touch(ev, rel, "saved");
         }
         saved.set(path.resolve(where), layout);

@@ -1028,6 +1028,19 @@ test("the ==> file <== headings of a head or tail over several files take lines 
   assert.deepEqual(shows("head -n 2 a.ts - b.ts", 12), { 2: "a.ts:1", 3: "a.ts:2" });
 });
 
+test("a heading after a file whose last line has no newline takes one line, not two", () => {
+  const { repo, creditsIn } = globRepo({ "a.ts": 3, "b.ts": 2, "c.ts": 2 });
+  fs.writeFileSync(path.join(repo, "a.ts"), "x\nx\nx"); // still three lines
+  const at = (command, line) => creditsIn(bash(command, { cwd: repo, result: persistedTo(SAVED) }), read(SAVED, { offset: line, limit: 1 }));
+  // Output: 1 heading, 2-4 a.ts, 5 heading, 6-7 b.ts, 8 blank, 9 heading, 10-11 c.ts.
+  for (const command of ["head -n 5 a.ts b.ts c.ts", "tail -n +1 a.ts b.ts c.ts"]) {
+    const want = { 4: { "a.ts": [[3, 3]] }, 5: {}, 6: { "b.ts": [[1, 1]] }, 7: { "b.ts": [[2, 2]] }, 8: {}, 9: {}, 10: { "c.ts": [[1, 1]] } };
+    for (const [line, credit] of Object.entries(want)) assert.deepEqual(at(command, Number(line)), credit, `${command}, line ${line}`);
+  }
+  // A head that stops before that last line prints whole lines only: 1 heading, 2-3 a.ts, 4 blank, 5 heading, 6 b.ts.
+  assert.deepEqual([at("head -n 2 a.ts b.ts", 5), at("head -n 2 a.ts b.ts", 6)], [{}, { "b.ts": [[1, 1]] }]);
+});
+
 test("a tail with an old-style count over several files credits none of them: GNU tail refuses it", () => {
   const credits = (...calls) => Object.fromEntries([...spansOf(jsonl(...calls), {}, { files: ["a.ts", "b.ts"] })].map(([rel, e]) => [rel, e.spans]));
   assert.deepEqual(credits(bash("tail -20 a.ts b.ts; cat c.ts", { cwd: ROOT })), { "c.ts": [[1, 100]] });
