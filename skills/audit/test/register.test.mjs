@@ -232,6 +232,22 @@ test("with AM_HOME unset and an unresolvable OS temp dir, the guard fails open a
   assert.equal(readJson(r.file).repos[0].path, fs.realpathSync(repo));
 });
 
+test("with AM_HOME unset, a folder outside a readable OS temp dir registers: beside it, and above it", () => {
+  const s = sandbox();
+  const repo = mk(s.root, "repo-a");
+  const TMPDIR = mk(repo, "tmp");
+  for (const [where, tmp] of [["beside", mk(s.root, "tmp")], ["above", TMPDIR]]) {
+    const r = runNoAmHome(["--repo", repo], s, { TMPDIR: tmp });
+    assert.equal(r.code, 0, where);
+    assert.equal(r.stderr, "", where);
+    assert.deepEqual(readJson(r.file).repos.map((e) => e.path), [repo], where);
+    fs.rmSync(r.file);
+  }
+  const inside = runNoAmHome(["--repo", mk(TMPDIR, "probe")], s, { TMPDIR });
+  assert.match(inside.stderr, /is under the OS temp dir/, "the same temp dir still refuses what is in it");
+  assert.ok(!fs.existsSync(inside.file));
+});
+
 test("with AM_HOME unset, --remove of a temp-dir folder is still allowed", () => {
   const s = sandbox();
   const repo = mk(s.root, "repo-a");

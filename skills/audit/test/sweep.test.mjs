@@ -232,6 +232,32 @@ test("trySweep never throws: a refused folder is one reported line", (t) => {
   assert.match(said[0], /^sweep: refusing .*pending/);
 });
 
+test("an item that cannot be deleted is kept as `remove failed`, the others still go, and trySweep reports it in one line", { skip: process.getuid?.() === 0 }, (t) => {
+  // Each maker returns the item and the folder whose write permission its deletion needs.
+  const kinds = {
+    staging: (home) => ((p) => [p, p])(pendingDir(home, ".staging-x", 2 * HOUR)),
+    preview: (home) => ((p) => [p, path.dirname(p)])(preview(home, `${E1}.json`, 31 * DAY)),
+    "run state": (home) => ((p) => [p, p])(run(home, "stuck").state),
+  };
+  for (const [kind, make] of Object.entries(kinds)) {
+    const home = homeOf(t);
+    const [item, folder] = make(home);
+    const other = kind === "run state" ? preview(home, `${E2}.json`, 31 * DAY) : run(home, "orphan").state;
+    const said = [];
+    let swept;
+    fs.chmodSync(folder, 0o555);
+    try {
+      swept = trySweep({ home, now: NOW, readProc: dead }, (line) => said.push(line));
+    } finally {
+      fs.chmodSync(folder, 0o755);
+    }
+    assert.ok(fs.existsSync(item), `fixture: the ${kind} could not be deleted`);
+    assert.deepEqual(swept.removed, [other], kind);
+    assert.match(reasonOf(swept, item) ?? "", /^remove failed: .*EACCES/, kind);
+    assert.deepEqual(said, [`sweep: ${item}: ${reasonOf(swept, item)}`], kind);
+  }
+});
+
 test("the CLI: --dry-run and the real sweep print the same lines, the first deleting nothing; bad arguments exit 2, a linked folder 1", (t) => {
   const home = homeOf(t);
   const now = new Date();
