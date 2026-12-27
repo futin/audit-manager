@@ -1,5 +1,6 @@
-// sweep.mjs: what crashed or finished runs leave under AM_HOME and nothing else removes — old preview snapshots, interrupted staging directories and the run
-// state of audits whose checkout is gone. Every case is a tmpdir AM_HOME; the process table is injected except where the CLI runs as a subprocess.
+// sweep.mjs: what crashed or finished runs leave under AM_HOME and nothing else removes — old preview snapshots, interrupted staging directories, recovery
+// journals nobody can apply any more, claim files, and the run state of audits whose checkout is gone. Every case is a tmpdir AM_HOME; the process
+// table is injected except where the CLI runs as a subprocess.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -8,7 +9,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { claimDestination, claimState, releaseRun } from "../state-owner.mjs";
+import { digestOf, recoveryDir, writeRecovery } from "../evidence-journal.mjs";
+import { claimDestination, claimRecovery, claimState, releaseRun } from "../state-owner.mjs";
 import { RETENTION_DAYS, sweepHome, trySweep } from "../sweep.mjs";
 import { cliEnv } from "./helpers.mjs";
 
@@ -66,6 +68,26 @@ function homeOf(t) {
   fs.mkdirSync(home);
   return home;
 }
+const RUN = "20261220T100000-abc1234";
+const PRIOR = "prior\n";
+const INTENDED = "intended\n";
+/**
+ * The recovery journal of run `e` against a checkout of its own, written `ms` ago; it can still be applied. `broken` spoils that one way: the checkout is
+ * gone, no report in it carries the run, or its ledger moved on.
+ */
+function recovery(home, e, ms, { broken, now = NOW } = {}) {
+  const repo = path.join(home, "..", `${path.basename(home)}-co`, e);
+  fs.mkdirSync(path.join(repo, "audits"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "audits", "coverage.json"), PRIOR);
+  fs.writeFileSync(path.join(repo, "audits", "2026-12-20-audit.json"), JSON.stringify({ evidenceId: e, runId: RUN }));
+  writeRecovery(home, e, { outcome: "failed", prior: PRIOR, intended: INTENDED, priorDigest: digestOf(PRIOR), intendedDigest: digestOf(INTENDED), repoRoot: repo, runId: RUN });
+  if (broken === "checkout") fs.rmSync(repo, { recursive: true });
+  if (broken === "report") fs.rmSync(path.join(repo, "audits", "2026-12-20-audit.json"));
+  if (broken === "ledger") fs.writeFileSync(path.join(repo, "audits", "coverage.json"), "another run's\n");
+  const dir = recoveryDir(home, e);
+  age(path.join(dir, "journal.json"), ms, now);
+  return { dir, repo };
+}
 const claimFiles = (home) => fs.readdirSync(path.join(home, "claims")).filter((n) => /^(state|dest)-/.test(n));
 const reservations = (home) =>
   fs.readdirSync(path.join(home, "claims")).filter((n) => n.startsWith("slots-")).flatMap((n) => Object.values(JSON.parse(fs.readFileSync(path.join(home, "claims", n), "utf8"))));
@@ -120,6 +142,93 @@ test("a linked previews/ is kept with a reason and never followed", (t) => {
   fs.symlinkSync(path.dirname(foreign), link);
   assert.match(reasonOf(sweep(home), link), /not a real directory/);
   assert.ok(fs.existsSync(foreign));
+});
+
+test("recovery journals: one nobody can apply any more goes after the retention, whatever the cause", (t) => {
+  for (const broken of ["checkout", "report", "ledger"]) {
+    const home = homeOf(t);
+    const old = recovery(home, E1, 31 * DAY, { broken });
+    const young = recovery(home, E2, 29 * DAY, { broken });
+    const dry = sweep(home, dead, { dryRun: true });
+    assert.ok(fs.existsSync(old.dir), broken);
+    const r = sweep(home);
+    assert.deepEqual(r, dry, broken);
+    assert.deepEqual(r.removed, [old.dir], broken);
+    assert.deepEqual([old.dir, young.dir].map((d) => fs.existsSync(d)), [false, true], broken);
+    assert.equal(reasonOf(r, young.dir), "written within 30 days", broken);
+  }
+});
+
+test("recovery journals: one that can still be applied, or cannot be read, stays however old it is", (t) => {
+  const home = homeOf(t);
+  const good = recovery(home, E1, 400 * DAY);
+  const bad = recovery(home, E2, 400 * DAY, { broken: "checkout" });
+  fs.writeFileSync(path.join(bad.dir, "journal.json"), "{");
+  age(path.join(bad.dir, "journal.json"), 400 * DAY);
+  const notes = path.join(home, "coverage", "recovery", "notes");
+  fs.mkdirSync(notes);
+  let r = sweep(home);
+  assert.deepEqual(r.removed, []);
+  assert.equal(reasonOf(r, good.dir), "its ledger write can still be finished");
+  assert.equal(reasonOf(r, bad.dir), "its journal cannot be read");
+  assert.equal(reasonOf(r, notes), undefined);
+  // The intended ledger already on disk still has its upgrade to stage.
+  fs.writeFileSync(path.join(good.repo, "audits", "coverage.json"), INTENDED);
+  r = sweep(home);
+  assert.equal(reasonOf(r, good.dir), "its ledger write can still be finished");
+});
+
+test("recovery journals: a checkout that cannot be read counts as one the journal still applies to", (t) => {
+  for (const locked of ["audits", path.join("audits", "2026-12-20-audit.json"), path.join("audits", "coverage.json")]) {
+    const home = homeOf(t);
+    const j = recovery(home, E1, 400 * DAY);
+    const at = path.join(j.repo, locked);
+    fs.chmodSync(at, 0o000);
+    const r = sweep(home);
+    fs.chmodSync(at, 0o755);
+    assert.deepEqual(r.removed, [], locked);
+    assert.equal(reasonOf(r, j.dir), "its ledger write can still be finished", locked);
+  }
+});
+
+test("recovery journals: a damaged report counts as one that may carry the run; once repaired without it, the journal goes", (t) => {
+  const report = "2026-12-20-audit.json";
+  const whole = (e) => JSON.stringify({ evidenceId: e, runId: RUN });
+  for (const [label, text] of [["conflict markers", `<<<<<<< HEAD\n${whole(E1)}\n=======\n${whole(E2)}\n>>>>>>> other\n`], ["cut off", whole(E1).slice(0, 20)], ["empty", ""]]) {
+    const home = homeOf(t);
+    const j = recovery(home, E1, 400 * DAY);
+    const file = path.join(j.repo, "audits", report);
+    fs.writeFileSync(file, text);
+    const r = sweep(home);
+    assert.deepEqual(r.removed, [], label);
+    assert.equal(reasonOf(r, j.dir), "its ledger write can still be finished", label);
+    fs.writeFileSync(file, whole(E2));
+    assert.deepEqual(sweep(home).removed, [j.dir], `${label}: every report reads now and none carries the run`);
+  }
+});
+
+test("recovery journals: a damaged ledger counts as moved on, also beside a damaged report; it is kept for the retention and then goes", (t) => {
+  for (const damaged of [["coverage.json"], ["coverage.json", "2026-12-20-audit.json"]]) {
+    for (const [days, goes] of [[29, false], [31, true]]) {
+      const home = homeOf(t);
+      const j = recovery(home, E1, days * DAY);
+      for (const n of damaged) fs.writeFileSync(path.join(j.repo, "audits", n), `<<<<<<< HEAD\n${PRIOR}=======\n${INTENDED}>>>>>>> other\n`);
+      assert.deepEqual(sweep(home).removed, goes ? [j.dir] : [], `${damaged.join(" and ")}, ${days} days`);
+    }
+  }
+});
+
+test("a linked coverage/recovery/ is kept with a reason and never followed", (t) => {
+  const home = homeOf(t);
+  const elsewhere = homeOf(t);
+  const foreign = recovery(elsewhere, E1, 31 * DAY, { broken: "checkout" });
+  fs.mkdirSync(path.join(home, "coverage"));
+  const link = path.join(home, "coverage", "recovery");
+  fs.symlinkSync(path.dirname(foreign.dir), link);
+  const r = sweep(home);
+  assert.deepEqual(r.removed, []);
+  assert.match(reasonOf(r, link), /not a real directory/);
+  assert.ok(fs.existsSync(foreign.dir));
 });
 
 test("run state: a dead owner whose checkout is gone loses its state, claims and reservations; another run's stay", (t) => {
@@ -206,6 +315,101 @@ test("a claim taken over between the first look and the lock keeps the state", (
   assert.ok(fs.existsSync(orphan.state));
 });
 
+/**
+ * One claim file of each kind whose run is gone: a registry emptied by an earlier version, a reservation whose state is gone, a state claim whose folder was
+ * deleted by hand (its destination claim with it) and a recover-ledger claim nobody released. Session 100 owns the claims. Returns their paths by kind.
+ */
+function leftClaims(home) {
+  const claims = path.join(home, "claims");
+  const added = (make) => {
+    const before = new Set(fs.existsSync(claims) ? fs.readdirSync(claims) : []);
+    make();
+    return fs.readdirSync(claims).filter((n) => !before.has(n)).map((n) => path.join(claims, n)).sort();
+  };
+  const [slots, dest, state] = [/slots-/, /dest-/, /state-/].map((kind) => (files) => files.find((f) => kind.test(path.basename(f))));
+  const hand = added(() => fs.rmSync(run(home, "by-hand").state, { recursive: true }));
+  const paused = added(() => {
+    const p = run(home, "paused");
+    releaseRun({ home, state: p.state, token: p.token });
+    fs.rmSync(p.state, { recursive: true });
+  });
+  const [recover] = added(() => {
+    const r = claimRecovery({ home, destination: path.join(home, "..", "recovering"), e: E1, ppid: 100, readProc: alive, startedAt: NOW.getTime() });
+    assert.ok(r.ok && r.token);
+  });
+  const empty = path.join(claims, `slots-${"0".repeat(32)}.json`);
+  fs.writeFileSync(empty, "{}\n");
+  return { registries: [slots(hand), slots(paused), empty], owned: [state(hand), dest(hand), recover] };
+}
+
+test("nothing in claims/ outlives its run", (t) => {
+  const home = homeOf(t);
+  const other = run(home, "other", { gone: false });
+  const kept = fs.readdirSync(path.join(home, "claims")).sort();
+  const { registries, owned } = leftClaims(home);
+  for (const f of [...registries, ...owned]) assert.ok(fs.existsSync(f), "fixture");
+  const all = [...registries, ...owned].sort();
+  const dry = sweep(home, dead, { dryRun: true });
+  for (const f of all) assert.ok(fs.existsSync(f), `dry run: ${f}`);
+  const r = sweep(home);
+  assert.deepEqual(r, dry);
+  assert.deepEqual(r.removed, all);
+  assert.deepEqual(fs.readdirSync(path.join(home, "claims")).sort(), kept, "another run's claims stay");
+  assert.deepEqual(reservations(home).map((s) => s.state), [other.state]);
+});
+
+test("claims whose owner is live or cannot be verified stay; their registries hold no run and go", (t) => {
+  for (const [label, readProc] of Object.entries({ live: alive, unverifiable: unreadable })) {
+    const home = homeOf(t);
+    const { registries, owned } = leftClaims(home);
+    const r = sweep(home, readProc);
+    assert.deepEqual(r.removed, [...registries].sort(), label);
+    for (const f of owned) assert.ok(fs.existsSync(f), `${label}: ${f}`);
+  }
+});
+
+test("a registry loses the reservations of gone states and keeps the others'", (t) => {
+  const home = homeOf(t);
+  const here = run(home, "here", { gone: false });
+  const claims = path.join(home, "claims");
+  const file = path.join(claims, fs.readdirSync(claims).find((n) => n.startsWith("slots-")));
+  const reg = JSON.parse(fs.readFileSync(file, "utf8"));
+  const [slot] = Object.keys(reg);
+  fs.writeFileSync(file, JSON.stringify({ ...reg, [`${slot}-2`]: { runId: E2, state: path.join(home, "audit-state", "gone") } }));
+  const dry = sweep(home, dead, { dryRun: true });
+  assert.equal(reservations(home).length, 2);
+  const r = sweep(home);
+  assert.deepEqual(r, dry);
+  assert.deepEqual(r.removed, [], "the file stays, so it is not listed");
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), reg);
+  assert.ok(fs.existsSync(here.state));
+});
+
+test("a claim file that cannot be read is kept with a reason and stops no other", (t) => {
+  const home = homeOf(t);
+  const { registries, owned } = leftClaims(home);
+  const bad = [registries[0], owned[0]];
+  for (const f of bad) fs.writeFileSync(f, "{not json");
+  const r = sweep(home);
+  assert.deepEqual(r.removed, [...registries, ...owned].filter((f) => !bad.includes(f)).sort());
+  for (const f of bad) assert.match(reasonOf(r, f), /unreadable claim file/);
+});
+
+test("an orphan state swept with a reservation of an older run beside its own: the dry run names the same items", (t) => {
+  const home = homeOf(t);
+  const orphan = run(home, "orphan");
+  const claims = path.join(home, "claims");
+  const file = path.join(claims, fs.readdirSync(claims).find((n) => n.startsWith("slots-")));
+  const reg = JSON.parse(fs.readFileSync(file, "utf8"));
+  fs.writeFileSync(file, JSON.stringify({ ...reg, "/older.md": { runId: E2, state: path.join(home, "audit-state", "gone") } }));
+  fs.writeFileSync(path.join(claims, `slots-${"0".repeat(32)}.json`), "{}\n");
+  const dry = sweep(home, dead, { dryRun: true });
+  const r = sweep(home);
+  assert.deepEqual(r, dry);
+  assert.ok(r.removed.includes(orphan.state));
+  assert.deepEqual(fs.readdirSync(claims), []);
+});
+
 test("an empty or missing home sweeps nothing and creates nothing", (t) => {
   const home = path.join(homeOf(t), "never-made");
   assert.deepEqual(sweep(home), { removed: [], kept: [] });
@@ -214,7 +418,7 @@ test("an empty or missing home sweeps nothing and creates nothing", (t) => {
 
 test("dryRun names what a real sweep removes and removes nothing", (t) => {
   const home = homeOf(t);
-  const paths = [pendingDir(home, ".staging-x", 2 * HOUR), preview(home, `${E1}.json`, 31 * DAY), run(home, "orphan").state];
+  const paths = [pendingDir(home, ".staging-x", 2 * HOUR), preview(home, `${E1}.json`, 31 * DAY), recovery(home, E1, 31 * DAY, { broken: "checkout" }).dir, run(home, "orphan").state];
   const dry = sweep(home, dead, { dryRun: true });
   for (const p of paths) assert.ok(fs.existsSync(p), p);
   assert.equal(claimFiles(home).length, 2);

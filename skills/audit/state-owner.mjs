@@ -406,6 +406,62 @@ export function sweepStates({ home, readProc, now = new Date(), dryRun = false }
 }
 
 /**
+ * What the sweep does with one file of claims/: null = nothing (its run may still need it, or it is already gone), else the change to make under the claims
+ * lock, `gone` when that deletes the file. The run's state is checked before its owner, so a claim that stays because of its state costs no process lookup.
+ */
+function claimLeft(file, readProc) {
+  const value = readJson(file);
+  if (!value) return null;
+  if (path.basename(file).startsWith("slots-")) {
+    const all = Object.entries(value);
+    const kept = Object.fromEntries(all.filter(([, e]) => typeof e?.state === "string" && !isGone(e.state)));
+    const count = Object.keys(kept).length;
+    return count && count === all.length ? null : { gone: count === 0, apply: () => writeRegistry(file, value, kept) };
+  }
+  const noState = value.kind === "destination" && value.state === null; // a recover-ledger claim: no state was ever its
+  if (!noState && !(typeof value.state === "string" && isGone(value.state))) return null;
+  return ownerStatus(value.owner, readProc, value.claimedAt) === "dead" ? { gone: true, apply: () => fs.rmSync(file, { force: true }) } : null;
+}
+
+/**
+ * Removes the claim files whose run is gone: a report-slot registry in which every reservation's state is gone (one that keeps some is rewritten without the
+ * others), and a claim whose state is gone, or never was (recover-ledger), once its owner is dead. A claim with a live or unverifiable owner stays, silently:
+ * it is not left over. Judged without the claims lock first, so a sweep with nothing to do never waits for it, and again under it before the change. A file
+ * that cannot be read is kept with the reason; the others still go.
+ * @param {{ home: string, readProc: ReadProc, dryRun?: boolean }} o `dryRun` reports the same without removing
+ * @returns {{ removed: string[], kept: { path: string, reason: string }[] }}
+ */
+export function sweepClaims({ home, readProc, dryRun = false }) {
+  const out = { removed: [], kept: [] };
+  let names;
+  try {
+    names = fs.readdirSync(claimsDir(home));
+  } catch (e) {
+    if (e.code === "ENOENT") return out;
+    throw e;
+  }
+  for (const name of names.filter((n) => /^(state|dest|slots)-[0-9a-f]+\.json$/.test(n)).sort()) {
+    const file = path.join(claimsDir(home), name);
+    let step = "";
+    try {
+      let left = claimLeft(file, readProc);
+      if (left && !dryRun) {
+        step = "remove failed: ";
+        left = locked(home, () => {
+          const still = claimLeft(file, readProc);
+          still?.apply();
+          return still;
+        });
+      }
+      if (left?.gone) out.removed.push(file);
+    } catch (e) {
+      out.kept.push({ path: file, reason: `${step}${e.message}` });
+    }
+  }
+  return out;
+}
+
+/**
  * Claims the destination `<package>/audits` for an explicit ledger recovery of evidence id `e` (`evidence.mjs recover-ledger`), with no state claim: the
  * recovering run's state may be gone. A live or unverifiable holder blocks, as for any destination claim; a dead one is taken over.
  * @returns {{ ok: true, token: string } | { ok: false, reason: "live" | "unverifiable", claim: object }}
@@ -436,14 +492,20 @@ export function releaseRecovery({ home = amHome(), destination, token }) {
   });
 }
 
+/** Writes a report-slot registry back with only the `kept` reservations; one that holds none is deleted, since nothing else ever would. */
+function writeRegistry(file, reg, kept) {
+  if (!Object.keys(kept).length) fs.rmSync(file, { force: true });
+  else if (Object.keys(kept).length !== Object.keys(reg).length) writeJson(file, kept);
+}
+
 /** Drops every report-slot reservation held by the run whose state is `state`, in every destination's registry. */
 function dropReservations(home, state) {
   for (const n of fs.readdirSync(claimsDir(home))) {
     if (!/^slots-[0-9a-f]+\.json$/.test(n)) continue;
     const file = path.join(claimsDir(home), n);
     const reg = readJson(file) ?? {};
-    const kept = Object.fromEntries(Object.entries(reg).filter(([, e]) => e.state !== state));
-    if (Object.keys(kept).length !== Object.keys(reg).length) writeJson(file, kept);
+    const kept = Object.fromEntries(Object.entries(reg).filter(([, e]) => e?.state !== state));
+    writeRegistry(file, reg, kept);
   }
 }
 

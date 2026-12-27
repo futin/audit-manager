@@ -16,6 +16,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { writeAtomic } from "./atomic-write.mjs";
 import { DISPATCHED_BUCKETS } from "./budget.mjs";
 import { dimOfKey } from "./census-findings.mjs";
 import { isMain, parseCli } from "./cli.mjs";
@@ -115,7 +116,7 @@ function main(argv) {
   const censusFile = path.join(state, "census.json");
   const census = fs.existsSync(censusFile) ? JSON.parse(fs.readFileSync(censusFile, "utf8")) : undefined;
   const full = isFullRun(scope.dims);
-  fs.writeFileSync(path.join(state, "priors-routed.json"), `${JSON.stringify(routePriors({ priorRun, scope, full, census }), null, 2)}\n`);
+  writeAtomic(path.join(state, "priors-routed.json"), `${JSON.stringify(routePriors({ priorRun, scope, full, census }), null, 2)}\n`);
   return 0;
 }
 

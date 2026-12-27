@@ -296,9 +296,9 @@ const ledgerOf = (dim, id, scope = ".") => serializeLedger({ ...L({ "x.ts": { [d
 /**
  * Branch `main` (checked out) and `other`, each adding one record (`main`: docs, `other`: tests) under `mainName` / `otherName`, with the given ledgers;
  * `other` is merged into `main` and stays stopped. `ids` are their run ids. With `sub`, the audited repo is that subfolder of the git repo, and the
- * returned dir is the subfolder.
+ * returned dir is the subfolder. With `unrelated`, `other` starts from a root commit of its own, so the two branches have no merge base.
  */
-function twoMachines({ mainName = "2026-12-09-audit", otherName = "2026-12-09-audit-2", ids = [ID_A, ID_B], mainLedger, otherLedger, sub = null } = {}) {
+function twoMachines({ mainName = "2026-12-09-audit", otherName = "2026-12-09-audit-2", ids = [ID_A, ID_B], mainLedger, otherLedger, sub = null, unrelated = false } = {}) {
   const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-merge-")));
   const dir = sub ? path.join(top, sub) : top;
   fs.mkdirSync(dir, { recursive: true });
@@ -317,9 +317,14 @@ function twoMachines({ mainName = "2026-12-09-audit", otherName = "2026-12-09-au
   };
   add("docs", ids[0], mainName, mainLedger === undefined ? ledgerOf("docs", ids[0]) : mainLedger);
   git(dir, "checkout", "-q", "other");
+  if (unrelated) {
+    git(dir, "checkout", "-q", "--orphan", "other-root");
+    git(dir, "commit", "-q", "-m", "another base");
+    git(dir, "branch", "-M", "other");
+  }
   add("tests", ids[1], otherName, otherLedger === undefined ? null : otherLedger);
   git(dir, "checkout", "-q", "main");
-  spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "merge", "--no-commit", "--no-ff", "other"], { cwd: dir, encoding: "utf8" });
+  spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "merge", "--no-commit", "--no-ff", ...(unrelated ? ["--allow-unrelated-histories"] : []), "other"], { cwd: dir, encoding: "utf8" });
   return dir;
 }
 const run = (dir) => spawnSync(process.execPath, [MERGE_CLI, dir], { encoding: "utf8" });
@@ -404,6 +409,40 @@ test("CLI: a duplicate run id on a merge commit exits 1 and leaves the tree alon
   assert.equal(r.status, 1);
   assert.equal(r.stderr, `duplicate run id ${ID_A} — resolve it by hand\n`);
   assert.equal(git(dir, "status", "--porcelain").trim(), "");
+});
+
+/** Both sides' entries and runs are in the merged ledger of `dir`. */
+const keepsBothSides = (dir) => {
+  const ledger = readJson(dir, "audits/coverage.json");
+  assert.deepEqual(Object.keys(ledger.entries["x.ts"]).sort(), ["docs", "tests"]);
+  assert.deepEqual(Object.keys(ledger.runs).sort(), [ID_A, ID_B].sort());
+};
+
+test("unrelated histories: a stopped merge keeps both sides' entries and runs", () => {
+  const dir = twoMachines({ unrelated: true, otherLedger: ledgerOf("tests", ID_B) });
+  assert.equal(spawnSync("git", ["merge-base", "main", "other"], { cwd: dir }).status, 1, "fixture");
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  keepsBothSides(dir);
+});
+
+test("unrelated histories: a merge commit keeps both sides' entries and runs", () => {
+  const dir = twoMachines({ unrelated: true, otherLedger: ledgerOf("tests", ID_B) });
+  git(dir, "checkout", "-q", "--ours", "audits/coverage.json");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "merge");
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  keepsBothSides(dir);
+});
+
+test("unrelated histories: a run id both sides carry with different content exits 1, nothing written", () => {
+  const dir = twoMachines({ unrelated: true, ids: [ID_A, ID_A], otherLedger: ledgerOf("tests", ID_A) });
+  const before = [git(dir, "status", "--porcelain"), git(dir, "ls-files", "-s"), fs.readFileSync(path.join(dir, "audits", "coverage.json"), "utf8")];
+  const r = run(dir);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, `duplicate run id ${ID_A} — resolve it by hand\n`);
+  assert.deepEqual([git(dir, "status", "--porcelain"), git(dir, "ls-files", "-s"), fs.readFileSync(path.join(dir, "audits", "coverage.json"), "utf8")], before);
 });
 
 test("CLI, audited repo in a subfolder: a run id carried by two records on a stopped merge exits 1, nothing written", () => {

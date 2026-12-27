@@ -259,6 +259,27 @@ test("--json writes { schema, commit, suites, files }; a path inside the repo ex
   assert.equal(fs.existsSync(path.join(repo, "out.json")), false);
 });
 
+test("--json through the CLI takes a device, a process substitution and a link, and still prints the report", () => {
+  const dir = tmp();
+  const repo = repoWith([suite("s", lcovFile(dir, "good.info", lcov("src/a.js")))]);
+  const real = path.join(dir, "real.json");
+  const link = path.join(dir, "link.json");
+  const piped = path.join(dir, "piped.json");
+  fs.writeFileSync(real, "stale");
+  fs.symlinkSync("real.json", link);
+  const targets = { pipe: `>(cat > ${q(piped)})`, link: q(link), ...(process.getuid?.() === 0 ? {} : { device: "/dev/null" }) };
+  for (const [name, target] of Object.entries(targets)) {
+    // spawnSync returns once stderr is closed, and the substitution's cat holds it open until its file is written.
+    const r = spawnSync("bash", ["-c", `${q(process.execPath)} ${q(CLI)} measure --json ${target}`], { cwd: repo, encoding: "utf8" });
+    assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+    assert.match(r.stdout, /^src\/a\.js/m, name);
+  }
+  assert.equal(JSON.parse(fs.readFileSync(piped, "utf8")).schema, 1);
+  assert.equal(JSON.parse(fs.readFileSync(real, "utf8")).schema, 1);
+  assert.equal(fs.readlinkSync(link), "real.json");
+  assert.ok(fs.statSync("/dev/null").isCharacterDevice());
+});
+
 test("a red suite is ok:false with its error in the --json file", async () => {
   const dir = tmp();
   const info = lcovFile(dir, "one.info", lcov("src/a.js"));
@@ -330,6 +351,31 @@ test("report rows run worst first: below 40% before below 70% before covered", a
   const r = await measure(repo);
   const order = r.report.split("\n").filter((l) => l.startsWith("src/")).map((l) => l.split(/\s+/)[0]);
   assert.deepEqual(order, ["src/c.js", "src/b.js", "src/a.js"]);
+});
+
+test("--json is judged where the write would really end: past a link into the repo or a missing folder it exits 2 before any suite runs", async () => {
+  const dir = tmp();
+  const ran = path.join(dir, "ran");
+  const repo = repoWith([{ name: "s", command: `touch ${q(ran)} {lcov}` }]);
+  fs.symlinkSync(path.join(repo, "src"), path.join(dir, "ln"));
+  fs.symlinkSync(path.join(repo, "made.json"), path.join(dir, "dangling"));
+  fs.symlinkSync(path.join(repo, "..cov.json"), path.join(dir, "to-dots"));
+  fs.writeFileSync(path.join(dir, "out.json"), "mine");
+  for (const [json, why] of [
+    [path.join(repo, "..cov.json"), /outside the repository/],
+    [path.join(dir, "to-dots"), /outside the repository/],
+    [path.join(dir, "out.json") + "/", /^tests-sync: --json: cannot write .*names a folder/],
+    [`${dir}/ln/../out.json`, /outside the repository/],
+    [path.join(dir, "dangling"), /outside the repository/],
+    [`${dir}/nope/../out.json`, /^tests-sync: --json: cannot write .*ENOENT/],
+  ]) {
+    const r = await measure(repo, { json });
+    assert.equal(r.exitCode, 2, json);
+    assert.match(r.refused, why, json);
+  }
+  assert.equal(fs.existsSync(ran), false);
+  assert.equal(fs.readFileSync(path.join(dir, "out.json"), "utf8"), "mine");
+  assert.equal(git(repo, "status", "--porcelain"), "");
 });
 
 test("--json into a directory that does not exist exits 2 before any suite runs", async () => {
