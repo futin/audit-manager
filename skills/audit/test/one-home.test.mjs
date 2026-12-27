@@ -38,6 +38,24 @@ const RULES = [
     allowed: {},
   },
   { what: 'the "quick tier" reason', pattern: /["'`]quick tier["'`]/, home: "audit/dimensions.mjs", allowed: {} },
+  {
+    what: "a regex for a code fence",
+    pattern: /[`~]\{3,\}|\^(?:\\s\*| \{0,3\})\(?(?:```|~~~)/,
+    home: "docs-sync/tools/md-links.mjs",
+    allowed: {
+      "recurring/tools/history.mjs": "reads GitHub issue bodies and takes a fence at any indentation, so it misses no nested one",
+      "audit/legacy-parse.mjs": "reads this repo's own old report format, not arbitrary Markdown",
+    },
+  },
+  {
+    what: "a regex for a # heading",
+    pattern: /\/\^(?:\\s\*| \{0,3\})?\(?#(?:[#{+ ]|\\s|\[)/,
+    home: "docs-sync/tools/md-links.mjs",
+    allowed: {
+      "audit/legacy-parse.mjs": "reads this repo's own old report format, not arbitrary Markdown",
+      "audit/dispatch.mjs": "cuts this plugin's own reference files at their ## lines",
+    },
+  },
 ];
 
 const files = fs.readdirSync(SKILLS, { recursive: true })

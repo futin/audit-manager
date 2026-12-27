@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cleanTarget, linkTargets, linkText, parseLinks, resolveLinkTarget, stripCode } from "./md-links.mjs";
+import { blockLines, cleanTarget, linkTargets, parseLinks, resolveLinkTarget, stripCode } from "./md-links.mjs";
 
 test("cleanTarget: trims, drops scheme and anchor-only links, cuts anchors, unwraps <…>, decodes", () => {
   const cases = [
@@ -133,16 +133,6 @@ test("linkTargets: <…> targets and (…) titles end where CommonMark ends them
   for (const [content, want] of cases) assert.deepEqual(linkTargets(content), want, JSON.stringify(content));
 });
 
-test("linkText: an inline link gives its text, a nested one too, and what is no link stays", () => {
-  const cases = [
-    ["See [a](x.md) and [b](<c d.md> \"t\").", "See a and b."],
-    ["[![alt](src.png)](t.md)", "!alt"],
-    ["[a](x y)", "[a](x y)"],
-    ["no link", "no link"],
-  ];
-  for (const [text, want] of cases) assert.equal(linkText(text), want, JSON.stringify(text));
-});
-
 test("parseLinks: line, raw, path and anchor per inline link; <…> keeps spaces; a title is dropped", () => {
   assert.deepEqual(parseLinks('l1\n[a](<b c.md#h>) [d](e.md "t")\n'), [
     { line: 2, raw: "b c.md#h", path: "b c.md", anchor: "h" },
@@ -213,4 +203,54 @@ test("parseLinks: a CRLF doc's fenced block is a fence, as in its LF copy", () =
   const lf = "# t\n\n```sh\n# one\n\n# two\n[x](nope.md)\n```\n[y](y.md)\n";
   assert.deepEqual(parseLinks(lf.replace(/\n/g, "\r\n")), parseLinks(lf));
   assert.deepEqual(linkTargets(lf.replace(/\n/g, "\r\n")), ["y.md"]);
+});
+
+// Which links GitHub renders. The live ones are read off its renderer's output: `gh api markdown -f mode=markdown -F text=@<file>`, which stores nothing. Add a
+// case the same way, by asking GitHub and not by reasoning.
+const BT = "```";
+const TILDE = "~~~";
+const BLOCK_CASES = [
+  ...[BT, TILDE].flatMap((f) => [
+    [`${f} under a two-digit ordered item`, `10. x\n\n    ${f}md\n    [l](no.md)\n\n    [l2](no2.md)\n    ${f}\n\n[o](out.md)\n`, ["out.md"]],
+    [`${f} under a second-level bullet`, `- a\n  - b\n\n    ${f}\n    [l](no.md)\n\n    [l2](no2.md)\n    ${f}\n    [i](in.md)\n`, ["in.md"]],
+    [`${f} on the marker's own line`, `- ${f}md\n  [l](no.md)\n\n  [l2](no2.md)\n  ${f}\n- [o](out.md)\n`, ["out.md"]],
+    [`${f} in a quote, ended by the quote's end`, `> ${f}md\n> [l](no.md)\n>\n> [l2](no2.md)\n[o](out.md)\n`, ["out.md"]],
+    [`${f} unclosed in an item, then the margin`, `- a\n\n  ${f}\n  [l](no.md)\n\nout [o](out.md)\n`, ["out.md"]],
+    [`${f} at the margin ends the item above it`, `- a\n${f}\n[l](no.md)\n\n[l2](no2.md)\n${f}\n- b\n\n   [o](out.md)\n`, ["out.md"]],
+    [`${f} indented by tabs`, `-\ta\n\n\t${f}\n\t[l](no.md)\n\n\t[l2](no2.md)\n\t${f}\n\n\t[i](in.md)\n`, ["in.md"]],
+  ]),
+  ["indented code at the margin and in an item", "p\n\n    [l](no.md)\n\n[o](out.md)\n\n- a\n\n      [l](no2.md)\n\n    [i](in.md)\n", ["out.md", "in.md"]],
+  ["indented code by tabs, in an item and a quote", "-\ta\n\n\t\t[c](no.md)\n\n>\t\t[d](no2.md)\n\n\t[e](no3.md)\n\nx [o](out.md)\n", ["out.md"]],
+  ["4 spaces continue a paragraph", "para\n    [l](live.md)\n\n- a\n        [m](live2.md)\n", ["live.md", "live2.md"]],
+  ["lazy lines continue a quote's paragraph", "> a\n[l](live.md)\n    [m](live2.md)\n", ["live.md", "live2.md"]],
+  ["an item that starts with a blank line", "-\n\n  [a](live.md)\n\n-\n      [b](no.md)\n\n-     [c](no2.md)\n", ["live.md"]],
+  ["indented lines in an HTML block are not code", "<div>\n    [a](in.md)\n</div>\n", ["in.md"]],
+];
+
+test("parseLinks: code is found by CommonMark's containers, not by the margin", () => {
+  for (const [name, content, want] of BLOCK_CASES) assert.deepEqual(linkTargets(content), want, name);
+});
+
+test("parseLinks: the same documents in CRLF give the same links on the same lines", () => {
+  for (const [name, content] of BLOCK_CASES) assert.deepEqual(parseLinks(content.replace(/\n/g, "\r\n")), parseLinks(content), name);
+});
+
+test("blockLines: one entry per line; the first line of a heading, a paragraph and an HTML block holds its source without markers", () => {
+  const lines = (text) => blockLines(text).map(({ kind, text: source }) => (source === undefined ? kind : [kind, source]));
+  const cases = [
+    ["# a #\n\npara\nmore\n---\n***", [["heading", "a"], "blank", ["heading", "para\nmore"], "heading", "heading", "rule"]],
+    ["> - ## a\n>   b\n> c", [["heading", "a"], ["text", "b\nc"], "text"]],
+    [`${BT}\n\nx\n${BT}\n    y`, ["code", "code", "code", "code", "code"]],
+    ["<div>\n## a\n\n<!--\n\n## b -->\nc", [["html", "<div>\n## a"], "html", "blank", ["html", "<!--\n\n## b -->"], "html", "html", ["text", "c"]]],
+    ["---\ntitle: x\n---\ny", ["front", "front", "front", ["text", "y"]]],
+    // Not frontmatter: a blank line follows the opening rule, or nothing closes it.
+    ["---\n\n# a\n\n---", ["rule", "blank", ["heading", "a"], "blank", "rule"]],
+    ["---\n# a", ["rule", ["heading", "a"]]],
+  ];
+  for (const [text, want] of cases) assert.deepEqual(lines(text), want, JSON.stringify(text));
+});
+
+test("blockLines: a marker nested past 32 containers is plain text", () => {
+  assert.deepEqual(blockLines(`${"> ".repeat(32)}# a`).map((l) => [l.kind, l.text]), [["heading", "a"]]);
+  assert.deepEqual(blockLines(`${"> ".repeat(33)}# a`).map((l) => [l.kind, l.text]), [["text", "> # a"]]);
 });
