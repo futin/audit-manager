@@ -125,28 +125,41 @@ const quoteGlobs = (text) => text.replace(/[*?[\]]/g, (ch) => QUOTED[ch]);
 const plain = (word) => word.replace(/[\uE000-\uE004]/g, (mark) => UNQUOTED[mark]);
 
 /**
- * The index of the newline that ends a here-document's body, or the command's length when no line is its delimiter: the body then runs to the end, as in bash.
- * `at` is the newline before the body.
+ * The index of the last character of a here-document's body, its delimiter's line included, so parsing goes on right after it. `at` is the newline before the
+ * body. A body ends at the first line that is its delimiter, else with the command. `within` is what encloses it: in a `$(…)` or `<(…)` (`paren`) bash also
+ * ends it at a line that only starts with the delimiter and holds a `)` further on, and parses the rest of that line (`EOF)`); in backquotes (`tick`) it never
+ * goes past the closing one, whatever its text says.
  */
-function skipHereDoc(command, at, { delimiter, quoted, tabs }) {
+function skipHereDoc(command, at, { delimiter, quoted, tabs }, within) {
+  let limit = command.length;
+  if (within.tick) {
+    const unescaped = /\\[^]|(`)/g;
+    unescaped.lastIndex = at + 1;
+    for (let m = unescaped.exec(command); m; m = unescaped.exec(command)) {
+      if (!m[1]) continue;
+      limit = m.index;
+      break;
+    }
+  }
   let line = "";
-  while (at < command.length) {
+  let rest = null; // where the line goes on after a delimiter it starts with
+  while (at < limit) {
     const start = at + 1;
     at = command.indexOf("\n", start);
-    if (at === -1) at = command.length;
-    line += command.slice(start, at);
-    if (!quoted) {
-      let escapes = 0;
-      while (at - escapes > start && command[at - escapes - 1] === "\\") escapes++;
-      if (escapes % 2) { // a backslash-newline joins the next line to this one
-        line = line.slice(0, -1);
-        continue;
-      }
-    }
-    if ((tabs ? line.replace(/^\t+/, "") : line) === delimiter) break;
+    if (at === -1 || at > limit) at = limit;
+    let escapes = 0;
+    if (!quoted) while (at - escapes > start && command[at - escapes - 1] === "\\") escapes++;
+    const end = at - (escapes % 2); // a backslash-newline joins the next line to this one
+    line += command.slice(start, end);
+    const text = tabs ? line.replace(/^\t+/, "") : line;
+    if (rest === null && text.startsWith(delimiter)) rest = end - (text.length - delimiter.length);
+    if (end < at) continue;
+    if (text === delimiter) break;
+    if (within.paren && rest !== null && text.includes(")", delimiter.length)) return rest - 1;
     line = "";
+    rest = null;
   }
-  return at;
+  return at < limit ? at : limit - 1;
 }
 
 /**
@@ -364,7 +377,9 @@ function shellSegments(command) {
     if (ch === ";" || ch === "\n" || ch === "&") {
       endSegment();
       if (ch === "\n") {
-        for (const doc of hereDocs) i = skipHereDoc(command, i, doc);
+        const capture = open.findLast((g) => g.literal);
+        const within = { tick: open.some((g) => g.tick), paren: capture !== undefined && !capture.tick };
+        for (const doc of hereDocs) i = skipHereDoc(command, i, doc, within);
         hereDocs = [];
       }
       continue;
