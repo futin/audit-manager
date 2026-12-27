@@ -86,10 +86,12 @@ const ok = (stdout = "") => ({ status: 0, stdout, stderr: "" });
 function fakeGit(w, args) {
   const a = args[0] === "-C" ? args.slice(2) : args;
   const [sub, ...r] = a;
+  const cwd = args[0] === "-C" ? args[1] : null;
   switch (sub) {
     case "worktree":
       if (r[0] === "add") {
         const dir = r[1] === "--detach" ? r[2] : r[1];
+        if (r[1] === "--detach") w.at.set(dir, { sha: r[3] });
         // As real git: an existing directory with anything in it is refused.
         if (fs.existsSync(dir) && fs.readdirSync(dir).length) return { status: 128, stdout: "", stderr: `fatal: '${dir}' already exists` };
         fs.mkdirSync(dir, { recursive: true });
@@ -119,8 +121,21 @@ function fakeGit(w, args) {
       if (range) return ok((w.rangeFiles[range] ?? []).join("\n"));
       return ok((r.includes("--diff-filter=U") ? w.conflicts : w.auditFiles).join("\n"));
     }
-    case "for-each-ref":
-      return ok([...w.localBranches].filter((b) => r.includes(`refs/heads/${b}`)).join("\n"));
+    case "for-each-ref": {
+      const named = [...w.localBranches].filter((b) => r.includes(`refs/heads/${b}`));
+      return ok(named.map((b) => (r[0] === "--format=%(objectname)" ? (w.heads[b] ?? w.head) : b)).join("\n"));
+    }
+    case "switch":
+      // `-C` makes the branch at the worktree's commit; the commit below then moves it to `w.head`, which is what the fake GitHub calls every PR's head.
+      if (r[0] === "-C") {
+        w.localBranches.add(r[1]);
+        w.heads[r[1]] = w.at.get(cwd)?.sha;
+        w.at.set(cwd, { branch: r[1] });
+      }
+      return ok();
+    case "commit":
+      if (w.at.get(cwd)?.branch) w.heads[w.at.get(cwd).branch] = w.head;
+      return ok();
     case "branch":
       if (r[0] === "-D") r.slice(1).forEach((b) => w.localBranches.delete(b));
       return ok();
@@ -210,6 +225,8 @@ function world(s, o = {}) {
     nextPr: 10,
     githubDeletes: o.githubDeletes ?? false,
     localBranches: new Set(o.localBranches ?? []),
+    heads: { ...o.heads }, // a local branch's commit where it is not `head`
+    at: new Map(), // per worktree made from a commit: that commit, or the branch `switch -C` put it on
     auditFiles: o.auditFiles ?? [],
     rangeFiles: o.rangeFiles ?? {},
     conflicts: o.conflicts ?? [],
@@ -620,13 +637,12 @@ test("PR closed by someone else: stopped", async () => {
 test("gh pr merge refused: failed", async () => {
   const s = setup();
   const w = world(s, {
-    script: [{ match: /gh pr merge/, result: { status: 1, stderr: "base branch policy prohibits the merge" }, times: 2 }],
+    script: [{ match: /gh pr merge/, result: { status: 1, stderr: "base branch policy prohibits the merge" }, times: 7 }],
     sessions: [writes(roundJson(1, { stop: "reached" }))],
   });
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "failed");
-  assert.match(loop.reason, /gh pr merge/);
-  assert.match(loop.reason, /prohibits/);
+  assert.match(loop.reason, /gh pr merge failed 7 times in 8 min: .*prohibits/);
 });
 
 test("a behind fix PR whose merge fails without leaving a conflict: aborted and failed with the last stderr line, no resolve session, PR left open", async () => {
@@ -682,7 +698,7 @@ test("a round branch GitHub deletes between the look and the delete is gone, whi
     githubDeletes: true,
     script: [
       { match: /ls-remote --heads origin .*r1-audit$/, result: { stdout: `abc\trefs/heads/${AUDIT(1)}\n` } },
-      { match: /push origin --delete/, result: { status: 1, stderr: "error: failed to push some refs to 'https://github.com/acme/widgets.git'" }, times: 2 },
+      { match: /push origin --delete/, result: { status: 1, stderr: "error: failed to push some refs to 'https://github.com/acme/widgets.git'" }, times: 8 },
     ],
     sessions: [writes(roundJson(1, { stop: "reached" }))],
   });
@@ -691,15 +707,15 @@ test("a round branch GitHub deletes between the look and the delete is gone, whi
   assert.equal(count(w, /push origin --delete/), 1);
 });
 
-test("a round branch still on the remote after its delete fails twice ends the loop failed", async () => {
+test("a round branch still on the remote after every attempt to delete it ends the loop failed", async () => {
   const s = setup();
   const w = world(s, {
-    script: [{ match: /push origin --delete/, result: { status: 1, stderr: "error: failed to push some refs" }, times: 3 }],
+    script: [{ match: /push origin --delete/, result: { status: 1, stderr: "error: failed to push some refs" }, times: 8 }],
     sessions: [writes(roundJson(1, { stop: "reached" }))],
   });
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "failed");
-  assert.match(loop.reason, /round 1 pr-audit .*push origin --delete .*failed twice/);
+  assert.match(loop.reason, /round 1 pr-audit .*push origin --delete .*failed 7 times in 8 min/);
 });
 
 // ---- session and install failures ----
@@ -924,18 +940,16 @@ test("a gh call failing once then succeeding: the loop goes on", async () => {
   assert.equal(count(w, /gh pr create/), 2);
 });
 
-test("a gh call failing twice: failed, the step in the reason", async () => {
+test("a gh call failing on all 7 attempts: failed, the step in the reason", async () => {
   const s = setup();
-  const script = [{ match: /gh pr create/, result: { status: 1, stderr: "HTTP 502" }, times: 2 }];
+  const script = [{ match: /gh pr create/, result: { status: 1, stderr: "HTTP 502" }, times: 7 }];
   const w = world(s, { script, sessions: [writes(roundJson(1, { stop: "reached" }))] });
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "failed");
-  assert.match(loop.reason, /round 1 pr-audit/);
-  assert.match(loop.reason, /gh pr create/);
-  assert.match(loop.reason, /HTTP 502/);
+  assert.match(loop.reason, /round 1 pr-audit.*gh pr create failed 7 times in 8 min: HTTP 502/);
 });
 
-test("a git call failing twice: failed", async () => {
+test("a local git call failing twice: failed", async () => {
   const s = setup();
   const w = world(s, { script: [{ match: /worktree add/, result: { status: 128, stderr: "fatal: invalid reference" }, times: 2 }], sessions: [] });
   const loop = await drive(s, w);
@@ -2855,7 +2869,10 @@ test("a round session stopped by the usage limit: the driver waits for the reset
   assert.equal(loop.outcome, "reached");
   assert.equal(w.sessions.length, 2);
   assert.equal(w.sessions[1].prompt, `/improve-round docs round 1 of 3 target 100 read 80 loop ${s.dir}`, "the same round, replayed from step 1");
-  assert.deepEqual(waits[0], [32 * MIN, new Date(reset + 2 * MIN).toISOString()]);
+  const limitWaits = waits.filter(([, waitUntil]) => waitUntil !== undefined);
+  assert.equal(limitWaits.reduce((sum, [ms]) => sum + ms, 0), 32 * MIN);
+  assert.ok(limitWaits.every(([ms]) => ms <= TIMEOUTS.pollMs), "the clock is looked at again after every poll");
+  assert.deepEqual([...new Set(limitWaits.map(([, waitUntil]) => waitUntil))], [new Date(reset + 2 * MIN).toISOString()]);
   assert.ok(count(w, /wt-r1 reset --hard/) >= 1, "the cut-off session's changes are discarded before the replay");
   assert.equal(loop.rounds.length, 1);
   assert.equal(loop.step, undefined);
@@ -3527,6 +3544,81 @@ test("Measure: a stale tip opens measure/<loopId>-reconcile", async () => {
   assert.match(prCreates(w)[1], new RegExp(`--head measure/${MEASURE_ID}-reconcile`));
   assert.ok(reconcileCalls(w)[0].includes("--record audits/2026-12-04-audit.json"));
   assert.equal(count(w, /gh pr merge 11 --squash/), 1);
+});
+
+/** `runner` with `hook(line)` called before each call. */
+const hooked = (w, hook) => {
+  const run = w.runner;
+  w.runner = (cmd, args) => {
+    hook([cmd, ...args].join(" "));
+    return run(cmd, args);
+  };
+  return w;
+};
+const landsRepair = () => [...stale(), reconciled(), staged(`audits/${REACHED}`)];
+
+test("the local repair branch is deleted once its PR has merged, for a loop and for a Measure", async () => {
+  const s = setup();
+  const w = world(s, { script: landsRepair(), sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.equal(count(w, /gh pr merge 11 --squash/), 1);
+  assert.equal(count(w, new RegExp(`switch -C ${REPAIR}$`)), 1);
+  assert.equal(w.localBranches.has(REPAIR), false);
+
+  const m = measureLoop();
+  const wm = world(m, { script: [...stale("2026-12-04-audit.json"), reconciled("2026-12-04-audit.json"), staged("audits/coverage.json")] });
+  assert.equal((await drive(m, wm)).outcome, "merged");
+  assert.equal(count(wm, new RegExp(`switch -C measure/${MEASURE_ID}-reconcile$`)), 1);
+  assert.deepEqual([...wm.localBranches], []);
+});
+
+test("the local repair branch of a reconcile that staged nothing is deleted", async () => {
+  const s = setup();
+  const w = world(s, { script: [...stale(), reconciled(), staged()], sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.equal(count(w, new RegExp(`switch -C ${REPAIR}$`)), 1);
+  assert.equal(w.localBranches.has(REPAIR), false);
+});
+
+test("a repair branch with a commit that was not merged stays, and a warning names it", async () => {
+  const s = setup();
+  const w = hooked(world(s, { script: landsRepair(), sessions: [writes(roundJson(1, { stop: "reached" }))] }), (line) => {
+    if (/gh pr merge 11/.test(line)) w.heads[REPAIR] = "extra";
+  });
+  const warnings = [];
+  const loop = await drive(s, w, { warn: (m) => warnings.push(m) });
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.equal(w.localBranches.has(REPAIR), true);
+  assert.equal(warnings.filter((m) => m.includes(REPAIR)).length, 1, warnings.join("\n"));
+});
+
+test("the branch of a refused repair stays: it holds what was not landed", async () => {
+  const s = setup();
+  const script = [...stale(), reconciled(REACHED, { status: 1, stderr: "bad record\n" })];
+  const w = world(s, { script, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  assert.equal((await drive(s, w)).outcome, "failed");
+  assert.equal(w.localBranches.has(REPAIR), true);
+});
+
+test("a driver killed between saving step.checked and deleting the repair branch resumes without an error", async () => {
+  const s = setup();
+  const file = path.join(s.dir, "loop.json");
+  let killed;
+  const w = hooked(world(s, { script: landsRepair(), sessions: [writes(roundJson(1, { stop: "reached" }))] }), (line) => {
+    if (killed || !line.endsWith(`refs/heads/${REPAIR}`)) return;
+    killed = fs.readFileSync(file, "utf8");
+    assert.equal(fs.existsSync(RECON_WT(s)), false, "the worktree that has the branch checked out is gone by now");
+  });
+  assert.equal((await drive(s, w)).outcome, "reached");
+  assert.equal(JSON.parse(killed).step.checked, true, "saved before the branch goes");
+
+  fs.writeFileSync(file, killed);
+  const again = world(s, { localBranches: [REPAIR], prs: { 10: { head: AUDIT(1), views: ["merged"] } } });
+  const loop = await drive(s, again);
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.equal(count(again, /gh pr merge/), 0);
 });
 
 // ---- the resolve session (spec 4.4) ----

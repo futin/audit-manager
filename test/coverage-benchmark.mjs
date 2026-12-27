@@ -145,7 +145,7 @@ let lowest = Infinity;
 /** One small container of our own that prints the VM's available memory every second. */
 function watchMemory() {
   watcher = spawn("docker", probeArgs("watch", "while true; do grep MemAvailable /proc/meminfo; sleep 1; done"), { stdio: ["ignore", "pipe", "ignore"] });
-  watcher.stdout.on("data", (d) => {
+  watcher.stdout.setEncoding("utf8").on("data", (d) => {
     for (const [, kb] of String(d).matchAll(/MemAvailable:\s+(\d+)/g)) {
       lowest = Math.min(lowest, kb / 1024);
       if (kb / 1024 >= WATCHDOG_MB) continue;
@@ -178,8 +178,8 @@ async function startHostServer(dbPort) {
     stdio: ["ignore", "pipe", "pipe"],
   });
   const keep = (d) => (serverOutput = (serverOutput + d).slice(-200_000));
-  server.stdout.on("data", keep);
-  server.stderr.on("data", keep);
+  server.stdout.setEncoding("utf8").on("data", keep);
+  server.stderr.setEncoding("utf8").on("data", keep);
   server.on("exit", (code, signal) => (serverDied = `code ${code}, signal ${signal}`));
   sampler = setInterval(() => {
     if (!serverDied) execFile("ps", ["-o", "rss=", "-p", String(server.pid)], (err, out) => err || (peakRss = Math.max(peakRss, Number(out) * 1024)));
@@ -376,7 +376,7 @@ function tables(key, versions) {
 async function copyIn(specs) {
   const child = spawn("docker", composeArgs([...PSQL, "-q", "-f", "-"]), { cwd: ROOT, env, stdio: ["pipe", "ignore", "pipe"] });
   let errors = "";
-  child.stderr.on("data", (d) => (errors += d));
+  child.stderr.setEncoding("utf8").on("data", (d) => (errors += d));
   const done = once(child, "close");
   let buffer = "";
   const push = async (text) => {
@@ -856,7 +856,7 @@ async function composeChild(args) {
   const child = spawn("docker", composeArgs(args), { cwd: ROOT, env, stdio: ["ignore", "ignore", "pipe"], detached: true });
   composing = child;
   let errors = "";
-  child.stderr.on("data", (d) => (errors = (errors + d).slice(-4_000)));
+  child.stderr.setEncoding("utf8").on("data", (d) => (errors = (errors + d).slice(-4_000)));
   const [code] = await once(child, "close");
   if (composing === child) composing = null;
   // Nothing more may be started once the teardown has begun, even if this call ended well.

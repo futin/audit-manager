@@ -41,19 +41,25 @@ export async function discardRound(ctx, n, wt, base) {
 }
 
 /**
- * Opens the branch's PR; with `lookup`, first picks up the one a killed driver opened but did not record. `gh pr list --head` matches the branch name alone,
- * so it also lists PRs from forks, which anyone can open under that name: only a PR from this repo into the default branch is the driver's own.
+ * Opens the branch's PR; with `lookup`, first picks up the one a killed driver opened but did not record. A failed create is looked up as well before it is
+ * repeated: GitHub may have opened the PR although the answer was lost. `gh pr list --head` matches the branch name alone, so it also lists PRs from forks,
+ * which anyone can open under that name: only a PR from this repo into the default branch is the driver's own.
  */
 export async function openPr(ctx, wt, n, branch, text, lookup, footer = `_/improve loop \`${ctx.loop.loopId}\`, round ${n}._`) {
-  const { gh, parseJson } = ctx;
-  if (lookup) {
+  const { gh, call, parseJson } = ctx;
+  let found = null;
+  const find = async () => {
     const fields = "number,url,isCrossRepository,baseRefName";
     const listed = parseJson(await gh(wt, "pr", "list", "--head", branch, "--state", "all", "--json", fields), "gh pr list");
-    const found = listed.find((p) => p.isCrossRepository === false && p.baseRefName === ctx.def);
-    if (found) return { number: found.number, url: found.url };
-  }
+    const own = listed.find((p) => p.isCrossRepository === false && p.baseRefName === ctx.def);
+    if (own) found = { number: own.number, url: own.url };
+    return found !== null;
+  };
+  if (lookup && (await find())) return found;
   const body = `${text.body.trimEnd()}\n\n${footer}\n`;
-  const url = lastLine(await gh(wt, "pr", "create", "--base", ctx.def, "--head", branch, "--title", text.title, "--body", body));
+  const made = await call("gh", ["pr", "create", "--base", ctx.def, "--head", branch, "--title", text.title, "--body", body], { cwd: wt }, find);
+  if (!made) return found;
+  const url = lastLine(made.stdout);
   const number = Number(/\/pull\/(\d+)/.exec(url)?.[1]);
   if (!number) fail(`${ctx.where}: gh pr create printed no PR URL`);
   return { number, url };
@@ -175,13 +181,13 @@ export async function reconcileAudits(ctx, wt, branch, step, name) {
 /** The GitHub Actions run a failing check belongs to, from its link; undefined for any other check. */
 const runIdOf = (check) => /\/actions\/runs\/(\d+)/.exec(check.link ?? "")?.[1];
 
-/** Polls one GitHub Actions run until it has completed; past `deadline` the loop fails. Returns whether it had to wait. */
+/** Polls one GitHub Actions run until it has completed; past `deadline` (in `ctx.awake()` terms) the loop fails. Returns whether it had to wait. */
 async function waitForRun(ctx, wt, id, deadline) {
-  const { gh, parseJson, now, sleep, t } = ctx;
+  const { gh, parseJson, awake, sleep, t } = ctx;
   for (let waited = false; ; waited = true) {
     const { status } = parseJson(await gh(wt, "run", "view", id, "--json", "status"), `gh run view ${id}`);
     if (status === "completed") return waited;
-    if (now() >= deadline) fail(`${ctx.where}: run ${id} still going after ${minutes(t.checkMs)} min; PR left open`);
+    if (awake() >= deadline) fail(`${ctx.where}: run ${id} still going after ${minutes(t.checkMs)} min; PR left open`);
     await sleep(t.pollMs);
   }
 }
@@ -192,7 +198,7 @@ async function waitForRun(ctx, wt, id, deadline) {
  * again, so a job that failed meanwhile counts too, unless its head moved or nothing on it is red any more: then the checks first seen red stand.
  */
 async function finishedFailures(ctx, wt, pr, view) {
-  const deadline = ctx.now() + ctx.t.checkMs;
+  const deadline = ctx.awake() + ctx.t.checkMs;
   const finished = new Set();
   let checks = failingChecks(view);
   for (;;) {
@@ -323,12 +329,34 @@ export async function pullDefault(ctx) {
 }
 
 /**
+ * Deletes local `branch` when its commit is `sha`: the one that was merged, or the one it was made at. `-D`, because git does not see a squash-merged branch
+ * as merged; the comparison is what makes that safe. A branch at any other commit, or one git will not delete, stays with a warning. Never fails the loop.
+ */
+export async function dropBranch(ctx, branch, sha) {
+  const { probe, warn, loop } = ctx;
+  const at = await probe(loop.repo, "for-each-ref", "--format=%(objectname)", `refs/heads/${branch}`);
+  const commit = at.stdout.trim();
+  if (at.status === 0 && !commit) return;
+  let why = `git for-each-ref failed: ${lastLine(at.stderr)}`;
+  if (at.status === 0) {
+    why = `it is at ${commit}, which was not merged (the merged commit is ${sha ?? "unknown"})`;
+    if (commit === sha) {
+      const deleted = await probe(loop.repo, "branch", "-D", branch);
+      if (deleted.status === 0) return;
+      why = lastLine(deleted.stderr);
+    }
+  }
+  warn(`${ctx.where}: local branch ${branch} stays: ${why}`);
+}
+
+/**
  * The last window (spec 4.2): after an audits PR is squash-merged, the default branch may have moved again before GitHub merged it, leaving a stale
  * `state` block or a ledger missing entries. Checked at the fetched tip (not the squash commit: another run may have landed since, and its entries must
  * survive) on a worktree made from that tip, so `mergeSides` hashes the tip's files: the stored-block test (`storedState`) over every report there, and
  * `mergeSides(tip ledger, PR-head ledger)` equal to the tip's ledger. Either off: reconcile on a fresh branch from the tip, landing record `name`, the PR
  * head the driver pushed as the landing side; commit only what it staged; ship it through `land` (which does not check its own merge, so the repair is
- * one level deep). Records `step.checked` only after all of it ran; a driver killed before that runs it again on resume.
+ * one level deep). Records `step.checked` only after all of it ran; a driver killed before that runs it again on resume. The repair's local branch is then
+ * deleted; one that did not land is kept, because it holds the unmerged repair.
  */
 export async function repairLastWindow(ctx, { n, wt, step, branch, name: given, repairBranch }) {
   const { git, probe, save, guard, runner, loop, dir } = ctx;
@@ -349,6 +377,13 @@ export async function repairLastWindow(ctx, { n, wt, step, branch, name: given, 
   await git(loop.repo, "worktree", "add", "--detach", rwt, tip);
   // Once the repair commit exists (step.repair), a resume ships that branch: it may already be pushed, with its PR open but not yet recorded.
   const resumed = Boolean(step.repair);
+  // The branch goes last: a driver killed before `checked` is saved comes back here, and a resume that ships `step.repair` needs the branch.
+  const repaired = async (sha) => {
+    await git(loop.repo, "worktree", "remove", "--force", rwt);
+    step.checked = true;
+    save();
+    await dropBranch(ctx, repairBranch, sha);
+  };
   if (!resumed) {
     const showAt = async (ref, file) => {
       const r = await probe(rwt, "show", `${ref}:audits/${file}`);
@@ -396,15 +431,14 @@ export async function repairLastWindow(ctx, { n, wt, step, branch, name: given, 
       fail(`${ctx.where}: ${what}: ${why}; the PR is already merged, nothing repaired`);
     }
     if (!lines(await git(rwt, "diff", "--cached", "--name-only")).length) {
-      await git(loop.repo, "worktree", "remove", "--force", rwt);
-      step.checked = true;
-      save();
+      await repaired(tip);
       return;
     }
     await git(rwt, "commit", "-m", `chore(audit): reconcile ${name} onto ${ctx.def}`);
     step.repair = { prs: { audit: null, fix: null } };
     save();
   }
+  let mergedHead;
   await land(ctx, {
     n,
     wt: rwt,
@@ -420,21 +454,20 @@ export async function repairLastWindow(ctx, { n, wt, step, branch, name: given, 
     label: `${repairBranch} pr-audit`,
     record: name,
     checkWindow: false,
+    onMerged: (merged) => (mergedHead = merged),
   });
-  await git(loop.repo, "worktree", "remove", "--force", rwt);
-  step.checked = true;
-  save();
+  await repaired(mergedHead);
 }
 
 /**
  * Pushes `branch`, opens its PR (or picks up the recorded one), waits for every check and squash-merges it; deletes the remote branch when GitHub
- * kept it. `resumedAt` is the step the loop was resumed at, when this PR's phase is where it was killed.
+ * kept it. `resumedAt` is the step the loop was resumed at, when this PR's phase is where it was killed. `onMerged(head)` is told the head GitHub merged.
  */
 export async function land(ctx, {
   n, wt, step, kind, text, resumedAt, branch = ctx.branchOf(n, kind), footer, lookup = resumedAt === `pr-${kind}`,
-  label = `round ${n} pr-${kind}`, onGreen, record, repairBranch = ctx.branchOf(n, "reconcile"), checkWindow = true,
+  label = `round ${n} pr-${kind}`, onGreen, onMerged, record, repairBranch = ctx.branchOf(n, "reconcile"), checkWindow = true,
 }) {
-  const { git, gh, probe, save, sleep, now, t, deleteRemote } = ctx;
+  const { git, probe, save, sleep, awake, t, deleteRemote } = ctx;
   // A killed resolve session or reconcile pass (between its merge and its commit) leaves a merge in progress, which `switch` refuses even onto the
   // current branch; abort it so the resolve step or the reconcile starts the merge afresh.
   if (resumedAt === "resolve" || (await probe(wt, "rev-parse", "-q", "--verify", "MERGE_HEAD")).status === 0) {
@@ -457,17 +490,21 @@ export async function land(ctx, {
   let ciUsed = step.ciFix === true;
   let resumeCiFix = kind === "fix" && resumedAt === "ci-fix";
   let resumeResolve = kind === "fix" && resumedAt === "resolve";
-  let deadline = now() + t.checkMs;
+  // Both limits below count the time the driver was awake: a suspended machine must not end the loop for checks that had no time to run.
+  let deadline = awake() + t.checkMs;
   // When the PR's rollup first read empty (`none`) in the current unbroken run of empty reads; any other state, a stale head or a push resets it.
   let noneSince = null;
   // The landing record's name as the last pre-merge look found it (a Measure with no run names it only there).
   let named = record ?? null;
   const pushed = async (head) => {
     expectHead = head;
-    deadline = now() + t.checkMs;
+    deadline = awake() + t.checkMs;
     noneSince = null;
     await sleep(t.pollMs);
   };
+  const mergeArgs = ["pr", "merge", String(pr.number), "--squash", "--match-head-commit"];
+  const mergeFailed = ctx.pacer("gh", mergeArgs);
+  let mergedHead;
   for (;;) {
     const view = await viewPr(ctx, wt, pr.number);
     // A loop.json written before openPr checked this may have recorded a fork's PR.
@@ -477,12 +514,15 @@ export async function land(ctx, {
     const stale = expectHead && typeof view?.headRefOid === "string" && view.headRefOid !== expectHead;
     if (stale && state !== "merged" && state !== "closed") state = "pending";
     if (state === "none") {
-      noneSince ??= now();
-      if (now() - noneSince >= t.noChecksMs) {
+      noneSince ??= awake();
+      if (awake() - noneSince >= t.noChecksMs) {
         fail(`${ctx.where}: no checks reported after ${minutes(t.noChecksMs)} min; the repo runs no CI on this PR, so it cannot go green; PR left open`);
       }
     } else noneSince = null;
-    if (state === "merged") break;
+    if (state === "merged") {
+      mergedHead = view.headRefOid;
+      break;
+    }
     if (state === "closed") throw new Halt("stopped", `${ctx.where}: closed by someone else, not merged`);
     // An audits PR is reconciled onto a moved default branch whatever GitHub says (even green: two loops' ledgers merge clean and still clobber).
     if (kind === "audit" && ["green", "behind", "conflicted"].includes(state)) {
@@ -554,12 +594,19 @@ export async function land(ctx, {
       // Never --auto: GitHub auto-merge would merge past a red non-required check; the driver merges only after it saw every check green.
       // The commit is named so a push between that look and the merge is refused, not merged unseen.
       if (!view.headRefOid) fail(`${ctx.where}: gh pr view named no head commit; PR left open`);
-      await gh(wt, "pr", "merge", String(pr.number), "--squash", "--match-head-commit", view.headRefOid);
-      break;
+      const merge = await ctx.attempt("gh", [...mergeArgs, view.headRefOid], { cwd: wt });
+      if (merge.status === 0) {
+        mergedHead = view.headRefOid;
+        break;
+      }
+      // Not repeated in place: GitHub may have merged although the answer was lost, or the default branch moved. The next look at the PR tells.
+      await mergeFailed(merge);
+      continue;
     }
-    if (now() >= deadline) fail(`${ctx.where}: checks timed out after ${minutes(t.checkMs)} min; PR left open`);
+    if (awake() >= deadline) fail(`${ctx.where}: checks timed out after ${minutes(t.checkMs)} min; PR left open`);
     await sleep(t.pollMs);
   }
+  onMerged?.(mergedHead);
   await deleteRemote(wt, branch);
   pr.pulled = await pullDefault(ctx);
   delete step.updates; // counted per PR

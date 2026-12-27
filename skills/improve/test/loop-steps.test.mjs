@@ -7,12 +7,13 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import "../../audit/test/tmp-cleanup.mjs";
+import { makeTmpRepo } from "../../audit/test/helpers.mjs";
 import { identityOf } from "../../audit/identity.mjs";
 import { makeContext } from "../loop-context.mjs";
 import { Halt, Limited } from "../loop-errors.mjs";
 import { SCHEMA, loopDir, readLoop, writeLoop } from "../loop-state.mjs";
-import { MAX_RECONCILES, MAX_UPDATES, RECONCILE, land, reconcileAudits, runCiFix, runResolve } from "../loop-steps.mjs";
-import { cliMain, spawnDetachedDriver } from "../loop.mjs";
+import { MAX_RECONCILES, MAX_UPDATES, RECONCILE, dropBranch, land, openPr, reconcileAudits, runCiFix, runResolve, writeCiLog } from "../loop-steps.mjs";
+import { TIMEOUTS, cliMain, makeRunner, spawnDetachedDriver } from "../loop.mjs";
 
 const LOOP_MJS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "loop.mjs");
 const LOOP_ID = "20261217T090000-docs-abc1234";
@@ -25,8 +26,9 @@ const ok = (stdout = "") => ({ status: 0, stdout, stderr: "" });
 /**
  * A loop dir whose loop.json holds `step`, and a ctx over it. `script` entries `{ match, result, times }` answer the first matching call (`result` may
  * be a function of the call line); anything unmatched exits 0 with no output. `sessions` are handlers run in order, each returning extra spawn fields.
+ * `warnings` collects what the step warned of.
  */
-function harness({ step = {}, script = [], sessions = [], sleep = async () => {} } = {}) {
+function harness({ step = {}, script = [], sessions = [], sleep = async () => {}, now = () => START } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "loopsteps-"));
   const repo = path.join(root, "repo");
   fs.mkdirSync(repo);
@@ -63,10 +65,11 @@ function harness({ step = {}, script = [], sessions = [], sleep = async () => {}
     if (!h) throw new Error(`unexpected session: ${o.prompt}`);
     return { status: 0, ...((await h(o)) ?? {}) };
   };
-  const ctx = makeContext({ dir, loop, runner, spawnSession, install: async () => ok(), now: () => START, sleep });
+  const warnings = [];
+  const ctx = makeContext({ dir, loop, runner, spawnSession, install: async () => ok(), now, sleep, warn: (m) => warnings.push(m) });
   ctx.def = "main";
   const wt = ctx.wtOf(1);
-  return { ctx, dir, loop, step: loop.step, calls, spawned, wt, onDisk: () => readLoop(dir).loop };
+  return { ctx, dir, loop, step: loop.step, calls, spawned, warnings, wt, onDisk: () => readLoop(dir).loop };
 }
 
 const at = (calls, re) => calls.findIndex((c) => re.test(c));
@@ -324,6 +327,233 @@ test("abandon stops the wait for a run still going: no log is asked for and no s
   assert.equal(e.outcome, "stopped");
   assert.equal(at(h.calls, /--log-failed$/), -1);
   assert.equal(h.spawned.length, 0);
+});
+
+// ---- a remote call through an outage ----
+
+const OFFLINE = { status: 1, stderr: "error connecting to api.github.com" };
+const RETRY_WAITS = [5_000, 15_000, 30_000, 60_000, 120_000, 240_000];
+const FIX_STEP = () => ({ at: "pr-fix", prs: { audit: null, fix: { number: 12, url: "u" } } });
+const prView = (over) => ok(JSON.stringify({ ...JSON.parse(view("CLEAN").stdout), ...over }));
+const count = (calls, re) => calls.filter((c) => re.test(c)).length;
+
+test("a gh call that fails three times and then works: the step goes on, after waits of 5, 15 and 30 s, each repeat warned of", async () => {
+  const slept = [];
+  const h = harness({
+    step: FIX_STEP(),
+    script: [...MERGED, { match: /^gh pr view 12 /, result: OFFLINE, times: 3 }, { match: /^gh pr view 12 /, result: view("CLEAN"), times: 9 }],
+    sleep: async (ms) => void slept.push(ms),
+  });
+  assert.equal(await landFix(h), "merged");
+  assert.deepEqual(slept, [5_000, 15_000, 30_000]);
+  assert.equal(h.warnings.length, 3);
+  assert.match(h.warnings[1], /gh pr view .*attempt 2 of 7.*error connecting to api\.github\.com/);
+});
+
+test("a gh call that never works ends the loop after 7 attempts, saying how often and for how long", async () => {
+  const slept = [];
+  const script = [...MERGED, { match: /^gh pr view 12 /, result: OFFLINE, times: 99 }];
+  const h = harness({ step: FIX_STEP(), script, sleep: async (ms) => void slept.push(ms) });
+  const e = await thrown(landFix(h));
+  assert.ok(e instanceof Halt);
+  assert.equal(e.outcome, "failed");
+  assert.equal(e.message, "round 1 pr-fix (PR #12): gh pr view failed 7 times in 8 min: error connecting to api.github.com");
+  assert.equal(count(h.calls, /^gh pr view /), 7);
+  assert.deepEqual(slept, RETRY_WAITS);
+  assert.deepEqual([...TIMEOUTS.retryMs], RETRY_WAITS);
+  assert.ok(Object.isFrozen(TIMEOUTS.retryMs));
+});
+
+test("git fetch, push and ls-remote wait out an outage; whether a call is remote is read from the command, not from the error", async () => {
+  for (const args of [["fetch", "origin"], ["push", "origin", "b"], ["ls-remote", "--heads", "origin", "b"]]) {
+    const h = harness({ script: [{ match: new RegExp(` ${args[0]} `), result: { status: 128, stderr: "fatal: x" }, times: 1 }] });
+    await h.ctx.git(h.wt, ...args);
+    assert.equal(h.calls.length, 2);
+    assert.equal(h.ctx.awake(), 5_000, args[0]);
+  }
+  const local = harness({ script: [{ match: / show /, result: { status: 128, stderr: "Could not resolve host: github.com" }, times: 99 }] });
+  const e = await thrown(local.ctx.git(local.wt, "show", "fetch"));
+  assert.match(e.message, /git show fetch failed twice: Could not resolve host/);
+  assert.equal(local.calls.length, 2);
+  assert.equal(local.ctx.awake(), 0);
+});
+
+test("abandon during the wait before a repeat ends the loop stopped and starts no further call", async () => {
+  const h = harness({
+    step: FIX_STEP(),
+    script: [...MERGED, { match: /^gh pr view 12 /, result: OFFLINE, times: 99 }],
+    sleep: async () => void (h.ctx.stopping = true),
+  });
+  const e = await thrown(landFix(h));
+  assert.ok(e instanceof Halt);
+  assert.equal(e.outcome, "stopped");
+  assert.equal(count(h.calls, /^gh /), 1);
+});
+
+test("openPr: a create whose answer was lost picks up the PR it opened, not a fork's of the same branch name, and creates no second one", async () => {
+  const listed = [
+    { number: 40, url: "https://github.com/evil/widgets/pull/40", isCrossRepository: true, baseRefName: "main" },
+    { number: 41, url: "https://github.com/acme/widgets/pull/41", isCrossRepository: false, baseRefName: "main" },
+  ];
+  const h = harness({ script: [{ match: /^gh pr create /, result: OFFLINE }, { match: /^gh pr list /, result: ok(JSON.stringify(listed)), times: 9 }] });
+  const pr = await openPr(h.ctx, h.wt, 1, FIX_B, { title: "t", body: "b" }, false);
+  assert.deepEqual(pr, { number: 41, url: "https://github.com/acme/widgets/pull/41" });
+  assert.equal(count(h.calls, /^gh pr create /), 1);
+});
+
+test("land: a merge that failed although GitHub merged ends merged with one merge call", async () => {
+  const h = harness({
+    step: FIX_STEP(),
+    script: [
+      ...MERGED,
+      { match: /^gh pr view 12 /, result: view("CLEAN") },
+      { match: /^gh pr view 12 /, result: prView({ state: "MERGED", mergeStateStatus: "UNKNOWN" }), times: 9 },
+      { match: /^gh pr merge 12 /, result: OFFLINE, times: 9 },
+    ],
+  });
+  const heads = [];
+  const text = { title: "t", body: "b" };
+  assert.equal(await land(h.ctx, { n: 1, wt: h.wt, step: h.step, kind: "fix", text, onMerged: (head) => heads.push(head) }), "merged");
+  assert.equal(count(h.calls, /^gh pr merge /), 1);
+  assert.deepEqual(heads, ["aaa"]);
+});
+
+test("land: a merge refused every time is tried 7 times, the PR read again before each, and ends the loop with the same reason text", async () => {
+  const slept = [];
+  const h = harness({
+    step: FIX_STEP(),
+    script: [
+      ...MERGED,
+      { match: /^gh pr view 12 /, result: view("CLEAN"), times: 99 },
+      { match: /^gh pr merge 12 /, result: { status: 1, stderr: "base branch policy prohibits the merge" }, times: 99 },
+    ],
+    sleep: async (ms) => void slept.push(ms),
+  });
+  const e = await thrown(landFix(h));
+  assert.equal(e.message, "round 1 pr-fix (PR #12): gh pr merge failed 7 times in 8 min: base branch policy prohibits the merge");
+  assert.equal(count(h.calls, /^gh pr merge /), 7);
+  assert.equal(count(h.calls, /^gh pr view /), 7);
+  assert.deepEqual(slept, RETRY_WAITS);
+});
+
+test("land: a merge that fails while the default branch moves: the audits PR is reconciled before the merge is tried again", async () => {
+  const h = harness({
+    step: { at: "pr-audit", prs: { audit: { number: 10, url: "u" }, fix: null } },
+    script: [
+      ...MERGED,
+      { match: /^gh pr view 10 /, result: view("CLEAN"), times: 99 },
+      { match: /^gh pr merge 10 /, result: { status: 1, stderr: "Base branch was modified" } },
+      { match: /merge-base --is-ancestor origin\/main/, result: ok() },
+      { match: /merge-base --is-ancestor origin\/main/, result: { status: 1 } },
+    ],
+  });
+  const text = { title: "t", body: "b" };
+  assert.equal(await land(h.ctx, { n: 1, wt: h.wt, step: h.step, kind: "audit", text, record: RECORD, checkWindow: false }), "merged");
+  const steps = h.calls.map((c) => (/^gh pr merge/.test(c) ? "merge" : /reconcile-land\.mjs/.test(c) ? "reconcile" : null)).filter(Boolean);
+  assert.deepEqual(steps, ["merge", "reconcile", "merge"]);
+});
+
+test("deleteRemote: a delete that worked although its answer was lost is not repeated", async () => {
+  const there = { match: / ls-remote --heads origin b$/, result: ok("aaa\trefs/heads/b\n") };
+  const h = harness({ script: [{ ...there, times: 2 }, { match: / push origin --delete b$/, result: OFFLINE, times: 99 }] });
+  await h.ctx.deleteRemote(h.wt, "b");
+  assert.equal(count(h.calls, / push origin --delete b$/), 2);
+  assert.equal(h.ctx.awake(), 5_000);
+});
+
+// ---- a machine suspended during a wait: the limits count the time the driver was awake ----
+
+/** A clock that `sleep` moves on, and that jumps 60 min during the first sleep: the machine was suspended. `slept` holds what was asked for. */
+function suspended(jumpMs = 60 * 60_000) {
+  let now = START;
+  const slept = [];
+  const sleep = async (ms) => {
+    slept.push(ms);
+    now += ms + (slept.length === 1 ? jumpMs : 0);
+  };
+  return { slept, sleep, now: () => now };
+}
+const pollsOf = (n) => Array(n).fill(TIMEOUTS.pollMs);
+
+test("land: 60 min asleep during the wait for checks costs one poll; without a sleep the wait still ends after 90", async () => {
+  const c = suspended();
+  const woke = harness({
+    ...c, step: FIX_STEP(),
+    script: [...MERGED, { match: /^gh pr view 12 /, result: view("UNKNOWN"), times: 2 }, { match: /^gh pr view 12 /, result: view("CLEAN"), times: 9 }],
+  });
+  assert.equal(await landFix(woke), "merged");
+  assert.deepEqual(c.slept, pollsOf(2));
+
+  const awake = suspended(0);
+  const h = harness({ ...awake, step: FIX_STEP(), script: [...MERGED, { match: /^gh pr view 12 /, result: view("UNKNOWN"), times: 999 }] });
+  assert.equal((await thrown(landFix(h))).message, "round 1 pr-fix (PR #12): checks timed out after 45 min; PR left open");
+  assert.deepEqual(awake.slept, pollsOf(90));
+});
+
+test("land: 60 min asleep while a PR reports no checks costs one poll; without a sleep the wait still ends after 20", async () => {
+  const none = prView({ statusCheckRollup: [] });
+  const c = suspended();
+  const woke = harness({
+    ...c, step: FIX_STEP(),
+    script: [...MERGED, { match: /^gh pr view 12 /, result: none, times: 2 }, { match: /^gh pr view 12 /, result: view("CLEAN"), times: 9 }],
+  });
+  assert.equal(await landFix(woke), "merged");
+  assert.deepEqual(c.slept, pollsOf(2));
+
+  const awake = suspended(0);
+  const h = harness({ ...awake, step: FIX_STEP(), script: [...MERGED, { match: /^gh pr view 12 /, result: none, times: 999 }] });
+  assert.match((await thrown(landFix(h))).message, /: no checks reported after 10 min; /);
+  assert.deepEqual(awake.slept, pollsOf(20));
+});
+
+test("writeCiLog: 60 min asleep while a red run is still going costs one poll; without a sleep the wait still ends after 90", async () => {
+  const detailsUrl = "https://github.com/acme/widgets/actions/runs/777/job/9";
+  const red = { headRefOid: "aaa", statusCheckRollup: [{ name: "ci", status: "COMPLETED", conclusion: "FAILURE", detailsUrl }] };
+  const c = suspended();
+  const woke = harness({ ...c, script: redRun(["in_progress", "in_progress", "completed"]) });
+  const file = path.join(woke.dir, "ci.log");
+  await writeCiLog(woke.ctx, woke.wt, { number: 12 }, red, file);
+  assert.match(fs.readFileSync(file, "utf8"), /TypeError in server\/app\.ts/);
+  assert.deepEqual(c.slept, pollsOf(2));
+
+  const awake = suspended(0);
+  const h = harness({ ...awake, script: [{ match: /^gh run view 777 --json status$/, result: ok('{"status":"in_progress"}'), times: 999 }] });
+  h.ctx.where = "round 1 ci-fix (PR #12)";
+  const e = await thrown(writeCiLog(h.ctx, h.wt, { number: 12 }, red, file));
+  assert.equal(e.message, "round 1 ci-fix (PR #12): run 777 still going after 45 min; PR left open");
+  assert.deepEqual(awake.slept, pollsOf(90));
+});
+
+// ---- dropBranch, against real git ----
+
+test("dropBranch deletes a branch at the given commit only; a moved or checked-out one stays with a warning, a missing one is a success", async () => {
+  const { dir: repo } = makeTmpRepo({ git: true });
+  const run = makeRunner(60_000);
+  const git = (...args) => {
+    const r = run("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  const h = harness();
+  h.loop.repo = repo;
+  h.ctx.probe = async (cwd, ...args) => run("git", ["-C", cwd, ...args]);
+  const has = (b) => git("branch", "--list", b) !== "";
+  const sha = git("rev-parse", "HEAD");
+  for (const b of ["same", "moved", "held"]) git("branch", b);
+  git("worktree", "add", path.join(h.dir, "held"), "held");
+  git("update-ref", "refs/heads/moved", git("commit-tree", "-m", "more", "-p", sha, `${sha}^{tree}`));
+
+  await dropBranch(h.ctx, "same", sha);
+  assert.equal(has("same"), false);
+  await dropBranch(h.ctx, "gone", sha);
+  assert.deepEqual(h.warnings, []);
+  await dropBranch(h.ctx, "moved", sha);
+  assert.equal(has("moved"), true);
+  assert.equal(h.warnings.length, 1);
+  assert.match(h.warnings[0], /branch moved .*not merged/);
+  await dropBranch(h.ctx, "held", sha);
+  assert.equal(has("held"), true);
+  assert.match(h.warnings[1], /branch held /);
 });
 
 // ---- the context ----

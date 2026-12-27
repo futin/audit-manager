@@ -541,7 +541,7 @@ test("racing processes: of several runs claiming one destination at once exactly
   const claimOnce = (r) => new Promise((resolve) => {
     const child = spawn(process.execPath, [CLI, "claim", "--state", r.state, "--token", r.token, "--destination", pkg], { env });
     let stderr = "";
-    child.stderr.on("data", (d) => { stderr += d; });
+    child.stderr.setEncoding("utf8").on("data", (d) => { stderr += d; });
     child.on("close", (code) => resolve({ code, stderr }));
   });
   // Each contender runs `ps` under the claims lock, so on a loaded machine one can wait past the lock's limit. That answer says to retry, and decides nothing.
