@@ -465,6 +465,17 @@ test('statusOf reads a stamp that is a revision but not a commit id as baseline-
   }
 })
 
+test('the CLI says a refused stamp is not a commit id and shows at most its first 40 characters', () => {
+  const r = revisionFixture({ change: true })
+  const verified = `release/${'x'.repeat(60)}`
+  r.write('README.md', docWith(['src/a.ts'], verified))
+  r.g('add', 'README.md')
+  const out = spawnSync(process.execPath, [fileURLToPath(new URL('./provenance.mjs', import.meta.url)), '--repo', r.dir], { encoding: 'utf8' })
+  assert.match(out.stdout, new RegExp(`^ +baseline ${verified.slice(0, 40)} is not a commit id$`, 'm'))
+  assert.ok(!out.stdout.includes(verified.slice(0, 41)), out.stdout)
+  assert.ok(!out.stdout.includes('not an ancestor'), out.stdout)
+})
+
 test('statusOf accepts a full and a 7-character commit id as a stamp', () => {
   for (const change of [true, false]) {
     const r = revisionFixture({ change })

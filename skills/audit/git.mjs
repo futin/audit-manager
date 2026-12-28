@@ -53,7 +53,7 @@
 // and cat-file never recurse.
 //
 // Revisions: a value read from the checkout (a record, a ledger) is never passed to git as a revision unless `isCommitId` accepts it, because gitSafe
-// checks only the options before the subcommand, and after it git reads a value such as `--output=<file>` as an option.
+// checks only the options before the subcommand, and git reads some text after it as an option.
 import { isUtf8 } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import path from "node:path";

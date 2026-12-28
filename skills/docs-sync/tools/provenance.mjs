@@ -282,7 +282,7 @@ export function trackedDocs(repo, run = git) {
 export function statusOf(repo, doc, run = git) {
   if (!doc.meta.verified) return { state: 'unstamped' }
   if (doc.meta.sources.length === 0) return { state: 'no-sources' }
-  // The stamp is any text a tracked doc holds, and git resolves revisions such as `HEAD^{/<text>}`: only a commit id is a baseline, so no other value
+  // The stamp is any text a tracked doc holds, and git resolves more than commit ids as a revision: only a commit id is a baseline, so no other value
   // reaches git, or reads as `stale` to a caller that puts it into a command.
   if (!isCommitId(doc.meta.verified)) return { state: 'baseline-missing' }
 
@@ -868,7 +868,8 @@ function runCli(argv) {
       console.log(`${' '.repeat(width)}  sources: ${doc.sources.join(', ')}`)
     }
     if (doc.state === 'baseline-missing') {
-      console.log(`${' '.repeat(width)}  baseline ${doc.verified} is not an ancestor of HEAD`)
+      const why = isCommitId(doc.verified) ? `${doc.verified} is not an ancestor of HEAD` : `${doc.verified.slice(0, 40)} is not a commit id`
+      console.log(`${' '.repeat(width)}  baseline ${why}`)
     }
     if (doc.state === 'bad-sources') {
       for (const source of doc.bad) console.log(`${' '.repeat(width)}  bad source: ${source}`)
