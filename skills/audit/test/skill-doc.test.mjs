@@ -163,11 +163,8 @@ test("dimensions.md's tests section names the coverage fields only with a tests-
   assert.ok(tests.includes("**covered but unchecked**"), "the tests section has no covered-but-unchecked item");
 });
 
-test("§4's parse rule skips an escaped pipe and a pipe in a code span; §3b's splice escapes the claim's pipes", () => {
-  const parse = flat("4.");
-  assert.ok(parse.includes("not written `\\|`"), "§4 does not name the \\| escape");
-  assert.ok(parse.includes("not inside a matched pair of backticks"), "§4 does not name the backtick code-span exception");
-  assert.ok(parse.includes("turn every `\\|` in the claim and the evidence back into `|`"), "§4 does not unescape \\|");
+// How a line is taken apart at its pipes is settle.mjs's, tested in settle.test.mjs ("parsing: …").
+test("§3b's splice escapes the claim's pipes", () => {
   assert.ok(flat("3.").includes("write each `|` in the stored claim as `\\|`"), "§3b's splice does not escape the claim's pipes");
 });
 
@@ -459,4 +456,42 @@ test("references/pairs.md holds the pair's whole path: send, checkpoint, exit 3,
   ]) assert.ok(s.includes(text), `pairs.md does not mention ${text}`);
   const command = s.match(/checkpoint\.mjs"[^`]*/)[0];
   assert.ok(!command.includes("--header"), "a pair key refuses --header");
+});
+
+// ---- step 4 from a script ----
+
+test("§4 runs settle.mjs plan, answer and write in that order, before the census merge, and never asks for a script of the session's own", () => {
+  const s = section("4.");
+  const at = [
+    'settle.mjs" plan --state "$STATE" --prior <prior>', 'settle.mjs" answer --state "$STATE" \'<question id>=same\'', 'collect.mjs" --state "$STATE"',
+    'settle.mjs" write --state "$STATE" --prior <prior> --scenarios "$STATE/scenarios.json"', 'census-findings.mjs" merge --state "$STATE"',
+  ].map((command) => s.indexOf(`    node "$CLAUDE_SKILL_DIR/${command}`));
+  assert.ok(at.every((i) => i >= 0), `a command is missing: ${at}`);
+  assert.deepEqual(at, [...at].sort((a, b) => a - b));
+  assert.ok(squash(s).includes("Two different bugs in neighbouring lines are not one finding"));
+  assert.match(squash(s), /`no answer <block>`:[^]*?This comes first, before any answer or skeptic/);
+});
+
+test("§0 lists what settle.mjs leaves in $STATE, and a resume at step 4 starts with its plan", () => {
+  for (const name of ["`settle.json`", "`settle-answers.json`", "`skeptics/`", "`scenarios.json`"]) assert.ok(section("0.").includes(name), name);
+  assert.match(squash(stepFile("resume.md")), /step 4 starts with `settle\.mjs plan`/);
+  assert.match(squash(stepFile("report.md")), /`unparsed` list of `\$STATE\/settle\.json`/);
+});
+
+test("§6 repairs a refused run.json with step 4's commands, never by editing findings.json", () => {
+  const s = squash(stepFile("report.md"));
+  assert.match(s, /`settle\.mjs write` and then `census-findings\.mjs merge` again/);
+  assert.ok(!s.includes("fix `findings.json`"));
+});
+
+// ---- one command for a wave's replies ----
+
+test("§3c, merge.md's Verify and pairs.md run collect.mjs as a command, with the state, the manifest repo and the trace", () => {
+  const command = 'node "$CLAUDE_SKILL_DIR/collect.mjs" --state "$STATE" --repo <manifest repo> --trace "$TRACE" ';
+  const c = doc.slice(doc.indexOf("### 3c."), doc.indexOf("## 4."));
+  const verify = stepFile("merge.md").slice(stepFile("merge.md").indexOf("### Verify"), stepFile("merge.md").indexOf("### Rank"));
+  assert.ok(c.includes(`    ${command}auditor <agentId>`), "§3c");
+  assert.ok(verify.includes(`    ${command}skeptic <agentId>=<file>:<line> <agentId>=<prior id>`), "merge.md");
+  assert.ok(stepFile("pairs.md").includes(`    ${command}auditor `), "pairs.md");
+  assert.ok(!program.includes("node -e"), "the agents.json one-liner is gone");
 });

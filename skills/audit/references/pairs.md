@@ -26,23 +26,31 @@ A shard in no `pair` line goes out as usual. In a wave a pair counts as one Agen
 
 ## Checkpoint a pair's reply
 
-One command for the whole reply, with the pair key and no `--header`:
+The command of step 3c takes a pair's agent beside any other; it finds the pair key in the agent's own prompt:
+
+    node "$CLAUDE_SKILL_DIR/collect.mjs" --state "$STATE" --repo <manifest repo> --trace "$TRACE" auditor <the pair's agentId> <any other agentId> …
+
+It writes the two ordinary blocks and the evidence of both shards, adds the agent id to `$STATE/agents.json` once, and beats the trace. Go by what it prints:
+
+- **`saved` or `kept`, no `send alone:` line**: both shards are done.
+- **`send alone: <key>`** (exit 3 when nothing else is wrong, but look for these lines on exit 1 too): that half could not be told apart. For every such line,
+  send `dispatch-<key>.md` alone, once, in this same run, and checkpoint it like any other auditor. Never send the pair again, and never write a block by hand
+  here: which dimension an unheaded line belongs to would be a guess. A `bad reply` is a pair with neither half usable, so it has two such lines.
+- **`no transcript` or `no reply`** (exit 1): when the Agent result holds both header lines, each once and with text below it, write both blocks by hand from it
+  and record the agent with step 3c's `attempt.mjs` command for a hand-written reply, giving it `--dim <keyA>+<keyB>`. Otherwise write no block, run that
+  command without `--accepted`, and send both dispatch files alone. Add the id to `agents.json` either way.
+- **`wrong key` or `failed`** (exit 1), **exit 2**: as in step 3c.
+
+The single-agent form takes the pair key and no `--header`:
 
     node "$CLAUDE_SKILL_DIR/checkpoint.mjs" <agentId> "$STATE/findings-raw.md" --spans "$STATE/spans" --dim <keyA>+<keyB> --repo <manifest repo> --state "$STATE"
 
-It writes the two ordinary blocks and the evidence of both shards. Add the agent id to `$STATE/agents.json` once, whatever the exit code, and beat the trace.
-
-- **exit 0**: both shards are done.
-- **exit 3**: at least one half could not be told apart. For every `send alone: <key>` line, send `dispatch-<key>.md` alone, once, in this same run, and checkpoint
-  it like any other auditor. Never send the pair again, and never write a block by hand here: which dimension an unheaded line belongs to would be a guess.
-- **exit 1**: no transcript, or no reply in it. When the Agent result holds both header lines, each once and with text below it, write both blocks by hand from it and
-  record the agent with step 3c's `attempt.mjs` command for a hand-written reply, giving it `--dim <keyA>+<keyB>`. Otherwise write no block, run that command
-  without `--accepted`, and send both dispatch files alone.
-- **exit 2**: a wrong command. Correct it and run it again.
+It exits 3 with the same `send alone:` lines and 1 with no transcript or no reply. The agent id and the trace beat are then yours to add.
 
 ## A usage limit
 
-Step 3's stop rule holds for a pair as for any auditor: no block, no `checkpoint.mjs`. When the Agent result names an id, save its evidence under the pair key:
+Step 3's stop rule holds for a pair as for any auditor: no block, no `checkpoint.mjs` (`collect.mjs` skips such an agent by itself). When the Agent
+result names an id, save its evidence under the pair key:
 
     node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role auditor --attempt <n> --dim <keyA>+<keyB> --repo <manifest repo>
 

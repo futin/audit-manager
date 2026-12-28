@@ -159,11 +159,11 @@ Array in report order — *checked:* an array. Each:
 
 | Field | Meaning |
 |---|---|
-| `id` | *checked.* Stable id: the prior finding's id when the orchestrator matched it (§4 Reconcile, `priorId` in `findings.json`), else `F-<runId>-<n>` from 1 in report order. Never matched by position. |
+| `id` | *checked.* Stable id: the prior finding's id when step 4 matched it (`settle.mjs`, `priorId` in `findings.json`), else `F-<runId>-<n>` from 1 in report order. Never matched by position. |
 | `severity` | *checked.* `Critical` \| `Important` \| `Minor` — for a prior finding, its restored severity. |
 | `dimensions` | *checked.* Non-empty; two after a cross-dimension dedupe (`["db", "bugs"]`). |
 | `file`, `line` | Where the defect is. |
-| `claim`, `evidence` | The auditor's line fields, verbatim. |
+| `claim`, `evidence` | The auditor's line fields, verbatim but for a closing `(was <file>:<line>)` in the evidence, which step 4 drops. |
 | `failureScenario` | Concrete inputs or state that go wrong. |
 | `verification` | The skeptic's verdict text (`UPHELD` reason, refutation, or `census-verified`); `not re-checked — over this run's read budget` for `carried-deferred`, `not re-checked[ — <source> unavailable]` on other carries. A keyed `resolved` finding the census settled carries a text starting with its source — `<source>: <verdict>` (`docs-sync: verified current`, `docs-sync: within budget`, `docs-sync: doc missing`, `docs-sync: path left out of the audit`, `docs-sync: no longer planned`, `tests-sync: verified covered`, `tests-sync: no longer in scope`, `deps: no longer vulnerable or deprecated`, `deps: no direct dependency behind`, `<source>: duplicate of <id>`), `<source> plan removed`, or `left docs scope (docs-sync plan)`, with source `docs-sync` \| `tests-sync` \| `deps`. The board reads that prefix to name the settle's source. |
 | `status` | *checked.* `new` \| `still-open` (re-checked) \| `carried-unchanged` (every cited file skipped and unchanged; for a keyed finding, the census could not re-check it this run) \| `carried-deferred` (no auditor assigned a citation and at least one citation deferred) \| `carried-not-run` \| `resolved` \| `refuted`. |
@@ -205,14 +205,14 @@ Five optional fields, absent on records written before them:
 | `dependencies.json` | `dependencies.mjs` (§2), only when the dimension was picked | its findings and *Not covered* bullets, through `census-findings.mjs` |
 | `coverage-stats.json` | `record.mjs --dry-run` (§6) | buckets from `dispatched` on |
 | `priors-routed.json` | `reconcile.mjs` (§3b) | `firstSeen`; every routed id must appear in `findings` once: `runjson.mjs` refuses to write a run that drops one or repeats one |
-| `findings.json` | orchestrator (§4) | `findings`, counts |
+| `findings.json` | `settle.mjs write`, then `census-findings.mjs merge` (§4) | `findings`, counts |
 | `grades.json` | `grade.mjs` (§5) | `score`, `grade`, `note`, `overall`, `overallScore`, `heldBy` |
 | `census.json` | `census.mjs` (§1) plus the orchestrator's `stamps` | `census`, and each dimension's `scope` file list for `state.dims[dim].changedSince` |
 | `manifest.json` | orchestrator (§2) | `repo`, `tier`, `serial` |
 | `report-extras.json` | orchestrator (§6) | `{ reportPath, priorReport, notCovered, unparsed, skippedDims: { [dim]: reason }, cardNotes: { [dim]: string } }` |
 | the other records in `audits/` | earlier runs | `state`: `runjson.mjs` folds them under the board reader's rules (a report name `parseReportName` accepts, a regular file, schema 1, passing `validateRun` and `validateState`) |
-| `attempts/` | `checkpoint.mjs` (§3c), `attempt.mjs` | `paired` |
-| `agents.json` | orchestrator (§3c, §4) | `{ auditors: [agentId], skeptics: [agentId] }` for `cost` |
+| `attempts/` | `collect.mjs` (§3c, §4), `checkpoint.mjs`, `attempt.mjs` | `paired` |
+| `agents.json` | `collect.mjs` (§3c, §4) | `{ auditors: [agentId], skeptics: [agentId] }` for `cost` |
 
 <!-- docs-sync:
   sources:

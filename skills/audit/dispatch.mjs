@@ -150,7 +150,8 @@ function template(md, dim) {
   return { paragraphs, indexes };
 }
 
-function codegraphLine(repo) {
+/** The code index line of an agent's prompt, for a repo that has one. */
+export function codegraphLine(repo) {
   return "This repo has a CodeGraph index. Before grep or reading a file to find a symbol, its callers or a call path, " +
     "run `codegraph explore \"<symbols or question>\" -p " + repo + "` (Bash) — one call returns the symbols' source plus who calls them. " +
     "Use grep for literal strings, Read for a line range you already know.";

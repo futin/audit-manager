@@ -335,6 +335,15 @@ test("guard: whatever a repo names its files, every path in a run's facts is one
   assert.ok(facts.files.some((f) => f.path === "docs/x.md"), "the other planned doc stays");
 });
 
+test("a docs decision's budget_units is the charge by size, a bugs decision's its lines; the file row keeps the real line count", () => {
+  const text = `${"x".repeat(103)}\n`.repeat(100);
+  const { dir } = makeRepo({ "docs/x.md": text, "src/a.ts": text });
+  const { facts } = both(dir, { missing: true }, { dims: ["docs", "bugs"] });
+  assert.equal(rowsOf(facts, "docs")["docs/x.md"].budget_units, 200);
+  assert.equal(rowsOf(facts, "bugs")["src/a.ts"].budget_units, 100);
+  assert.equal(facts.files.find((f) => f.path === "docs/x.md").lines, 100);
+});
+
 // ---- planning digest ------------------------------------------------------------------------------------------------------------------------------
 
 function baseInputs() {
@@ -362,6 +371,7 @@ test("planningDigest: equal for equal inputs and for reordered sets, distinct fo
     version: (i) => { i.versions["a.ts"] = "v9"; }, lines: (i) => { i.lines["a.ts"] = 99; }, template: (i) => { i.templates.bugs = "t9"; },
     dirty: (i) => { i.git.dirty = true; }, tree: (i) => { i.git.tree = "tree2"; }, ledgerStatus: (i) => { i.ledger.status = "missing"; },
     ledger: (i) => { i.ledger.digest = "l2"; }, baseline: (i) => { i.baseline.r1 = "unknown"; }, policy: (i) => { i.policy.maxShards = 5; },
+    docsCharge: (i) => { i.policy.docsBytesPerLine = 60; },
     dependentsPolicy: (i) => { i.policy.dependentsDimensions = [...i.policy.dependentsDimensions, "security"]; },
     grepPolicy: (i) => { i.policy.grepDimensions = ["db", "runtime", "security"]; },
   };
@@ -375,6 +385,7 @@ test("planningDigest: equal for equal inputs and for reordered sets, distinct fo
   }
   assert.deepEqual(budgetPolicy(), baseInputs().policy);
   assert.deepEqual(budgetPolicy().dependentsDimensions, DEPENDENTS_DIMENSIONS);
+  assert.equal(budgetPolicy().docsBytesPerLine, 52);
   assert.deepEqual(budgetPolicy().grepDimensions, GREP_DIMENSIONS);
 });
 

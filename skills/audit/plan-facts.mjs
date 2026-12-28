@@ -12,7 +12,7 @@ import path from "node:path";
 
 import { writeAtomic } from "./atomic-write.mjs";
 import {
-  BACKFILL_RESERVE_LINES, CEILING_LINES, MAX_SHARDS, SAMPLE_FRACTION, SHARD_TARGET_LINES,
+  BACKFILL_RESERVE_LINES, CEILING_LINES, DOCS_BYTES_PER_LINE, MAX_SHARDS, SAMPLE_FRACTION, SHARD_TARGET_LINES,
 } from "./budget.mjs";
 import { DEPENDENTS_DIMENSIONS, GREP_DIMENSIONS, QUICK_TIER, isScriptDim } from "./dimensions.mjs";
 import { stableJson } from "./evidence-schema.mjs";
@@ -37,7 +37,7 @@ const byPath = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 export function budgetPolicy() {
   return {
     shardTargetLines: SHARD_TARGET_LINES, maxShards: MAX_SHARDS, ceilingLines: CEILING_LINES, backfillReserveLines: BACKFILL_RESERVE_LINES,
-    sampleFraction: SAMPLE_FRACTION, dependentsDimensions: DEPENDENTS_DIMENSIONS, grepDimensions: GREP_DIMENSIONS,
+    sampleFraction: SAMPLE_FRACTION, docsBytesPerLine: DOCS_BYTES_PER_LINE, dependentsDimensions: DEPENDENTS_DIMENSIONS, grepDimensions: GREP_DIMENSIONS,
   };
 }
 

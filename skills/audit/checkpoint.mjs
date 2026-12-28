@@ -19,7 +19,7 @@
 //   exactly once with text below it is appended and gets <dir>/<agentId>.<key>.json: its read spans without the files only the partner's list holds. Text
 //   under no half's header goes to stderr and into no block, because which dimension it belongs to would be a guess. One attempt is saved for both halves.
 //   Exit 0 when both halves were usable. Exit 3 when not, with a `send alone: <key>` line per shard that still needs an auditor of its own.
-// Library: import { findTranscript, extractReply } from "./checkpoint.mjs"
+// Library: import { findTranscript, extractReply, checkpoint } from "./checkpoint.mjs"; collect.mjs, which saves a whole wave, takes the parts it is made of
 
 import fs from "node:fs";
 import path from "node:path";
@@ -78,7 +78,7 @@ export function splitReply(reply, headers) {
 }
 
 /** Writes `<dir>/<name>` with the agent's read spans for `dim`, without the paths in `skip`; line counts come from the working tree of `repo`. */
-function writeSpans(jsonl, { agentId, dir, dim, repo, name = `${agentId}.json`, skip = new Set() }) {
+function writeSpans(jsonl, { agentId, dir, dim, repo, name, skip }, log) {
   const lineCount = (rel) => {
     try {
       return countLines(fs.readFileSync(path.join(repo, ...rel.split("/")), "utf8"));
@@ -89,11 +89,11 @@ function writeSpans(jsonl, { agentId, dir, dim, repo, name = `${agentId}.json`, 
   const files = {};
   for (const [rel, e] of [...readSpans(jsonl, { repoRoot: repo, lineCount })].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) if (!skip.has(rel)) files[rel] = e;
   writeAtomic(path.join(dir, name), JSON.stringify({ agentId, dim, files }, null, 2) + "\n");
-  console.log(`spans: ${path.join(dir, name)}`);
+  log(`spans: ${path.join(dir, name)}`);
 }
 
 /** Saves the auditor's Attempt for `key`, a dispatch key or a pair of them. A failure is a line on stderr: the checkpoint itself has already succeeded. */
-function saveAttempt(jsonl, { agentId, state, key, repo, accepted }) {
+export function saveAttempt(jsonl, { agentId, state, key, repo, accepted }) {
   try {
     const [dispatchKey, pairKey = null] = splitKey(key);
     persistAttempt(state, captureAttempt({
@@ -105,8 +105,8 @@ function saveAttempt(jsonl, { agentId, state, key, repo, accepted }) {
   }
 }
 
-/** The pair `--dim <keyA>+<keyB>` names in the state's scope.json, or null when it names none. */
-function plannedPair(state, dim) {
+/** The pair `<keyA>+<keyB>` names in the state's scope.json, or null when it names none. */
+export function plannedPair(state, dim) {
   try {
     const [a, b] = splitKey(dim);
     return pairOf(JSON.parse(fs.readFileSync(path.join(state, "scope.json"), "utf8")), a, b);
@@ -115,23 +115,80 @@ function plannedPair(state, dim) {
   }
 }
 
-/** The checkpoint of an auditor that read two shards; returns the exit code. */
-function checkpointPair(jsonl, reply, { agentId, out, pair, dir, state, repo }) {
+/**
+ * One shard's share of a reply: its dispatch `key`, the `header` line of its block (null for none), the block's `text` (null when the reply holds no usable
+ * one), the `name` of its spans file and the paths to leave out of it (`skip`), and `note`, what to log once the block is appended.
+ * @typedef {{ key: string | undefined, header: string | null, text: string | null, name: string, skip: Set<string>, note: string }} ReplyPart
+ */
+
+/** The one part of an unpaired auditor's reply. @returns {ReplyPart} */
+export function wholePart(reply, { agentId, header, key }) {
+  return {
+    key, header, text: reply.replace(/\s+$/, ""), name: `${agentId}.json`, skip: new Set(), note: `appended ${reply.split("\n").length} lines from ${agentId}`,
+  };
+}
+
+/** The two parts of a paired auditor's reply. Text under neither header goes to stderr. @returns {ReplyPart[]} */
+export function pairParts(reply, { agentId, pair }) {
   const halves = [["a", pair.a], ["b", pair.b]];
   const { blocks, rest } = splitReply(reply, halves.map(([, half]) => blockHeader(half)));
   if (rest) console.error(`under neither header, filed nowhere:\n${rest}`);
-  const text = halves.map(([, half], i) => (blocks[i] === null ? "" : `${blockHeader(half)}\n${blocks[i]}\n`)).join("");
-  if (text) fs.appendFileSync(out, text);
-  halves.forEach(([side, { key }], i) => {
-    const name = `${agentId}.${key}.json`;
-    if (blocks[i] === null) return fs.rmSync(path.join(dir, name), { force: true });
-    console.log(`appended ${blocks[i].split("\n").length} lines from ${agentId} for ${key}`);
-    writeSpans(jsonl, { agentId, dir, dim: key, repo, name, skip: ownPaths(pair, side) });
+  return halves.map(([side, half], i) => ({
+    key: half.key, header: blockHeader(half), text: blocks[i], name: `${agentId}.${half.key}.json`, skip: ownPaths(pair, side),
+    note: `appended ${blocks[i]?.split("\n").length} lines from ${agentId} for ${half.key}`,
+  }));
+}
+
+/**
+ * Files the parts of one reply: their blocks in one append to `out`, then a spans file each when `dir` is given. The attempt is the caller's, from `accepted`.
+ * `standing(part)` says what is there already: null for nothing, "block" for a block that may lack this agent's spans file, "done" for one another agent
+ * has all the evidence for. The checkpoint CLI never looks, so a second run of it appends a second block; collect.mjs does.
+ * @param {string} jsonl
+ * @param {ReplyPart[]} parts
+ * @param {{ agentId: string, out: string, dir?: string, repo: string, standing?: (part: ReplyPart) => "block" | "done" | null,
+ *   append?: (file: string, text: string) => void, log?: (line: string) => void }} options
+ * @returns {{ filed: ReplyPart[], alone: string[], accepted: boolean[] }} the parts appended now, the keys that still need an auditor of their own, and per
+ *   part whether this agent's reply is the one that counts
+ */
+export function fileParts(jsonl, parts, { agentId, out, dir, repo, standing = () => null, append = fs.appendFileSync, log = console.log }) {
+  const there = parts.map(standing);
+  const filed = parts.filter((p, i) => !there[i] && p.text !== null);
+  if (filed.length) append(out, filed.map((p) => `${p.header ? `${p.header}\n` : ""}${p.text}\n`).join(""));
+  parts.forEach((p, i) => {
+    if (there[i] === "done" || (there[i] && p.text === null)) return;
+    if (p.text === null) return dir && fs.rmSync(path.join(dir, p.name), { force: true });
+    if (!there[i]) log(p.note);
+    if (dir && !(there[i] && fs.existsSync(path.join(dir, p.name)))) writeSpans(jsonl, { agentId, dir, dim: p.key, repo, name: p.name, skip: p.skip }, log);
   });
-  saveAttempt(jsonl, { agentId, state, key: pair.key, repo, accepted: blocks.map((b) => b !== null) });
-  const alone = halves.filter((_, i) => blocks[i] === null).map(([, { key }]) => key);
+  return {
+    filed,
+    alone: parts.filter((p, i) => !there[i] && p.text === null).map((p) => p.key),
+    accepted: parts.map((p, i) => p.text !== null && there[i] !== "done"),
+  };
+}
+
+/**
+ * The checkpoint of one auditor, read from its transcript. Prints what it wrote.
+ * @param {{ agentId: string, out: string, header?: string, spans?: string, dim?: string, repo?: string, state?: string }} a the CLI's arguments
+ * @returns {{ code: number, error?: string }} the exit code, and the line for stderr when nothing was written
+ */
+export function checkpoint({ agentId, out, header, spans: dir, dim, repo: root = ".", state: stateDir }) {
+  const state = stateDir && path.resolve(stateDir);
+  const paired = dim?.includes("+") ?? false;
+  if (((dir || state) && !dim) || (paired && (!dir || !state || header !== undefined))) return { code: 2, error: USAGE };
+  const pair = paired ? plannedPair(state, dim) : null;
+  if (paired && !pair) return { code: 2, error: `--dim ${dim}: not two shards of ${path.join(stateDir, "scope.json")}` };
+  const transcript = findTranscript(agentId);
+  if (!transcript) return { code: 1, error: `no transcript for agent ${agentId}` };
+  const jsonl = fs.readFileSync(transcript, "utf8");
+  const reply = extractReply(jsonl);
+  if (reply == null) return { code: 1, error: `no reply in ${transcript}` };
+  const repo = path.resolve(root);
+  const parts = pair ? pairParts(reply, { agentId, pair }) : [wholePart(reply, { agentId, header: header ? `### ${header}` : null, key: dim })];
+  const { alone, accepted } = fileParts(jsonl, parts, { agentId, out, dir, repo });
+  if (state) saveAttempt(jsonl, { agentId, state, key: pair?.key ?? dim, repo, accepted });
   for (const key of alone) console.log(`send alone: ${key}`);
-  return alone.length ? 3 : 0;
+  return { code: alone.length ? 3 : 0 };
 }
 
 const USAGE = 'usage: checkpoint.mjs <agentId> <findings-raw.md> [--header "<dimension>"] [--spans <dir> --dim <dim> [--repo <root>]] [--state <dir>]\n' +
@@ -142,32 +199,7 @@ if (isMain(import.meta.url)) {
     header: { type: "string" }, spans: { type: "string" }, dim: { type: "string" }, repo: { type: "string" }, state: { type: "string" },
   });
   const [agentId, out] = args?.positionals ?? [];
-  const flags = args?.values ?? {};
-  if (!args || !agentId || !out || args.positionals.length > 2 || ((flags.spans || flags.state) && !flags.dim)) {
-    console.error(USAGE);
-    process.exit(2);
-  }
-  const paired = flags.dim?.includes("+") ?? false;
-  if (paired && (!flags.spans || !flags.state || flags.header !== undefined)) {
-    console.error(USAGE);
-    process.exit(2);
-  }
-  const pair = paired ? plannedPair(path.resolve(flags.state), flags.dim) : null;
-  if (paired && !pair) {
-    console.error(`--dim ${flags.dim}: not two shards of ${path.join(flags.state, "scope.json")}`);
-    process.exit(2);
-  }
-  const transcript = findTranscript(agentId);
-  if (!transcript) { console.error(`no transcript for agent ${agentId}`); process.exit(1); }
-  const jsonl = fs.readFileSync(transcript, "utf8");
-  const reply = extractReply(jsonl);
-  if (reply == null) { console.error(`no reply in ${transcript}`); process.exit(1); }
-  const repo = path.resolve(flags.repo ?? ".");
-  if (pair) process.exit(checkpointPair(jsonl, reply, { agentId, out, pair, dir: flags.spans, state: path.resolve(flags.state), repo }));
-  const header = flags.header;
-  const block = (header ? `### ${header}\n` : "") + reply.replace(/\s+$/, "") + "\n";
-  fs.appendFileSync(out, block);
-  console.log(`appended ${reply.split("\n").length} lines from ${agentId}`);
-  if (flags.spans) writeSpans(jsonl, { agentId, dir: flags.spans, dim: flags.dim, repo });
-  if (flags.state) saveAttempt(jsonl, { agentId, state: path.resolve(flags.state), key: flags.dim, repo, accepted: [true] });
+  const { code, error } = !args || !agentId || !out || args.positionals.length > 2 ? { code: 2, error: USAGE } : checkpoint({ agentId, out, ...args.values });
+  if (error) console.error(error);
+  process.exitCode = code;
 }

@@ -252,6 +252,7 @@ function dimensionRows(run: Ingested, filters: CoverageFilters): DimensionDto[] 
       const deferred = decided.filter((d) => d.bucket === 'deferred');
       const units = picked.reduce((n, d) => n + (d.budget_units ?? 0), 0);
       // A deferred file has no charge stored; it would cost its lines, capped at one shard (the scheduler's `fileCost`).
+      // Low for docs, which the scheduler charges by size (`docsLines`): the evidence holds no byte count, and docs defer only past about 1.9 MB.
       const deferredUnits = deferred.reduce((n, d) => {
         const lines = files.get(d.file_id)!.lines ?? 0;
         return n + Math.min(lines, dimension.target_lines ?? lines);

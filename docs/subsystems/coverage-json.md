@@ -53,8 +53,9 @@ A deep delta run uses these rules in order.
    entry's run. If that baseline is unknown (dirty run, missing snapshot or unreachable commit), any edge into the repo qualifies. Every other valid file is
    sampled or skipped, in `architecture`, `fe-be` and `security` whatever changed around it: the changed file's own review covers what they look for.
 
-A full deep run starts with every file *unread* in path order. Both modes cap each dimension at nine 4,000-line shards, charging only grep hits
-in `db`. *Deferred* paths remain in scope and retain their old entries and dates. They get no new entries, even on incidental reads.
+A full deep run starts with every file *unread* in path order. Both modes cap each dimension at nine 4,000-line shards, charging only grep hits in `db`. A docs
+file is charged by size, 52 bytes to a line, never less than its lines. *Deferred* paths remain in scope and retain their old entries and dates. They get no
+new entries, even on incidental reads.
 
 A qualifying read can update any other in-scope file. Below threshold, dispatched *unread*, *dependents* and *sample* files get `listed`.
 An *unread* or *sample* file with a still-valid `read` keeps that review and its date, even on full runs. *Changed* and *stale* files below threshold keep

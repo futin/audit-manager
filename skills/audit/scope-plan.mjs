@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { PLAN_BUCKETS, fileCost, pickReadSet } from "./budget.mjs";
+import { PLAN_BUCKETS, docsLines, fileCost, pickReadSet } from "./budget.mjs";
 import { DEPENDENTS_DIMENSIONS, DIMENSIONS, GREP_DIMENSIONS, QUICK_TIER, isScriptDim } from "./dimensions.mjs";
 import { gitSafe } from "./git.mjs";
 import { contentVersions, isValid, makeRunId, templateHash } from "./ledger.mjs";
@@ -284,7 +284,8 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
     const grep = GREP_DIMENSIONS.includes(dim);
     const takesDependents = DEPENDENTS_DIMENSIONS.includes(dim);
     const hitSet = new Set(hits);
-    const budget = { lines: linesObj, hits: hitSet, grep };
+    // What the budget charges, not what scope.json records: its `lines` stay the real counts, which coverage is measured against.
+    const budget = { lines: dim === "docs" ? docsLines(files, linesObj, Object.fromEntries(bytes)) : linesObj, hits: hitSet, grep };
     // Why each file entered the pool, kept only for an observer: path → { reason, cause, baseline, prior }.
     const initial = onDecision ? new Map() : null;
     const emit = (picked) => {

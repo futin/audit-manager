@@ -417,6 +417,37 @@ test("sample: one 5-line file → 1; empty rest → empty, sampleOldest null", (
   assert.equal(d.sampleOldest, null);
 });
 
+/** `lines` lines of `width` bytes each, the newline included. */
+const block = (lines, width) => `${"x".repeat(width - 1)}\n`.repeat(lines);
+
+test("docs shards are sized by bytes; every other dimension's by lines, and scope.json keeps the real line counts", () => {
+  const docs = ["docs/a.md", "docs/b.md", "docs/c.md"];
+  const code = ["src/a.ts", "src/b.ts", "src/c.ts"];
+  const { dir } = makeRepo(Object.fromEntries([...docs, ...code].map((rel) => [rel, block(1500, 80)])));
+  const s = scopeOf(dir, { missing: true });
+  assert.ok(s.dims.docs.shards.length > 1);
+  assert.deepEqual(s.dims.docs.shards.flat(), docs);
+  for (const shard of s.dims.docs.shards) assert.ok(shard.reduce((n, rel) => n + s.bytes[rel], 0) <= 208000, `${shard} holds more than 208,000 bytes`);
+  for (const rel of docs) assert.deepEqual([s.lines[rel], s.bytes[rel]], [1500, 120000]);
+  // The same sizes in source files: two of 1,500 lines share a shard, as their line counts allow.
+  assert.deepEqual(s.dims.bugs.shards, [["src/a.ts", "src/b.ts"], ["src/c.ts"]]);
+});
+
+test("a delta run sizes docs shards by bytes too", () => {
+  const docs = ["docs/a.md", "docs/b.md", "docs/c.md"];
+  const { dir, head } = makeRepo(Object.fromEntries(docs.map((rel) => [rel, block(1500, 80)])));
+  const s = scopeOf(dir, ledgerOf({ [makeRunId(NOW, head)]: { date: "2026-11-01", commit: head, dirty: false } }, {}), { dims: ["docs"] });
+  assert.equal(s.dims.docs.mode, "delta");
+  assert.deepEqual(s.dims.docs.shards, docs.map((rel) => [rel]));
+});
+
+test("one doc above 208,000 bytes gets a shard of its own, though its lines would leave room for others", () => {
+  const { dir } = makeRepo({ "docs/a.md": "# a\n", "docs/big.md": block(2700, 80), "docs/c.md": "# c\n" });
+  const s = scopeOf(dir, { missing: true }, { dims: ["docs"] });
+  assert.equal(s.bytes["docs/big.md"], 216000);
+  assert.deepEqual(s.dims.docs.shards, [["docs/a.md"], ["docs/big.md"], ["docs/c.md"]]);
+});
+
 test("sampleOrder: listed before read, then date ascending, then path", () => {
   const entries = {
     "r1.ts": { kind: "read", date: "2026-10-01" },
