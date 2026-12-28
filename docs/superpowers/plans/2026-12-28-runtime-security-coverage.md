@@ -43,7 +43,7 @@ narrows security's scope by rule. `buildEntries` keeps a valid review when a sam
 | `skills/audit/record.mjs` | Modify, Task 3 |
 | `skills/audit/dispatch.mjs`, `references/dimensions.md`, `agents/auditor.md` | Modify, Task 4 |
 | `skills/audit/SKILL.md` | Modify, Tasks 1, 2 and 4 |
-| `docs/subsystems/{coverage-json,run-json}.md`, `skills/audit/references/scope-buckets.md`, `references/report.md` | Modify, Tasks 1 and 3 |
+| `docs/subsystems/{coverage-json,run-json}.md`, `skills/audit/references/scope-buckets.md`, `references/report.md` | Modify, Tasks 1, 3 and 4 |
 | Tests named in each task | Modify |
 
 ---
@@ -98,7 +98,7 @@ Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.te
 - Produces: `security.grepHits` keys, in this order: the six existing ones, then `innerHTML`, `insertAdjacentHTML`, `postMessage`, `localStorage`,
   `sessionStorage`, `document.cookie`.
 - Produces: `export function securityScope(census, source, readManifest)` in `census.mjs`, returning the sorted file list. `source` is the list of source files,
-  `readManifest(rel)` returns a manifest's text or null. The security builder calls it with `readFileIfSmall`.
+  `readManifest(rel)` returns a manifest's text, or null when there is none. The security builder calls it with `readFileIfSmall`.
 
 - [ ] **Step 1: Write the tests.**
   - "deep scope per dimension on one layout": `s.security.files` is `[".env", "db/migrations/001.sql", "lib/d.ts", "server/a.ts", "server/b.ts"]`
@@ -111,14 +111,19 @@ Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.te
     repo, with only `react`, still loses `ui/plain.ts`. One case per other framework name in the spec: `nuxt`, `@remix-run/node`, `@sveltejs/kit`, `astro`.
   - `next` only as a word in the `description` of `web/package.json`: `web/plain.ts` is out. The check reads dependency names, not text.
   - `web/package.json` that is not valid JSON: the census does not fail and `web/plain.ts` is in.
+  - Nearest manifest: `web/` without a `package.json` under a root `package.json` that lists `next`, next to `server/`: `web/plain.ts` is in. `web/package.json`
+    with only `react` under that same root: `web/plain.ts` is out, because the folder's own manifest is the nearest.
+  - Name-only `app/` (no manifest of its own, no framework in the root one), next to `server/`: `app/plain.ts` is in. With an `app/package.json` that lists
+    only `react`: `app/plain.ts` is out. A name-only `client/` in the same repo still loses `client/plain.ts`.
   - Boundary failed: `runCensus` has no seam that makes `boundary` throw, so call `securityScope` directly with a census that has no `boundary`: it returns
     every source file, and does not throw.
   - Keywords: one file per new keyword, each found under its own key with the right count. A file that holds only `dangerouslySetInnerHTML` is not under
     `innerHTML`.
 - [ ] **Step 2: Run** `node --test --import ./skills/audit/test/tmp-cleanup.mjs skills/audit/test/census.test.mjs`; the new cases fail.
-- [ ] **Step 3: Implement.** Match folders by `<dir>/` prefix. Read framework names from `dependencies` and `devDependencies` keys; `@remix-run` matches the
-  scope, the others match the exact name. An unreadable manifest that exists keeps the folder. The comment on the rule says what is removed and why, and that
-  `boundary` is not changed because `fe-be` uses it.
+- [ ] **Step 3: Implement.** Match folders by `<dir>/` prefix. Follow the two exceptions in spec D2. Read framework names from the `dependencies` and
+  `devDependencies` keys of the nearest manifest (the folder's own, else the audited root's); `@remix-run/` matches as a prefix, the others match the exact
+  name. An unreadable manifest that exists keeps the folder. The comment on the rule says what is removed and why, and that `boundary` is not changed because
+  `fe-be` uses it.
 - [ ] **Step 4: Run** `census`, `scope`, `skill-doc` and `census-skip-runners`; all pass.
 - [ ] **Step 5: Commit** `feat(audit): security leaves out frontend files no keyword matches`.
 
@@ -147,14 +152,18 @@ Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.te
 
 ### Task 4: The auditors' contract and the dispatch text (D3, D4, D5)
 
-**Files:** Modify `skills/audit/references/dimensions.md:713-779` (`runtime`) and `:813-873` (`security`), `skills/audit/dispatch.mjs:16`,
-`skills/audit/SKILL.md:236` (applicability) and `:492-494` (grep rule), `agents/auditor.md:15-16,33-35`. Tests:
-`skills/audit/test/{dispatch,skill-doc}.test.mjs`.
+**Files:** Modify `skills/audit/references/dimensions.md:713-779` (`runtime`) and `:813-873` (`security`), `skills/audit/dispatch.mjs:16,21`,
+`skills/audit/references/report.md:41`, `skills/audit/SKILL.md:236` (applicability) and `:492-494` (grep rule), `agents/auditor.md:15-16,33-35`. Tests:
+`skills/audit/test/{dispatch,skill-doc,state}.test.mjs`.
 
 **Interfaces:** Consumes Task 1's list and Task 2's keys. Produces no code interface.
 
 - [ ] **Step 1: Write the tests.**
   - `dispatch.test.mjs`: `EXCERPT_FIELDS.runtime` holds `boundary.feDirs` and `boundary.beDirs`, and a runtime dispatch prints a frontend folder's name.
+    `EXCERPT_FIELDS.security` is `["security", "boundary.feDirs", "boundary.beDirs", "meta.entryPoints"]`.
+  - `state.test.mjs`, beside :432: a quick run that skips `runtime` with `not checked: runtime in a frontend-only repo needs a deep run` leaves a measured
+    runtime entry (score 71, tier `deep`) as it was. It passes at once, because the prefix rule exists; keep it as a guard.
+  - `skill-doc.test.mjs`: `SKILL.md` §2 holds that reason word for word.
   - `skill-doc.test.mjs`, text guards: every `GREP_NEEDLES` key is named in `dimensions.md`'s `security` section and in `SKILL.md` §1 (read the keys from a
     census of a small fixture, not from a copied list); `SKILL.md` §3 and `agents/auditor.md` say `` grep dimension (`db`) `` or equivalent and never list
     `runtime` or `security` beside it.
@@ -162,13 +171,15 @@ Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.te
 - [ ] **Step 3: Write the contract text** from spec D4, in the file's own style and wrap.
   - `runtime`: Role, the five new bullets, the border to `bugs` and `fe-be` as the last paragraph of *What to look for*, the census field, the deep rule.
   - `security`: the three new checks, the new keys, the deep rule. The quick rule reads "every path listed anywhere in `security.grepHits`" and stays as it is.
-  - Only the auditor of an unsharded dispatch or of `Shard 1 of <m>` greps the frontend folders. Name the variants the old deep rule named (`subprocess`,
-    `os.system(`, other `exec` variants, `Function(`, SQL built by template string) as patterns to look for inside the files on the list, and frontend sinks
-    (`outerHTML`, `document.write`, `srcdoc`) for the folder grep.
-- [ ] **Step 4: Applicability in `SKILL.md` §2:** `boundary.beDirs` non-empty, or `db` applicable, or, on the deep tier only, `boundary.feDirs` non-empty.
+  - Only the auditor of an unsharded dispatch or of `Shard 1 of <m>` greps the frontend folders, and nobody does when `boundary.feDirs` or `boundary.beDirs` is
+    empty or absent. Name the variants the old deep rule named (`subprocess`, `os.system(`, other `exec` variants, `Function(`, SQL built by template string) as
+    patterns to look for inside the files on the list, and frontend sinks (`outerHTML`, `document.write`, `srcdoc`) for the folder grep.
+- [ ] **Step 4: Applicability in `SKILL.md` §2:** `boundary.beDirs` non-empty, or `db` applicable, or, on the deep tier only, `boundary.feDirs` non-empty. A
+  quick run that skips it while `boundary.feDirs` is non-empty records `not checked: runtime in a frontend-only repo needs a deep run` in `skippedDims`, word
+  for word. `references/report.md:41` names this second use of the prefix beside the dependency check.
 - [ ] **Step 5: Check the hashes.** Compare `templateHash` for every dimension at `origin/main` and now: exactly `runtime` and `security` differ. Report the
   output; this is a one-time check, not a stored test, because a stored hash would fail on every later contract edit.
-- [ ] **Step 6: Run** `dispatch`, `skill-doc` and `contract-docs`; all pass.
+- [ ] **Step 6: Run** `dispatch`, `skill-doc`, `state` and `contract-docs`; all pass.
 - [ ] **Step 7: Commit** `feat(audit): runtime covers the browser, security names browser sinks`.
 
 ### Task 5: Sweep and planner check on lookout
@@ -181,7 +192,7 @@ Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.te
   written to the session scratchpad. Expect: `runtime` 159 files and `security` 90 (small drift is fine if lookout moved); for both, no file without a `read`
   entry in `sample` or `skipped`; `deferred` empty. `git -C <lookout> status --short` is the same before and after.
 - [ ] **Step 3: Run the affected suites once more**, in parallel groups: `budget census contract-docs dispatch evidence module-graph next-plan plan-facts
-  record scope skill-doc`, plus the two Jest files of Task 1.
+  record scope skill-doc state`, plus the two Jest files of Task 1.
 - [ ] **Step 4: Commit** any leftovers as `docs(audit): name db as the only grep dimension`.
 
 No UI changes, so there is no `/ui-verify` task. The by-hand audit of lookout (spec, Acceptance 2) spends real tokens and stays with the user.
