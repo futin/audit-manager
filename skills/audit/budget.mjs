@@ -3,6 +3,12 @@ export const MAX_SHARDS = 9;
 export const CEILING_LINES = MAX_SHARDS * SHARD_TARGET_LINES;
 export const BACKFILL_RESERVE_LINES = 6000;
 export const SAMPLE_FRACTION = 0.15;
+/**
+ * The bytes of a docs file that count as one line of its budget. Prose lines run long (79 bytes on average), so by line count a docs shard held about 1.5
+ * times the text of any other. 52 is the mean `Read` line of the other dimensions over the 6 deep runs of 2026-12-24 to 12-27; a full shard is then about
+ * 208 KB.
+ */
+export const DOCS_BYTES_PER_LINE = 52;
 
 /** The buckets an auditor is handed, in the order a file is looked up in them. */
 export const DISPATCHED_BUCKETS = Object.freeze(["changed", "dependents", "unread", "stale", "sample"]);
@@ -11,11 +17,16 @@ export const PLAN_BUCKETS = Object.freeze([...DISPATCHED_BUCKETS, "deferred", "s
 
 const nonHit = (rel, { grep, hits }) => grep && !hits.has(rel);
 
+/** `{ <rel>: n }`: the lines each docs file is charged as, its bytes over `DOCS_BYTES_PER_LINE` rounded up, never less than the lines it has. */
+export function docsLines(files, lines, bytes) {
+  return Object.fromEntries(files.map((rel) => [rel, Math.max(lines[rel] ?? 0, Math.ceil((bytes[rel] ?? 0) / DOCS_BYTES_PER_LINE))]));
+}
+
 export function fileCost(rel, scope) {
   return nonHit(rel, scope) ? 0 : Math.min(scope.lines[rel] ?? 0, SHARD_TARGET_LINES);
 }
 
-// Keep paths contiguous. Use actual lines here so even a zero-line file cannot join an oversized file.
+// Keep paths contiguous. Use uncapped lines here so even a zero-line file cannot join an oversized file.
 // The caller trims the pick order if packing needs more than MAX_SHARDS.
 export function buildShards(scope) {
   const shards = [];

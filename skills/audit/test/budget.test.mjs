@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CEILING_LINES, MAX_SHARDS, SHARD_TARGET_LINES, buildShards, fileCost, pickReadSet } from "../budget.mjs";
+import {
+  CEILING_LINES, DOCS_BYTES_PER_LINE, MAX_SHARDS, SHARD_TARGET_LINES, buildShards, docsLines, fileCost, pickReadSet,
+} from "../budget.mjs";
 
 const repeat = (n, size) => Array(n).fill(size);
 function fixture({ changed = [], dependents = [], unread = [], stale = [], samplePool = [] }) {
@@ -80,6 +82,23 @@ test("huge file sits alone and costs one shard", () => {
   const input = fixture({ changed: [10000, 1000] });
   assert.deepEqual(pickReadSet(input).shards, [["f001"], ["f002"]]);
   assert.equal(input.changed.reduce((sum, f) => sum + fileCost(f, input), 0), 5000);
+});
+
+test("docs charge: a doc's bytes over 52, rounded up, and never less than its lines", () => {
+  assert.equal(DOCS_BYTES_PER_LINE, 52);
+  assert.deepEqual(docsLines(["a.md"], { "a.md": 100 }, { "a.md": 10400 }), { "a.md": 200 });
+  assert.deepEqual(docsLines(["short.md"], { "short.md": 100 }, { "short.md": 2000 }), { "short.md": 100 });
+  assert.deepEqual(docsLines(["up.md"], { "up.md": 1 }, { "up.md": 53 }), { "up.md": 2 });
+  assert.deepEqual(docsLines(["empty.md"], { "empty.md": 0 }, { "empty.md": 0 }), { "empty.md": 0 });
+  assert.deepEqual(docsLines(["unsized.md"], { "unsized.md": 70 }, {}), { "unsized.md": 70 });
+  assert.deepEqual(docsLines(["a.md"], { "a.md": 1, "other.ts": 9 }, { "a.md": 1, "other.ts": 900 }), { "a.md": 1 }, "only the files asked for");
+});
+
+test("docs charge: six 1,000-line docs of 104,000 bytes fill three shards, where their line counts fill two", () => {
+  const input = fixture({ unread: repeat(6, 1000) });
+  const bytes = Object.fromEntries(input.unread.map((rel) => [rel, 104000]));
+  assert.deepEqual(pickReadSet(input).shards.map((s) => s.length), [4, 2]);
+  assert.deepEqual(pickReadSet({ ...input, lines: docsLines(input.unread, input.lines, bytes) }).shards.map((s) => s.length), [2, 2, 2]);
 });
 
 test("sample includes crossing file unless cost or fragmentation blocks it", () => {
