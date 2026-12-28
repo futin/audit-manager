@@ -33,7 +33,7 @@ export function copyText(text: string, target: HTMLElement | null): Promise<bool
  * A copy button's state: the element to select on failure, whether the last copy failed, and the click handler. A missing clipboard is known at once, so
  * the button says so in the click's own render rather than a tick later, alongside the selection.
  */
-export function useCopy<T extends HTMLElement>(text: string): { ref: RefObject<T>; failed: boolean; copy: () => void } {
+export function useCopy<T extends HTMLElement>(text: string): { ref: RefObject<T | null>; failed: boolean; copy: () => void } {
   const ref = useRef<T>(null);
   const [failed, setFailed] = useState(false);
   const copy = () => {

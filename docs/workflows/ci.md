@@ -20,6 +20,8 @@ The fourth context comes from a second release-kit caller job, `tests-sync`, whi
 gate) with `tool-ref` set to the PR's head sha, so a PR that changes `skills/tests-sync` is gated by its own version of the tool, and `measure: true`, so it
 gates on numbers measured on the PR, not on the committed stamp.
 
+Both jobs pass `node-version: '24'`, because Jest can load NestJS 12, whose packages are ESM only, only on Node 24.9 or newer, and release-kit defaults to 22.
+
 **The tests-sync plan and stamp.** Measure mode, not the stamp, because release-kit's bump PRs (release-kit README §Bump PRs) change `package.json` and
 `pnpm-lock.yaml`, both plan `config` files, and cannot re-stamp: in stamp mode each bump would fail the check and leave every source on `main` stale. So no
 PR has to re-stamp. `.tests-sync/snapshot.json` stays as a record that `/tests-sync` (`measure --stamp`) refreshes when wanted; a stale one does not affect

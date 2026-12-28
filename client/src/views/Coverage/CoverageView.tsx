@@ -272,7 +272,7 @@ export function CoverageView({ rows, rowId, query, next = false, plan = {}, file
   const enabled = list.some((r) => r.inCoverage);
   // The list stays asked for behind the plan and behind a file, so the way back finds its loaded pages. The plan's address carries no list controls, so the
   // list keeps its own; a file's address carries them, for a reload. A link straight to either asks for no list.
-  const left = useRef<{ rowId: string; query: CoverageQuery }>();
+  const left = useRef<{ rowId: string; query: CoverageQuery } | undefined>(undefined);
   if (!next && !file) left.current = { rowId, query };
   const listed = left.current?.rowId === rowId ? left.current.query : undefined;
   const { dim, signal, sort, q = '' } = (file ? query : listed) ?? query;

@@ -20,7 +20,7 @@ export function clientDistModules(distDir: string = CLIENT_DIST): DynamicModule[
   return [
     ServeStaticModule.forRoot({
       rootPath: distDir,
-      // Express 5 path syntax, which is what Nest 11 ships. Without it the SPA fallback would answer /api/* with index.html.
+      // Express 5 path syntax, which is what Nest 12 ships. Without it the SPA fallback would answer /api/* with index.html.
       exclude: ['/api/{*path}']
     })
   ];

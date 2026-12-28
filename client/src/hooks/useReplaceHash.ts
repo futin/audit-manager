@@ -20,8 +20,8 @@ export function useReplaceHash(): {
 } {
   // The address as read back after the newest write: the browser may encode it differently from the `href`.
   const written = useRef<string | null>(null);
-  const waiting = useRef<{ href: string; over: string }>();
-  const timer = useRef<number>();
+  const waiting = useRef<{ href: string; over: string } | undefined>(undefined);
+  const timer = useRef<number | undefined>(undefined);
   const [moves, setMoves] = useState(0);
 
   const isOwn = useCallback(() => window.location.hash === written.current, []);

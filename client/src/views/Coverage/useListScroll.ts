@@ -7,9 +7,9 @@ import { leftAt, writeScroll, type PageScroll } from '../../lib/scroll';
  */
 export function useListScroll(view: 'list' | 'file' | 'other', list: string) {
   /** The list on screen, while one is. */
-  const shown = useRef<string>();
+  const shown = useRef<string | undefined>(undefined);
   /** The list the open file was reached from, and where it was left. */
-  const saved = useRef<{ list: string; at: PageScroll }>();
+  const saved = useRef<{ list: string; at: PageScroll } | undefined>(undefined);
   useLayoutEffect(() => {
     if (view === 'file') {
       if (shown.current !== undefined) saved.current = { list: shown.current, at: leftAt() };
