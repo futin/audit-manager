@@ -235,7 +235,7 @@ run; the other six are signal-gated.
 | `architecture` | always | — |
 | `fe-be` | `boundary.feDirs` **and** `boundary.beDirs` both non-empty | skip |
 | `db` | any of `db.schemaPaths`, `db.sqlFiles`, `db.queryHits` non-empty (`db.deps` alone never counts — below) | skip |
-| `runtime` | `boundary.beDirs` non-empty, **or** `db` is applicable | skip |
+| `runtime` | `boundary.beDirs` non-empty, **or** `db` is applicable, **or**, on the deep tier only, `boundary.feDirs` non-empty | skip; on the quick tier with `boundary.feDirs` non-empty, reason `not checked: runtime in a frontend-only repo needs a deep run`, word for word in step 6's `skippedDims` (the prefix keeps the last measured score standing) |
 | `tests` | `tests.testFileCount > 0` **or** `tests.testDirs` non-empty (`tests.runners` alone never counts — below) | **no auditor** — file the finding yourself (below) |
 | `docs` | `docs.docs` non-empty | skip; with `docs.plan` set and `docs.docs` empty, reason `no planned docs in <scope>` (`<scope>` the audited path, `.` at the repo top) |
 | `bugs` | always | — |
@@ -491,7 +491,7 @@ or `[sample]`. The list ends with this paragraph, verbatim:
 > <D> more files are deferred to a later run and are not on your list. Do not go looking for either group.
 > When your reading budget runs out first, stop there: files you did not reach are picked up by a later run.
 
-`<S>` counts the dimension's `skipped` files and `<D>` its `deferred` files. For the grep dimensions (`db`, `runtime`, `security`) the template's own
+`<S>` counts the dimension's `skipped` files and `<D>` its `deferred` files. For the grep dimension `db` the template's own
 deep rule stands — grep the repo yourself and read every hit, wherever it is, except files this run deferred (the `<D>` group); the list and its tags
 tell you which files changed, and a listed file your grep does not hit needs no read.
 An empty `shards` (`[]`: the dimension's scope holds no file) reaches this step only when the user named the dimension — step 2

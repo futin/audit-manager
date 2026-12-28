@@ -426,6 +426,14 @@ test("storedState compares the basis with the distinct run ids, not with the fil
   assert.equal(storedState([...records, copy]), records[2].run.state);
 });
 
+test("a quick run that leaves runtime to a deep one keeps the measured runtime entry", () => {
+  const before = applyRun(null, run("20261201T100000Z-aaaa", { runtime: [71, "C"] }, { tier: "deep" }));
+  assert.deepEqual([before.dims.runtime.score, before.dims.runtime.tier], [71, "deep"]);
+  const skipped = { runtime: "not checked: runtime in a frontend-only repo needs a deep run" };
+  const after = applyRun(before, run("20261202T100000Z-bbbb", { bugs: [90, "A"] }, { tier: "quick", skipped }));
+  assert.deepEqual(after.dims.runtime, before.dims.runtime);
+});
+
 test("a check that could not run keeps the previous dependencies entry; a repo it does not apply to is not applicable", () => {
   const before = applyRun(null, run("20261201T100000Z-aaaa", { dependencies: [64, "C"] }));
   const skip = (reason) => run("20261202T100000Z-bbbb", { docs: [90, "A"] }, { skipped: { dependencies: reason } });

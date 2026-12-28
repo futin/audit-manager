@@ -739,11 +739,11 @@ test("template hashes: the audited dimensions keep theirs when a script dimensio
     architecture: "9e3645832d175c0cdc8b52bd1c6d3dab22d3d437dc6bc0d86f1ef5271cd8ef60",
     "fe-be": "75603d0b951158c6b5e32b576aed2b70b45beaaef8093ff2d7b62b7c3d9f7572",
     db: "f5b88005c4ebf4eb4a61afcd6de533166a8c629ae1ba932f3e5e9ab9e8833d36",
-    runtime: "18cbc09e9bf2e467977ad29bfcaf1394fdf64361c1e65603dcb0a81d39c88f06",
+    runtime: "6b36955d736265ef7df4905aeee396ab5f49592e2b051f537fde744c5d7de66c",
     tests: "da5cab71b9d2bd6405b1c4974f09ce75d2a5b16947f824b86d3fb1feb9fdb1ce",
     docs: "4694b3525a557f6f6c66f9318b09e7acc7c36fab567f8b1c9776469c11ce44be",
     bugs: "ba56fbf05bb672a2499d7f46b7858a323a896cfbc846cfe958a8fbf4163635ca",
-    security: "bd435525aef45d9d7a15b105cc495169a0c909c112ba8a38dc5cf118bc54bbc9",
+    security: "18cc77f8339dd3468171ac5f4d481242671161affae5baa5843571c65e5cc894",
     dependencies: templateHash(DIM_MD, "dependencies"),
   });
 });

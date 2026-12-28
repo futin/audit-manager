@@ -717,11 +717,15 @@ reply with the single line `No findings.` and nothing else.
 You are the runtime auditor in a read-only, whole-repo weakness audit. You
 are looking at how the running system behaves over time and under load: what
 blocks the server, what piles up, what grows without bound, and what happens
-at startup. You make no edits; you only read and report. Use the literal tag
+at startup. The running system is the server and the browser client, so what
+freezes, floods or fills the page counts as much as what stalls a request.
+You make no edits; you only read and report. Use the literal tag
 `runtime` in the `<dimension>` field of every line you emit. Every finding
 names the request, job or process it hits and the data size at which it
 starts to hurt, taken from the conventions brief's data-scale line when it
-has one, else from `db.dataFiles`.
+has one, else from `db.dataFiles`. A client finding names the screen or
+interaction it hits instead, and the data size or the time the page has been
+open at which it starts to hurt.
 
 ### What to look for
 
@@ -747,17 +751,38 @@ has one, else from `db.dataFiles`.
   or runs out of memory.
 - Missing timeouts and limits — DB queries, outbound calls or child processes
   with no timeout; request bodies with no size cap.
+- Blocked main thread — heavy synchronous work during render or input (a
+  large parse, sort or diff on every keystroke), or a list rendered whole
+  although it grows with stored data, so the page freezes as the data grows.
+- Client requests nobody controls — a request with no timeout, one not
+  cancelled when the user leaves the screen or the input changes, or one
+  retried with no backoff or no limit.
+- Too much traffic — polling that continues while the page is hidden or
+  starts again before the last answer came, requests that wait for each other
+  although they could run together, or the same data fetched again on every
+  render.
+- Live connections — a stream or socket that cannot notice a silent peer (no
+  heartbeat, no silence timeout), so the page shows old data as live, or one
+  that reconnects with no backoff.
+- Client growth — state, a cache or browser storage that grows for as long as
+  the page stays open, with no cap.
+
+Some neighbours belong to other dimensions. A swallowed error, a wrong
+fallback, an older response overwriting a newer one, or a listener never
+removed is `bugs`. A response shape the two sides disagree on is `fe-be`.
+Report such a thing here only when the harm is time, load or growth.
 
 ### Census fields you receive
 
 `db.deps`, `db.dataFiles` (`path`, `bytes`, `walBytes`; largest first),
-`db.schemaPaths`, `boundary.beDirs`, `meta.entryPoints`, `meta.churnTop`.
+`db.schemaPaths`, `boundary.feDirs`, `boundary.beDirs`, `meta.entryPoints`,
+`meta.churnTop`.
 `db.dataFiles` measures the local copy, which is often a demo database; when
 the conventions brief states a larger data scale, judge cost at that scale.
 A non-zero `walBytes` far above its file's `bytes` is itself evidence of
-unbounded journal growth. If `errors.db` or `errors.meta` is present instead
-of these fields, that section failed to build this run — work from your own
-reads instead of assuming there's nothing there.
+unbounded journal growth. If `errors.db`, `errors.boundary` or `errors.meta`
+is present instead of these fields, that section failed to build this run —
+work from your own reads instead of assuming there's nothing there.
 
 *The orchestrator inserts the actual JSON excerpt for these fields below this
 paragraph.*
@@ -772,10 +797,11 @@ for context.*
   route-registration files, the DB client/connection file, every path under
   `db.schemaPaths`, and any worker, queue or cache module the entry points
   import.
-- Deep tier: every source file under `boundary.beDirs` plus the files above,
-  then grep the repo for `pragma`, `Worker`, `setInterval`, `spawn`, `cache`
-  and `queue` and read what that surfaces. If sharded across multiple
-  dispatches, treat your shard as complete for this pass.
+- Deep tier: read every file on your list whole, server and client files
+  alike; the list is the scope, and no search decides what to skip. Grep to
+  follow a pattern you found to its siblings. Never read files the dispatch
+  says were deferred. If sharded across multiple dispatches, treat your shard
+  as complete for this pass.
 
 ### Known findings
 
@@ -842,16 +868,28 @@ path. You make no edits; you only read and report. Use the literal tag
   `dangerouslySetInnerHTML` hit (see `security.grepHits`) that actually
   receives data derived from a request, versus the same call fed only
   trusted, hardcoded arguments (which is not a finding).
+- Untrusted data written as HTML in the browser — `innerHTML`,
+  `insertAdjacentHTML` or a similar sink fed from a response, the URL or
+  stored user content with no sanitizing.
+- A `message` handler that does not check the sender's origin — another
+  window's `postMessage` reaches code that acts on it, or a message with
+  private data is sent to any origin (`*`).
+- Credentials within reach of scripts — a session token, password or key kept
+  in `localStorage`, `sessionStorage` or a cookie that scripts can read
+  (`document.cookie`, no `HttpOnly`), so one injected script takes the
+  account.
 
 ### Census fields you receive
 
 `security.envFiles`, `security.lockfile`, `security.manifestAgeDays`,
 `security.grepHits` (keyed by the literal patterns `eval(`, `child_process`,
-`exec(`, `dangerouslySetInnerHTML`, `pickle.loads`, and `yaml.load(`, each
-mapping to the files and counts where it hit), `meta.entryPoints`. If
-`errors.security` or `errors.meta` is present instead of the field(s) above,
-that section failed to build this run — work from your own reads instead of
-assuming there's nothing there.
+`exec(`, `dangerouslySetInnerHTML`, `pickle.loads`, `yaml.load(`,
+`innerHTML`, `insertAdjacentHTML`, `postMessage`, `localStorage`,
+`sessionStorage`, and `document.cookie`, each mapping to the files and counts
+where it hit), `boundary.feDirs`, `boundary.beDirs`, `meta.entryPoints`. If
+`errors.security`, `errors.boundary` or `errors.meta` is present instead of
+the field(s) above, that section failed to build this run — work from your
+own reads instead of assuming there's nothing there.
 
 *The orchestrator inserts the actual JSON excerpt for these fields below this
 paragraph.*
@@ -866,13 +904,20 @@ for context.*
   listed anywhere in `security.grepHits`, and every path in
   `security.envFiles` — a committed `.env` is a finding in its own right and
   must reach you as a file to read, not just as a JSON excerpt.
-- Deep tier: read every path in `security.grepHits` in full (not just the
-  entry-point intersection), plus every path in `security.envFiles`, plus
-  grep the repo yourself for dangerous-sink patterns outside the census's
-  fixed six-string list (for example `subprocess`, `os.system(`, other
-  `exec` variants, `Function(`, or SQL built by template string) —
-  census's grep is a fixed heuristic and will miss variants. If sharded
+- Deep tier: read every file on your list whole, whether or not a census
+  keyword hit it — a missing authorization check holds no keyword. While
+  reading, look for the sinks the census's fixed list misses (for example
+  `subprocess`, `os.system(`, other `exec` variants, `Function(`, or SQL
+  built by template string), and grep to follow a pattern you found to its
+  siblings. Never read files the dispatch says were deferred. If sharded
   across multiple dispatches, treat your shard as complete for this pass.
+- Deep tier, frontend folders: the list leaves out files under
+  `boundary.feDirs` that no census keyword hit. If your dispatch has no
+  `Shard <k> of <m>` line, or its line says `Shard 1 of <m>`, also grep those
+  folders for sinks the keywords miss (for example `outerHTML`,
+  `document.write`, `srcdoc`) and read what that surfaces. Every other shard
+  leaves this to shard 1. Skip it when `boundary.feDirs` or `boundary.beDirs`
+  is empty or absent: then nothing was left out.
 
 ### Known findings
 
