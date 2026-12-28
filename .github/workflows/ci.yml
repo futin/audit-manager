@@ -23,6 +23,8 @@ jobs:
     uses: futin/release-kit/.github/workflows/ci-node.yml@v1
     with:
       kit-ref: v1
+      # Not the kit's default (22): Jest loads NestJS 12, whose packages are ESM only, on Node 24.9 or newer. The tests-sync job below pins the same.
+      node-version: '24'
       # A feat|fix|perf PR fails `ci / pr-title` while its What's new section is empty; `None` on its own line opts out.
       require-notes: true
       # One command that picks what the PR's diff can break (docs/workflows/ci.md §Scoped checks), ported from backlog-manager's ci-scope.mjs: a docs-,
@@ -44,3 +46,5 @@ jobs:
     with:
       tool-ref: ${{ github.event.pull_request.head.sha || github.sha }}
       measure: true
+      # As in the `ci` job: this one runs Jest too.
+      node-version: '24'

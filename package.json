@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "packageManager": "pnpm@12.30.1",
   "engines": {
-    "node": ">=22.22.3"
+    "node": ">=24.9.0"
   },
   "scripts": {
     "build": "pnpm run build:server && pnpm run build:client",
@@ -48,7 +48,7 @@
     "@testing-library/react": "^16.3.2",
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
-    "@types/node": "^22.20.8",
+    "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
     "@types/react": "^18.3.31",
     "@types/react-dom": "^18.3.7",

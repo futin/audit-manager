@@ -249,8 +249,8 @@ converted stops its repo's chain there (exit 1) and the error names the file. Re
 
 ## Develop
 
-Needs Node 22.22.3 or newer and pnpm (the version pinned in `package.json` `packageManager`). The skills themselves need only Node: their scripts are
-zero-dependency.
+Developing the board needs Node 24.9 or newer and pnpm (the version pinned in `package.json` `packageManager`). The skills themselves need only Node: their
+scripts are zero-dependency.
 
 `pnpm install`, then `pnpm test` — it runs the skill suite (`node --test` over `skills/audit/test/`, `skills/docs-sync/tools/`, `skills/tests-sync/test/`,
 `skills/fe-arch/test/`, `skills/improve/test/` and `skills/recurring/test/`) and the app suites (Jest over `test/`).
