@@ -50,7 +50,7 @@ export function LineExplorer(props: LineExplorerProps) {
   const file = load.data;
   // The last counts of this version (the parents remount on another one). Under another filter they keep the viewer, its scroll and its code in place
   // while the new ones load; none of their numbers are drawn.
-  const held = useRef<CoverageFile>();
+  const held = useRef<CoverageFile | undefined>(undefined);
   if (file && isReadable(file.status)) held.current = file;
   const backLink = (
     <a className="chip cv-chip" href={back}>

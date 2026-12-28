@@ -4,7 +4,7 @@ type Props = { resetKey: string; children: ReactNode };
 type State = { error: Error | null; resetKey: string };
 
 /**
- * Contains a render throw to the page it wraps: without it React 18 unmounts the whole root, rail included. The shell wraps the view switch inside
+ * Contains a render throw to the page it wraps: without it React unmounts the whole root, rail included. The shell wraps the view switch inside
  * `<main>` with the current route as `resetKey`, so navigating anywhere else clears the fallback without remounting the view on every route change.
  */
 export class ErrorBoundary extends Component<Props, State> {

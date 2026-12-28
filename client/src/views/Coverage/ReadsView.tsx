@@ -74,7 +74,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   if (!next && !file && enabled) listed.current = audit;
   const wanted = enabled && ((!next && !file) || listed.current === audit);
   const files = useCoverage('files', rowId, runId, { ...filters, signal, sort, q }, { enabled: wanted, refresh: runSet });
-  const held = useRef<{ audit: string; counted: string; dimensions: DimensionRow[]; verificationAgents: AgentRow[]; parentSession: string | null }>();
+  const held = useRef<{ audit: string; counted: string; dimensions: DimensionRow[]; verificationAgents: AgentRow[]; parentSession: string | null } | undefined>(undefined);
   // The cards count under the confidence and the toggles alone, never under a picked dimension, shard or agent.
   const counted = JSON.stringify(base);
   const cards = scoped ? wide.data : summary.data;
@@ -82,7 +82,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
     held.current = { audit, counted, dimensions: cards.dimensions, verificationAgents: cards.verificationAgents, parentSession: cards.parentSession };
   const shown = held.current?.audit === audit ? held.current : undefined;
   // The summary's place while a new filter's answer is on its way, so the page does not jump and the open metric stays open.
-  const last = useRef<{ audit: string; summary: CoverageSummary }>();
+  const last = useRef<{ audit: string; summary: CoverageSummary } | undefined>(undefined);
   if (summary.data && isReadable(summary.data.status) && summary.data.totals) last.current = { audit, summary: summary.data };
   const listAddress = (patch: ReadsQuery = {}) => routeHref({ view: 'reads', rowId, runId, ...filters, signal, sort, q, ...patch });
   useListScroll(file ? 'file' : next ? 'other' : 'list', listAddress());

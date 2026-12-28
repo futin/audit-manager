@@ -126,7 +126,7 @@ const SEARCH_DELAY_MS = 250;
 /** The path search: typing is committed after a pause, and a query set from outside (back, a shared address) fills the box. */
 function Search({ value, onSearch }: { value: string; onSearch(q: string): void }) {
   const [typed, setTyped] = useState(value);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The latest one: a chip or dimension picked during the pause is part of the address the search is written into.
   const commit = useRef(onSearch);
   commit.current = onSearch;
@@ -184,7 +184,7 @@ export function FileList({ columns, chips, picker, signal, onSignal, sort, onSor
   const shown = signal === undefined ? columns : [...columns.filter((c) => !c.strip), WHY];
   // While another sort, chip or search is asked for, the last rows hold their place unseen: the page keeps its height, so it does not jump, and the header
   // keeps the button that was pressed.
-  const last = useRef<CoverageFiles>();
+  const last = useRef<CoverageFiles | undefined>(undefined);
   if (page) last.current = page;
   const drawn = page ?? last.current;
   const unseen = page ? undefined : ({ visibility: 'hidden' } as const);

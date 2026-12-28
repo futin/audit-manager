@@ -14,7 +14,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), texta
  *   panel (from the panel itself and from outside it too), and every other key goes to `onKey`. Both callbacks are read through a ref, so a new closure
  *   per render never re-subscribes.
  */
-export function useDialogFocus(onClose: () => void, onKey?: (e: KeyboardEvent) => void): RefObject<HTMLDivElement> {
+export function useDialogFocus(onClose: () => void, onKey?: (e: KeyboardEvent) => void): RefObject<HTMLDivElement | null> {
   const panel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

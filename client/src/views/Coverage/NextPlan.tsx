@@ -209,7 +209,7 @@ export function NextPlan(props: Props) {
   const answer = useCoverage('next', rowId, runId, { dim, bucket: tab }, { refresh });
   const { data, error } = answer;
   // The filters narrow only the list, so the plan's own part stays while a new one is on its way.
-  const held = useRef<CoverageNext>();
+  const held = useRef<CoverageNext | undefined>(undefined);
   const unreadable = data !== null && !isReadable(data.status);
   if (data && !unreadable) held.current = data;
   const plan = held.current;
