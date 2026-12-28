@@ -1719,9 +1719,9 @@ const SCOPE_LAYOUT = {
 };
 const FIVE_SOURCE = ["client/c.tsx", "db/migrations/001.sql", "lib/d.ts", "server/a.ts", "server/b.ts"];
 
-test("DIMENSIONS is the report order and GREP_DIMENSIONS the grep-rule three", () => {
+test("DIMENSIONS is the report order and db is the only grep dimension", () => {
   assert.deepEqual(DIMENSIONS, ["architecture", "fe-be", "db", "runtime", "tests", "docs", "bugs", "security", "dependencies"]);
-  assert.deepEqual(GREP_DIMENSIONS, ["db", "runtime", "security"]);
+  assert.deepEqual(GREP_DIMENSIONS, ["db"]);
   assert.equal(isSourceFile("src/a.test.ts"), false);
   assert.equal(isDocFile("docs/x.md"), true);
 });
@@ -1765,11 +1765,11 @@ test("deep scope per dimension on one layout", () => {
   const s = census.scope;
   assert.deepEqual(Object.keys(s).sort(), [...DIMENSIONS].sort());
   assert.deepEqual(s.security.files, [".env", ...FIVE_SOURCE]);
-  assert.deepEqual(s.security.hits, [".env", "server/a.ts"]);
+  assert.equal(s.security.hits, undefined);
   for (const f of ["prisma/schema.prisma", "db/migrations/001.sql", "knex.config.js"]) assert.ok(s.db.files.includes(f), f);
   assert.deepEqual(s.db.hits, ["db/migrations/001.sql", "knex.config.js", "prisma/schema.prisma"]);
-  assert.ok(s.runtime.hits.includes("server/a.ts"));
-  assert.ok(!s.runtime.hits.includes("server/b.ts"));
+  assert.equal(s.runtime.hits, undefined);
+  for (const f of ["server/a.ts", "server/b.ts", "prisma/schema.prisma"]) assert.ok(s.runtime.files.includes(f), f);
   assert.deepEqual(s.architecture.files, FIVE_SOURCE);
   assert.deepEqual(s.bugs.files, FIVE_SOURCE);
   assert.equal(s.architecture.hits, undefined);

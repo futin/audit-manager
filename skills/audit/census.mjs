@@ -1590,9 +1590,6 @@ const SECTIONS = {
 // One deterministic rule per dimension (the templates' prose is not computable as written); SKILL.md §1 gives the `scope` and `loc` shape, and
 // docs/subsystems/coverage-json.md the ledger that consumes it.
 
-// The runtime deep rule's grep tokens (references/dimensions.md runtime §Sampling), matched as literal substrings.
-const RUNTIME_TOKENS = ["pragma", "Worker", "setInterval", "spawn", "cache", "queue"];
-
 /** `paths` with every entry that names a directory (a prefix of some file) expanded to the files under it. */
 function expandDirs(paths, files) {
   const out = new Set();
@@ -1635,17 +1632,11 @@ const SCOPE_BUILDERS = {
   },
   runtime: (ctx, census, source) => {
     const schemaFiles = expandDirs(census.db.schemaPaths, ctx.files);
-    const hits = new Set([...census.meta.entryPoints, ...schemaFiles]);
-    for (const rel of source) {
-      const content = readFileIfSmall(ctx.repoPath, rel);
-      if (content !== null && RUNTIME_TOKENS.some((t) => content.includes(t))) hits.add(rel);
-    }
-    return { files: sorted(new Set([...source, ...census.meta.entryPoints, ...schemaFiles])), hits: sorted(hits) };
+    return { files: sorted(new Set([...source, ...census.meta.entryPoints, ...schemaFiles])) };
   },
   security: (ctx, census, source) => {
     const grepPaths = Object.values(census.security.grepHits).flatMap((list) => list.map((h) => h.path));
-    const hits = new Set([...census.security.envFiles, ...grepPaths]);
-    return { files: sorted(new Set([...source, ...hits])), hits: sorted(hits) };
+    return { files: sorted(new Set([...source, ...census.security.envFiles, ...grepPaths])) };
   },
   // A script dimension (dimensions.mjs): dependencies.mjs reads the lockfile at the audited root, which names every workspace package. The walk drops
   // lockfiles, so this looks on disk.

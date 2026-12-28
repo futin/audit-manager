@@ -379,6 +379,15 @@ export function differingOutputs(expected, actual) {
   return out;
 }
 
+/**
+ * A copy of `outputs` without what security's section of dimensions.md decides: its dispatch file, and the rubric hash of its ledger entries, which becomes
+ * `<security-tpl>`. baseline.json was frozen under an older section, so only these two may differ from it; every other byte is kept and still compared.
+ */
+export function withoutSecurityContract(outputs) {
+  const { "dispatch-security.md": _security, ...dispatch } = outputs.dispatch;
+  return { ...outputs, dispatch, ledger: outputs.ledger.replace(/("security":\{[^{}]*?"tpl":")[^"]*(")/g, "$1<security-tpl>$2") };
+}
+
 /** `text` with each temporary prefix (longest first) replaced by `<tmp>`; nothing else changes. */
 export function normalize(text, prefixes) {
   let out = text;

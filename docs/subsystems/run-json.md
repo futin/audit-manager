@@ -64,11 +64,11 @@ versionless findings to an auditor only after checking census, left-scope, carri
 | `buckets.inScope` | Files in the dimension's scope this run: the seven buckets' union, or the dimension's census scope (scope.json `inScope`) on the quick tier and for the script-filed `dependencies`. |
 | `buckets.changed` | Dispatched files with changed content or unsynced or over-budget planned docs. Older records include all files without valid coverage here. |
 | `buckets.dependents`, `sample`, `skipped` | Files affected by dependencies, sampled for review or skipped with valid coverage, respectively. `dependents` is 0 for `architecture`, `fe-be` and `security`, where the changed file's own review is enough; older records can hold a count. |
-| `buckets.unread`, `stale` | Dispatched backfill. Missing or listed reviews (all picks on full), then current content reviewed under another rubric or a shallower tier. Listed grep non-hits count as reviewed. |
+| `buckets.unread`, `stale` | Dispatched backfill. Missing or listed reviews (all picks on full), then current content reviewed under another rubric or a shallower tier. Listed grep non-hits (`db` only) count as reviewed. |
 | `buckets.deferred` | Files awaiting a later run because of the read budget. These remain in scope but outside dispatch. |
 | `buckets.dispatched` | Files handed to the dimension's auditors (`coverage-stats.json`); null on the quick tier and for a dimension without a ledger. |
 | `buckets.read`, `listed` | Files that got a `read` / `listed` coverage entry this run. |
-| `buckets.changedNotRead` | Dispatched *changed* files below the read threshold, including huge files but excluding listed grep non-hits. |
+| `buckets.changedNotRead` | Dispatched *changed* files below the read threshold, including huge files but excluding listed grep non-hits (`db` only). |
 | `buckets.neverCovered` | In-scope files with no coverage entry after this run. |
 | `buckets.oldestCoverage` | Oldest coverage date among in-scope entries after this run. |
 | `buckets.readShare` | Share of in-scope files holding `read` coverage, 0–1, three decimals. 1 for `dependencies`, whose script checks every manifest and keeps no ledger. |

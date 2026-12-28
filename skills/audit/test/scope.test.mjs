@@ -627,17 +627,37 @@ test("listed files stay unread even when their import changes", () => {
   assert.deepEqual(d.unread, ["src/a.ts", "src/b.ts", "src/d.ts"]);
 });
 
-test("security accepts listed coverage only while the file is a non-hit", () => {
+test("db accepts listed coverage only while the file is a non-hit", () => {
   const { dir, head } = makeRepo({ "a.ts": "export const a = 1;\n" });
   const run = makeRunId(NOW, head);
-  const entries = cover(dir, ["a.ts"], ["security"], { run, kind: "listed" });
-  const scope = () => scopeOf(dir, ledgerOf({ [run]: { commit: head, dirty: false } }, entries), { dims: ["security"] }).dims.security;
+  const entries = cover(dir, ["a.ts"], ["db"], { run, kind: "listed" });
+  const scope = () => scopeOf(dir, ledgerOf({ [run]: { commit: head, dirty: false } }, entries), { dims: ["db"] }).dims.db;
   const before = scope();
   assert.deepEqual([...before.sample, ...before.skipped], ["a.ts"]);
-  write(dir, { "a.ts": "// eval(\n" });
+  write(dir, { "a.ts": "const q = `SELECT x FROM y`;\n" });
   const after = scope();
   assert.deepEqual(after.hits, ["a.ts"]);
   assert.deepEqual(after.unread, ["a.ts"]);
+});
+
+for (const dim of ["runtime", "security"]) {
+  test(`${dim}: a listed file no keyword matches is unread and dispatched, like in any dimension that reads its whole scope`, () => {
+    const { dir, head } = makeRepo({ "a.ts": "export const a = 1;\n".repeat(5), "b.ts": "export const b = 1;\n".repeat(7) });
+    const run = makeRunId(NOW, head);
+    const entries = cover(dir, ["a.ts", "b.ts"], [dim], { run, kind: "listed" });
+    const d = scopeOf(dir, ledgerOf({ [run]: { commit: head, dirty: false } }, entries), { dims: [dim] }).dims[dim];
+    assert.deepEqual(d.unread, ["a.ts", "b.ts"]);
+    assert.deepEqual(d.shards, [["a.ts", "b.ts"]]);
+    assert.deepEqual([d.hits, d.sample, d.skipped], [[], [], []]);
+  });
+}
+
+test("security charges an unmatched file its lines: ten files of 4,000 lines fill nine shards and defer the tenth", () => {
+  const files = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`f${i}.ts`, "x\n".repeat(4000)]));
+  const { dir } = makeRepo(files);
+  const d = scopeOf(dir, { missing: true }, { dims: ["security"] }).dims.security;
+  assert.deepEqual(d.unread, Object.keys(files).slice(0, 9));
+  assert.deepEqual(d.deferred, ["f9.ts"]);
 });
 
 for (const full of [false, true]) {

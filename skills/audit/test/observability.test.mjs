@@ -11,8 +11,9 @@ import { test } from "node:test";
 import "./tmp-cleanup.mjs";
 import { TABLES, UUID } from "../evidence-schema.mjs";
 import { listPackages } from "../evidence-package.mjs";
+import { serializeLedger } from "../ledger.mjs";
 import {
-  BASELINE_REVISION, CURRENT_SKILL, buildMissingShardScenario, differingOutputs, readBaseline, runObservedScenario,
+  BASELINE_REVISION, CURRENT_SKILL, buildMissingShardScenario, differingOutputs, readBaseline, runObservedScenario, withoutSecurityContract,
 } from "./fixture-observability/scenario.mjs";
 
 function tmp(t) {
@@ -49,7 +50,7 @@ test("compatibility: the full new path leaves the ledger, the scores and every d
   const { root, amHome } = tmp(t);
   const r = await runObservedScenario({ root, amHome });
 
-  assert.deepEqual(differingOutputs(baseline.outputs, r.outputs), []);
+  assert.deepEqual(differingOutputs(withoutSecurityContract(baseline.outputs), withoutSecurityContract(r.outputs)), []);
   assert.deepEqual(Object.keys(r.outputs.dispatch), Object.keys(baseline.outputs.dispatch), "the same dispatch files, no more and no fewer");
 
   // …and the run was captured: one package under its evidence id, nothing missing, preview and ledger recorded.
@@ -76,6 +77,22 @@ test("compatibility check bites: a deliberate one-byte difference in a dispatch 
   assert.deepEqual(differingOutputs(outputs, { ...outputs, grades: flip(outputs.grades) }), ["grades"]);
   const { [first]: _dropped, ...fewer } = outputs.dispatch;
   assert.deepEqual(differingOutputs(outputs, { ...outputs, dispatch: fewer }), [`dispatch/${first}`]);
+
+  // The exemption covers security's own contract text and nothing beside it.
+  const base = withoutSecurityContract(outputs);
+  const differing = (changed) => differingOutputs(base, withoutSecurityContract({ ...outputs, ...changed }));
+  /** The ledger with `edit` applied to src/parse.js's entry for `dim`, in the ledger's own byte layout. */
+  const ledger = (dim, edit) => {
+    const parsed = JSON.parse(outputs.ledger);
+    edit(parsed.entries["src/parse.js"][dim]);
+    return serializeLedger(parsed);
+  };
+  assert.equal(ledger("security", () => {}), outputs.ledger, "an unedited round trip is byte for byte the baseline ledger");
+  const bugs = "dispatch-bugs.md";
+  assert.deepEqual(differing({ dispatch: { ...outputs.dispatch, [bugs]: flip(outputs.dispatch[bugs]) } }), [`dispatch/${bugs}`]);
+  assert.deepEqual(differing({ ledger: ledger("security", (e) => (e.kind = "read")) }), ["ledger"]);
+  assert.deepEqual(differing({ ledger: ledger("bugs", (e) => (e.tpl = "0".repeat(64))) }), ["ledger"]);
+  assert.deepEqual(differing({ ledger: ledger("security", (e) => (e.tpl = "0".repeat(64))) }), []);
 });
 
 test("the copied verification line is the exact command, and running it from the project agrees with the saved preview", async (t) => {
@@ -114,7 +131,7 @@ test("interrupted publication then resume: one package, one evidence id, no dupl
   for (const at of ["afterJournal", "afterLedger", "afterStage"]) {
     const { root, amHome } = tmp(t);
     const r = await runObservedScenario({ root, amHome, interruptAt: at });
-    assert.deepEqual(differingOutputs(baseline.outputs, r.outputs), [], at);
+    assert.deepEqual(differingOutputs(withoutSecurityContract(baseline.outputs), withoutSecurityContract(r.outputs)), [], at);
     assert.deepEqual(listPackages(amHome).pending.map((p) => p.name), [`run-${r.evidenceId}`], `${at}: exactly one package`);
     assert.deepEqual(listPackages(amHome).rejected, [], at);
     const facts = factsOf(amHome, r.evidenceId);

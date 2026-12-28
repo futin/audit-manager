@@ -7,8 +7,12 @@
 
 /** Every dimension, in the report's order (SKILL.md §4 "Rank"). */
 export const DIMENSIONS = ["architecture", "fe-be", "db", "runtime", "tests", "docs", "bugs", "security", "dependencies"];
-/** Dimensions whose deep rule greps the whole repo; their scope is all source plus fixed sets, and `hits` are the files they must read. */
-export const GREP_DIMENSIONS = ["db", "runtime", "security"];
+/**
+ * Dimensions whose deep rule greps the whole repo; their scope is all source plus fixed sets, and `hits` are the files they must read. An unmatched file
+ * counts as reviewed once it was listed, but never as read. Only `db` is left: in `runtime` and `security` that kept the read share of a fully reviewed repo
+ * below the firm threshold, and a missing authorization check or a blocked main thread holds no keyword, so both read their whole scope.
+ */
+export const GREP_DIMENSIONS = ["db"];
 /**
  * Dimensions that re-read an unchanged file whole because something it imports, tests or documents changed: that can break the file's behaviour, its test or
  * its doc. It cannot change the file's place in the architecture, its side of the client/server contract or its own security, which the changed file's own

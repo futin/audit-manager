@@ -96,7 +96,7 @@ export class RepoStateReader {
   }
 
   /**
-   * How many files a deep run after this record would read for lacking valid coverage. In a grep dimension a file its grep did not match counts as reviewed,
+   * How many files a deep run after this record would read for lacking valid coverage. In a grep dimension (`db`) a file its grep did not match counts as reviewed,
    * so only the never covered ones are left; elsewhere it is every file without `read` coverage. A deferred file may still hold an outdated `read` entry that
    * `readShare` counts, or have none and be in both numbers, hence the larger of the two and not the sum.
    *

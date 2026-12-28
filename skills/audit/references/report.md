@@ -107,7 +107,7 @@ The rendered report holds these sections in exactly this order, all nine `##` se
     ## Coverage
     | Dimension | In scope | Changed | Dependents | Unread | Stale | Sample | Skipped | Deferred | Dispatched | Read | Listed | Changed, not read |
     Never covered | Oldest coverage | Read share | — one row per dimension that ran. `changed, not read` counts *changed* files an auditor was handed
-    and did not read to threshold, excluding listed grep non-hits.
+    and did not read to threshold, excluding listed grep non-hits (`db` only).
     ## Critical findings
     each entry MUST begin with the auditors' own 5-field line —
     `<severity> | <dimension> | <file>:<line> | <claim> | <evidence>` — as its header line,
