@@ -516,7 +516,8 @@ describe('rows API', () => {
       type Recorded = Record<string, Partial<Buckets> | undefined>;
       /** A record measuring the dimensions `buckets` names, each with those buckets (undefined: none). */
       const recorded = (runId: string, tier: Run['tier'], buckets: Recorded): { file: string; run: Run } => {
-        const run = measuredRun(runId, Object.fromEntries(Object.keys(buckets).map((d) => [d, 80])), NOT_HERE, { tier });
+        const notHere = NOT_HERE.filter((x) => !(x.dim in buckets));
+        const run = measuredRun(runId, Object.fromEntries(Object.keys(buckets).map((d) => [d, 80])), notHere, { tier });
         for (const [d, b] of Object.entries(buckets)) if (b) run.dimensions[d].buckets = { dependents: 0, sample: 0, ...b } as Buckets;
         return { file: `2026-12-${runId.slice(6, 8)}-audit.json`, run };
       };
