@@ -442,6 +442,7 @@ test("§4 runs settle.mjs plan, answer and write in that order, before the censu
   assert.ok(at.every((i) => i >= 0), `a command is missing: ${at}`);
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
   assert.ok(squash(s).includes("Two different bugs in neighbouring lines are not one finding"));
+  assert.match(squash(s), /`no answer <block>`:[^]*?This comes first, before any answer or skeptic/);
 });
 
 test("§0 lists what settle.mjs leaves in $STATE, and a resume at step 4 starts with its plan", () => {

@@ -150,6 +150,24 @@ test("an auditor whose reply holds no finding line and no `No findings.` has not
   assert.deepEqual(world({ blocks: { db: "not applicable — verified" } }).settled(), []);
 });
 
+test("no skeptic is sent before every auditor has answered: a retried reply can put another finding on the place a verdict names", () => {
+  const w = world({ priors: [prior("R1", "r.ts:5", { route: "recheck" }), prior("P1", "a.ts:52")], blocks: {
+    bugs: line("Important", "a.ts:50", { claim: "claim A" }), security: "I found one thing, see above.",
+  } });
+  const out = ok(w.plan());
+  assert.match(out, /^no answer security$/m);
+  assert.match(out, /^new findings: 0 Critical, 1 Important, 0 Minor;.* skeptics to send: none /);
+  assert.match(out, /^question P1@a\.ts:50$/m);
+  assert.deepEqual(w.targets(), []);
+  assert.deepEqual(w.json("settle.json").targets, []);
+  assert.ok(!fs.existsSync(w.file("skeptics")));
+
+  w.put("findings-raw.md", `${w.text("findings-raw.md")}### security\n${line("Critical", "a.ts:50", { dim: "security", claim: "claim B" })}\n`);
+  assert.deepEqual(w.targets(), ["a.ts:50", "R1"]);
+  assert.ok(fs.readFileSync(w.json("settle.json").targets[0].prompt, "utf8").includes('claims: "claim B"'));
+  assert.match(w.write().stderr, /- no verdict: a\.ts:50$/m);
+});
+
 // ---- dedupe ----
 
 test("dedupe: two auditors within 3 lines are one finding at the higher severity, with both dimensions", () => {
@@ -219,6 +237,13 @@ test("priors: a still-open line that matches no prior is unparsed", () => {
   const w = world({ priors: [prior("P1", "a.ts:10")], blocks: { bugs: line("still-open", "a.ts:20") } });
   ok(w.plan());
   assert.deepEqual(w.json("settle.json").unparsed, [line("still-open", "a.ts:20")]);
+});
+
+test("write prints the unparsed lines again: one that is its auditor's whole answer is not dropped in silence", () => {
+  const w = world({ blocks: { bugs: line("still-open", "a.ts:20") } });
+  ok(w.plan());
+  assert.equal(ok(w.write()), `findings.json: 0 findings\nunparsed ${line("still-open", "a.ts:20")}\n`);
+  assert.deepEqual(w.json("findings.json"), []);
 });
 
 test("priors: `(was …)` matches a finding that moved to another file, and the new file joins its citations", () => {
@@ -453,6 +478,31 @@ test("resolved: two auditors' Important lines that are one prior fall together w
     // No skeptic reads a Minor, so a folded one still speaks for the prior.
     assert.deepEqual(make("Minor"), [["P1", "still-open", "P1 reworded B", "re-checked by its auditor"]], `was: ${was}`);
   }
+});
+
+test("a question: an Important beside a prior asks about it although a line folded into it names that prior", () => {
+  const make = (answer, place = "a.ts:11", extra = {}) => {
+    const w = world({ priors: [prior("P1", "a.ts:10")], blocks: {
+      bugs: line("Important", "a.ts:12", { claim: "A", evidence: "e (was a.ts:10)" }),
+      security: line("Important", place, { dim: "security", claim: "B", evidence: "much longer evidence than the other one" }), ...extra,
+    } });
+    assert.deepEqual(w.questions(), [`P1@${place}`, ...(extra.db ? ["P1@a.ts:7"] : [])]);
+    w.verdicts(`${place} | REFUTED | guarded at line 9`);
+    ok(w.answer(`P1@${place}=${answer}`, ...(extra.db ? ["P1@a.ts:7=same"] : [])));
+    return w.settled().map((f) => [f.priorId, f.status, f.claim, f.verification]);
+  };
+  assert.deepEqual(make("same"), [["P1", "resolved", "prior P1", "guarded at line 9"]]);
+  assert.deepEqual(make("different"), [[undefined, "refuted", "B", "guarded at line 9"], ["P1", "still-open", "A", "re-checked by its auditor"]]);
+  // The folded line may fall, so a third auditor's line near the prior is asked about too.
+  assert.deepEqual(make("same", "a.ts:11", { db: line("Minor", "a.ts:7", { dim: "db", claim: "C" }) }), [["P1", "still-open", "C", "re-checked by its auditor"]]);
+});
+
+test("a question: an Important beside a confirmed prior asks about it although a Minor folded into it names that prior", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10")], blocks: {
+    bugs: line("still-open", "a.ts:10"), security: line("Important", "a.ts:11", { dim: "security" }),
+    db: line("Minor", "a.ts:12", { dim: "db", evidence: "e (was a.ts:10)" }),
+  } });
+  assert.deepEqual(w.questions(), ["P1@a.ts:11"]);
 });
 
 test("resolved: a new line near a prior is a question while only two folded Important lines, which fall together, name that prior", () => {

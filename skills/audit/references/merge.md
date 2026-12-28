@@ -22,11 +22,12 @@ and prints the counts, then:
 - `<target> <prompt path>`: a skeptic to send (*Verify*, below).
 - `question <id>`, with the prior's claim and the line in question under it: yours to answer (*Same defect?*, below).
 - `unparsed <line>`: a line whose fields it could not tell apart, or a `still-open` line that matches no prior. Never guess its fields, never drop it silently:
-  `$STATE/settle.json` keeps these under `unparsed`, and step 6 copies them into `report-extras.json`.
-- `no answer <block>`: that auditor's reply holds neither a finding line that can be read nor `No findings.`, so it is not a clean result. Re-dispatch it once
-  from its saved dispatch file, save the reply with step 3c's single-agent `checkpoint.mjs` form (`collect.mjs` keeps the block that stands and would not add
-  it), add the agent's id under `auditors` in `agents.json`, and run `plan` again. When the second reply is no better, end the run as step 3's stop rule does,
-  keeping `$STATE`, and name the block to the user. Never write `No findings.` for an auditor.
+  `$STATE/settle.json` keeps these under `unparsed`, and step 6 copies them into `report-extras.json`. `write` prints them again.
+- `no answer <block>`: that auditor's reply holds neither a finding line that can be read nor `No findings.`, so it is not a clean result. This comes first,
+  before any answer or skeptic: both are kept by `<file>:<line>`, where the new reply can put another finding. `plan` names no skeptic until then.
+  Re-dispatch it once from its saved dispatch file, save the reply with step 3c's single-agent `checkpoint.mjs` form (`collect.mjs` keeps the block
+  that stands and would not add it), add the agent's id under `auditors` in `agents.json`, and run `plan` again. When the second reply is no better, end the
+  run as step 3's stop rule does, keeping `$STATE`, and name the block to the user. Never write `No findings.` for an auditor.
 
 Exit 1 names what is wrong: a planned shard with no block in `findings-raw.md` still needs its auditor (step 3), and a file it cannot read is named. Run it
 again after fixing that. It is safe to run at any time: a target with a verdict and an answered question are not listed again.

@@ -5,10 +5,11 @@
 // CLI: node settle.mjs plan --state <dir> [--prior <run.json>]
 //        reads findings-raw.md, priors-routed.json, scope.json and the prior; writes settle.json and one prompt per skeptic in skeptics/. Prints the counts,
 //        `<target> <prompt path>` per skeptic still to send, each open `question <id>` with both claims, `unparsed <line>`,
-//        and `no answer <block>` for a reply with no finding line and no `No findings.` in it, which `write` refuses.
+//        and `no answer <block>` for a reply with no finding line and no `No findings.` in it, which `write` refuses. While there is one it names no skeptic: a
+//        verdict is kept by its target's place, and the retried reply can put another finding there.
 //      node settle.mjs answer --state <dir> <question id>=same|different …     adds to settle-answers.json; the ids are those of settle.json
 //      node settle.mjs write --state <dir> [--prior <run.json>] [--scenarios <file>]
-//        writes findings.json from the same inputs, the answers, findings-verified.md and `{"<target>": {"failureScenario", "fix"?}}`.
+//        writes findings.json from the same inputs, the answers, findings-verified.md and `{"<target>": {"failureScenario", "fix"?}}`; prints `unparsed` again.
 //   --prior is the file reconcile.mjs got. A second run of any of them changes nothing.
 //   Exit 1: a planned shard has no block, an input cannot be read, or `write` still misses something, each named; nothing is written. 2: a usage error.
 //
@@ -263,15 +264,17 @@ export function settle({ raw, routed, priorRun, scope }) {
   findings.sort((a, b) => compareKeys([...rankKeys(a), a.order], [...rankKeys(b), b.order]));
   nameTargets(findings);
 
-  // The priors that stay open whatever a skeptic says. One that only a kept Critical or Important line names, or such a line folded into it, is resolved when
-  // that line is refuted.
-  const lasting = (f) => (isHigh(f) ? f.lines.slice(1).filter((l) => !isHigh(l) || l.prior !== f.lines[0].prior) : f.lines);
+  const isNear = (l, p) => [p, ...standing.filter((x) => x.prior === p)].some((at) => distance(l, at) <= NEAR);
+  const mayBe = (l, p) => l.was?.file === p.file || isNear(l, p);
+  // The priors that stay open whatever a skeptic says. One that only a kept Critical or Important line names is resolved when that line is refuted, and so is
+  // one that only such a line folded into it names, when the kept line is that prior too or an answer may say so.
+  const falls = (l, kept) => isHigh(l) && l.prior && (kept.prior ? kept.prior === l.prior : mayBe(kept, l.prior));
+  const lasting = (f) => (isHigh(f) ? f.lines.slice(1).filter((l) => !falls(l, f.lines[0])) : f.lines);
   const named = new Set([...standing, ...findings.flatMap(lasting)].map((l) => l.prior?.id));
-  const isClose = (l, p) => (!named.has(p.id) && l.was?.file === p.file) ||
-    [p, ...standing.filter((x) => x.prior === p)].some((at) => distance(l, at) <= NEAR);
-  // A line whose evidence names its prior is settled; one folded beside it is not.
+  const isClose = (l, p) => (named.has(p.id) ? isNear(l, p) : mayBe(l, p));
+  // A line whose evidence names its prior is settled; one folded beside it is not, least of all the kept line, the only one the skeptic reads.
   const questions = findings.flatMap((f) => f.lines.filter((l) => !l.prior).flatMap((l) => handed
-    .filter((p) => (!named.has(p.id) || (isHigh(l) && !f.priors.includes(p))) && isClose(l, p))
+    .filter((p) => (!named.has(p.id) || (isHigh(l) && (l === f.lines[0] || !f.priors.includes(p)))) && isClose(l, p))
     .map((p) => ({ id: `${p.id}@${l.target ?? f.target}`, prior: p, finding: f, line: l }))));
   for (const { raw: text, block, line } of loose.filter((l) => CONFIRMS.test(l.raw) || WAS.test(l.raw))) {
     for (const p of handed.filter((x) => !named.has(x.id) && handedTo(parsed.blocks.get(block), x.route) && text.includes(x.file))) {
@@ -498,7 +501,8 @@ function load(state, prior) {
 function plan({ state, prior }) {
   const settled = load(state, prior);
   const { findings, confirmed, unparsed } = settled;
-  const targets = skepticTargets(settled).map((t) => ({ ...t, prompt: promptFile(state, t.target) }));
+  const waits = settled.unanswered.length > 0;
+  const targets = (waits ? [] : skepticTargets(settled)).map((t) => ({ ...t, prompt: promptFile(state, t.target) }));
   const open = targets.filter((t) => !verdictOf(settled.verified, t));
   if (open.length) {
     const { repo } = readJson(path.join(state, "manifest.json"));
@@ -511,7 +515,8 @@ function plan({ state, prior }) {
   const answers = readJson(path.join(state, "settle-answers.json"), "{}");
   const asked = questions.filter((q) => !answers[q.id]);
   const bySeverity = SEVERITIES.map((s) => `${findings.filter((f) => f.severity === s && !f.home).length} ${s}`).join(", ");
-  console.log(`new findings: ${bySeverity}; priors confirmed: ${confirmed.size}; skeptics to send: ${open.length} of ${targets.length}; ` +
+  const toSend = waits ? "none before every auditor has answered" : `${open.length} of ${targets.length}`;
+  console.log(`new findings: ${bySeverity}; priors confirmed: ${confirmed.size}; skeptics to send: ${toSend}; ` +
     `open questions: ${asked.length} of ${questions.length}; unparsed: ${unparsed.length}`);
   for (const { target, prompt } of open) console.log(`${target} ${prompt}`);
   for (const q of asked) {
@@ -553,6 +558,7 @@ function write({ state, prior, scenarios: file }) {
   }
   writeJson(path.join(state, "findings.json"), findings);
   console.log(`findings.json: ${findings.length} findings`);
+  for (const line of settled.unparsed) console.log(`unparsed ${line}`);
   return 0;
 }
 
