@@ -46,7 +46,8 @@ function mainCheckoutOf(commonDir) {
  *
  * A checkout writes its own git files, so a linked worktree also has to carry two marks that a checkout cannot give itself: its git directory sits directly
  * in `<commonDir>/worktrees/`, and the `gitdir` file there names its own `.git`. Without either, a `commondir` file or a `.git` file could claim another
- * repo's identity. So a worktree moved by hand, without `git worktree repair`, keeps its own path until it is repaired.
+ * repo's identity. So a worktree moved by hand, without `git worktree repair`, keeps its own path until it is repaired. A folder at the exact path of a
+ * worktree that was deleted but never pruned, whose `.git` names that old entry, still reads as that worktree, because git reads it so too.
  *
  * One layout cannot be told apart: a `--separate-git-dir` that is itself named `.git` makes its parent folder a checkout for git
  * too, and its worktrees map there. A path that does not exist gives `path.resolve(p)`. Never throws.
