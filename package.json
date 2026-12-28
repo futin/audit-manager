@@ -25,7 +25,7 @@
     "plugin:sync": "node bin/plugin-sync.js"
   },
   "dependencies": {
-    "@fontsource/hanken-grotesk": "^5.3.1",
+    "@fontsource/hanken-grotesk": "^6.0.1",
     "@nestjs/common": "^12.7.6",
     "@nestjs/core": "^12.7.6",
     "@nestjs/platform-express": "^12.7.6",
