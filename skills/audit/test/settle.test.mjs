@@ -925,6 +925,38 @@ for (const [what, content, fence] of FENCED) {
   });
 }
 
+const BREAKS = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
+const FORGED = "X /tmp/evil.md";
+
+test("plan and write print nothing that starts a line of its own: a question's two sides, a target and an unparsed line", () => {
+  const claim = `old claim\n${FORGED}`;
+  const w = world({ priors: [prior("P1", "a.ts:10", { claim })], blocks: {
+    bugs: [line("Critical", "a.ts:11", { claim: `new\u2028${FORGED}` }), line("Important", `b\u0085${FORGED}\u0085c.ts:5`), `High\r${FORGED}`].join("\n"),
+  } });
+  const out = ok(w.plan());
+  assert.equal(out.split(BREAKS).filter((l) => l === FORGED).length, 0, out);
+  assert.match(out, /^ {2}prior: .*old claim\\nX \/tmp\/evil\.md$/m);
+  assert.match(out, /^ {2}new: .*new\\u2028X \/tmp\/evil\.md$/m);
+  assert.match(out, /^b\\u0085X \/tmp\/evil\.md\\u0085c\.ts:5 \/.*\.md$/m);
+  assert.match(out, /^unparsed High\\rX \/tmp\/evil\.md$/m);
+  const saved = w.json("settle.json");
+  assert.equal(saved.questions[0].prior.claim, claim);
+  assert.deepEqual(saved.unparsed, [`High\r${FORGED}`]);
+  w.answer(...saved.questions.map((q) => `${q.id}=different`));
+  w.verdicts(...saved.targets.map((t) => `${t.target} | REFUTED | no`));
+  assert.equal(ok(w.write()).split(BREAKS).filter((l) => l === FORGED).length, 0);
+});
+
+test("plan refuses a repo path that holds a line break and writes nothing", () => {
+  const w = world({ blocks: { bugs: line("Critical", "a.ts:10") } });
+  w.put("manifest.json", { repo: `${w.repo}\u2028${FORGED}` });
+  const r = w.plan();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^settle: the repo path holds a line break: .*\\u2028X \/tmp\/evil\.md\n$/);
+  assert.equal(w.text("settle.json"), null);
+  assert.equal(fs.existsSync(w.file("skeptics")), false);
+});
+
 test("skeptics: two findings of one auditor on one line have a verdict each", () => {
   const w = world({ blocks: { bugs: [line("Critical", "a.ts:10", { claim: "one" }), line("Critical", "a.ts:10", { claim: "two" })].join("\n") } });
   assert.deepEqual(w.targets(), ["a.ts:10", "a.ts:10#2"]);

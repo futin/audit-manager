@@ -2518,7 +2518,7 @@ test("SCRIPT_DIMENSIONS are dimensions no auditor covers: in DIMENSIONS, without
   assert.equal(isScriptDim("nope"), false);
 });
 
-// ---- paths the evidence cannot hold: left out of every list, named once in `unrecordable` ----------------------------------------------------------
+// ---- paths the run cannot record: left out of every list, named once in `unrecordable` ----------------------------------------------------------------
 
 /** One name per clause of the path rule in evidence-schema.mjs, and `src/~x.md`, `docs/a..b`, which it allows. */
 const REFUSED = ["\\x", "a\\b.md", "c:/x", "file:x", "~$budget.xlsx", "~notes.md", "~old/a.md"];

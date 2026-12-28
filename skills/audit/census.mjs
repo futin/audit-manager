@@ -1051,7 +1051,7 @@ function buildSecurity(ctx) {
  * The files the main/module/bin values of every package.json in the repo name. `bin` may be a string or an object mapping command names to paths; both
  * shapes are handled. A value resolves as an import written in that manifest would (an extension may be left out, a directory means its index file), and
  * only against `ctx.files`: the manifest of an audited repo is not trusted input, and this way a value outside the repo, a symlink, an ignored bundle or a
- * name the evidence cannot hold is no entry point, by the listing's own rules.
+ * name the listing leaves out is no entry point, by the listing's own rules.
  */
 function manifestEntryPoints(ctx) {
   const found = [];

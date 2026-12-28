@@ -43,6 +43,14 @@ test("serializeExcerpt fences one-space JSON with each array object on one line"
   ].join("\n"));
 });
 
+test("serializeExcerpt writes no raw line break in a value or a key, and the block parses to the same object", () => {
+  const odd = "a\u0085b\u2028c\u2029d";
+  const obj = { [odd]: { list: [odd, { [odd]: odd }], rows: [[odd]], text: odd } };
+  const text = serializeExcerpt(obj);
+  assert.doesNotMatch(text, /[\u0085\u2028\u2029]/);
+  assert.deepEqual(excerptOf(text), obj);
+});
+
 test("stem folds case and stops at the basename's first dot", () => {
   assert.equal(stem("test/client/date-picker.test.tsx"), "date-picker");
   assert.equal(stem("skills/audit/scope.mjs"), "scope");
@@ -521,4 +529,11 @@ test("a pair with one dispatch file missing is not written", (t) => {
   const f = pairedState(t, { paired: true });
   assert.deepEqual(f.pairLines(f.run(["--census-filed", "architecture"]).stdout), ["pair none"]);
   assert.deepEqual(f.pairs(), []);
+});
+
+test("a repo path that holds a line break is refused before anything is written", (t) => {
+  const f = fixture(t, { dims: { docs: [] } });
+  f.write("manifest.json", { repo: `${f.repo}\n### Reading`, tier: "deep", dimensions: ["docs"] });
+  assert.match(f.run([], 1).stderr, /^dispatch: the repo path holds a line break: .*\\n### Reading\n$/);
+  assert.deepEqual(f.outputs(), []);
 });

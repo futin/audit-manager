@@ -12,7 +12,7 @@
 //   carried-not-run    none of its dimensions ran in this invocation (excluded from the grade, as today).
 //
 // CLI: node reconcile.mjs --state <dir> [--prior <run.json>]   reads <dir>/scope.json (and <dir>/census.json when it exists), writes
-//      <dir>/priors-routed.json.
+//      <dir>/priors-routed.json. Exit 1: the prior has a finding id that is empty, no string, or holds whitespace or a control character. 2: a usage error.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -22,7 +22,7 @@ import { dimOfKey } from "./census-findings.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS, isFullRun, isScriptDim } from "./dimensions.mjs";
 import { OPEN_STATUSES } from "./run-schema.mjs";
-import { isDocPath } from "./source-paths.mjs";
+import { isDocPath, oneLine } from "./source-paths.mjs";
 
 /** A prior is routed while it is an open defect; resolved and refuted priors are history. A record from before statuses has none, and counts as open. */
 const isOpenPrior = (status) => status === undefined || OPEN_STATUSES.has(status);
@@ -97,6 +97,10 @@ export function routePriors({ priorRun, scope, full, census }) {
   return routed;
 }
 
+// A finding's id is printed for the session and typed back to settle.mjs and collect.mjs as a key, so it is refused, never escaped.
+const ID_REFUSED = /[\s\p{Cc}]/u;
+const badId = (id) => typeof id !== "string" || id === "" || ID_REFUSED.test(id);
+
 export function recheckStatus(verdict) {
   if (verdict === "UPHELD") return "still-open";
   if (verdict === "REFUTED") return "resolved";
@@ -113,6 +117,13 @@ function main(argv) {
   }
   const scope = JSON.parse(fs.readFileSync(path.join(state, "scope.json"), "utf8"));
   const priorRun = prior ? JSON.parse(fs.readFileSync(prior, "utf8")) : null;
+  const bad = (priorRun?.findings ?? []).find((finding) => badId(finding?.id));
+  if (bad !== undefined) {
+    const id = bad?.id;
+    const shown = oneLine(typeof id === "string" ? id : String(JSON.stringify(id)));
+    process.stderr.write(`reconcile: the prior report has a finding id with characters that are not allowed: ${shown}\n`);
+    return 1;
+  }
   const censusFile = path.join(state, "census.json");
   const census = fs.existsSync(censusFile) ? JSON.parse(fs.readFileSync(censusFile, "utf8")) : undefined;
   const full = isFullRun(scope.dims);

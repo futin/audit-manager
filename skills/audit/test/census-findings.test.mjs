@@ -782,7 +782,7 @@ test("CLI: both steps read <state>/dependencies.json when it is there", () => {
   assert.deepEqual(readJson(path.join(dir, "census-findings.json")), { findings: [], notCovered: [] });
 });
 
-test("file: paths the evidence cannot hold give one bullet, whatever dimensions run: the count and the first ten", () => {
+test("file: paths the run cannot record give one bullet, whatever dimensions run: the count and the first ten", () => {
   const bullet = (unrecordable, dims) => fileFindings({ census: { scope: {}, unrecordable }, scopePath: ".", dims }).notCovered;
   const two = ["2 files not audited: their paths cannot be recorded by the run: `a\\b.md`, `~notes.md`"];
   for (const dims of [undefined, { bugs: {} }, { docs: {}, tests: {}, dependencies: {} }]) assert.deepEqual(bullet(["a\\b.md", "~notes.md"], dims), two);
