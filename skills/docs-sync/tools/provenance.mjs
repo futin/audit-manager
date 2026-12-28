@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 import { writeThrough } from '../../audit/atomic-write.mjs'
+import { isCommitId } from '../../audit/git.mjs'
 import { readRepoFile } from '../../audit/repo-file.mjs'
 import { blockLines, parseLinks, renderInline, resolveLinkTarget } from './md-links.mjs'
 
@@ -281,6 +282,9 @@ export function trackedDocs(repo, run = git) {
 export function statusOf(repo, doc, run = git) {
   if (!doc.meta.verified) return { state: 'unstamped' }
   if (doc.meta.sources.length === 0) return { state: 'no-sources' }
+  // The stamp is any text a tracked doc holds, and git resolves revisions such as `HEAD^{/<text>}`: only a commit id is a baseline, so no other value
+  // reaches git, or reads as `stale` to a caller that puts it into a command.
+  if (!isCommitId(doc.meta.verified)) return { state: 'baseline-missing' }
 
   // An amended or rebased baseline still resolves — the object survives in the
   // reflog — so ancestry, not existence, is the question worth asking.
@@ -288,7 +292,7 @@ export function statusOf(repo, doc, run = git) {
   if (run(repo, ['merge-base', '--is-ancestor', doc.meta.verified, 'HEAD']) === null) return { state: 'baseline-missing' }
 
   // `-z` for the same reason as lsFiles: without it git C-quotes a non-ASCII name.
-  const diff = (sources) => run(repo, ['diff', '--name-only', '-z', `${doc.meta.verified}..HEAD`, '--', ...sources])
+  const diff = (sources) => run(repo, ['diff', '--name-only', '-z', '--end-of-options', `${doc.meta.verified}..HEAD`, '--', ...sources])
   const out = diff(doc.meta.sources)
   // One source git refuses (a path outside the repo) fails the whole diff, so the doc has no answer, and no answer is never `current`. `bad` names
   // the refused ones; it is empty when each source passes alone.

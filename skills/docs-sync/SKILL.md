@@ -27,6 +27,8 @@ It is an HTML comment, and it is the **last block in the doc**:
 -->
 ```
 
+`verified:` must be a commit id, 7 to 64 lowercase hex digits. Any other value, `HEAD~1` or a branch name included, reads as `baseline-missing`.
+
 A comment because every renderer hides it: GitHub turns leading YAML frontmatter into a
 table, which put provenance plumbing at the top of the rendered page. Last in the file
 because the reader came for the prose, and because anchoring to the tail means a stamp
