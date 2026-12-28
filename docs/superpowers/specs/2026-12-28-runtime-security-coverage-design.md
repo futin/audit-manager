@@ -28,7 +28,7 @@ Two related gaps:
 - A dimension's read share can reach the firm threshold, and "read" keeps its meaning: at least half of the file's lines.
 - Runtime covers the browser as well as the server.
 - Security's scope is the code an attacker can reach, not every UI component.
-- A skipped re-check does not erase a valid review.
+- A sampled re-check that the auditor does not get to does not erase a valid review.
 
 ## Non-goals
 
@@ -65,7 +65,7 @@ wide.
 - the board's estimate for the next deep run (`server/src/rows/repo-state.ts` `backfill`) counts every file without a read.
 
 The existing order stays: `changed`, `dependents`, `unread`, `stale`, `sample`. The census no longer emits `hits` for the two dimensions. `security.grepHits`
-stays, because the auditor gets it as a lead and D2 uses it.
+stays, because the auditor gets it as a lead and D2 uses it. `RUNTIME_TOKENS` (`census.mjs`) has no other use and goes.
 
 Existing ledgers need no migration: old `listed` entries become `unread` on the next deep run. `budgetPolicy()` (`plan-facts.mjs`) gains `grepDimensions`, so a
 next-run preview saved under the old rule reads as stale, not as a mismatch.
@@ -78,21 +78,27 @@ next-run preview saved under the old rule reads as stale, not as a mismatch.
 
 1. it is under a folder in `boundary.feDirs`;
 2. it is not under a folder in `boundary.beDirs` (a folder can be both, for example a full-stack package);
-3. it matches no security keyword.
+3. it is not in `security.envFiles` and matches no security keyword.
 
-If `beDirs` is empty or the census `boundary` section failed, nothing is removed. A failed `boundary` section must not make the security scope unavailable.
+A frontend folder whose own `package.json` names a full-stack framework (`next`, `nuxt`, `@remix-run`, `@sveltejs/kit`, `astro`) is not removed either: it holds
+server code, and folder detection calls it frontend only. The check is local to the security scope. `boundary` itself does not change, because `fe-be` uses it.
+
+If `beDirs` is empty or the census `boundary` section failed, nothing is removed. A failed `boundary` section must not make the security scope unavailable. The
+scope is then wider for that one run and narrows again on the next good one, which is accepted.
 
 *(My call.)* The chat agreed on "backend files plus matches". This rule also keeps files outside both folders, such as `shared/`, `scripts/` and `bin/`. Folder
-detection goes by names and dependencies, so listing what is *removed* means an undetected backend is still reviewed. The cost in lookout is 9 files.
+detection goes by names and dependencies, so listing what is *removed* means a backend folder nobody detected is still reviewed. The cost in lookout is 9 files.
 
 **Browser keywords.** `GREP_NEEDLES` (`census.mjs`) gains `innerHTML`, `insertAdjacentHTML`, `postMessage`, `localStorage`, `sessionStorage` and
 `document.cookie`. They are literal and case-sensitive like the existing six, and appear as new `security.grepHits` keys.
 
-Entries for files that leave the scope are pruned by the existing rule in `applyRun`. An open finding on such a file goes through the existing `recheck` route.
+Entries for files that leave the scope are pruned by the existing rule in `applyRun`. An open finding on such a file goes through the existing `recheck` route:
+one skeptic re-check per deep run for as long as it stays open. That is accepted, also for new findings the auditor makes there (D4).
 
-### D3. Runtime applies to frontend-only repos
+### D3. Runtime applies to frontend-only repos on the deep tier
 
-`runtime` runs when `boundary.beDirs` **or** `boundary.feDirs` is non-empty, or `db` is applicable (SKILL.md §2). Today a frontend-only repo skips it.
+On the deep tier `runtime` runs when `boundary.beDirs` **or** `boundary.feDirs` is non-empty, or `db` is applicable (SKILL.md §2). Today a frontend-only repo
+skips it. The quick tier keeps today's condition, because its reading rule lists server files only.
 
 ### D4. The auditors' contract (`references/dimensions.md`)
 
@@ -101,32 +107,32 @@ Only the `runtime` and `security` sections change. The shared *Severity rubric* 
 **`runtime`**
 
 - *Role*: the running system is the server **and** the browser client. A client finding names the screen or interaction it hits, and the data size or duration
-  at
-  which it starts to hurt.
+  at which it starts to hurt.
 - *What to look for* gains:
   - **Blocked main thread:** heavy synchronous work during render or input, or a list rendered whole although it grows with stored data.
   - **Requests nobody controls:** no timeout, not cancelled when the user leaves or the input changes, retried without backoff or limit.
   - **Too much traffic:** polling that continues while the page is hidden or overlaps itself, request waterfalls, the same data fetched again on every render.
   - **Live connections:** a stream or socket that cannot notice a silent peer, or reconnects without backoff.
   - **Client growth:** state, caches or browser storage that grow for as long as the page stays open, with no cap.
-- *Boundary with other dimensions*: a swallowed error, a wrong fallback, an older response overwriting a newer one, or a listener never removed is `bugs`. A
-  response shape the two sides disagree on is `fe-be`. Report it here only when the harm is time, load or growth.
+- *What to look for* ends with the border to other dimensions: a swallowed error, a wrong fallback, an older response overwriting a newer one, or a listener
+  never removed is `bugs`. A response shape the two sides disagree on is `fe-be`. Report it here only when the harm is time, load or growth.
 - *Census fields* gain `boundary.feDirs`, also in `EXCERPT_FIELDS` (`dispatch.mjs`).
 
 **`security`**
 
 - *What to look for* gains: untrusted data written as HTML in the browser, a `message` handler that does not check the sender's origin, and credentials or
-  tokens
-  kept in browser storage or in cookies that scripts can read.
+  tokens kept in browser storage or in cookies that scripts can read.
 - *Census fields* lists the six new `grepHits` keys.
 
-**Deep tier rule, both sections:** read every file on your list whole. Grep to follow a pattern to its siblings. `security` also greps the frontend folders for
-sinks the census keywords miss and reads what it finds there, because unmatched frontend files are not on its list. Never read files the dispatch says were
-deferred. The quick-tier rules stay as they are.
+**Deep tier rule, both sections:** read every file on your list whole. Grep to follow a pattern to its siblings. Never read files the dispatch says were
+deferred. The quick-tier rules stay as they are. The runtime rule's keyword list goes, because every source file is on the list.
+
+`security` also greps the frontend folders for sinks the census keywords miss and reads what it finds there, because unmatched frontend files are not on its
+list. Only the auditor of an unsharded dispatch or of shard 1 does this; the rule says so by the frame's `Shard <k> of <m>` line. Those reads earn no ledger
+entry, because the files are outside the scope.
 
 Changing the two sections changes their rubric hash, so existing runtime and security reviews become `stale` in every repo. That is wanted: they were made
-without
-the browser checks. Unread files still come first, and other dimensions are not affected.
+without the browser checks. Unread files still come first, and other dimensions are not affected.
 
 ### D5. Dispatch and auditor text
 
@@ -135,13 +141,11 @@ the browser checks. Unread files still come first, and other dimensions are not 
 ### D6. A skipped sample keeps its review
 
 In `buildEntries` (`record.mjs`), a dispatched `sample` file that was not read to threshold keeps its prior entry when that entry is a `read` and still valid.
-This
-is what `unread` files with a valid `read` already get. The old date stays, so the file is first in line for the next sample. The evidence batch
-already has a reason for it, `prior_read_kept`. This applies to every ledger dimension.
+This is what `unread` files with a valid `read` already get. The old date stays, so the file is among the first of the next sample. The evidence batch already
+has a reason for it, `prior_read_kept`. This applies to every ledger dimension.
 
 `dependents` keep today's behaviour and become `listed`: something they rely on changed, so their review really is due. `architecture`, `fe-be` and `security`
-have
-no dependents since #431, so for them this closes the whole gap.
+have no dependents since #431, so for them this closes the whole gap. The other dimensions, runtime included, can still lose share to unfinished dependents.
 
 ### Docs to update in the same change
 
@@ -161,16 +165,19 @@ the same budget, so an active repo takes longer.
 | claude-agents-dashboard | 399 / 76,996 | 3 runs | 398 → 187 | 54,035 | 2 runs |
 | backlog-manager | 558 / 113,820 | 4 runs | 557 → 260 | 68,594 | 2 runs |
 
-While catching up, each of the two dimensions can use up to nine auditors per run. Afterwards a run reads changed files, runtime's dependents and the 15%
-sample.
+While catching up, each of the two dimensions can use up to nine auditors per run. Afterwards a run reads changed files, runtime's dependents and the
+15% sample.
 
-**Scores will probably drop at first.** Newly read files and the browser checks bring new findings, and the score counts findings in read files only.
+**Scores will probably drop at first.** Newly read files and the browser checks bring new findings, and until then the score only knows findings from files
+somebody read.
 
 ## Risks
 
 - **Auditors may not finish their lists.** On 2026-12-27 lookout's architecture auditors were handed 81 files and left 45 below the read threshold. The cause is
   not known. Unfinished files are queued again, so the share still climbs, but in more runs than the table says. The acceptance check measures this.
 - **A client security problem with no keyword** is outside the queued scope. The browser keywords and the auditor's own grep reduce this; they do not remove it.
+- **A full-stack framework missing from D2's list** leaves its unmatched server files out of security once the repo also has a separate backend folder.
+- **A sample file that auditors keep skipping** is sampled again every run and uses up part of the 15%. Its review stays valid, so nothing is lost but rotation.
 - **Old reviews still count as read.** `readShare` includes entries made under an older rubric, so runtime can look firm before every file has had the browser
   checks. This is how every rubric change works today.
 
@@ -180,20 +187,20 @@ Behaviour to cover; the plan lists exact cases.
 
 - **Planner:** an unmatched `listed` file is `unread` in `runtime` and `security` and is charged its lines; `db` keeps the grep rule. Existing tests that use
   `security` as their example of a grep dimension move to `db`.
-- **Security scope:** an unmatched frontend file is out; a matched one is in; a file in a folder that is both frontend and backend is in; `shared/` and
-  `scripts/`
-  are in; with no `beDirs`, or with a failed `boundary` section, all source is in.
+- **Security scope:** an unmatched frontend file is out; a matched one is in; an unmatched env file in a frontend folder is in; a file in a folder that
+  is both frontend and backend, or whose `package.json` names a full-stack framework, is in; `shared/` and `scripts/` are in; with no `beDirs`, or with a failed
+  `boundary` section, all source is in.
 - **Census:** each new keyword is found, and `innerHTML` does not match `dangerouslySetInnerHTML`.
-- **Record:** an unread sample with a valid `read` keeps its entry and date; one with a `listed` prior stays `listed`; an unread dependent becomes `listed`.
+- **Record:** an unread sample with a valid `read` keeps its entry and date; in `db`, one with a `listed` prior stays
+  `listed`; an unread dependent becomes `listed`.
 - **Rubric hash:** only `runtime` and `security` change.
 - **Preview:** one saved before this change is stale.
 - **Board:** the next-run estimate for `security` and `runtime` counts every file without a read; `db` counts only never covered files.
 
 ## Acceptance
 
-1. Before any audit: run the census and the planner on lookout. No runtime or security file without a `read` entry may be in `sample` or `skipped`, and nothing
-is
-   `deferred`.
+1. Before any audit: run the census and the planner on lookout. No runtime or security file without a `read` entry may be in `sample` or `skipped`, and
+   nothing is `deferred`. The rubric change makes every prior read `stale`, so `sample` and `skipped` are expected to be empty on this first plan.
 2. By hand after merge, because it spends real tokens: one `/audit deep runtime,security` on lookout. Record the read share, files handed out against files
-read,
-   and tokens per dimension. Target: both at 80% or more after at most two runs. If not, look at why auditors leave files unread before changing anything else.
+   read, and tokens per dimension. Target: both at 80% or more after at most two runs. If not, look at why auditors leave files unread before changing anything
+   else.
