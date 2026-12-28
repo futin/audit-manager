@@ -627,17 +627,37 @@ test("listed files stay unread even when their import changes", () => {
   assert.deepEqual(d.unread, ["src/a.ts", "src/b.ts", "src/d.ts"]);
 });
 
-test("security accepts listed coverage only while the file is a non-hit", () => {
+test("db accepts listed coverage only while the file is a non-hit", () => {
   const { dir, head } = makeRepo({ "a.ts": "export const a = 1;\n" });
   const run = makeRunId(NOW, head);
-  const entries = cover(dir, ["a.ts"], ["security"], { run, kind: "listed" });
-  const scope = () => scopeOf(dir, ledgerOf({ [run]: { commit: head, dirty: false } }, entries), { dims: ["security"] }).dims.security;
+  const entries = cover(dir, ["a.ts"], ["db"], { run, kind: "listed" });
+  const scope = () => scopeOf(dir, ledgerOf({ [run]: { commit: head, dirty: false } }, entries), { dims: ["db"] }).dims.db;
   const before = scope();
   assert.deepEqual([...before.sample, ...before.skipped], ["a.ts"]);
-  write(dir, { "a.ts": "// eval(\n" });
+  write(dir, { "a.ts": "const q = `SELECT x FROM y`;\n" });
   const after = scope();
   assert.deepEqual(after.hits, ["a.ts"]);
   assert.deepEqual(after.unread, ["a.ts"]);
+});
+
+for (const dim of ["runtime", "security"]) {
+  test(`${dim}: a listed file no keyword matches is unread and dispatched, like in any dimension that reads its whole scope`, () => {
+    const { dir, head } = makeRepo({ "a.ts": "export const a = 1;\n".repeat(5), "b.ts": "export const b = 1;\n".repeat(7) });
+    const run = makeRunId(NOW, head);
+    const entries = cover(dir, ["a.ts", "b.ts"], [dim], { run, kind: "listed" });
+    const d = scopeOf(dir, ledgerOf({ [run]: { commit: head, dirty: false } }, entries), { dims: [dim] }).dims[dim];
+    assert.deepEqual(d.unread, ["a.ts", "b.ts"]);
+    assert.deepEqual(d.shards, [["a.ts", "b.ts"]]);
+    assert.deepEqual([d.hits, d.sample, d.skipped], [[], [], []]);
+  });
+}
+
+test("security charges an unmatched file its lines: ten files of 4,000 lines fill nine shards and defer the tenth", () => {
+  const files = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`f${i}.ts`, "x\n".repeat(4000)]));
+  const { dir } = makeRepo(files);
+  const d = scopeOf(dir, { missing: true }, { dims: ["security"] }).dims.security;
+  assert.deepEqual(d.unread, Object.keys(files).slice(0, 9));
+  assert.deepEqual(d.deferred, ["f9.ts"]);
 });
 
 for (const full of [false, true]) {
@@ -719,11 +739,11 @@ test("template hashes: the audited dimensions keep theirs when a script dimensio
     architecture: "9e3645832d175c0cdc8b52bd1c6d3dab22d3d437dc6bc0d86f1ef5271cd8ef60",
     "fe-be": "75603d0b951158c6b5e32b576aed2b70b45beaaef8093ff2d7b62b7c3d9f7572",
     db: "f5b88005c4ebf4eb4a61afcd6de533166a8c629ae1ba932f3e5e9ab9e8833d36",
-    runtime: "18cbc09e9bf2e467977ad29bfcaf1394fdf64361c1e65603dcb0a81d39c88f06",
+    runtime: "6b36955d736265ef7df4905aeee396ab5f49592e2b051f537fde744c5d7de66c",
     tests: "da5cab71b9d2bd6405b1c4974f09ce75d2a5b16947f824b86d3fb1feb9fdb1ce",
     docs: "4694b3525a557f6f6c66f9318b09e7acc7c36fab567f8b1c9776469c11ce44be",
     bugs: "ba56fbf05bb672a2499d7f46b7858a323a896cfbc846cfe958a8fbf4163635ca",
-    security: "bd435525aef45d9d7a15b105cc495169a0c909c112ba8a38dc5cf118bc54bbc9",
+    security: "18cc77f8339dd3468171ac5f4d481242671161affae5baa5843571c65e5cc894",
     dependencies: templateHash(DIM_MD, "dependencies"),
   });
 });

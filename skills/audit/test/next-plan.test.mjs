@@ -208,11 +208,11 @@ test("a non-Git snapshot keeps the actual baseline rules: the saved snapshot dec
 });
 
 test("grep dimensions: a non-hit costs nothing and keeps its full line count, a hit is charged", () => {
-  const files = { "x.ts": "// eval(\n".repeat(7), "y.ts": "export const y = 1;\n".repeat(5), "z.ts": "export const z = 1;\n".repeat(3) };
-  const env = firstAudit(files, { dims: ["security"], reads: { "x.ts": [[1, 3]] } });
+  const files = { "x.ts": "const q = `SELECT x FROM y`;\n".repeat(7), "y.ts": "export const y = 1;\n".repeat(5), "z.ts": "export const z = 1;\n".repeat(3) };
+  const env = firstAudit(files, { dims: ["db"], reads: { "x.ts": [[1, 3]] } });
   const p = preview(env);
   assert.equal(p.status, "available");
-  const plan = p.plan.dims.security;
+  const plan = p.plan.dims.db;
   const row = (rel) => [plan.files[rel].grep_hit, plan.files[rel].units, plan.files[rel].reason, plan.files[rel].bucket];
   // x is a hit read only 3 of 7 lines (listed again, charged its 7 lines); y and z are non-hits; the sample target is 15% of 8 lines, which y already exceeds.
   assert.deepEqual(row("x.ts"), [true, 7, "listed", "unread"]);
@@ -221,7 +221,7 @@ test("grep dimensions: a non-hit costs nothing and keeps its full line count, a 
   assert.equal(plan.charged, 7);
   assert.deepEqual(plan.shards, [["x.ts", "y.ts"]]);
   const rec = new Map(p.dimensions.map((r) => [r.dim, r]));
-  assert.equal(rec.get("security").mode, "delta");
+  assert.equal(rec.get("db").mode, "delta");
   const lines = Object.fromEntries(Object.entries(files).map(([rel, text]) => [rel, text.split("\n").length - 1]));
   assert.deepEqual(lines, { "x.ts": 7, "y.ts": 5, "z.ts": 3 });
   // Fixture sanity (the preview's rows carry no line count): the first audit's scope holds each file's full line count, so a zero charge is not a missing size.

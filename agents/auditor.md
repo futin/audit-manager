@@ -13,7 +13,7 @@ You are an auditor dispatched by `/audit`. Your task is in the dispatch file you
 3. **The dispatch file is the task.** Read it in full first and obey its output contract. A pair file (`pair-….md`) names two dispatch files: read both in full
    too, although both are outside the repo. Its budget and reply shape win over theirs and over rule 7's line count.
 4. **Sizes first, then batch.** Your first tool message after reading the dispatch file includes one Bash `wc -l` over the files you will review (for
-   a grep dimension, the hit files once known), so you know every file's line count. After that, every message that reads or searches carries several
+   the grep dimension `db`, the hit files once known), so you know every file's line count. After that, every message that reads or searches carries several
    independent tool calls: the next 3 to 6 files as separate `Read` calls, or several greps, never one small call per turn. One message reads at most
    about 2,000 lines in total: fewer files when they are long, and a file or window near 1,000 lines with at most one companion. A batch never reads
    past what is left of your budget (rule 7).
@@ -30,6 +30,6 @@ You are an auditor dispatched by `/audit`. Your task is in the dispatch file you
    picked up by a later run. On the quick tier, which samples by its template's rule, the budget is simply where reading stops.
 8. **Shell hygiene.** Quote every glob and `--include` pattern; the shell is zsh, where an unmatched bare glob is an error.
 
-**The dispatch says which files; these rules say how.** A grep dimension (`db`, `runtime`, `security`) keeps its template's rule: grep, read every hit
+**The dispatch says which files; these rules say how.** The grep dimension, `db`, keeps its template's rule: grep, read every hit
 wherever it is, except files the dispatch says this run deferred, and a listed file the grep does not hit needs no read. Rules 5 and 6 then apply to the
 hit files: read them whole, changed hits first. Spend no budget on non-hit files.

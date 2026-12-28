@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { runCensus } from "../census.mjs";
 import { MAX_SHARDS, SHARD_TARGET_LINES } from "../budget.mjs";
-import { DEPENDENTS_DIMENSIONS, DIMENSIONS } from "../dimensions.mjs";
+import { DEPENDENTS_DIMENSIONS, DIMENSIONS, GREP_DIMENSIONS } from "../dimensions.mjs";
 import { BATCH_TABLES, tableOf, validateBatch } from "../evidence-schema.mjs";
 import { contentVersions, makeRunId, templateHash } from "../ledger.mjs";
 import {
@@ -209,11 +209,13 @@ test("shard-cap trimming: deferred files keep their pre-budget reason, carry no 
 });
 
 test("grep dimensions: a zero-cost non-hit has units 0 and grep_hit false beside a charged hit; non-grep dimensions have grep_hit null", () => {
-  const { dir } = makeRepo({ "a.ts": "// eval(\n".repeat(7), "b.ts": "export const b = 1;\n".repeat(5), "c.ts": "export const c = 1;\n" });
-  const { facts } = both(dir, { missing: true }, { dims: ["security", "bugs"] });
+  const { dir } = makeRepo({ "a.ts": "const q = `SELECT x FROM y`;\n".repeat(7), "b.ts": "export const b = 1;\n".repeat(5), "c.ts": "export const c = 1;\n" });
+  const { facts } = both(dir, { missing: true }, { dims: ["db", "security", "bugs"] });
+  const db = rowsOf(facts, "db");
+  assert.deepEqual([db["a.ts"].grep_hit, db["a.ts"].budget_units], [true, 7]);
+  assert.deepEqual([db["b.ts"].grep_hit, db["b.ts"].budget_units, db["b.ts"].bucket], [false, 0, "unread"]);
   const sec = rowsOf(facts, "security");
-  assert.deepEqual([sec["a.ts"].grep_hit, sec["a.ts"].budget_units], [true, 7]);
-  assert.deepEqual([sec["b.ts"].grep_hit, sec["b.ts"].budget_units, sec["b.ts"].bucket], [false, 0, "unread"]);
+  assert.deepEqual([sec["b.ts"].grep_hit, sec["b.ts"].budget_units], [null, 5], "security reads its whole scope, so an unmatched file costs its lines");
   assert.equal(rowsOf(facts, "bugs")["b.ts"].grep_hit, null);
   assert.equal(rowsOf(facts, "bugs")["b.ts"].budget_units, 5);
   const lines = Object.fromEntries(facts.files.map((f) => [f.path, f.lines]));
@@ -361,6 +363,7 @@ test("planningDigest: equal for equal inputs and for reordered sets, distinct fo
     dirty: (i) => { i.git.dirty = true; }, tree: (i) => { i.git.tree = "tree2"; }, ledgerStatus: (i) => { i.ledger.status = "missing"; },
     ledger: (i) => { i.ledger.digest = "l2"; }, baseline: (i) => { i.baseline.r1 = "unknown"; }, policy: (i) => { i.policy.maxShards = 5; },
     dependentsPolicy: (i) => { i.policy.dependentsDimensions = [...i.policy.dependentsDimensions, "security"]; },
+    grepPolicy: (i) => { i.policy.grepDimensions = ["db", "runtime", "security"]; },
   };
   const seen = new Set([base]);
   for (const [name, change] of Object.entries(changes)) {
@@ -372,6 +375,7 @@ test("planningDigest: equal for equal inputs and for reordered sets, distinct fo
   }
   assert.deepEqual(budgetPolicy(), baseInputs().policy);
   assert.deepEqual(budgetPolicy().dependentsDimensions, DEPENDENTS_DIMENSIONS);
+  assert.deepEqual(budgetPolicy().grepDimensions, GREP_DIMENSIONS);
 });
 
 test("a changed edit in the audited tree, the ledger or the dirty flag changes the captured fingerprint", () => {

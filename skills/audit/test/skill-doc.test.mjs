@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import "./tmp-cleanup.mjs";
+import { runCensus } from "../census.mjs";
 import { DIMENSIONS } from "../dimensions.mjs";
 
 const SKILL_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -148,7 +149,7 @@ test("step 3b routes keyed priors to the census script and out-of-plan docs prio
 
 test("references/dimensions.md matches its pinned hash — it changes only with a spec", () => {
   const sha = crypto.createHash("sha256").update(fs.readFileSync(path.join(SKILL_DIR, "references", "dimensions.md"))).digest("hex");
-  assert.equal(sha, "9ecdfb013010babffb305e220edae2e9e2dd660b9ca384cc00eb4ece0e5f5b8a");
+  assert.equal(sha, "1ffb2cb1f8b2fa8bd948253f9128c8def3f3a9487f5284471396e37659744b23");
 });
 
 test("dimensions.md's tests section names the coverage fields only with a tests-sync plan", () => {
@@ -174,6 +175,32 @@ test("§2 skips an unnamed deep dimension whose census scope is empty, so nothin
   const recon = section("2.");
   assert.match(recon, /no files in census scope/);
   assert.match(recon, /`architecture`, `bugs` and `security` included/);
+});
+
+test("every security keyword the census greps is named in the auditors' contract and in §1's census table", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-skill-doc-"));
+  fs.writeFileSync(path.join(dir, "a.js"), "export const a = 1;\n");
+  const keys = Object.keys(runCensus(dir).security.grepHits);
+  assert.ok(keys.length >= 12, `the census greps ${keys.length} keywords`);
+  const contract = sectionOf(stepFile("dimensions.md"), "security", "dimensions.md");
+  const table = section("1.");
+  for (const key of keys) {
+    assert.ok(contract.includes(`\`${key}\``), `dimensions.md's security section does not name ${key}`);
+    assert.ok(table.includes(`\`${key}\``), `SKILL.md §1 does not name ${key}`);
+  }
+});
+
+test("§3 and the auditor's rules call no dimension but db a grep dimension", () => {
+  const auditor = fs.readFileSync(path.join(SKILL_DIR, "..", "..", "agents", "auditor.md"), "utf8");
+  for (const [name, text] of [["SKILL.md §3", section("3.")], ["agents/auditor.md", auditor]]) {
+    const sentences = squash(text).split(/(?<=\.\**) /).filter((s) => /grep dimension/i.test(s));
+    assert.ok(sentences.length > 0, `${name} no longer states the grep rule`);
+    for (const s of sentences) assert.doesNotMatch(s, /runtime|security/, name);
+  }
+});
+
+test("§2 leaves runtime of a frontend-only repo to a deep run, with a reason that keeps its last measured score", () => {
+  assert.ok(section("2.").includes("`not checked: runtime in a frontend-only repo needs a deep run`"));
 });
 
 /** `section(prefix)` with whitespace runs collapsed to one space, since the prose wraps at 160 columns. */

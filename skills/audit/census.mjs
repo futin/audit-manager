@@ -172,6 +172,10 @@ function containsToken(text, token) {
 
 const FE_DEP_RE = buildTokenSetRegex(["react", "vue", "svelte", "angular"]);
 const BE_DEP_RE = buildTokenSetRegex(["express", "fastify", "@nestjs/core", "koa", "hapi"]);
+/** Dependency names that make a package a frontend. FE_DEP_RE also matches `eslint-plugin-react` or a description, which say nothing about the package. */
+const FE_FRAMEWORK_RE = /^(?:react|react-dom|react-native|vue|svelte|angular|@angular\/core)$/;
+/** Dependency names of the frameworks whose package holds server code beside the UI: exact names, and every `@remix-run/` package. */
+const FULL_STACK_DEP_RE = /^(?:next|nuxt|@sveltejs\/kit|astro|@remix-run\/.+)$/;
 
 // --- tests + docs heuristics ----------------------------------------------
 //
@@ -224,6 +228,12 @@ const GREP_NEEDLES = [
   "dangerouslySetInnerHTML",
   "pickle.loads",
   "yaml.load(",
+  "innerHTML",
+  "insertAdjacentHTML",
+  "postMessage",
+  "localStorage",
+  "sessionStorage",
+  "document.cookie",
 ];
 
 // Canonical entry-point basenames: exactly one extension segment after the
@@ -1590,9 +1600,6 @@ const SECTIONS = {
 // One deterministic rule per dimension (the templates' prose is not computable as written); SKILL.md §1 gives the `scope` and `loc` shape, and
 // docs/subsystems/coverage-json.md the ledger that consumes it.
 
-// The runtime deep rule's grep tokens (references/dimensions.md runtime §Sampling), matched as literal substrings.
-const RUNTIME_TOKENS = ["pragma", "Worker", "setInterval", "spawn", "cache", "queue"];
-
 /** `paths` with every entry that names a directory (a prefix of some file) expanded to the files under it. */
 function expandDirs(paths, files) {
   const out = new Set();
@@ -1605,6 +1612,58 @@ function expandDirs(paths, files) {
 }
 
 const sorted = (set) => [...set].sort();
+
+const isUnder = (rel, dir) => rel.startsWith(`${dir}/`);
+const dependencyNames = (json) => [...Object.keys(json?.dependencies ?? {}), ...Object.keys(json?.devDependencies ?? {})];
+
+/**
+ * The files security reads, sorted: every source file, env file and keyword match, minus the UI code an attacker reaches only through a sink the keywords
+ * name. That is a source file that matches no keyword, lies under a frontend folder and under no backend one, and has nothing that says it may be server
+ * code. The rule lists what is removed, so a folder nobody detected is still reviewed. Without a backend folder, or when the `boundary` section failed,
+ * nothing is removed. `boundary` itself is not changed, because `fe-be` uses it.
+ *
+ * What says a file may be server code, though `boundary` calls its folder (the innermost one, when they nest) a frontend:
+ * - The package.json nearest to the file, up to the audited root's, lists a full-stack framework or cannot be read.
+ * - That package.json is in the folder, not above it, and lists a backend framework: a server package inside a frontend workspace. The root's own backend
+ *   framework says nothing about a `client/` with no package.json.
+ * - The folder's own package.json lists no frontend framework and the folder does not have a frontend's name either: `boundary` searches the raw text, so a
+ *   description or a lint plugin is enough for it. A folder named `app` needs that dependency too, being the server in Rails, Laravel and Flask.
+ * @param {object} census
+ * @param {string[]} source the source files
+ * @param {(rel: string) => { exists: boolean, json: object | null }} manifestOf the package.json at a repo-relative path; `json` null: it could not be read
+ */
+export function securityScope(census, source, manifestOf) {
+  const { envFiles, grepHits } = census.security;
+  const matched = new Set([...envFiles, ...Object.values(grepHits).flatMap((list) => list.map((h) => h.path))]);
+  const { feDirs = [], beDirs = [] } = census.boundary ?? {};
+  if (beDirs.length === 0) return sorted(new Set([...source, ...matched]));
+
+  const nearest = new Map();
+  /** `{ dir, json }` of the package.json nearest to `dir`, going up to the root (""); null when there is none. */
+  const nearestManifest = (dir) => {
+    if (!nearest.has(dir)) {
+      const { exists, json } = manifestOf(dir === "" ? "package.json" : `${dir}/package.json`);
+      const parent = dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "";
+      nearest.set(dir, exists ? { dir, json } : dir === "" ? null : nearestManifest(parent));
+    }
+    return nearest.get(dir);
+  };
+  const lists = (json, re) => dependencyNames(json).some((name) => re.test(name));
+  const isFrontend = (dir) => {
+    const name = path.posix.basename(dir);
+    return (name !== "app" && FE_DIR_NAME_RE.test(name)) || lists(manifestOf(`${dir}/package.json`).json, FE_FRAMEWORK_RE);
+  };
+  const frontends = new Map([...feDirs].sort((x, y) => y.length - x.length).map((dir) => [dir, isFrontend(dir)]));
+  const mayBeServer = (rel) => {
+    const folder = [...frontends.keys()].find((dir) => isUnder(rel, dir));
+    if (folder === undefined || !frontends.get(folder) || beDirs.some((dir) => isUnder(rel, dir))) return true;
+    const manifest = nearestManifest(path.posix.dirname(rel));
+    if (manifest === null) return false;
+    const inFolder = manifest.dir === folder || isUnder(manifest.dir, folder);
+    return manifest.json === null || lists(manifest.json, FULL_STACK_DEP_RE) || (inFolder && lists(manifest.json, BE_DEP_RE));
+  };
+  return sorted(new Set([...source.filter(mayBeServer), ...matched]));
+}
 
 const SCOPE_BUILDERS = {
   architecture: (ctx, census, source) => ({ files: sorted(source) }),
@@ -1635,17 +1694,11 @@ const SCOPE_BUILDERS = {
   },
   runtime: (ctx, census, source) => {
     const schemaFiles = expandDirs(census.db.schemaPaths, ctx.files);
-    const hits = new Set([...census.meta.entryPoints, ...schemaFiles]);
-    for (const rel of source) {
-      const content = readFileIfSmall(ctx.repoPath, rel);
-      if (content !== null && RUNTIME_TOKENS.some((t) => content.includes(t))) hits.add(rel);
-    }
-    return { files: sorted(new Set([...source, ...census.meta.entryPoints, ...schemaFiles])), hits: sorted(hits) };
+    return { files: sorted(new Set([...source, ...census.meta.entryPoints, ...schemaFiles])) };
   },
   security: (ctx, census, source) => {
-    const grepPaths = Object.values(census.security.grepHits).flatMap((list) => list.map((h) => h.path));
-    const hits = new Set([...census.security.envFiles, ...grepPaths]);
-    return { files: sorted(new Set([...source, ...hits])), hits: sorted(hits) };
+    const known = new Set(ctx.files);
+    return { files: securityScope(census, source, (rel) => ({ exists: known.has(rel), json: readManifest(ctx.repoPath, rel) })) };
   },
   // A script dimension (dimensions.mjs): dependencies.mjs reads the lockfile at the audited root, which names every workspace package. The walk drops
   // lockfiles, so this looks on disk.

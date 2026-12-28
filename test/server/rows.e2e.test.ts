@@ -516,7 +516,8 @@ describe('rows API', () => {
       type Recorded = Record<string, Partial<Buckets> | undefined>;
       /** A record measuring the dimensions `buckets` names, each with those buckets (undefined: none). */
       const recorded = (runId: string, tier: Run['tier'], buckets: Recorded): { file: string; run: Run } => {
-        const run = measuredRun(runId, Object.fromEntries(Object.keys(buckets).map((d) => [d, 80])), NOT_HERE, { tier });
+        const notHere = NOT_HERE.filter((x) => !(x.dim in buckets));
+        const run = measuredRun(runId, Object.fromEntries(Object.keys(buckets).map((d) => [d, 80])), notHere, { tier });
         for (const [d, b] of Object.entries(buckets)) if (b) run.dimensions[d].buckets = { dependents: 0, sample: 0, ...b } as Buckets;
         return { file: `2026-12-${runId.slice(6, 8)}-audit.json`, run };
       };
@@ -534,11 +535,13 @@ describe('rows API', () => {
 
       it.each<[string, string, Partial<Buckets>, number]>([
         ['the share of the scope without read coverage', 'architecture', { inScope: 168, readShare: 0.565 }, 73],
-        ['a grep dimension: only the files never covered, a listed non-hit being reviewed', 'security', { inScope: 160, neverCovered: 7, readShare: 0.166 }, 7],
+        ['a grep dimension: only the files never covered, a listed non-hit being reviewed', 'db', { inScope: 160, neverCovered: 7, readShare: 0.166 }, 7],
         ['deferred files that still hold an old read entry', 'architecture', { inScope: 200, readShare: 1, deferred: 83 }, 83],
         ['the larger of the two, not their sum', 'tests', { inScope: 267, readShare: 0.667, deferred: 146 }, 146],
         ['a record older than the deferred count', 'tests', { inScope: 267, readShare: 0.667 }, 89],
-        ['a grep dimension with more deferred than never covered', 'security', { inScope: 160, neverCovered: 7, readShare: 0.166, deferred: 20 }, 20],
+        ['a grep dimension with more deferred than never covered', 'db', { inScope: 160, neverCovered: 7, readShare: 0.166, deferred: 20 }, 20],
+        ['security reads its whole scope: every file without a read, not only the never covered', 'security', { inScope: 160, neverCovered: 7, readShare: 0.35 }, 104],
+        ['runtime reads its whole scope too', 'runtime', { inScope: 150, neverCovered: 9, readShare: 0.28 }, 108],
         ['no ledger', 'architecture', { inScope: 90, readShare: null }, 0]
       ])('backfill: %s', async (_, dim, buckets, backfill) => {
         expect((await bucketsOf(recorded(t1, 'deep', { [dim]: buckets })))[dim]).toEqual({ dependents: 0, sample: 0, backfill });

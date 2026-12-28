@@ -18,7 +18,7 @@ For deep ledger dimensions, classify each delta file by the first matching rule.
 For `architecture`, `fe-be` and `security`, `dependents` is always empty and such a file goes to the sample pool: a changed import does not move the
 importer's place in the architecture, its side of the client/server contract or its own security, and the changed file is reviewed itself.
 
-For `db`, `runtime` and `security`, treat a `listed` entry as a read when the file is a non-hit this run. Non-hits cost zero and never defer.
+For the grep dimension `db`, treat a `listed` entry as a read when the file is a non-hit this run. Non-hits cost zero and never defer.
 Dispatched non-hits ride in shard 1. Non-hits in the sample pool still count toward its line target.
 
 A full ledger dimension starts with every file `unread` in path order. The same cap applies. Repeating `full` reads the same first files again.
@@ -32,7 +32,7 @@ Stop each pass at the first file that would exceed its limit. Never jump ahead t
 3. Return unused space to pending files from pass 1 in order. Defer remaining pending files from all three passes.
 4. Sample the remaining valid pool, listed first then oldest date and path, through the file reaching 15% of pool lines, within the ceiling.
 
-Pack in path order. A file over 4,000 lines gets its own shard, counting only hits for grep dimensions. If packing needs a tenth shard,
+Pack in path order. A file over 4,000 lines gets its own shard, counting only hits in `db`. If packing needs a tenth shard,
 return files in reverse pick order until nine suffice. Returned samples go to `skipped` and all other returns to `deferred`.
 The reserve protects lines, not shard slots. Nine large changes can crowd out backfill even below the line limit. Repeatedly listed huge files
 can also delay stale reviews indefinitely because unread files take priority.

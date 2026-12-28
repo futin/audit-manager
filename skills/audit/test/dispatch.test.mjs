@@ -16,15 +16,17 @@ const dimensionsMd = fs.readFileSync(new URL("../references/dimensions.md", impo
 
 test("runtime and security keep only mapped paths, git and relevant errors", () => {
   const census = {
-    git: true, meta: { churnTop: ["x"], entryPoints: ["main"] }, db: { deps: ["sqlite"] }, boundary: { beDirs: ["server"] },
-    security: { x: 1 }, errors: { meta: "failed", docs: "missing" },
+    git: true, meta: { churnTop: ["x"], entryPoints: ["main"] }, db: { deps: ["sqlite"] },
+    boundary: { feDirs: ["client"], beDirs: ["server"], crossImportCount: 3 }, security: { x: 1 }, errors: { meta: "failed", docs: "missing" },
   };
   assert.deepEqual(censusExcerpt(census, "runtime"), {
-    git: true, meta: census.meta, db: { deps: ["sqlite"] }, boundary: { beDirs: ["server"] }, errors: { meta: "failed" },
+    git: true, meta: census.meta, db: { deps: ["sqlite"] }, boundary: { feDirs: ["client"], beDirs: ["server"] }, errors: { meta: "failed" },
   });
   assert.deepEqual(censusExcerpt(census, "security"), {
-    git: true, security: { x: 1 }, meta: { entryPoints: ["main"] }, errors: { meta: "failed" },
+    git: true, security: { x: 1 }, boundary: { feDirs: ["client"], beDirs: ["server"] }, meta: { entryPoints: ["main"] }, errors: { meta: "failed" },
   });
+  assert.deepEqual(EXCERPT_FIELDS.security, ["security", "boundary.feDirs", "boundary.beDirs", "meta.entryPoints"]);
+  for (const field of ["boundary.feDirs", "boundary.beDirs"]) assert.ok(EXCERPT_FIELDS.runtime.includes(field), field);
   assert.deepEqual(censusExcerpt({ git: false, deadCode: { tools: {} }, errors: { meta: "missing" } }, "bugs"),
     { git: false, errors: { meta: "missing" } });
 });
@@ -333,6 +335,12 @@ for (const missing of ["## tests", "## Severity rubric", "*The orchestrator tell
     assert.deepEqual(f.outputs(), []);
   });
 }
+
+test("a runtime dispatch names the frontend folders, which its auditor covers too", (t) => {
+  const f = fixture(t, { dims: { runtime: [["storefront/a.ts"]] }, census: { boundary: { feDirs: ["storefront"], beDirs: ["server"] } } });
+  f.run();
+  assert.match(f.read("runtime"), /"feDirs": \[\s*"storefront"\s*\]/);
+});
 
 test("resume treats missing unread, stale and deferred buckets in older scope files as empty", (t) => {
   const f = fixture(t);

@@ -38,8 +38,8 @@ Then, in this order — each command run from any directory, `<repo>` the manife
         "skippedDims":{"<dim>":"<census reason>", …},
         "cardNotes":{"<dim>":"<one-line report-card note>", …}}
 
-   `skippedDims` holds every dimension step 2 skipped (a dependency check that could not run as `not checked: <cause>`) or the user did not request (reason
-   `not requested`); `cardNotes` is optional per dimension.
+   `skippedDims` holds every dimension step 2 skipped (a dependency check that could not run as `not checked: <cause>`, `runtime` left to a deep run as
+   step 2's `not checked: …` reason) or the user did not request (reason `not requested`); `cardNotes` is optional per dimension.
    When `$STATE/census-findings.json` exists, copy its `notCovered` strings into `notCovered` verbatim.
 2. **Coverage stats:** `node "$CLAUDE_SKILL_DIR/record.mjs" <repo> --state "$STATE" --dry-run` — reads `scope.json` and `spans/`, writes
    `$STATE/coverage-stats.json` (per dimension: files dispatched, `read`, `listed`, `changed, not read`, never covered, oldest coverage, read share)
@@ -107,7 +107,7 @@ The rendered report holds these sections in exactly this order, all nine `##` se
     ## Coverage
     | Dimension | In scope | Changed | Dependents | Unread | Stale | Sample | Skipped | Deferred | Dispatched | Read | Listed | Changed, not read |
     Never covered | Oldest coverage | Read share | — one row per dimension that ran. `changed, not read` counts *changed* files an auditor was handed
-    and did not read to threshold, excluding listed grep non-hits.
+    and did not read to threshold, excluding listed grep non-hits (`db` only).
     ## Critical findings
     each entry MUST begin with the auditors' own 5-field line —
     `<severity> | <dimension> | <file>:<line> | <claim> | <evidence>` — as its header line,
