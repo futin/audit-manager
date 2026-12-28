@@ -1,7 +1,7 @@
 // source-paths.mjs — path and import predicates over repo-relative paths: what counts as source or as a doc, a file's stem, where a relative import
-// lands, and how the report prints a path. Shared by the census, scope, reconcile and /fe-arch's fe-metrics.mjs, so a census that fails to load leaves
-// the others working. Its one relative import is test-paths.mjs (module-graph.test.mjs pins it); these are not in that file because tests-sync loads it and
-// test-paths.test.mjs pins it to none.
+// lands, and how the report and the prompts print what a checkout names. Shared by the census, scope, reconcile and /fe-arch's fe-metrics.mjs, so a census
+// that fails to load leaves the others working. Its one relative import is test-paths.mjs (module-graph.test.mjs pins it); these are not in that file because
+// tests-sync loads it and test-paths.test.mjs pins it to none.
 
 import path from "node:path";
 
@@ -116,9 +116,25 @@ export function resolveRelativeImport(fromRelPath, specifier, fileSet) {
   return importCandidates(base, specifier).find((candidate) => fileSet.has(candidate)) ?? null;
 }
 
+// Every character a reader of a prompt or a report may take for the end of a line, and how each is written instead.
+const LINE_BREAKS = {
+  "\n": "\\n", "\r": "\\r", "\v": "\\v", "\f": "\\f", "\u0085": "\\u0085", "\u2028": "\\u2028", "\u2029": "\\u2029",
+};
+const LINE_BREAK_RE = new RegExp(`[${Object.keys(LINE_BREAKS).join("")}]`, "g");
+
+/** True when `text` holds a character that ends a line. */
+export function hasLineBreak(text) {
+  return text.search(LINE_BREAK_RE) >= 0;
+}
+
+/** `text` on one line, each line break written visibly: what an audited checkout names or records must not start a line of its own in a prompt. */
+export function oneLine(text) {
+  return text.replace(LINE_BREAK_RE, (ch) => LINE_BREAKS[ch]);
+}
+
 // Keep each path in a single Markdown code span, even when it contains backticks or line breaks.
 export function pathSpan(rel) {
-  const text = rel.replaceAll("\n", "\\n").replaceAll("\r", "\\r");
+  const text = oneLine(rel);
   const fence = "`".repeat(1 + Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length)));
   const pad = /^[` ]|[` ]$/.test(text) ? " " : "";
   return fence + pad + text + pad + fence;

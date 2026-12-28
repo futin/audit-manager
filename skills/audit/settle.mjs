@@ -40,6 +40,7 @@ import { gitSafe } from "./git.mjs";
 import { blockHeader } from "./pairs.mjs";
 import { recheckStatus } from "./reconcile.mjs";
 import { SEVERITIES } from "./run-schema.mjs";
+import { oneLine } from "./source-paths.mjs";
 
 const USAGE = "usage: settle.mjs plan --state <dir> [--prior <run.json>]\n" +
   "       settle.mjs answer --state <dir> <question id>=same|different ...\n" +
@@ -303,7 +304,7 @@ const skepticTargets = ({ findings, priors }) => [
   ...priors.filter((p) => p.route.route === "recheck").map((p) => ({ target: p.id, isPrior: true, finding: p })),
 ];
 
-/** The change that deleted `rel`, cut to DIFF_LINES. */
+/** The change that deleted `rel`, cut to DIFF_LINES and fenced by more backticks than it holds, so nothing in it reads as the prompt's own text. */
 function deletion(repo, rel) {
   let diff = "";
   try {
@@ -315,14 +316,19 @@ function deletion(repo, rel) {
   }
   const lines = diff.split("\n");
   const cut = lines.length > DIFF_LINES ? `\n(cut: ${lines.length - DIFF_LINES} more lines)` : "";
-  return diff ? lines.slice(0, DIFF_LINES).join("\n") + cut : "deleted, not in git history";
+  if (!diff) return "deleted, not in git history";
+  const patch = lines.slice(0, DIFF_LINES).join("\n") + cut;
+  const fence = "`".repeat((patch.match(/`+/g) ?? []).reduce((length, run) => Math.max(length, run.length + 1), 3));
+  return `${fence}\n${patch}\n${fence}`;
 }
 
 function skepticPrompt({ finding: f, isPrior }, repo) {
   const cited = isPrior ? [...new Set([f.file, ...(f.cited ?? []).map((c) => c.path)])] : [];
+  // A prior's fields come from the checkout's committed record, so each is held to its own place in the text.
+  const [at, claim, evidence] = [f.line === undefined ? f.file : `${f.file}:${f.line}`, f.claim, f.evidence ?? ""].map((v) => oneLine(String(v)));
   return [
-    `Re-read the code around \`${f.line === undefined ? f.file : `${f.file}:${f.line}`}\` in \`${repo}\`. A prior auditor claims: "${f.claim}". Its
-stated evidence: "${f.evidence ?? ""}". Your job is to **refute** this, not to confirm it — read the
+    `Re-read the code around \`${at}\` in \`${repo}\`. A prior auditor claims: "${claim}". Its
+stated evidence: "${evidence}". Your job is to **refute** this, not to confirm it — read the
 actual lines, and follow the callers when the claim depends on them. Default to REFUTED
 whenever you are uncertain: an unproven finding is worse than a missing one. Reply with
 exactly one line and nothing else — \`UPHELD | <reason>\` or \`REFUTED | <reason>\`. If the
@@ -330,7 +336,7 @@ code you read contains a secret value (key, password, token), your reason names 
 identifier and writes the value as \`<REDACTED>\` — never the value itself.`,
     fs.statSync(path.join(repo, ".codegraph"), { throwIfNoEntry: false })?.isDirectory() && codegraphLine(repo),
     ...cited.filter((rel) => !fs.existsSync(path.join(repo, rel)))
-      .map((rel) => `\`${rel}\` has since been deleted; here is the change that removed it.\n\n${deletion(repo, rel)}`),
+      .map((rel) => `\`${oneLine(rel)}\` has since been deleted; here is the change that removed it.\n\n${deletion(repo, rel)}`),
   ].filter(Boolean).join("\n\n") + "\n";
 }
 

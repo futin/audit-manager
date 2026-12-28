@@ -33,7 +33,7 @@ import { parseManifest, stripBom } from "./repo-json.mjs";
 // Static, unlike the docs-sync checker loaded below: a missing docs-sync folder breaks the audit loudly, where a missing checker costs only the docs plan.
 import { linkTargets, resolveLinkTarget } from "../docs-sync/tools/md-links.mjs";
 import {
-  IMPORT_RESOLUTION_EXTS, extractRelativeSpecifiers, isDocFile, isSourceFile, resolveRelativeImport, sourceStem, testStem,
+  IMPORT_RESOLUTION_EXTS, extractRelativeSpecifiers, hasLineBreak, isDocFile, isSourceFile, resolveRelativeImport, sourceStem, testStem,
 } from "./source-paths.mjs";
 import { CODE_EXTENSIONS, TEST_DIR_SEGMENTS, isFixturePath, isTestCodeFile, isTestFile } from "./test-paths.mjs";
 
@@ -1775,9 +1775,11 @@ export function runCensus(repoPath, { trusted = false, docsSync, testsSync, test
     errors.walk = err && err.message ? err.message : String(err);
   }
 
-  // One path the evidence schema refuses would cost a deep run its whole package, so such files leave the census here, before anything lists them.
-  const unrecordable = files.filter((rel) => !isRecordablePath(rel)).sort();
-  if (unrecordable.length > 0) files = files.filter(isRecordablePath);
+  // One path the evidence schema refuses would cost a deep run its whole package, and a name with a line break would write lines of its own into the
+  // auditors' prompts, so such files leave the census here, before anything lists them.
+  const listable = (rel) => isRecordablePath(rel) && !hasLineBreak(rel);
+  const unrecordable = files.filter((rel) => !listable(rel)).sort();
+  if (unrecordable.length > 0) files = files.filter(listable);
 
   // The private inventory: the same sorted paths the census works from, with how completely the walk saw them. Never part of the census itself.
   if (onInventory) onInventory({ paths: [...files].sort(), status: walkOutcome.status });

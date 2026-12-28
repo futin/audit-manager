@@ -185,7 +185,7 @@ on a real repo: it goes to `$STATE` (step 0), never inside the audited repo. Pul
 that file; never paste the whole census into a dispatch or into chat.
 
 Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the eight sections below, `errors` only when something failed, and `unrecordable`
-only when files were left out: the sorted paths the run's evidence cannot hold (such as a root name starting with `~`, or any path with a backslash).
+only when files were left out: the sorted paths the run cannot record (such as a root name starting with `~`, or any path with a backslash or a line break).
 They are in no other list, the private inventory included.
 
 | Section | Fields |
@@ -316,7 +316,7 @@ one was given); its `--inventory-out "$STATE/inventory.json"` replaces step 1's.
 
 **Too little to audit** — `inventory.fileCount` under 10, or `inventory.locByLang` summing
 under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless asked. When the census has `unrecordable`, also say how many files it left
-out because the run's evidence cannot hold their paths, and name the first ten: neither number counts them.
+out because the run cannot record their paths, and name the first ten: neither number counts them.
 
 **The dependency check.** Only when `dependencies` was picked, after `manifest.json` is written and before `scope.mjs`:
 

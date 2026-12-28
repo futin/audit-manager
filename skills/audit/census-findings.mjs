@@ -258,13 +258,13 @@ const SOURCES = [
 ];
 const sourceOf = (key) => SOURCES.find((s) => s.dim === dimOfKey(key));
 
-/** The *Not covered* bullet for the files the census left out because the evidence cannot hold their paths (`census.unrecordable`), or none. */
+/** The *Not covered* bullet for the files the census left out because the run cannot record their paths (`census.unrecordable`), or none. */
 function unrecordableBullets(paths = []) {
   if (paths.length === 0) return [];
   const [files, their] = paths.length === 1 ? ["file", "its path"] : ["files", "their paths"];
   const more = paths.length > UNRECORDABLE_SHOWN ? ` (+${paths.length - UNRECORDABLE_SHOWN} more)` : "";
   const shown = paths.slice(0, UNRECORDABLE_SHOWN).map(pathSpan).join(", ");
-  return [`${paths.length} ${files} not audited: ${their} cannot be stored in the run's evidence: ${shown}${more}`];
+  return [`${paths.length} ${files} not audited: ${their} cannot be recorded by the run: ${shown}${more}`];
 }
 
 /**

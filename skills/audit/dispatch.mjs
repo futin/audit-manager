@@ -7,6 +7,7 @@ import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS, isScriptDim } from "./dimensions.mjs";
 import { dispatchEntry, dispatchStates, listIdentity, loadDispatch, saveDispatch } from "./dispatch-facts.mjs";
 import { PAIR_MAX_LINES, blockHeader, pairShards } from "./pairs.mjs";
+import { oneLine } from "./source-paths.mjs";
 import { isTestCodeFile } from "./test-paths.mjs";
 
 export const EXCERPT_FIELDS = {
@@ -99,7 +100,7 @@ export function knownFindingLines(findings) {
   return findings.map(({ severity, dimensions, file, line, claim, evidence }) => {
     const escaped = claim.replace(/`[^`]*`|\|/g, (match) => match === "|" ? "\\|" : match);
     const location = typeof line === "number" ? `${file}:${line}` : file; // a record finding with no line number has no `line` key
-    return `${severity} | ${dimensions.join("+")} | ${location} | ${escaped} | ${evidence || "-"}`;
+    return oneLine(`${severity} | ${dimensions.join("+")} | ${location} | ${escaped} | ${evidence || "-"}`); // every field is the committed record's
   }).join("\n") || "none";
 }
 
@@ -115,7 +116,7 @@ export function ledgerFileList(scope, k, tier) {
   lines.push(`#### Resolved file list (${paths.length} files)`);
   for (const rel of paths) {
     if (!tags.has(rel)) throw new Error(`no scope bucket for ${rel}`);
-    lines.push(`${rel}  [${tags.get(rel)}]`);
+    lines.push(`${oneLine(rel)}  [${tags.get(rel)}]`);
   }
   return [...lines, "", TAGS_PARAGRAPH(scope.skipped.length, scope.deferred?.length ?? 0)].join("\n");
 }
@@ -176,7 +177,7 @@ function oneListOnly(mine, paths) {
   return paths.length && [
     `### Only on the ${mine.dim} list`,
     `These files are on the ${mine.dim} list and not on the other one. Judge them for ${mine.dim} alone:\n`,
-    ...paths.map((rel) => `- ${rel}`),
+    ...paths.map((rel) => `- ${oneLine(rel)}`),
   ].join("\n");
 }
 
