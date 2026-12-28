@@ -1487,8 +1487,8 @@ function firstRecord(recordFile) {
 }
 
 /**
- * Plants an executable `node_modules/.bin/<name>` (default knip) in `root`, the way an untrusted checkout could: on any invocation, `--version` included, it writes
- * a marker file outside the repo. Returns the marker's path, which must never exist after a census.
+ * Plants an executable `node_modules/.bin/<name>` (default knip) in `root`, the way an untrusted checkout could: on any invocation, `--version` included, it
+ * writes a marker file outside the repo. Returns the marker's path, which must never exist after a census.
  */
 function plantRepoKnip(root, name = "knip") {
   const marker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-planted-")), "ran");

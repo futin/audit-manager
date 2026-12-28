@@ -157,9 +157,9 @@ audit stops on an error you report (a failed section that halts it, a usage limi
 ## 1. Census — get the facts
 
 Run the bundled census (no dependencies of its own, reads only; it optionally invokes knip and jscpd when they are already installed — never
-downloads them). It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (a path, or `""` for not installed), then `PATH`, outside the
-audited checkout only: never a tool from the checkout, its `node_modules` included, and a relative `PATH` entry is skipped. knip loads, and so executes, the
-audited repo's own config files (`knip.json`, `vite.config.*`, …), so the census
+downloads them). It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (a path, used as given, or `""` for not installed), else `PATH`. On
+`PATH`, knip and jscpd themselves are never taken from the audited checkout, its `node_modules` included, and a relative entry is skipped. knip loads, and
+so executes, the audited repo's own config files (`knip.json`, `vite.config.*`, …), so the census
 runs it only with `--trusted`; without the flag knip reports `untrusted` and does not run. jscpd always runs, from a census-owned temp dir, so it
 reads none of the checkout's jscpd config (`.jscpd.json`, `package.json`'s `jscpd` key), which could otherwise turn on an unhardened `git blame` or
 name a `store` module to `require` (#71). Pass `--trusted`
