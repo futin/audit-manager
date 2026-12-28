@@ -49,8 +49,9 @@ A deep delta run uses these rules in order.
 2. Missing and `listed` entries are *unread*, even after a content change. For `db`, `runtime` and `security` only, a current grep non-hit
    with a `listed` entry follows the same checks as a `read` entry.
 3. A different version is *changed*. At the same version, a different template or shallower tier is *stale*.
-4. Valid coverage goes to *dependents* when an import, tested file or documented target changed since the entry's run. If that baseline is unknown
-   (dirty run, missing snapshot or unreachable commit), any edge into the repo qualifies. Otherwise unaffected files are sampled or skipped.
+4. In `db`, `runtime`, `tests`, `docs` and `bugs`, valid coverage goes to *dependents* when an import, tested file or documented target changed since the
+   entry's run. If that baseline is unknown (dirty run, missing snapshot or unreachable commit), any edge into the repo qualifies. Every other valid file is
+   sampled or skipped, in `architecture`, `fe-be` and `security` whatever changed around it: the changed file's own review covers what they look for.
 
 A full deep run starts with every file *unread* in path order. Both modes cap each dimension at nine 4,000-line shards, charging only grep hits
 in grep dimensions. *Deferred* paths remain in scope and retain their old entries and dates. They get no new entries, even on incidental reads.

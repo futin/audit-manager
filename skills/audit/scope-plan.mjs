@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { PLAN_BUCKETS, fileCost, pickReadSet } from "./budget.mjs";
-import { DIMENSIONS, GREP_DIMENSIONS, QUICK_TIER, isScriptDim } from "./dimensions.mjs";
+import { DEPENDENTS_DIMENSIONS, DIMENSIONS, GREP_DIMENSIONS, QUICK_TIER, isScriptDim } from "./dimensions.mjs";
 import { gitSafe } from "./git.mjs";
 import { contentVersions, isValid, makeRunId, templateHash } from "./ledger.mjs";
 import { countLines } from "./lines.mjs";
@@ -282,6 +282,7 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
     }
     const files = census.scope[dim].files;
     const grep = GREP_DIMENSIONS.includes(dim);
+    const takesDependents = DEPENDENTS_DIMENSIONS.includes(dim);
     const hitSet = new Set(hits);
     const budget = { lines: linesObj, hits: hitSet, grep };
     // Why each file entered the pool, kept only for an observer: path → { reason, cause, baseline, prior }.
@@ -338,10 +339,10 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
         buckets.stale.push(rel);
         if (initial) initial.set(rel, { reason: "rubric_or_tier", cause: entry.tpl !== tpl.get(dim) ? "rubric" : "tier", prior });
       } else {
-        // With no baseline, any edge into the repo could have changed since this review.
+        // With no baseline, any edge into the repo could have changed since this review. A dimension without dependents never looks at the edges.
         const baseline = baselineOf(entry.run);
         const state = baseline ? "known" : "unknown";
-        if (pointsInto(rel, readEdges(rel), baseline?.index ?? allIndex, baseline?.fileSet ?? allFiles)) {
+        if (takesDependents && pointsInto(rel, readEdges(rel), baseline?.index ?? allIndex, baseline?.fileSet ?? allFiles)) {
           buckets.dependents.push(rel);
           if (initial) initial.set(rel, { reason: baseline ? "changed_dependency" : "unknown_baseline_edge", cause: baseline ? "edge_into_change" : "no_baseline", baseline: state, prior });
         } else {

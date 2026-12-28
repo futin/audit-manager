@@ -41,7 +41,8 @@ whose tests section then uses it instead of the committed stamp; a hand-run `/au
 tier, dimension set or `full` identity above.
 
 **Deep runs are incremental by default.** `audits/coverage.json` (the coverage ledger) records which files each dimension's auditors read, at which
-content version. Deep runs prioritize changed files and their dependents, then backfill missing or stale reviews and sample other covered files.
+content version. Deep runs prioritize changed files and (not in `architecture`, `fe-be`, `security`) their dependents, then backfill missing or stale
+reviews and sample other covered files.
 No ledger, or one that cannot be used, runs full and says why. The quick tier keeps its own sampling: it
 writes ledger entries but never reads them. `/audit deep security` uses the ledger for security only.
 The target repo is the current working directory unless the user names a path.

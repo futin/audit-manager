@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { runCensus } from "../census.mjs";
 import { MAX_SHARDS, SHARD_TARGET_LINES } from "../budget.mjs";
-import { DIMENSIONS } from "../dimensions.mjs";
+import { DEPENDENTS_DIMENSIONS, DIMENSIONS } from "../dimensions.mjs";
 import { BATCH_TABLES, tableOf, validateBatch } from "../evidence-schema.mjs";
 import { contentVersions, makeRunId, templateHash } from "../ledger.mjs";
 import {
@@ -153,6 +153,20 @@ test("dependency edges: a known baseline names the changed dependency; a dirty b
   rows = rowsOf(dirty.facts, "bugs");
   assert.deepEqual([rows["src/b.ts"].initial_reason, rows["src/b.ts"].cause, rows["src/b.ts"].baseline_state], ["unknown_baseline_edge", "no_baseline", "unknown"]);
   assert.equal(rows["src/d.ts"].baseline_state, "unknown", "a file with no edge still records that the baseline was unknown");
+});
+
+test("a dimension without dependents: the importer's row is a pool file's, with the baseline still recorded", () => {
+  const { dir, head } = makeRepo(BASE);
+  const run = makeRunId(NOW, head);
+  const entries = cover(dir, Object.keys(BASE), ["architecture"], { run });
+  write(dir, { "src/a.ts": "export const a = 2;\n" });
+  commitAll(dir);
+  for (const [dirty, state] of [[false, "known"], [true, "unknown"]]) {
+    const { facts } = both(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty } }, entries), { dims: ["architecture"] });
+    const row = rowsOf(facts, "architecture")["src/b.ts"];
+    assert.equal(row.initial_reason, row.bucket === "sample" ? "sample" : "valid_skip");
+    assert.deepEqual([row.cause, row.baseline_state, ["sample", "skipped"].includes(row.bucket)], [null, state, true]);
+  }
 });
 
 test("docs freshness: a stale or over-budget planned doc is changed for docs_freshness; a current one follows the ledger", () => {
@@ -346,6 +360,7 @@ test("planningDigest: equal for equal inputs and for reordered sets, distinct fo
     version: (i) => { i.versions["a.ts"] = "v9"; }, lines: (i) => { i.lines["a.ts"] = 99; }, template: (i) => { i.templates.bugs = "t9"; },
     dirty: (i) => { i.git.dirty = true; }, tree: (i) => { i.git.tree = "tree2"; }, ledgerStatus: (i) => { i.ledger.status = "missing"; },
     ledger: (i) => { i.ledger.digest = "l2"; }, baseline: (i) => { i.baseline.r1 = "unknown"; }, policy: (i) => { i.policy.maxShards = 5; },
+    dependentsPolicy: (i) => { i.policy.dependentsDimensions = [...i.policy.dependentsDimensions, "security"]; },
   };
   const seen = new Set([base]);
   for (const [name, change] of Object.entries(changes)) {
@@ -356,6 +371,7 @@ test("planningDigest: equal for equal inputs and for reordered sets, distinct fo
     seen.add(digest);
   }
   assert.deepEqual(budgetPolicy(), baseInputs().policy);
+  assert.deepEqual(budgetPolicy().dependentsDimensions, DEPENDENTS_DIMENSIONS);
 });
 
 test("a changed edit in the audited tree, the ledger or the dirty flag changes the captured fingerprint", () => {
