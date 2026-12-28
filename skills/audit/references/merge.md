@@ -20,7 +20,7 @@ It reads the lines auditors reply with, or the single line `No findings.`:
 and prints the counts, then:
 
 - `<target> <prompt path>`: a skeptic to send (*Verify*, below).
-- `question <id>`, with the prior's claim and the new one under it: yours to answer (*Same defect?*, below).
+- `question <id>`, with the prior's claim and the line in question under it: yours to answer (*Same defect?*, below).
 - `unparsed <line>`: a line whose fields it could not tell apart, or a `still-open` line that matches no prior. Never guess its fields, never drop it silently:
   `$STATE/settle.json` keeps these under `unparsed`, and step 6 copies them into `report-extras.json`.
 - `no answer <block>`: that auditor's reply holds neither a finding line that can be read nor `No findings.`, so it is not a clean result. Re-dispatch it once
@@ -33,14 +33,16 @@ again after fixing that. It is safe to run at any time: a target with a verdict 
 
 ### Same defect?
 
-A question is a new line within 3 lines of a prior finding that no auditor confirmed, or a new Critical or Important one beside a prior that was confirmed.
+A question is a new line within 3 lines of a prior finding that no auditor confirmed, or a new Critical or Important one beside a prior that was confirmed. An
+id with `@unparsed-` is a line that says a known finding still holds but fits no prior: is it this one, in a file it names?
 It is the same defect only when both claims describe the same thing going wrong. Two different bugs in neighbouring lines are not one finding: a positional
 match alone once kept a fixed Loading-state bug "still open" through an unrelated logs bug three lines away (ixray, 2026-11-06). Read the code when the two
 claims do not settle it. Answer all of them in one command, each id quoted:
 
     node "$CLAUDE_SKILL_DIR/settle.mjs" answer --state "$STATE" '<question id>=same' '<question id>=different' …
 
-`same` keeps the prior's id for the new line; `different` leaves two findings. The answers are saved, so a resume does not ask again.
+`same` keeps the prior open under its id; `different` leaves two findings, and a prior no other line stands for is `resolved`. The answers are saved, so a
+resume does not ask again.
 
 ### Verify (skeptic pass)
 

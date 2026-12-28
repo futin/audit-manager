@@ -47,7 +47,8 @@ Then, in this order — each command run from any directory, `<repo>` the manife
    and nothing in the repo.
 3. **run.json:** `node "$CLAUDE_SKILL_DIR/runjson.mjs" --state "$STATE" --out <the .json path>` — assembles the run from `$STATE` (contract:
    `docs/subsystems/run-json.md` in this plugin) and validates it. A non-zero exit writes nothing and names what is wrong — most often a prior finding missing
-   from `findings.json`: fix `findings.json` and run it again. Never write the report around it.
+   from `findings.json`: run step 4's `settle.mjs write` and then `census-findings.mjs merge` again (`references/merge.md`), and this command after them. Never
+   edit `findings.json` by hand, never write the report around it.
    If `audits` or the `.json` in the checkout is a symlink it writes nothing and exits 1 with `runjson: not written: … is a symlink`: leave the link
    alone, say so in the summary, run step 8's release, and end the run there — unlike the ledger, there is no report to carry on without.
 4. **The report:** `node "$CLAUDE_SKILL_DIR/render-report.mjs" <the .json path> --out <the .md path>` — never a `>` redirect, which opens the path

@@ -325,7 +325,7 @@ test("a question survives dedupe: the line near the prior was folded into a long
   const w = world({ priors: [prior("P1", "a.ts:10")], blocks: {
     bugs: line("Minor", "a.ts:13"), security: line("Minor", "a.ts:15", { dim: "security", evidence: "much longer evidence" }),
   } });
-  assert.deepEqual(w.questions(), ["P1@a.ts:15"]);
+  assert.deepEqual(w.questions(), ["P1@a.ts:13"]);
 });
 
 test("the line cap: an unmatched prior is resolved when its shard returned 14 lines, carried when it returned 15", () => {
@@ -387,7 +387,7 @@ test("a question survives a folded line that names another prior", () => {
   const w = world({ priors: [prior("P1", "old.ts:40"), prior("P2", "n.ts:13")], blocks: {
     bugs: line("Minor", "n.ts:10", { evidence: "a longer evidence (was old.ts:40)" }), security: line("Minor", "n.ts:12", { dim: "security" }),
   } });
-  assert.deepEqual(w.questions(), ["P2@n.ts:10"]);
+  assert.deepEqual(w.questions(), ["P2@n.ts:12"]);
 });
 
 test("two findings that are one prior: the higher one carries the id, the other does not come back as new", () => {
@@ -397,6 +397,161 @@ test("two findings that are one prior: the higher one carries the id, the other 
   w.scenarios({ "a.ts:11": { failureScenario: "fs" } });
   ok(w.answer("P1@a.ts:11=same", "P1@a.ts:9=same"));
   assert.deepEqual(w.settled().map((f) => [f.priorId, f.line]), [["P1", 11]]);
+});
+
+// ---- no prior is resolved while an auditor's line stands for it or a question about it is open ----
+
+test("resolved: a Minor beside a still-open line still asks about a second prior nobody confirmed, and folds when that is another defect", () => {
+  const make = () => {
+    const w = world({ priors: [prior("P1", "a.ts:10"), prior("P2", "a.ts:14", { dim: "security" })], blocks: {
+      bugs: line("still-open", "a.ts:10"), security: line("Minor", "a.ts:13", { dim: "security", claim: "P2 reworded" }),
+    } });
+    assert.deepEqual(w.questions(), ["P2@a.ts:13"]);
+    assert.equal(w.write().status, 1);
+    return w;
+  };
+  const same = make();
+  ok(same.answer("P2@a.ts:13=same"));
+  assert.deepEqual(same.settled().map((f) => [f.priorId, f.status, f.claim, f.dimensions]), [
+    ["P1", "still-open", "claim a.ts:10", ["bugs"]], ["P2", "still-open", "P2 reworded", ["security"]],
+  ]);
+  const different = make();
+  ok(different.answer("P2@a.ts:13=different"));
+  assert.deepEqual(different.settled().map((f) => [f.priorId, f.status, f.dimensions]), [
+    ["P1", "still-open", ["bugs", "security"]], ["P2", "resolved", ["security"]],
+  ]);
+});
+
+test("resolved: a line that names its prior confirms it although the finding it was folded into is refuted, which stays listed", () => {
+  for (const severity of ["Minor", "Important"]) {
+    const w = world({ priors: [prior("P1", "old.ts:40")], blocks: {
+      bugs: line("Important", "n.ts:10", { claim: "other defect", evidence: "long evidence here, longer than the other" }),
+      security: line(severity, "n.ts:12", { dim: "security", claim: "the old defect", evidence: "e (was old.ts:40)" }),
+    } });
+    assert.deepEqual(w.questions(), []);
+    w.verdicts("n.ts:10 | REFUTED | the other defect is guarded");
+    assert.deepEqual(w.settled().map((f) => [f.priorId, f.status, f.severity, f.claim, f.verification]), [
+      [undefined, "refuted", "Important", "other defect", "the other defect is guarded"], ["P1", "still-open", "Minor", "the old defect", "re-checked by its auditor"],
+    ], severity);
+  }
+});
+
+test("resolved: a question is about the line near the prior, also when that line was folded, and `same` confirms the prior through it", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10")], blocks: {
+    bugs: line("Minor", "a.ts:12", { claim: "P1 reworded" }), security: line("Important", "a.ts:14", { dim: "security", claim: "other defect" }),
+  } });
+  const out = ok(w.plan());
+  assert.match(out, /^question P1@a\.ts:12$/m);
+  assert.ok(out.includes("new: Minor | a.ts:12 | P1 reworded"), out);
+  w.verdicts("a.ts:14 | REFUTED | no");
+  ok(w.answer("P1@a.ts:12=same"));
+  assert.deepEqual(w.settled().map((f) => [f.priorId, f.status, f.claim]), [[undefined, "refuted", "other defect"], ["P1", "still-open", "P1 reworded"]]);
+});
+
+test("resolved: a line at its prior's own place with its claim is that prior, whatever an old `(was …)` in the evidence points at", () => {
+  // The first run moves P2 and must not hand its marker on.
+  const first = world({ priors: [prior("P2", "older.ts:7"), prior("P3", "older.ts:12")], blocks: {
+    bugs: [line("still-open", "new.ts:7", { claim: "prior P2", evidence: "e (was older.ts:7)" }), line("still-open", "older.ts:12", { claim: "prior P3" })].join("\n"),
+  } });
+  assert.deepEqual(first.settled().map((f) => [f.priorId, f.file, f.evidence]), [["P2", "new.ts", "e"], ["P3", "older.ts", "ev"]]);
+  // A run.json from before may still hold one, so the next run's auditor restates it. At `older.ts:8` it is close to P3, at `older.ts:7` it is P3's place.
+  for (const at of ["older.ts:8", "older.ts:7"]) {
+    const next = world({ priors: [prior("P2", "new.ts:7"), prior("P3", at)], blocks: {
+      bugs: [line("still-open", "new.ts:7", { claim: "prior P2", evidence: "e (was older.ts:7)" }), line("still-open", at, { claim: "prior P3" })].join("\n"),
+    } });
+    assert.deepEqual(next.settled().map((f) => [f.priorId, f.status, `${f.file}:${f.line}`, f.claim]), [
+      ["P2", "still-open", "new.ts:7", "prior P2"], ["P3", "still-open", at, "prior P3"],
+    ]);
+  }
+});
+
+test("resolved: an auditor's still-open line goes to the prior it was handed before a nearer one of another auditor", () => {
+  const w = world({ priors: [prior("P1", "a.ts:12"), prior("P2", "a.ts:10", { dim: "security" })], blocks: {
+    bugs: line("still-open", "a.ts:12"), security: line("still-open", "a.ts:12", { dim: "security" }),
+  } });
+  assert.deepEqual(w.settled().map((f) => [f.priorId, f.status]).sort(), [["P1", "still-open"], ["P2", "still-open"]]);
+});
+
+test("resolved: two still-open lines of one auditor confirm two priors whenever there is a way to give each its own", () => {
+  // The nearest prior of both lines is P1, and only the first one fits P2 too.
+  const w = world({ priors: [prior("P1", "a.ts:10"), prior("P2", "a.ts:13")], blocks: { bugs: [line("still-open", "a.ts:11"), line("still-open", "a.ts:8")].join("\n") } });
+  assert.deepEqual(w.settled().map((f) => [f.priorId, f.status, f.line]).sort(), [["P1", "still-open", 8], ["P2", "still-open", 11]]);
+  assert.deepEqual(w.json("settle.json").unparsed, []);
+});
+
+test("resolved: a still-open line that found no prior is a question about each unconfirmed one its auditor was handed in a file it names", () => {
+  const surplus = [line("still-open", "a.ts:10", { claim: "prior P1" }), line("still-open", "a.ts:12", { claim: "P2 reworded" })];
+  const cases = {
+    "a line too far away": [line("still-open", "a.ts:40")], "a second line on one prior": surplus, "no line number": ["still-open | bugs | a.ts | c | e"],
+    "an unknown severity": ["High | bugs | n.ts:7 | c | e (was a.ts:60)"],
+  };
+  for (const [name, reply] of Object.entries(cases)) {
+    const make = () => {
+      const w = world({ blocks: { bugs: reply.concat(line("Minor", "z.ts:1")).join("\n") }, priors: [
+        ...(reply === surplus ? [prior("P1", "a.ts:10")] : []), prior("P2", "a.ts:60"), prior("P3", "b.ts:60"), prior("P4", "a.ts:90", { dim: "db", route: "carried-not-run" }),
+      ] });
+      const [id, ...more] = w.questions();
+      assert.match(id, /^P2@unparsed-[0-9a-f]{8}$/, name);
+      assert.deepEqual(more, [], name);
+      assert.deepEqual(w.json("settle.json").unparsed, [reply.at(-1)], name);
+      assert.ok(ok(w.plan()).includes(`new: ${reply.at(-1)}`), name);
+      return [w, id];
+    };
+    for (const [word, status] of [["same", "still-open"], ["different", "resolved"]]) {
+      const [w, id] = make();
+      ok(w.answer(`${id}=${word}`));
+      const findings = w.settled();
+      assert.deepEqual([of(findings, "P2"), of(findings, "P3")].map(([f]) => f.status), [status, "resolved"], `${name}: ${word}`);
+    }
+  }
+});
+
+test("resolved: a new line whose `(was …)` names the prior's file but misses its line is a question", () => {
+  const w = world({ priors: [prior("P1", "old.ts:40")], blocks: { bugs: line("Minor", "new.ts:7", { evidence: "e (was old.ts:50)" }) } });
+  assert.deepEqual(w.questions(), ["P1@new.ts:7"]);
+  const confirmed = world({ priors: [prior("P1", "old.ts:40")], blocks: {
+    bugs: line("still-open", "old.ts:40"), security: line("Important", "new.ts:7", { dim: "security", evidence: "e (was old.ts:50)" }),
+  } });
+  assert.deepEqual(confirmed.questions(), []);
+});
+
+test("resolved: a new line near a prior is a question while only an Important line, which a skeptic may refute, names that prior", () => {
+  // Once folded into the Important finding, once apart from it.
+  for (const at of ["n.ts:12", "old.ts:41"]) {
+    const w = world({ priors: [prior("P1", at === "n.ts:12" ? "n.ts:13" : "old.ts:40")], blocks: {
+      bugs: line("Important", "n.ts:10", { evidence: `e (was ${at === "n.ts:12" ? "n.ts:13" : "old.ts:40"})` }), security: line("Minor", at, { dim: "security" }),
+    } });
+    assert.deepEqual(w.questions(), [`P1@${at}`]);
+    w.verdicts("n.ts:10 | REFUTED | no");
+    ok(w.answer(`P1@${at}=same`));
+    assert.deepEqual(w.settled().map((f) => [f.priorId, f.status, f.claim]), [["P1", "still-open", `claim ${at}`]]);
+  }
+});
+
+test("resolved: an auditor's still-open line takes the prior before its own Important line with `(was …)`, which may be refuted", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10")], blocks: {
+    bugs: [line("Important", "n.ts:10", { evidence: "e (was a.ts:10)" }), line("still-open", "a.ts:12")].join("\n"),
+  } });
+  w.verdicts("n.ts:10 | REFUTED | no");
+  assert.deepEqual(w.settled().map((f) => [f.priorId, f.status, f.line]), [["P1", "still-open", 12]]);
+});
+
+test("a question: a Minor folded into an Important further away raises none about a prior that is confirmed already", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10")], blocks: {
+    bugs: line("still-open", "a.ts:10"), db: line("Minor", "a.ts:12", { dim: "db" }), security: line("Important", "a.ts:15", { dim: "security" }),
+  } });
+  assert.deepEqual(w.questions(), []);
+});
+
+test("resolved: a new line in the file of a prior without a line number is a question", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10", { line: undefined })], blocks: { bugs: line("Minor", "a.ts:200") } });
+  assert.deepEqual(w.questions(), ["P1@a.ts:200"]);
+});
+
+test("resolved: a tests prior is carried when step 2 filed the no-test-infrastructure line and sent no auditor", () => {
+  const w = world({ priors: [prior("P1", "x.ts:10", { dim: "tests", shard: 1 })], shards: { tests: 2 }, blocks: { tests: NO_TESTS } });
+  const [f] = of(w.settled(), "P1");
+  assert.deepEqual([f.status, f.verification, f.reason], ["carried-not-run", "not re-checked", "dimension not run"]);
 });
 
 // ---- skeptics ----

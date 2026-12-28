@@ -163,7 +163,7 @@ Array in report order — *checked:* an array. Each:
 | `severity` | *checked.* `Critical` \| `Important` \| `Minor` — for a prior finding, its restored severity. |
 | `dimensions` | *checked.* Non-empty; two after a cross-dimension dedupe (`["db", "bugs"]`). |
 | `file`, `line` | Where the defect is. |
-| `claim`, `evidence` | The auditor's line fields, verbatim. |
+| `claim`, `evidence` | The auditor's line fields, verbatim but for a closing `(was <file>:<line>)` in the evidence, which step 4 drops. |
 | `failureScenario` | Concrete inputs or state that go wrong. |
 | `verification` | The skeptic's verdict text (`UPHELD` reason, refutation, or `census-verified`); `not re-checked — over this run's read budget` for `carried-deferred`, `not re-checked[ — <source> unavailable]` on other carries. A keyed `resolved` finding the census settled carries a text starting with its source — `<source>: <verdict>` (`docs-sync: verified current`, `docs-sync: within budget`, `docs-sync: doc missing`, `docs-sync: path left out of the audit`, `docs-sync: no longer planned`, `tests-sync: verified covered`, `tests-sync: no longer in scope`, `deps: no longer vulnerable or deprecated`, `deps: no direct dependency behind`, `<source>: duplicate of <id>`), `<source> plan removed`, or `left docs scope (docs-sync plan)`, with source `docs-sync` \| `tests-sync` \| `deps`. The board reads that prefix to name the settle's source. |
 | `status` | *checked.* `new` \| `still-open` (re-checked) \| `carried-unchanged` (every cited file skipped and unchanged; for a keyed finding, the census could not re-check it this run) \| `carried-deferred` (no auditor assigned a citation and at least one citation deferred) \| `carried-not-run` \| `resolved` \| `refuted`. |

@@ -450,6 +450,12 @@ test("§0 lists what settle.mjs leaves in $STATE, and a resume at step 4 starts 
   assert.match(squash(stepFile("report.md")), /`unparsed` list of `\$STATE\/settle\.json`/);
 });
 
+test("§6 repairs a refused run.json with step 4's commands, never by editing findings.json", () => {
+  const s = squash(stepFile("report.md"));
+  assert.match(s, /`settle\.mjs write` and then `census-findings\.mjs merge` again/);
+  assert.ok(!s.includes("fix `findings.json`"));
+});
+
 // ---- one command for a wave's replies ----
 
 test("§3c, merge.md's Verify and pairs.md run collect.mjs as a command, with the state, the manifest repo and the trace", () => {
