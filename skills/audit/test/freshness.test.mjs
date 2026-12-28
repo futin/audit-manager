@@ -1,7 +1,7 @@
 // freshness.mjs: does the audited checkout hold the remote's default branch, and which findings did that branch touch since? Remotes are bare repos in
 // tmpdirs, never the network; the CLI runs as a child process, as the skill runs it.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
@@ -233,6 +233,25 @@ test("check: a silent remote is given up on, and the ssh program git started for
   assert.ok(performance.now() - started < 15_000, "the call waited for the remote");
   await assertGone(path.join(root, "pid"));
 });
+
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) {
+  test(`check: ${signal} while a remote is silent ends git's ssh program too and exits ${code}`, async () => {
+    const { root, repo } = setup();
+    const state = tmp();
+    const pidFile = path.join(root, "pid");
+    const script = path.join(root, "sleep.sh");
+    fs.writeFileSync(script, `#!/bin/sh\necho $$ > '${pidFile}.new'\nmv '${pidFile}.new' '${pidFile}'\nexec sleep 20\n`, { mode: 0o755 });
+    git(repo, "config", "core.sshCommand", script);
+    git(repo, "config", "remote.origin.url", "ssh://example.invalid/x");
+    const child = spawn(process.execPath, [CLI, "check", repo, "--state", state, "--trusted"], { env: cliEnv(), stdio: "ignore" });
+    const closed = once(child, "close");
+    for (let i = 0; i < 80 && !fs.existsSync(pidFile); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    child.kill(signal);
+    assert.deepEqual(await closed, [code, null]);
+    await assertGone(pidFile);
+    assert.deepEqual(fs.readdirSync(state), []);
+  });
+}
 
 test("check: a silent http remote is given up on, and git's http helper hangs up", async () => {
   const { repo } = setup();

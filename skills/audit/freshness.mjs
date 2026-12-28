@@ -7,7 +7,8 @@
 //      freshness.mjs moved <repo> --record <run.json> [--trusted]
 //        before filing: prints JSON, the record's open findings whose cited files the trunk changed since the audited commit
 //
-// Every answer exits 0, `not-checked` included: this check never blocks an audit. Bad usage, an unreadable record included, exits 2.
+// Every answer exits 0, `not-checked` included: this check never blocks an audit. Bad usage, an unreadable record included, exits 2; 130, 143 or 129 when
+// SIGINT, SIGTERM or SIGHUP stopped it.
 //
 // It is the one audit script that makes git network commands. The repo's own config can name programs those run (git.mjs lists them), so without --trusted
 // no remote is contacted. A cause is always one of the fixed texts below, never git's stderr: it ends up in a committed report and may hold a URL with a
@@ -17,14 +18,16 @@ import path from "node:path";
 
 import { writeAtomic } from "./atomic-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
-import { gitSafe } from "./git.mjs";
-import { processGroups } from "./process-group.mjs";
+import { gitSafe, spawnGitSafe } from "./git.mjs";
+import { endGroupsOnStop, processGroups } from "./process-group.mjs";
 import { OPEN_STATUSES } from "./run-schema.mjs";
 
 const USAGE = "usage: freshness.mjs check <repo> --state <dir> [--trusted]\n       freshness.mjs moved <repo> --record <run.json> [--trusted]\n";
 /** How long the remote may take to name its default branch, and to send its commits. Only the tests change them, so the cause names the default. */
 const REMOTE_TIMEOUT_MS = Number(process.env.AUDIT_FRESHNESS_TIMEOUT_MS ?? 10_000);
 const FETCH_TIMEOUT_MS = Number(process.env.AUDIT_FRESHNESS_FETCH_TIMEOUT_MS ?? 60_000);
+/** What git and its ssh or http program get to end themselves after a timeout. */
+const KILL_GRACE_MS = 2000;
 /** A missing credential fails instead of waiting for input. GIT_SSH_COMMAND stays alone: it would override the user's own core.sshCommand. */
 const NO_PROMPT = { GIT_TERMINAL_PROMPT: "0", SSH_ASKPASS_REQUIRE: "never", GCM_INTERACTIVE: "never" };
 const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -79,26 +82,37 @@ function headOf(repo) {
   return head;
 }
 
+/** The git commands contacting a remote now, each leading its own process group: git does not end the ssh or http program it started when it is ended. */
+const groups = processGroups();
+
 /**
- * A git command that contacts the remote. On a timeout git gets SIGTERM, so that it can remove its temporary pack, but it does not end the ssh or http
- * program it started, which would go on for as long as the remote holds the connection. So git leads a process group of its own, and what is left of that
- * group is killed.
+ * A git command that contacts the remote, to its end: its stdout, or a rejection with `timedOut`. A timeout sends the whole group SIGTERM, so that git can
+ * remove its temporary pack, and then kills what is left.
  */
 function remoteGit(repo, args, timeout) {
-  try {
-    return git(repo, args, { env: { ...process.env, ...NO_PROMPT }, timeout, killSignal: "SIGTERM", detached: true });
-  } catch (err) {
-    if (err.code === "ETIMEDOUT") {
-      const groups = processGroups();
-      groups.track(err.pid);
-      groups.killAll();
-    }
-    throw err;
-  }
+  return new Promise((resolve, reject) => {
+    const child = spawnGitSafe(repo, args, { env: { ...process.env, ...NO_PROMPT }, stdio: ["ignore", "pipe", "ignore"], detached: true });
+    groups.track(child.pid);
+    let out = "";
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      groups.terminate(child.pid, KILL_GRACE_MS);
+    }, timeout);
+    const done = (status) => {
+      clearTimeout(timer);
+      groups.release(child.pid);
+      if (status === 0 && !timedOut) resolve(out);
+      else reject(Object.assign(new Error("git failed"), { timedOut }));
+    };
+    child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
+    child.once("error", () => done(null));
+    child.once("close", done);
+  });
 }
 
 /** The default branch of the remote named `origin`, or of the only remote, and its commit there now: `{ remote, branch, commit }`. */
-function findTrunk(repo, trusted) {
+async function findTrunk(repo, trusted) {
   const remotes = (gitOrNull(repo, ["remote"]) ?? "").split("\n").filter(Boolean);
   if (remotes.length === 0) throw new NotChecked("no remote");
   const remote = remotes.includes("origin") ? "origin" : remotes[0];
@@ -106,9 +120,9 @@ function findTrunk(repo, trusted) {
   if (!trusted) throw new NotChecked("untrusted checkout");
   let out;
   try {
-    out = remoteGit(repo, ["ls-remote", "--symref", "--", remote, "HEAD"], REMOTE_TIMEOUT_MS);
+    out = await remoteGit(repo, ["ls-remote", "--symref", "--", remote, "HEAD"], REMOTE_TIMEOUT_MS);
   } catch (err) {
-    throw new NotChecked(err.code === "ETIMEDOUT" ? "the remote did not answer within 10 s" : "the remote could not be read");
+    throw new NotChecked(err.timedOut ? "the remote did not answer within 10 s" : "the remote could not be read");
   }
   // `HEAD` also matches the end of any other ref's name, so only a line for exactly that name counts.
   const values = out.split("\n").map((l) => l.split("\t")).filter(([, name]) => name === "HEAD").map(([value]) => value);
@@ -124,13 +138,13 @@ function assertFullHistory(repo) {
 }
 
 /** freshness.json without `checkedAt`: whether HEAD contains the trunk's commit. It never fetches. */
-export function checkFreshness(repo, { trusted = false } = {}) {
+export async function checkFreshness(repo, { trusted = false } = {}) {
   let commit = null;
   let trunk = null;
   const answer = (status, missing) => ({ status, commit, trunk, missing });
   try {
     commit = headOf(repo);
-    trunk = findTrunk(repo, trusted);
+    trunk = await findTrunk(repo, trusted);
     if (commit === trunk.commit) return answer("current", 0);
     assertFullHistory(repo);
     if (!hasObject(repo, trunk.commit)) return answer("behind", null); // a full clone that lacks the object cannot contain it
@@ -161,14 +175,14 @@ export function freshnessBullet(freshness) {
  * Gets the trunk's commits when the checkout lacks them. No branch, tag, remote-tracking ref, FETCH_HEAD, index or work-tree file is written: every setting
  * and flag here turns off one that would be (an empty fetch.bundleURI, the refs/bundles/ a configured bundle leaves).
  */
-function fetchTrunk(repo, { remote, branch, commit }) {
+async function fetchTrunk(repo, { remote, branch, commit }) {
   const args = [
     "-c", "fetch.writeCommitGraph=false", "-c", "fetch.bundleURI=",
     "fetch", "--quiet", "--no-tags", "--no-prune", "--no-prune-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--no-recurse-submodules", "--refmap=",
     "--", remote, `refs/heads/${branch}`,
   ];
   try {
-    remoteGit(repo, args, FETCH_TIMEOUT_MS);
+    await remoteGit(repo, args, FETCH_TIMEOUT_MS);
   } catch {
     throw new NotChecked("the trunk could not be fetched");
   }
@@ -185,15 +199,15 @@ function auditedCommit(repo, commit) {
 }
 
 /** Which of the record's open findings cite a file the trunk changed since the audited commit; `{ status: "same" }` when that commit contains the trunk. */
-export function movedSince(repo, record, { trusted = false } = {}) {
+export async function movedSince(repo, record, { trusted = false } = {}) {
   try {
     headOf(repo);
     const from = auditedCommit(repo, record.commit);
-    const trunk = findTrunk(repo, trusted);
+    const trunk = await findTrunk(repo, trusted);
     const to = trunk.commit;
     if (from === to) return { status: "same" };
     assertFullHistory(repo);
-    if (!hasObject(repo, to)) fetchTrunk(repo, trunk);
+    if (!hasObject(repo, to)) await fetchTrunk(repo, trunk);
     if (contains(repo, from, to)) return { status: "same" };
     if (!gitSays(repo, ["merge-base", from, to])) throw new NotChecked("no common history");
     // Since the merge base: a file only the audited branch changed got no fix on the trunk, so its findings are filed as they are.
@@ -228,12 +242,13 @@ function readRecord(file) {
   }
 }
 
-function main(argv) {
+async function main(argv) {
   const args = parseCli(argv, { state: { type: "string" }, record: { type: "string" }, trusted: { type: "boolean" } });
   const [command, repo, ...extra] = args?.positionals ?? [];
   const { state, record: recordFile, trusted } = args?.values ?? {};
   if (repo && extra.length === 0 && command === "check" && state && recordFile === undefined) {
-    const answer = checkFreshness(repo, { trusted });
+    endGroupsOnStop(groups);
+    const answer = await checkFreshness(repo, { trusted });
     process.stdout.write(`${freshnessLine(answer)}\n`);
     try {
       writeAtomic(path.join(state, "freshness.json"), `${JSON.stringify({ ...answer, checkedAt: new Date().toISOString() }, null, 2)}\n`);
@@ -245,7 +260,8 @@ function main(argv) {
   if (repo && extra.length === 0 && command === "moved" && recordFile && state === undefined) {
     const record = readRecord(recordFile);
     if (record) {
-      process.stdout.write(`${JSON.stringify(movedSince(repo, record, { trusted }), null, 2)}\n`);
+      endGroupsOnStop(groups);
+      process.stdout.write(`${JSON.stringify(await movedSince(repo, record, { trusted }), null, 2)}\n`);
       return 0;
     }
     process.stderr.write(`freshness: ${recordFile} is not a readable run record\n`);
@@ -254,4 +270,4 @@ function main(argv) {
   return 2;
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
