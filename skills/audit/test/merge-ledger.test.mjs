@@ -230,6 +230,18 @@ test("CLI: a legacy -2-audit and a canonical -audit-2 conflict on the same day m
   assert.equal(git(dir, "diff", "--name-only", "--diff-filter=U").trim(), "");
 });
 
+test("CLI: several clashing reports of one day keep their order: theirs' newest run gets the highest number (#441)", () => {
+  const dir = addAddRepo({}, "2026-11-30-audit", "2026-11-30-audit-2", "2026-11-30-audit-10");
+  const r = spawnSync(process.execPath, [MERGE_CLI, dir], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const read = (name) => fs.readFileSync(path.join(dir, "audits", name), "utf8");
+  assert.deepEqual(
+    [3, 4, 5].map((n) => read(`2026-11-30-audit-${n}.md`)),
+    ["# theirs 2026-11-30-audit\n", "# theirs 2026-11-30-audit-2\n", "# theirs 2026-11-30-audit-10\n"],
+  );
+  assert.equal(git(dir, "diff", "--name-only", "--diff-filter=U").trim(), "");
+});
+
 test("CLI: a report committed as a symlink on both sides is never written through — exit 1, the outside file unchanged, conflict left (#120)", () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-merge-")));
   const outside = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-merge-out-"))), "outside.txt");

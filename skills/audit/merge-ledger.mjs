@@ -48,7 +48,7 @@ const isBothChanged = (stages) => stages.size === 3;
 /**
  * The conflicted reports that both sides still hold, one group per report: a pair's .md and .json together. Keyed by spelling too: a legacy -2-audit pair
  * and a canonical -audit-2 pair are two reports, each moved to its own free number.
- * @returns {{ date: string, files: { rel: string, ext: string, stages: Set<number> }[] }[]}
+ * @returns {{ date: string, n: number, files: { rel: string, ext: string, stages: Set<number> }[] }[]}
  */
 function conflictedReports(conflicts) {
   const groups = new Map();
@@ -56,7 +56,7 @@ function conflictedReports(conflicts) {
     const report = reportOf(rel);
     if (!report || !(isAddAdd(stages) || isBothChanged(stages))) continue;
     const key = `${report.date}#${report.n}#${report.spelling}`;
-    if (!groups.has(key)) groups.set(key, { date: report.date, files: [] });
+    if (!groups.has(key)) groups.set(key, { date: report.date, n: report.n, files: [] });
     groups.get(key).files.push({ rel, ext: report.ext, stages });
   }
   return [...groups.values()];
@@ -284,9 +284,10 @@ function main(argv) {
   };
   for (const { files } of bothChanged) process.stdout.write(`kept ours: ${keepOurs(files)} (one record, both sides rebuilt its state)\n`);
 
-  // The rest are name clashes: the .md and .json of theirs move to the same free number.
+  // The rest are name clashes: the .md and .json of theirs move to the same free number. The groups move oldest first (date, then number), so the ones of
+  // one day keep their order: the next audit and /improve take a day's highest number as the prior.
   const clashes = reports.filter((report) => !bothChanged.includes(report));
-  for (const { date, files } of clashes.sort((x, y) => (x.date < y.date ? -1 : 1))) {
+  for (const { date, files } of clashes.sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : x.n - y.n))) {
     if (files.some((f) => f.ext === "json" && drop.has(f.rel))) {
       process.stdout.write(`dropped theirs' copy of a run already held: ${keepOurs(files)}\n`);
       continue;
