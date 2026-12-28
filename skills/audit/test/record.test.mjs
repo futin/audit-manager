@@ -101,6 +101,55 @@ const entry = (over = {}) => ({ v: "v1", tier: "deep", date: "2026-11-01", run: 
 const ledgerOf = (entries, runs = { R0: { date: "2026-11-01", commit: "c0", dirty: false } }, lastFull = null) => ({ schema: 1, scope: ".", lastFull, runs, entries });
 const inScopeOf = (obj) => new Map(Object.entries(obj).map(([dim, rels]) => [dim, new Set(rels)]));
 
+// --- a dispatched file nobody read to threshold, by its bucket and prior entry --------------------------------------------------------------------------
+
+/** The entries of a deep run in which `x.ts` (10 lines) sat in `bucket` of `dim` with `prior` in the ledger and only `lines` of it were read. */
+function entriesAfter({ dim = "bugs", bucket = "sample", prior = null, lines = 4, over = {}, reportedShards } = {}) {
+  const scope = scopeOf({ [dim]: dimOf({ [bucket]: ["x.ts"], ...over }) }, { "x.ts": 10 });
+  const ledger = prior && ledgerOf({ "x.ts": { [dim]: prior } });
+  return buildEntries({ scope, spansByDim: spansOf({ [dim]: { "x.ts": read(1, lines) } }), tier: "deep", currentVersions: current(scope), reportedShards, ledger });
+}
+const validPrior = (dim, over = {}) => entry({ v: "v:x.ts", tpl: `t:${dim}`, ...over });
+
+test("a sampled file nobody reached keeps its valid review and its old date, in every dimension", () => {
+  const scope = scopeOf({ architecture: dimOf({ sample: ["x.ts"] }), security: dimOf({ sample: ["x.ts"] }) }, { "x.ts": 10 });
+  const priors = { architecture: validPrior("architecture", { date: "2026-10-05" }), security: validPrior("security", { date: "2026-11-02" }) };
+  const ledger = ledgerOf({ "x.ts": priors });
+  const spansByDim = spansOf({ architecture: { "x.ts": read(1, 4) }, security: {} });
+  const entries = buildEntries({ scope, spansByDim, tier: "deep", currentVersions: current(scope), ledger });
+  assert.deepEqual(entries, {});
+  const after = applyRun(structuredClone(ledger), entries, scope, { full: false, inScope: inScopeOf({ architecture: ["x.ts"], security: ["x.ts"] }) });
+  assert.deepEqual(after.entries["x.ts"], priors);
+});
+
+test("a sampled file nobody reached is listed when its prior review is not valid for this run", () => {
+  for (const over of [{ v: "v:older" }, { tpl: "t:older" }, { tier: "quick" }]) {
+    assert.deepEqual(kinds(entriesAfter({ prior: validPrior("bugs", over) })), { "x.ts#bugs": "listed" }, JSON.stringify(over));
+  }
+});
+
+test("a sampled db non-hit whose prior entry is listed is listed again", () => {
+  const e = entriesAfter({ dim: "db", prior: validPrior("db", { kind: "listed" }) })["x.ts"].db;
+  assert.deepEqual([e.kind, e.date], ["listed", "2026-11-30"]);
+});
+
+test("an unreached dependent becomes listed although its prior review is valid: something it relies on changed", () => {
+  assert.deepEqual(kinds(entriesAfter({ bucket: "dependents", prior: validPrior("bugs") })), { "x.ts#bugs": "listed" });
+});
+
+test("a sampled file read to threshold gets a read entry of this run although a valid one exists", () => {
+  const e = entriesAfter({ prior: validPrior("bugs"), lines: 5 })["x.ts"].bugs;
+  assert.deepEqual([e.kind, e.date, e.run], ["read", "2026-11-30", RUN]);
+});
+
+test("a sampled file in a shard that did not report gets no entry", () => {
+  const over = { sample: ["x.ts", "z.ts"], shards: [["x.ts"], ["z.ts"]] };
+  for (const prior of [null, validPrior("bugs")]) {
+    const entries = entriesAfter({ prior, over, reportedShards: new Map([["bugs", new Set([1])]]) });
+    assert.equal(entries["x.ts"], undefined);
+  }
+});
+
 test("applyRun: untouched entries survive byte-identical; a security-only run updates only x.ts × security", () => {
   const before = ledgerOf({
     "x.ts": { bugs: entry({ tpl: "t:bugs" }), security: entry({ tpl: "t:security" }) },

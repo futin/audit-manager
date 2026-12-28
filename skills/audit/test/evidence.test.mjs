@@ -428,6 +428,28 @@ test("join: a listed file of a grep dimension is grep_non_hit unless the grep hi
   assert.equal(exception("security", []), "below_threshold");
 });
 
+test("join: a sampled file nobody reached keeps its prior read: the exception is prior_read_kept and the ledger row counts as retained", (t) => {
+  const w = world(t, { reads: [{ rel: "src/b.js" }, { rel: "src/c.js" }] });
+  const rel = "src/a.js";
+  // The first audit planned a.js as unread. Make it a sample with a valid review from an earlier run.
+  const file = path.join(w.state, "scope.json");
+  const scope = JSON.parse(fs.readFileSync(file, "utf8"));
+  const bugs = scope.dims.bugs;
+  assert.ok(bugs.unread.includes(rel), "fixture: a.js was planned");
+  scope.dims.bugs = { ...bugs, unread: bugs.unread.filter((f) => f !== rel), sample: [rel] };
+  fs.writeFileSync(file, JSON.stringify(scope));
+  const prior = { v: scope.versions[rel], tier: "deep", date: "2026-11-01", run: "earlier", tpl: scope.tpl.bugs, kind: "read" };
+  const runs = { earlier: { date: "2026-11-01", commit: null, dirty: false } };
+  fs.writeFileSync(path.join(w.repo, "audits", "coverage.json"), serializeLedger({ schema: 1, scope: ".", lastFull: null, runs, entries: { [rel]: { bugs: prior } } }));
+
+  const args = batchArgs(w);
+  assert.deepEqual(args.after.entries[rel].bugs, prior);
+  const batch = baseBatch(args);
+  const d = actualDecision(batch, rel);
+  assert.deepEqual([d.exception_code, d.expected_disposition, d.resulting_kind, d.resulting_run], ["prior_read_kept", "retained", "read", "earlier"]);
+  assert.deepEqual(batch.issues.filter((x) => x.code === "ledger_outcome_mismatch"), []);
+});
+
 test("join: an uncredited file whose ledger row is the prior one is retained; a changed, missing or own-run row is a mismatch", (t) => {
   const w = world(t);
   const args = batchArgs(w);
