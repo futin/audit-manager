@@ -4,9 +4,10 @@ Status: draft, 2026-12-28.
 
 ## Why
 
-After five deep runs, lookout still shows runtime on 28% and security on 35% of files, both provisional. More runs will not fix it. `runtime` and `security`
-are *grep dimensions*: an auditor must read only the files a keyword search matches, and the planner treats an unmatched file as reviewed once it was listed
-(`scope-plan.mjs`, `agents/auditor.md`). The board still divides files read by **all** files in scope (`record.mjs` `coverageStats`), so 80% is out of reach.
+After five deep runs (2026-12-23 to 2026-12-27), lookout still shows runtime on 28% and security on 35% of files, both provisional. More runs will not fix it.
+`runtime` and `security` are *grep dimensions*: an auditor must read only the files a keyword search matches, and the planner treats an unmatched file as
+reviewed once it was listed (`scope-plan.mjs`, `agents/auditor.md`). The board still divides files read by **all** files in scope (`record.mjs`
+`coverageStats`), so 80% is out of reach.
 
 The keywords are too weak to decide what gets read:
 
@@ -80,14 +81,20 @@ next-run preview saved under the old rule reads as stale, not as a mismatch.
 2. it is not under a folder in `boundary.beDirs` (a folder can be both, for example a full-stack package);
 3. it is not in `security.envFiles` and matches no security keyword.
 
-A frontend folder whose own `package.json` names a full-stack framework (`next`, `nuxt`, `@remix-run`, `@sveltejs/kit`, `astro`) is not removed either: it holds
-server code, and folder detection calls it frontend only. The check is local to the security scope. `boundary` itself does not change, because `fe-be` uses it.
+Two kinds of frontend folder are not removed either, because folder detection calls them frontend although they can hold server code:
+
+- one whose nearest `package.json` (its own, else the audited root's) lists a full-stack framework in `dependencies` or `devDependencies`: `next`, `nuxt`,
+  `@sveltejs/kit`, `astro` by exact name, or any `@remix-run/` package. A manifest that exists but cannot be read counts as listing one;
+- one named `app` whose own `package.json` does not list a frontend framework: in Rails, Laravel or Flask that folder is the server.
+
+The check is local to the security scope. `boundary` itself does not change, because `fe-be` uses it. An entry point that leaves the scope can still be read on
+the quick tier; that read earns no ledger entry.
 
 If `beDirs` is empty or the census `boundary` section failed, nothing is removed. A failed `boundary` section must not make the security scope unavailable. The
 scope is then wider for that one run and narrows again on the next good one, which is accepted.
 
 *(My call.)* The chat agreed on "backend files plus matches". This rule also keeps files outside both folders, such as `shared/`, `scripts/` and `bin/`. Folder
-detection goes by names and dependencies, so listing what is *removed* means a backend folder nobody detected is still reviewed. The cost in lookout is 9 files.
+detection goes by names and dependencies, so listing what is *removed* means a folder nobody detected is still reviewed. The cost in lookout is 9 files.
 
 **Browser keywords.** `GREP_NEEDLES` (`census.mjs`) gains `innerHTML`, `insertAdjacentHTML`, `postMessage`, `localStorage`, `sessionStorage` and
 `document.cookie`. They are literal and case-sensitive like the existing six, and appear as new `security.grepHits` keys.
@@ -98,7 +105,9 @@ one skeptic re-check per deep run for as long as it stays open. That is accepted
 ### D3. Runtime applies to frontend-only repos on the deep tier
 
 On the deep tier `runtime` runs when `boundary.beDirs` **or** `boundary.feDirs` is non-empty, or `db` is applicable (SKILL.md §2). Today a frontend-only repo
-skips it. The quick tier keeps today's condition, because its reading rule lists server files only.
+skips it. The quick tier keeps today's condition, because its reading rule lists server files only. When that condition fails but `boundary.feDirs` is
+non-empty, the quick run's skip reason is `not checked: runtime in a frontend-only repo needs a deep run`. The `not checked: ` prefix keeps the last measured
+score standing; a plain reason would overwrite it with "not applicable".
 
 ### D4. The auditors' contract (`references/dimensions.md`)
 
@@ -122,13 +131,14 @@ Only the `runtime` and `security` sections change. The shared *Severity rubric* 
 
 - *What to look for* gains: untrusted data written as HTML in the browser, a `message` handler that does not check the sender's origin, and credentials or
   tokens kept in browser storage or in cookies that scripts can read.
-- *Census fields* lists the six new `grepHits` keys.
+- *Census fields* lists the six new `grepHits` keys and gains `boundary.feDirs` and `boundary.beDirs`, also in `EXCERPT_FIELDS`.
 
 **Deep tier rule, both sections:** read every file on your list whole. Grep to follow a pattern to its siblings. Never read files the dispatch says were
 deferred. The quick-tier rules stay as they are. The runtime rule's keyword list goes, because every source file is on the list.
 
 `security` also greps the frontend folders for sinks the census keywords miss and reads what it finds there, because unmatched frontend files are not on its
-list. Only the auditor of an unsharded dispatch or of shard 1 does this; the rule says so by the frame's `Shard <k> of <m>` line. Those reads earn no ledger
+list. It skips this when either folder list is empty or absent, because then nothing was removed.
+Only the auditor of an unsharded dispatch or of shard 1 does this; the rule says so by the frame's `Shard <k> of <m>` line. Those reads earn no ledger
 entry, because the files are outside the scope.
 
 Changing the two sections changes their rubric hash, so existing runtime and security reviews become `stale` in every repo. That is wanted: they were made
@@ -163,10 +173,12 @@ the same budget, so an active repo takes longer.
 | ixray | 186 / 30,449 | 1 run | 185 → 83 | 19,792 | 1 run |
 | audit-manager | 242 / 36,383 | 2 runs | 239 → 151 | 26,985 | 1 run |
 | claude-agents-dashboard | 399 / 76,996 | 3 runs | 398 → 187 | 54,035 | 2 runs |
-| backlog-manager | 558 / 113,820 | 4 runs | 557 → 260 | 68,594 | 2 runs |
+| backlog-manager | 558 / 113,820 | 4 runs | 557 → 260 | 68,594 | 2–3 runs |
 
 While catching up, each of the two dimensions can use up to nine auditors per run. Afterwards a run reads changed files, runtime's dependents and the
 15% sample.
+
+The browser keywords also lengthen the quick tier's security list, which reads every keyword match: about 25 more files in backlog-manager.
 
 **Scores will probably drop at first.** Newly read files and the browser checks bring new findings, and until then the score only knows findings from files
 somebody read.
@@ -176,7 +188,8 @@ somebody read.
 - **Auditors may not finish their lists.** On 2026-12-27 lookout's architecture auditors were handed 81 files and left 45 below the read threshold. The cause is
   not known. Unfinished files are queued again, so the share still climbs, but in more runs than the table says. The acceptance check measures this.
 - **A client security problem with no keyword** is outside the queued scope. The browser keywords and the auditor's own grep reduce this; they do not remove it.
-- **A full-stack framework missing from D2's list** leaves its unmatched server files out of security once the repo also has a separate backend folder.
+- **Server code in a folder named like a frontend** (`web`, `ui`, `client`, `frontend`) with no framework from D2's list loses its unmatched files from
+  security once the repo also has a separate backend folder.
 - **A sample file that auditors keep skipping** is sampled again every run and uses up part of the 15%. Its review stays valid, so nothing is lost but rotation.
 - **Old reviews still count as read.** `readShare` includes entries made under an older rubric, so runtime can look firm before every file has had the browser
   checks. This is how every rubric change works today.
@@ -187,13 +200,14 @@ Behaviour to cover; the plan lists exact cases.
 
 - **Planner:** an unmatched `listed` file is `unread` in `runtime` and `security` and is charged its lines; `db` keeps the grep rule. Existing tests that use
   `security` as their example of a grep dimension move to `db`.
-- **Security scope:** an unmatched frontend file is out; a matched one is in; an unmatched env file in a frontend folder is in; a file in a folder that
-  is both frontend and backend, or whose `package.json` names a full-stack framework, is in; `shared/` and `scripts/` are in; with no `beDirs`, or with a failed
-  `boundary` section, all source is in.
+- **Security scope:** an unmatched frontend file is out; a matched one is in; an unmatched env file in a frontend folder is in; a file in a folder that is both
+  frontend and backend, or whose nearest `package.json` lists a full-stack framework, is in; a name-only `app/` is in; `shared/` and `scripts/` are in; with no
+  `beDirs`, or with a failed `boundary` section, all source is in.
 - **Census:** each new keyword is found, and `innerHTML` does not match `dangerouslySetInnerHTML`.
 - **Record:** an unread sample with a valid `read` keeps its entry and date; in `db`, one with a `listed` prior stays
   `listed`; an unread dependent becomes `listed`.
 - **Rubric hash:** only `runtime` and `security` change.
+- **Quick run in a frontend-only repo:** a measured runtime entry survives a skip with the `not checked: ` reason.
 - **Preview:** one saved before this change is stale.
 - **Board:** the next-run estimate for `security` and `runtime` counts every file without a read; `db` counts only never covered files.
 
