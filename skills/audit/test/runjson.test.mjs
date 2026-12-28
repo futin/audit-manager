@@ -401,6 +401,44 @@ test("state: changedSince is null when the entry commit is unknown to git, or th
   assert.equal(readOut(noScope).state.dims.architecture.changedSince, null);
 });
 
+/** A repo with one commit holding f.js, and a victim file a revision read as `--output=<path>` would truncate; in the repo root when `inRepo`. */
+function victimRepo({ inRepo = false } = {}) {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "runjson-git-"));
+  git(repo, "init", "-q");
+  fs.writeFileSync(path.join(repo, "f.js"), "1");
+  git(repo, "add", "-A"); git(repo, "commit", "-qm", "a");
+  const victim = path.join(inRepo ? repo : fs.mkdtempSync(path.join(os.tmpdir(), "runjson-victim-")), "victim.txt");
+  fs.writeFileSync(victim, "keep me\n");
+  return { repo, head: git(repo, "rev-parse", "HEAD"), victim };
+}
+
+for (const [label, inRepo] of [["an absolute", false], ["a relative", true]]) {
+  test(`state: an earlier record whose commit is ${label} git option is not passed to git: changedSince null, the file untouched`, () => {
+    const { repo, head, victim } = victimRepo({ inRepo });
+    const fx = docsRun({ repo, commit: head, scopeFiles: { architecture: ["f.js"] } });
+    sibling(fx, { dims: { architecture: 80 }, commit: `--output=${inRepo ? "victim.txt" : victim}` });
+    const r = runCli(fx);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.readFileSync(victim, "utf8"), "keep me\n");
+    assert.equal(readOut(fx).state.dims.architecture.changedSince, null);
+  });
+}
+
+test("changedSinceOf: a run commit that is not a commit id gives null and writes nothing", () => {
+  const { repo, head, victim } = victimRepo();
+  assert.equal(changedSinceOf(repo, head, `--output=${victim}`, ["f.js"]), null);
+  assert.equal(fs.readFileSync(victim, "utf8"), "keep me\n");
+});
+
+test("changedSinceOf: a short commit id counts the same as the full one", () => {
+  const { repo, head } = victimRepo();
+  fs.writeFileSync(path.join(repo, "f.js"), "2");
+  git(repo, "add", "-A"); git(repo, "commit", "-qm", "b");
+  const next = git(repo, "rev-parse", "HEAD");
+  assert.equal(changedSinceOf(repo, head, next, ["f.js"]), 1);
+  assert.equal(changedSinceOf(repo, head.slice(0, 8), next, ["f.js"]), 1);
+});
+
 test("state: an imported sibling's skip reasons never change the state, so an earlier record's docs entry survives", () => {
   const fx = docsRun();
   patch(fx, "grades.json", () => ({ tests: { score: 60, grade: "C" }, overall: "C", overallScore: 60 }));

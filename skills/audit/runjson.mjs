@@ -15,7 +15,7 @@ import { writeAuditsFile } from "./audits-write.mjs";
 import { findTranscript } from "./checkpoint.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
-import { gitSafe } from "./git.mjs";
+import { gitSafe, isCommitId } from "./git.mjs";
 import { countSeverities } from "./grade.mjs";
 import { identityOf } from "./identity.mjs";
 import { transcriptUsage } from "./reads.mjs";
@@ -216,12 +216,13 @@ export function siblingRecords(outPath) {
 
 /**
  * How many of `files` (a dimension's census scope list) changed between two commits, by `git diff --name-only --relative`; null when the repo has no git,
- * either commit is null, there is no file list, or git fails. `-z` gives every path as it is on disk, so it matches the census path.
+ * either commit is not a commit id (`isCommitId`: the entry's comes from a record in the checkout), there is no file list, or git fails. `-z` gives every
+ * path as it is on disk, so it matches the census path.
  */
 export function changedSinceOf(repoRoot, entryCommit, runCommit, files) {
-  if (!entryCommit || !runCommit || !Array.isArray(files)) return null;
+  if (!isCommitId(entryCommit) || !isCommitId(runCommit) || !Array.isArray(files)) return null;
   try {
-    const out = gitSafe(repoRoot, ["diff", "--name-only", "-z", "--relative", entryCommit, runCommit], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+    const out = gitSafe(repoRoot, ["diff", "--name-only", "-z", "--relative", "--end-of-options", entryCommit, runCommit, "--"], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
     const scope = new Set(files);
     return out.split("\0").filter((p) => p !== "" && scope.has(p)).length;
   } catch {

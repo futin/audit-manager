@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isMain, parseCli } from "../audit/cli.mjs";
 import { isScriptDim } from "../audit/dimensions.mjs";
-import { gitSafe } from "../audit/git.mjs";
+import { gitSafe, isCommitId } from "../audit/git.mjs";
 import { letterOf } from "../audit/grade.mjs";
 import { GRADED_STATUSES } from "../audit/run-schema.mjs";
 import { DEFAULT_READ_PCT, dimReadShare, isProvisional } from "./read-share.mjs";
@@ -25,7 +25,8 @@ export function reusableRecord({ repoDir, dim }) {
   const [newest] = listRunRecords(auditsOf(repoDir));
   if (!newest) return null;
   const { run } = newest;
-  if (run.tier !== "deep" || dimScore(run, dim) === null || typeof run.commit !== "string" || !run.commit) return null;
+  // The commit comes from a record in the checkout: only a commit id reaches git.
+  if (run.tier !== "deep" || dimScore(run, dim) === null || !isCommitId(run.commit)) return null;
   try {
     gitSafe(repoDir, ["merge-base", "--is-ancestor", run.commit, "HEAD"], { stdio: "ignore" });
     return changedSince(repoDir, run.commit).every((file) => file.startsWith("audits/")) ? newest.file : null;
@@ -45,7 +46,7 @@ const GIT_READ = { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["igno
 function changedSince(repoDir, commit) {
   const split = (out) => out.split("\0").filter(Boolean);
   // --ignore-submodules=dirty: a submodule's own work tree is never the audit's (see SUBMODULES_DIRTY in audit/scope-plan.mjs).
-  const tracked = split(gitSafe(repoDir, ["diff", "--name-only", "-z", "--no-renames", "--relative", "--ignore-submodules=dirty", commit], GIT_READ));
+  const tracked = split(gitSafe(repoDir, ["diff", "--name-only", "-z", "--no-renames", "--relative", "--ignore-submodules=dirty", "--end-of-options", commit, "--"], GIT_READ));
   const untracked = split(gitSafe(repoDir, ["ls-files", "--others", "--exclude-standard", "-z"], GIT_READ));
   return [...tracked, ...untracked];
 }

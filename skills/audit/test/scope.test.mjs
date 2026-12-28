@@ -334,6 +334,17 @@ test("dependents use each dependent's own coverage commit", () => {
   assert.ok([...s.dims.bugs.sample, ...s.dims.bugs.skipped].includes("src/d.ts"));
 });
 
+test("a ledger row whose commit is a git option plans like an unknown commit and writes nothing", () => {
+  const { dir } = makeRepo(BASE);
+  const victim = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "scope-victim-")), "victim.txt");
+  write(path.dirname(victim), { "victim.txt": "keep me\n" });
+  const run = "20261101T000000-x";
+  const entries = cover(dir, Object.keys(BASE), ["bugs"], { run });
+  const plan = (commit) => scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit, dirty: false } }, entries), { dims: ["bugs"] }).dims.bugs;
+  assert.deepEqual(plan(`--output=${victim}`), plan("deadbeef".repeat(5)));
+  assert.equal(fs.readFileSync(victim, "utf8"), "keep me\n");
+});
+
 test("unreachable coverage commit or a dirty run → the would-be dependent goes to dependents", () => {
   const { dir, head } = makeRepo(BASE);
   for (const row of [{ date: "2026-11-01", commit: "deadbeef".repeat(5), dirty: false }, { date: "2026-11-01", commit: head, dirty: true }]) {
