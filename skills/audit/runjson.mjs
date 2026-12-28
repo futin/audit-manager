@@ -3,9 +3,9 @@
 // this script assembles them, and render-report.mjs turns the result into the markdown report.
 //
 // CLI: node runjson.mjs --state <dir> --out <audits/…-audit.json>
-//   reads scope.json, coverage-stats.json, priors-routed.json, findings.json, grades.json, census.json, manifest.json, report-extras.json and
-//   agents.json from <dir>, counts the paired auditors in its attempts/, sums token cost from the transcripts of the agent ids in agents.json (and of the
-//   sessions that dispatched them), validates, and writes <out>. Exits 1 without writing when the run is invalid or a routed prior finding is missing from
+//   reads scope.json, coverage-stats.json, priors-routed.json, findings.json, grades.json, census.json, freshness.json, manifest.json,
+//   report-extras.json and agents.json from <dir>, counts the paired auditors in its attempts/, sums token cost from the transcripts of the agent ids in
+//   agents.json (and of the sessions that dispatched them), validates, and writes <out>. Exits 1 without writing when the run is invalid or a routed prior finding is missing from
 //   findings.json (every prior lands somewhere — spec "Dropped findings").
 import fs from "node:fs";
 import path from "node:path";
@@ -15,6 +15,7 @@ import { writeAuditsFile } from "./audits-write.mjs";
 import { findTranscript } from "./checkpoint.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
+import { freshnessBullet } from "./freshness.mjs";
 import { gitSafe } from "./git.mjs";
 import { countSeverities } from "./grade.mjs";
 import { identityOf } from "./identity.mjs";
@@ -77,7 +78,7 @@ function runFinding(f, { versions, firstSeenOf, date }) {
 }
 
 /** The run.json object from the $STATE pieces (see the CLI header). */
-export function buildRun({ scope, stats, routed, findings, grades, census, manifest, extras, cost, evidenceId, paired }) {
+export function buildRun({ scope, stats, routed, findings, grades, census, manifest, extras, cost, evidenceId, paired, freshness }) {
   const ran = byDimensionOrder(Object.keys(scope.dims));
   const withIds = assignIds(findings, scope.runId);
   const firstSeenOf = new Map(routed.filter((r) => r.firstSeen).map((r) => [r.id, r.firstSeen]));
@@ -102,6 +103,8 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
       },
     };
   }
+  const stale = freshnessBullet(freshness);
+  if (stale) notCovered.push(stale);
   // A reason that reads "not requested" is written as the constant; a dimension neither run nor named is one nobody asked for.
   // An empty or non-string reason would fail validateState (a not-applicable entry needs one), so it gets a placeholder instead of blocking the write.
   const skipReason = (reason) => (isNotRequested(reason) ? NOT_REQUESTED : typeof reason === "string" && reason.trim() !== "" ? reason : "skipped (no reason recorded)");
@@ -242,6 +245,15 @@ function evidenceIdOfState(state, manifest) {
   }
 }
 
+/** What `freshness.mjs check` left in `$STATE`; undefined without the file or when it does not parse: a broken one never blocks the record. */
+function freshnessOfState(state) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(state, "freshness.json"), "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
 function main(argv) {
   const args = parseCli(argv, { state: { type: "string" }, out: { type: "string" } });
   const state = args?.values.state;
@@ -264,7 +276,7 @@ function main(argv) {
     scope, stats: read("coverage-stats.json", {}), routed: read("priors-routed.json", []), findings: read("findings.json", []),
     grades: read("grades.json", {}), census: rawCensus, manifest: read("manifest.json", {}), extras: read("report-extras.json", {}),
     cost: agentCost(read("agents.json", {})),
-    evidenceId: evidenceIdOfState(state, read("manifest.json", {})), paired: pairedAuditors(state),
+    evidenceId: evidenceIdOfState(state, read("manifest.json", {})), paired: pairedAuditors(state), freshness: freshnessOfState(state),
   });
   // A retry that wrote another report path leaves its earlier self in the folder: that record is the same run, so it never counts as a sibling.
   const repoState = applyRun(stateOf(siblingRecords(out).filter((s) => s.run.runId !== run.runId)), regradeRun(run).run);

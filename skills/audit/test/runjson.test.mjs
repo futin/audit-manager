@@ -766,3 +766,40 @@ test("CLI: no paired key when no pair was fully accepted, also when the manifest
   assert.ok(!("paired" in pairedOf(fx)));
   assert.ok(!("paired" in pairedOf(stateFixture())), "a state without attempts");
 });
+
+// ---- freshness.json ----
+
+const ID = (c) => c.repeat(40);
+const BEHIND = { status: "behind", commit: `abc1234${"0".repeat(33)}`, trunk: { remote: "origin", branch: "main", commit: `def5678${"0".repeat(33)}` }, missing: 3 };
+
+/** The *Not covered* bullets the CLI writes with `text` as $STATE/freshness.json (none when undefined), after the fixture's own one. */
+function freshnessBullets(text) {
+  const fx = stateFixture();
+  if (text !== undefined) fs.writeFileSync(path.join(fx.state, "freshness.json"), text);
+  const r = runCli(fx);
+  assert.equal(r.status, 0, r.stderr);
+  const [first, ...rest] = JSON.parse(fs.readFileSync(fx.out, "utf8")).notCovered;
+  assert.equal(first, "nothing else");
+  return rest;
+}
+
+test("freshness: a commit behind the trunk becomes one Not covered bullet, with the count only when it is known", () => {
+  assert.deepEqual(freshnessBullets(JSON.stringify(BEHIND)), [
+    "audited abc1234, which lacks 3 commits of origin/main (def5678): some findings may already be fixed there",
+  ]);
+  assert.deepEqual(freshnessBullets(JSON.stringify({ ...BEHIND, missing: null })), [
+    "audited abc1234, which lacks commits of origin/main (def5678): some findings may already be fixed there",
+  ]);
+});
+
+test("freshness: a check that could not run says why", () => {
+  assert.deepEqual(freshnessBullets(JSON.stringify({ status: "not-checked", commit: ID("a"), trunk: null, missing: null, reason: "no remote" })), [
+    "freshness not checked: no remote",
+  ]);
+});
+
+test("freshness: a current checkout, a missing file and a broken one add nothing", () => {
+  assert.deepEqual(freshnessBullets(JSON.stringify({ ...BEHIND, status: "current", missing: 0 })), []);
+  assert.deepEqual(freshnessBullets(undefined), []);
+  for (const broken of ["{", "null", "[]", '{"status":"behind"}']) assert.deepEqual(freshnessBullets(broken), [], broken);
+});

@@ -495,3 +495,34 @@ test("§3c, merge.md's Verify and pairs.md run collect.mjs as a command, with th
   assert.ok(stepFile("pairs.md").includes(`    ${command}auditor `), "pairs.md");
   assert.ok(!program.includes("node -e"), "the agents.json one-liner is gone");
 });
+
+// ---- an outdated checkout ----
+
+test("§1 checks the checkout's freshness before the census, and only `behind` opens freshness.md", () => {
+  const s = section("1. Census");
+  const at = s.indexOf('    node "$CLAUDE_SKILL_DIR/freshness.mjs" check <repo-path> --state "$STATE" [--trusted]');
+  assert.ok(at >= 0, "§1 does not run freshness.mjs check");
+  assert.ok(at < s.indexOf('node "$CLAUDE_SKILL_DIR/census.mjs"'), "the check is not before the census");
+  assert.match(squash(s), /On `freshness: behind`, read `\$CLAUDE_SKILL_DIR\/references\/freshness\.md`/);
+  assert.ok(section("0.").includes("`freshness.json`"));
+  assert.match(squash(stepFile("resume.md")), /`census\.json` present and parses → skip[^.]*freshness check/);
+});
+
+test("freshness.md: one question, a stop that ends the trace and drops the state, no stop when nobody can answer", () => {
+  const before = sectionOf(stepFile("freshness.md"), "Before the census", "freshness.md");
+  const trace = before.indexOf('trace.mjs" end --launch "$TRACE" --outcome failed --reason "stopped: the checkout is behind <remote>/<branch>"');
+  const cleanup = before.indexOf('state-owner.mjs" cleanup --state "$STATE" --token "$TOKEN"');
+  assert.ok(trace >= 0 && cleanup > trace, "the stop path lost its trace end or its cleanup");
+  assert.match(squash(before), /\*\*Nobody can answer\*\*[^:]*: audit this commit anyway/);
+  assert.match(squash(before), /Never pull, merge, rebase or switch for the user/);
+});
+
+test("§7 re-checks what the trunk changed before the first backlog-capture, on the written record and without $STATE", () => {
+  const s = section("7.");
+  const at = s.indexOf("references/freshness.md");
+  assert.ok(at >= 0 && at < s.indexOf("`backlog-capture`"), "§7 does not name freshness.md before backlog-capture");
+  const filing = sectionOf(stepFile("freshness.md"), "Before filing", "freshness.md");
+  assert.ok(filing.includes('node "$CLAUDE_SKILL_DIR/freshness.mjs" moved <repo> --record <run.json> [--trusted]'));
+  assert.ok(!filing.split("\n").some((l) => l.startsWith("    ") && l.includes("$STATE")), "a command reads the deleted run state");
+  assert.match(squash(filing), /Never edit the report or the record/);
+});

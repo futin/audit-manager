@@ -49,6 +49,10 @@ run with paired auditors (it stays in `coverage/rejected/` under the audit-manag
 | `audits/<date>-audit[-N].json` | The machine-readable run record (`run.json`, contract in [docs/subsystems/run-json.md](docs/subsystems/run-json.md)) |
 | `audits/coverage.json` | The coverage ledger: per file × dimension, the content version audited, tier, run and template hash (contract in [docs/subsystems/coverage-json.md](docs/subsystems/coverage-json.md)) |
 
+Before findings are filed to the backlog, `/audit` checks the audited commit's freshness against the remote's default branch. When the checkout lacks commits
+of it, they are fetched, which adds objects under `.git/objects` and changes no branch, tag, remote-tracking ref, index or file. It contacts the remote only
+on a trusted checkout.
+
 ## Layout
 
 - `agents/` — `auditor.md`, the agent `/audit` dispatches its auditors as

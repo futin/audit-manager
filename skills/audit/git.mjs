@@ -15,7 +15,11 @@
 // A sweep (fix loop 2 of backlog #54) set every config key `git help --config` lists as naming a program, every hook name, local trace2 targets and
 // a promisor remote, and ran each argv this skill uses: nothing else fired. The keys that stayed silent (core.pager, pager.*, diff.<d>.textconv and
 // .command, diff.external, merge.<d>.driver, core.editor, core.askPass, credential.helper, core.alternateRefsCommand, …) are only read by output
-// to a terminal, patch output, merges, editors or network commands, none of which these calls make.
+// to a terminal, patch output, merges, editors or network commands, none of which these calls make, with one exception.
+// The exception is freshness.mjs, whose `ls-remote` and `fetch` contact the remote. gitSafe does not close what those read: `core.sshCommand`,
+// `remote.<name>.uploadpack` and an `ext::` URL once `protocol.ext.allow` is set all had git run a program the repo's config names. They cannot be
+// overridden here either, because the user's own remote may need them. So that script is safe only on a trusted checkout, and contacts no remote
+// without `--trusted`.
 // A new git call, or new flags on an old one, must be checked against every key and hook named above before it ships: the tests catch a direct spawn,
 // not a new argv.
 //

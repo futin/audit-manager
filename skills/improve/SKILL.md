@@ -97,9 +97,9 @@ An audit that ends in an audits-only PR (spec board-run §5.1, §7.1): the words
 
    Then, in that worktree, run `/audit <the Measure words> --trusted --trace <launchId>` (`--trace <launchId>` is `/audit`'s internal word: it beats the launch
    record instead of making a second one). Headless, pre-answer `/audit`'s monorepo workspace question as `improve-round` does: `all`, keep the root
-   census; the trust question: yes; resume a killed run, never a fresh one; no ledger seed; no backlog filing. Any other question: the answer that writes
-   nothing outside `audits/`. `--trusted` goes on the census command, as in `improve-round`'s table. If the audit writes no new run record, stop here and
-   say why: `--trace` has already recorded the failure.
+   census; the trust question: yes; a checkout behind the remote: audit this commit anyway; resume a killed run, never a fresh one; no ledger
+   seed; no backlog filing. Any other question: the answer that writes nothing outside `audits/`. `--trusted` goes on the freshness and
+   census commands, as in `improve-round`'s table. If the audit writes no new run record, stop here and say why: `--trace` has already recorded the failure.
 6. `git status --porcelain --untracked-files=all` must list paths under `audits/` only; then `git switch -C measure/<loopId>`, `git add audits/` and
    `git commit -m "docs: add the <day> audit report"`.
 7. Write `<AM_HOME>/improve/<loopId>/measure.json` (`AM_HOME` defaults to `~/.audit-manager`): `{ "schema": 1, "run": "<the new run record's file name>",
