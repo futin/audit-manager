@@ -332,6 +332,41 @@ test("a skeptic's target splits at its first =; one that is no file:line and no 
   assert.deepEqual(w.snapshot(), before, "the auditor's attempt is not replaced");
 });
 
+test("a skeptic whose prompt only quotes a dispatch file's name, or a file named like one, is saved", () => {
+  const w = world();
+  const prompt = (at, evidence) => `Re-read the code around \`${at}\` in \`${w.repo}\`. A prior auditor claims: "c". Its stated evidence: "${evidence}".`;
+  w.agent("s1", prompt("a.ts:46", 'a transcript whose prompt is `[{type:"text",text:"…dispatch-bugs-1of2.md"}]` is skipped'), "UPHELD | r");
+  w.agent("s2", prompt("docs/pair-programming.md:10", `see ${w.repo}/docs/pair-programming.md`), "REFUTED | x");
+  const r = w.run("skeptic", "s1=F-2026-12-01-3", "s2=docs/pair-programming.md:10");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(out(r), ["s1 F-2026-12-01-3 saved", "s2 docs/pair-programming.md:10 saved"]);
+  assert.equal(w.text("findings-verified.md"), "recheck | F-2026-12-01-3 | UPHELD | r\ndocs/pair-programming.md:10 | REFUTED | x\n");
+  assert.deepEqual(w.names("attempts"), ["s1.json", "s2.json"]);
+  assert.deepEqual(w.json("agents.json"), { auditors: [], skeptics: ["s1", "s2"] });
+});
+
+test("an auditor given as a skeptic is a wrong key: by its prompt before it is saved, by its attempt or its id in agents.json after", () => {
+  const w = world();
+  w.auditor("a1", "db", "UPHELD | r");
+  w.auditor("a2", PAIR, "UPHELD | r");
+  w.agent("a3", "Audit the database code.", "UPHELD | r");
+  const refused = (...ids) => {
+    const before = w.snapshot();
+    const r = w.run("skeptic", ...ids.map((id) => `${id}=a.ts:1`));
+    assert.equal(r.status, 1);
+    assert.deepEqual(out(r), ids.map((id) => `${id} a.ts:1 wrong key`));
+    assert.deepEqual(w.snapshot(), before);
+  };
+  refused("a1", "a2");
+  assert.equal(w.run("auditor", "a3=db").status, 0);
+  const ids = w.text("agents.json");
+  fs.rmSync(w.file("agents.json"));
+  refused("a3");
+  fs.writeFileSync(w.file("agents.json"), ids);
+  fs.rmSync(w.file("attempts"), { recursive: true });
+  refused("a3");
+});
+
 test("a usage error is exit 2 with the usage line, nothing written", () => {
   const w = world();
   w.auditor("a1", "db", DB);

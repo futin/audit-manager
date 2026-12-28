@@ -45,26 +45,40 @@ function appendLines(file, text) {
   fs.appendFileSync(file, (before && !before.endsWith("\n") ? "\n" : "") + text);
 }
 
-/** The dispatch keys an agent's prompt, its transcript's first user message, names a file of; each once. */
-function promptKeys(jsonl) {
+/** An agent's prompt: the text of its transcript's first user message. */
+function promptOf(jsonl) {
   for (const line of jsonl.split("\n")) {
     let rec;
     try { rec = JSON.parse(line); } catch { continue; }
     if (rec?.type !== "user") continue;
     const content = rec.message?.content;
-    const text = Array.isArray(content) ? content.map((c) => c?.text ?? "").join("\n") : String(content ?? "");
-    return [...new Set([...text.matchAll(PROMPT_FILE)].map((m) => m[1]))];
+    return Array.isArray(content) ? content.map((c) => c?.text ?? "").join("\n") : String(content ?? "");
   }
-  return [];
+  return "";
 }
 
-/** Adds an agent id to its list in agents.json, from which step 6 sums the run's cost. */
+/** The dispatch keys an agent's prompt names a file of; each once. */
+const promptKeys = (jsonl) => [...new Set([...promptOf(jsonl).matchAll(PROMPT_FILE)].map((m) => m[1]))];
+
+/** The two lists of agent ids in agents.json, from which step 6 sums the run's cost. */
+const readAgents = (state) => ({ auditors: [], skeptics: [], ...JSON.parse(readIfThere(path.join(state, "agents.json")) || "{}") });
+
+/**
+ * Whether an agent is one of this run's auditors: recorded as one, or sent to a dispatch or pair file inside the state. A file name alone proves nothing: a
+ * skeptic's prompt quotes the finding, whose path or evidence can hold `pair-programming.md` or `dispatch-bugs-1of2.md`.
+ */
+function isAuditor(state, id, jsonl) {
+  if (readAgents(state).auditors.includes(id) || loadAttempts(state).some((a) => a.agent.agent_id === id && a.agent.role === "auditor")) return true;
+  const prompt = promptOf(jsonl);
+  return [...prompt.matchAll(PROMPT_FILE)].some((m) => prompt.slice(0, m.index).endsWith(state + path.sep));
+}
+
+/** Adds an agent id to its list in agents.json. */
 function addAgent(state, role, id) {
-  const file = path.join(state, "agents.json");
-  const agents = { auditors: [], skeptics: [], ...JSON.parse(readIfThere(file) || "{}") };
+  const agents = readAgents(state);
   if (agents[role].includes(id)) return;
   agents[role].push(id);
-  writeAtomic(file, JSON.stringify(agents));
+  writeAtomic(path.join(state, "agents.json"), JSON.stringify(agents));
 }
 
 /** Saves one auditor's reply. @returns {{ target: string, status: string, note?: string, alone?: string[] }} */
@@ -108,7 +122,7 @@ function collectAuditor({ id, target: given, jsonl, reply }, { state, repo, scop
 function collectSkeptic({ id, target, jsonl, reply }, { state, repo, priors }) {
   if (!priors.has(target) && !/^.+:\d\S*$/.test(target)) return { target, status: "wrong key", why: "neither <file>:<line> nor an id in priors-routed.json" };
   // Its attempt would replace the auditor's own, and with it that shard's evidence.
-  if (promptKeys(jsonl).length) return { target, status: "wrong key", why: "its prompt names a dispatch file, so it is an auditor" };
+  if (isAuditor(state, id, jsonl)) return { target, status: "wrong key", why: "it is an auditor of this run" };
   if (reply === null) return { target, status: "no reply" };
 
   const out = path.join(state, "findings-verified.md");
