@@ -6,7 +6,7 @@ import path from "node:path";
 import { mock, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { isFixturePath, isTestCodeFile, runCensus } from "../census.mjs";
+import { isFixturePath, isTestCodeFile, runCensus, securityScope } from "../census.mjs";
 import { fileFindings } from "../census-findings.mjs";
 import {
   cliEnv,
@@ -1764,7 +1764,8 @@ test("deep scope per dimension on one layout", () => {
   const census = runCensus(writeRepo(SCOPE_LAYOUT));
   const s = census.scope;
   assert.deepEqual(Object.keys(s).sort(), [...DIMENSIONS].sort());
-  assert.deepEqual(s.security.files, [".env", ...FIVE_SOURCE]);
+  // client/c.tsx is under a frontend folder and matches no security keyword, so it is not in security's scope.
+  assert.deepEqual(s.security.files, [".env", "db/migrations/001.sql", "lib/d.ts", "server/a.ts", "server/b.ts"]);
   assert.equal(s.security.hits, undefined);
   for (const f of ["prisma/schema.prisma", "db/migrations/001.sql", "knex.config.js"]) assert.ok(s.db.files.includes(f), f);
   assert.deepEqual(s.db.hits, ["db/migrations/001.sql", "knex.config.js", "prisma/schema.prisma"]);
@@ -1788,9 +1789,116 @@ test("package run: scope paths are relative to the package and exclude siblings"
   }
   const root = writeRepo(files);
   const census = runCensus(path.join(root, "packages", "api"));
-  assert.deepEqual(census.scope.security.files, [".env", ...FIVE_SOURCE]);
+  assert.deepEqual(census.scope.security.files, [".env", "db/migrations/001.sql", "lib/d.ts", "server/a.ts", "server/b.ts"]);
   assert.deepEqual(census.scope.docs.files, ["README.md", "docs/ü file.md"]);
   for (const dim of DIMENSIONS) for (const f of census.scope[dim].files) assert.ok(!f.startsWith("packages/"), f);
+});
+
+// --- security scope: unmatched frontend files are left out -------------------------------------------------------------------------------------------
+
+const PLAIN = "export const x = 1;\n";
+const manifest = (deps, more = {}) => JSON.stringify({ name: "p", dependencies: Object.fromEntries(deps.map((d) => [d, "1.0.0"])), ...more });
+const securityFiles = (files) => runCensus(writeRepo(files)).scope.security.files;
+
+const SECURITY_LAYOUT = {
+  "server/s.ts": PLAIN,
+  "client/plain.ts": PLAIN,
+  "client/sink.ts": 'localStorage.setItem("t", v);\n',
+  "client/.env": "K=1\n",
+  "client-tools/t.ts": PLAIN,
+  "shared/x.ts": PLAIN,
+  "scripts/y.ts": PLAIN,
+};
+
+test("security scope: only an unmatched file under a frontend folder is left out", () => {
+  const expected = Object.keys(SECURITY_LAYOUT).filter((f) => f !== "client/plain.ts").sort();
+  assert.deepEqual(securityFiles(SECURITY_LAYOUT), expected);
+});
+
+test("security scope: with no backend folder nothing is left out", () => {
+  const { "server/s.ts": _server, ...rest } = SECURITY_LAYOUT;
+  assert.deepEqual(securityFiles(rest), Object.keys(rest).sort());
+});
+
+test("security scope: a folder that is both frontend and backend keeps its files", () => {
+  const files = securityFiles({ "server/s.ts": PLAIN, "app/package.json": manifest(["react", "express"]), "app/plain.ts": PLAIN });
+  assert.ok(files.includes("app/plain.ts"));
+});
+
+for (const framework of ["next", "nuxt", "@remix-run/node", "@sveltejs/kit", "astro"]) {
+  test(`security scope: a frontend folder whose package.json lists ${framework} keeps its files; one with only react does not`, () => {
+    const files = securityFiles({
+      "server/s.ts": PLAIN, "web/package.json": manifest(["react", framework]), "web/plain.ts": PLAIN,
+      "ui/package.json": manifest(["react"]), "ui/plain.ts": PLAIN,
+    });
+    assert.ok(files.includes("web/plain.ts"));
+    assert.ok(!files.includes("ui/plain.ts"));
+  });
+}
+
+test("security scope: a full-stack framework in devDependencies counts too", () => {
+  const web = JSON.stringify({ dependencies: { react: "1" }, devDependencies: { next: "1" } });
+  assert.ok(securityFiles({ "server/s.ts": PLAIN, "web/package.json": web, "web/plain.ts": PLAIN }).includes("web/plain.ts"));
+});
+
+test("security scope: a framework's name in the description, or inside another package's name, is not a dependency on it", () => {
+  const web = manifest(["react", "next-themes"], { description: "the next web client" });
+  assert.ok(!securityFiles({ "server/s.ts": PLAIN, "web/package.json": web, "web/plain.ts": PLAIN }).includes("web/plain.ts"));
+});
+
+test("security scope: a package.json that is not JSON keeps its folder and does not fail the census", () => {
+  const census = runCensus(writeRepo({ "server/s.ts": PLAIN, "web/package.json": "{ react", "web/plain.ts": PLAIN }));
+  assert.equal(census.errors?.boundary, undefined);
+  assert.equal(census.errors?.security, undefined);
+  assert.ok(census.scope.security.files.includes("web/plain.ts"));
+});
+
+test("security scope: the nearest package.json decides — the folder's own, else the root's", () => {
+  const root = { "package.json": manifest(["next"]), "server/s.ts": PLAIN, "web/plain.ts": PLAIN };
+  assert.ok(securityFiles(root).includes("web/plain.ts"));
+  assert.ok(!securityFiles({ ...root, "web/package.json": manifest(["react"]) }).includes("web/plain.ts"));
+});
+
+test("security scope: a folder named app is the server unless its own package.json lists a frontend framework", () => {
+  const files = { "server/s.ts": PLAIN, "app/plain.ts": PLAIN, "client/plain.ts": PLAIN };
+  const byName = securityFiles(files);
+  assert.ok(byName.includes("app/plain.ts"));
+  assert.ok(!byName.includes("client/plain.ts"));
+  assert.ok(!securityFiles({ ...files, "app/package.json": manifest(["react"]) }).includes("app/plain.ts"));
+  // A nested one goes by its last segment; its manifest makes it a package of its own.
+  const nested = { "server/s.ts": PLAIN, "apps/app/package.json": manifest(["left-pad"]), "apps/app/plain.ts": PLAIN };
+  assert.ok(securityFiles(nested).includes("apps/app/plain.ts"));
+});
+
+test("security scope: in nested frontend folders the innermost one decides", () => {
+  // web/ has no package.json, so web/ui, which has one, is detected beside it.
+  const files = { "server/s.ts": PLAIN, "web/plain.ts": PLAIN, "web/ui/package.json": manifest(["react", "next"]), "web/ui/plain.ts": PLAIN };
+  const got = securityFiles(files);
+  assert.ok(got.includes("web/ui/plain.ts"));
+  assert.ok(!got.includes("web/plain.ts"));
+});
+
+test("securityScope: without a boundary section every source file stays, and nothing throws", () => {
+  const source = ["client/a.ts", "server/b.ts"];
+  const census = { security: { envFiles: [], grepHits: {} } };
+  assert.deepEqual(securityScope(census, source, () => ({ exists: false, json: null })), source);
+});
+
+test("securityScope: a package.json that exists but could not be read keeps the folder", () => {
+  const census = { boundary: { feDirs: ["web"], beDirs: ["server"] }, security: { envFiles: [], grepHits: {} } };
+  const source = ["server/s.ts", "web/plain.ts"];
+  const files = (state) => securityScope(census, source, (rel) => (rel === "web/package.json" ? state : { exists: false, json: null }));
+  assert.deepEqual(files({ exists: true, json: null }), source);
+  assert.deepEqual(files({ exists: true, json: {} }), ["server/s.ts"]);
+});
+
+test("security.grepHits: the browser keywords, each under its own key, after the six older ones", () => {
+  const browser = ["innerHTML", "insertAdjacentHTML", "postMessage", "localStorage", "sessionStorage", "document.cookie"];
+  const files = Object.fromEntries(browser.map((needle, i) => [`src/f${i}.ts`, `x.${needle};\n`.repeat(i + 1)]));
+  const { grepHits } = runCensus(writeRepo({ ...files, "src/react.tsx": "<div dangerouslySetInnerHTML={x} />;\n" })).security;
+  assert.deepEqual(Object.keys(grepHits), ["eval(", "child_process", "exec(", "dangerouslySetInnerHTML", "pickle.loads", "yaml.load(", ...browser]);
+  browser.forEach((needle, i) => assert.deepEqual(grepHits[needle], [{ path: `src/f${i}.ts`, count: i + 1 }], needle));
+  assert.deepEqual(grepHits.dangerouslySetInnerHTML, [{ path: "src/react.tsx", count: 1 }]);
 });
 
 test("docs staleAgainst in git compares last-commit dates, not mtimes", () => {

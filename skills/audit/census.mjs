@@ -172,6 +172,8 @@ function containsToken(text, token) {
 
 const FE_DEP_RE = buildTokenSetRegex(["react", "vue", "svelte", "angular"]);
 const BE_DEP_RE = buildTokenSetRegex(["express", "fastify", "@nestjs/core", "koa", "hapi"]);
+/** Dependency names of the frameworks whose package holds server code beside the UI: exact names, and every `@remix-run/` package. */
+const FULL_STACK_DEP_RE = /^(?:next|nuxt|@sveltejs\/kit|astro|@remix-run\/.+)$/;
 
 // --- tests + docs heuristics ----------------------------------------------
 //
@@ -224,6 +226,12 @@ const GREP_NEEDLES = [
   "dangerouslySetInnerHTML",
   "pickle.loads",
   "yaml.load(",
+  "innerHTML",
+  "insertAdjacentHTML",
+  "postMessage",
+  "localStorage",
+  "sessionStorage",
+  "document.cookie",
 ];
 
 // Canonical entry-point basenames: exactly one extension segment after the
@@ -1603,6 +1611,44 @@ function expandDirs(paths, files) {
 
 const sorted = (set) => [...set].sort();
 
+const isUnder = (rel, dir) => rel.startsWith(`${dir}/`);
+const dependencyNames = (json) => [...Object.keys(json?.dependencies ?? {}), ...Object.keys(json?.devDependencies ?? {})];
+
+/**
+ * Whether security keeps every file of the frontend folder `dir`, because it can hold server code although `boundary` calls it a frontend: its nearest
+ * package.json (its own, else the audited root's) lists a full-stack framework or cannot be read, or it is named `app`, which is the server in Rails, Laravel
+ * and Flask, and its own package.json lists no frontend framework.
+ */
+function mayHoldServerCode(dir, manifestOf) {
+  const own = manifestOf(`${dir}/package.json`);
+  const nearest = own.exists ? own : manifestOf("package.json");
+  if (nearest.exists && nearest.json === null) return true;
+  if (dependencyNames(nearest.json).some((name) => FULL_STACK_DEP_RE.test(name))) return true;
+  return path.posix.basename(dir) === "app" && !dependencyNames(own.json).some((name) => FE_DEP_RE.test(name));
+}
+
+/**
+ * The files security reads, sorted: every source file, env file and keyword match, minus the UI code an attacker reaches only through a sink the keywords
+ * name. That is a source file under a frontend folder and under no backend folder that matches no keyword; mayHoldServerCode names the frontend folders this
+ * leaves alone, and in nested ones the innermost decides. The rule lists what is removed, so a folder nobody detected is still reviewed. Without a backend
+ * folder, or when the `boundary` section failed, nothing is removed. `boundary` itself keeps calling those folders frontend, because `fe-be` uses it.
+ * @param {object} census
+ * @param {string[]} source the source files
+ * @param {(rel: string) => { exists: boolean, json: object | null }} manifestOf the package.json at a repo-relative path; `json` null: it could not be read
+ */
+export function securityScope(census, source, manifestOf) {
+  const { envFiles, grepHits } = census.security;
+  const matched = new Set([...envFiles, ...Object.values(grepHits).flatMap((list) => list.map((h) => h.path))]);
+  const { feDirs = [], beDirs = [] } = census.boundary ?? {};
+  const innermostFirst = beDirs.length === 0 ? [] : [...feDirs].sort((a, b) => b.length - a.length);
+  const keeps = new Map(innermostFirst.map((dir) => [dir, mayHoldServerCode(dir, manifestOf)]));
+  const isReached = (rel) => {
+    const dir = innermostFirst.find((d) => isUnder(rel, d));
+    return dir === undefined || keeps.get(dir) || beDirs.some((d) => isUnder(rel, d));
+  };
+  return sorted(new Set([...source.filter(isReached), ...matched]));
+}
+
 const SCOPE_BUILDERS = {
   architecture: (ctx, census, source) => ({ files: sorted(source) }),
   bugs: (ctx, census, source) => ({ files: sorted(source) }),
@@ -1635,8 +1681,8 @@ const SCOPE_BUILDERS = {
     return { files: sorted(new Set([...source, ...census.meta.entryPoints, ...schemaFiles])) };
   },
   security: (ctx, census, source) => {
-    const grepPaths = Object.values(census.security.grepHits).flatMap((list) => list.map((h) => h.path));
-    return { files: sorted(new Set([...source, ...census.security.envFiles, ...grepPaths])) };
+    const known = new Set(ctx.files);
+    return { files: securityScope(census, source, (rel) => ({ exists: known.has(rel), json: readManifest(ctx.repoPath, rel) })) };
   },
   // A script dimension (dimensions.mjs): dependencies.mjs reads the lockfile at the audited root, which names every workspace package. The walk drops
   // lockfiles, so this looks on disk.
