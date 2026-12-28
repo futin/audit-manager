@@ -96,9 +96,9 @@ export class RepoStateReader {
   }
 
   /**
-   * How many files a deep run after this record would read for lacking valid coverage. In a grep dimension (`db`) a file its grep did not match counts as reviewed,
-   * so only the never covered ones are left; elsewhere it is every file without `read` coverage. A deferred file may still hold an outdated `read` entry that
-   * `readShare` counts, or have none and be in both numbers, hence the larger of the two and not the sum.
+   * How many files a deep run after this record would read for lacking valid coverage. In a grep dimension (`db`) a file its grep did not match counts as
+   * reviewed, so only the never covered ones are left; elsewhere it is every file without `read` coverage. A deferred file may still hold an outdated `read`
+   * entry that `readShare` counts, or have none and be in both numbers, hence the larger of the two and not the sum.
    *
    * An estimate with known limits. The planner stops at a budget of lines per dimension (`CEILING_LINES`, skills/audit/budget.mjs) and the record holds no line
    * counts, so a large `deferred` makes this too high. Too low: files a later rubric change makes stale, listed files the grep did match, and files edited
