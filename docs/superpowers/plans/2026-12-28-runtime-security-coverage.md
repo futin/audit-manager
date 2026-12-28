@@ -5,8 +5,8 @@
 
 **Goal:** Deep audits read every file in the runtime and security scopes, so their read share can reach the 80% firm threshold.
 
-**Architecture:** `runtime` and `security` leave `GREP_DIMENSIONS`, so the planner, ledger, evidence and board treat them like `architecture`. The census narrows
-security's scope by rule. `buildEntries` keeps a valid review when a sampled file was not reached. The auditors' contract gets matching text.
+**Architecture:** `runtime` and `security` leave `GREP_DIMENSIONS`, so the planner, ledger, evidence and board treat them like `architecture`. The census
+narrows security's scope by rule. `buildEntries` keeps a valid review when a sampled file was not reached. The auditors' contract gets matching text.
 
 **Tech Stack:** zero-dependency Node ESM under `skills/`, `node:test`; Nest and Jest for `server/`.
 
@@ -17,7 +17,8 @@ security's scope by rule. `buildEntries` keeps a valid review when a sampled fil
 - **This plan states behaviour and exact test cases, not code.** This overrides the writing-plans default of assertions as code. Follow the style of the test
   file you extend. If a case here is wrong, say so and fix the case; do not bend the code to it.
 - Scripts under `skills/` import built-ins only.
-- Change only the `runtime` and `security` sections of `skills/audit/references/dimensions.md`. The *Severity rubric* and every other section stay byte for byte.
+- Change only the `runtime` and `security` sections of `skills/audit/references/dimensions.md`. The *Severity rubric* and every other section stay byte for
+  byte.
 - Code and lasting docs never cite `docs/superpowers/`.
 - Authored prose wraps at 160 columns; `dimensions.md` keeps its own narrower wrap. Never reflow untouched text. Commit bodies wrap at 72.
 - `SKILL.md` stays at or under 57,000 characters without its frontmatter (`skill-doc.test.mjs`).
@@ -78,11 +79,11 @@ Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.te
     `{ inScope: 160, neverCovered: 7, readShare: 0.35 }` → 104.
 - [ ] **Step 2: Run them and see the changed and new cases fail.**
   `node --test --import ./skills/audit/test/tmp-cleanup.mjs skills/audit/test/{scope,next-plan,plan-facts,evidence,record,census}.test.mjs`
-- [ ] **Step 3: Implement.** Change the list; remove `hits` from the two scope builders; remove `RUNTIME_TOKENS` with its comment and the content reads that used
-  it; add the policy field. Say in the `dimensions.mjs` comment why only `db` is left: for the other two an unmatched file counted as reviewed but never as
+- [ ] **Step 3: Implement.** Change the list; remove `hits` from the two scope builders; remove `RUNTIME_TOKENS` with its comment and the content reads that
+  used it; add the policy field. Say in the `dimensions.mjs` comment why only `db` is left: for the other two an unmatched file counted as reviewed but never as
   read, so their share could not reach the firm threshold.
-- [ ] **Step 4: Update the docs listed above.** Where they name the three dimensions as grep dimensions, they name `db`. Report and run-json wording about "listed
-  grep non-hits" stays true for `db`; say so. `SKILL.md` §1: `hits` exists for the grep dimension `db`.
+- [ ] **Step 4: Update the docs listed above.** Where they name the three dimensions as grep dimensions, they name `db`. Report and run-json wording about
+  "listed grep non-hits" stays true for `db`; say so. `SKILL.md` §1: `hits` exists for the grep dimension `db`.
 - [ ] **Step 5: Run Step 2's command, plus** `skill-doc` and `contract-docs`, **and** `TZ=Europe/Berlin NODE_OPTIONS=--experimental-vm-modules pnpm exec jest
   --runTestsByPath test/server/skill-bridge.test.ts test/server/rows.e2e.test.ts`. All pass.
 - [ ] **Step 6: Commit** `feat(audit): runtime and security read their whole scope`.
@@ -115,8 +116,8 @@ Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.te
   - Keywords: one file per new keyword, each found under its own key with the right count. A file that holds only `dangerouslySetInnerHTML` is not under
     `innerHTML`.
 - [ ] **Step 2: Run** `node --test --import ./skills/audit/test/tmp-cleanup.mjs skills/audit/test/census.test.mjs`; the new cases fail.
-- [ ] **Step 3: Implement.** Match folders by `<dir>/` prefix. Read framework names from `dependencies` and `devDependencies` keys; `@remix-run` matches the scope,
-  the others match the exact name. An unreadable manifest that exists keeps the folder. The comment on the rule says what is removed and why, and that
+- [ ] **Step 3: Implement.** Match folders by `<dir>/` prefix. Read framework names from `dependencies` and `devDependencies` keys; `@remix-run` matches the
+  scope, the others match the exact name. An unreadable manifest that exists keeps the folder. The comment on the rule says what is removed and why, and that
   `boundary` is not changed because `fe-be` uses it.
 - [ ] **Step 4: Run** `census`, `scope`, `skill-doc` and `census-skip-runners`; all pass.
 - [ ] **Step 5: Commit** `feat(audit): security leaves out frontend files no keyword matches`.
@@ -137,8 +138,8 @@ Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.te
   - `dependents`, prior `read` valid: `listed`.
   - `sample` read to the threshold: `read` with the new date, although a valid prior exists.
   - `sample` in a shard that did not report: no entry.
-- [ ] **Step 2: Evidence.** In `evidence.test.mjs`, a sampled file with a kept prior gets `exception_code` `prior_read_kept`, and the join counts its ledger row as
-  retained, not as a mismatch. This may pass at once; then keep it as a guard and leave `evidence-batch.mjs` alone.
+- [ ] **Step 2: Evidence.** In `evidence.test.mjs`, a sampled file with a kept prior gets `exception_code` `prior_read_kept`, and the join counts its ledger row
+  as retained, not as a mismatch. This may pass at once; then keep it as a guard and leave `evidence-batch.mjs` alone.
 - [ ] **Step 3: Run both files; the first case fails.** Implement: the existing `unread` exception also covers `sample`. Update the comment and
   `coverage-json.md`: *unread* and *sample* files with a still-valid `read` keep that review.
 - [ ] **Step 4: Run** `record`, `evidence`, `scope` and `next-plan`; all pass.
@@ -147,7 +148,8 @@ Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.te
 ### Task 4: The auditors' contract and the dispatch text (D3, D4, D5)
 
 **Files:** Modify `skills/audit/references/dimensions.md:713-779` (`runtime`) and `:813-873` (`security`), `skills/audit/dispatch.mjs:16`,
-`skills/audit/SKILL.md:236` (applicability) and `:492-494` (grep rule), `agents/auditor.md:15-16,33-35`. Tests: `skills/audit/test/{dispatch,skill-doc}.test.mjs`.
+`skills/audit/SKILL.md:236` (applicability) and `:492-494` (grep rule), `agents/auditor.md:15-16,33-35`. Tests:
+`skills/audit/test/{dispatch,skill-doc}.test.mjs`.
 
 **Interfaces:** Consumes Task 1's list and Task 2's keys. Produces no code interface.
 
@@ -173,13 +175,13 @@ Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.te
 
 **Files:** none expected, apart from leftovers the sweep finds.
 
-- [ ] **Step 1: Sweep.** `grep -rnE "grep dimension|non-hit|RUNTIME_TOKENS|\`db\`, \`runtime\`"` over `skills agents docs/subsystems docs/workflows server client
-  shared README.md CLAUDE.md`. Every hit is about `db` alone, or is the dependents list, the fixed report order or the tests. Fix the rest.
-- [ ] **Step 2: Planner check, read-only.** Run the census and the deep planner on `/Users/andrejajevtic/Documents/custom-projects/lookout` with all state written
-  to the session scratchpad. Expect: `runtime` 159 files and `security` 90 (small drift is fine if lookout moved); for both, no file without a `read` entry in
-  `sample` or `skipped`; `deferred` empty. `git -C <lookout> status --short` is the same before and after.
-- [ ] **Step 3: Run the ten affected suites once more**, in parallel groups: `budget census contract-docs dispatch evidence module-graph next-plan plan-facts record
-  scope skill-doc`, plus the two Jest files of Task 1.
+- [ ] **Step 1: Sweep.** `grep -rnE "grep dimension|non-hit|RUNTIME_TOKENS|\`db\`, \`runtime\`"` over `skills agents docs/subsystems docs/workflows server
+  client shared README.md CLAUDE.md`. Every hit is about `db` alone, or is the dependents list, the fixed report order or the tests. Fix the rest.
+- [ ] **Step 2: Planner check, read-only.** Run the census and the deep planner on `/Users/andrejajevtic/Documents/custom-projects/lookout` with all state
+  written to the session scratchpad. Expect: `runtime` 159 files and `security` 90 (small drift is fine if lookout moved); for both, no file without a `read`
+  entry in `sample` or `skipped`; `deferred` empty. `git -C <lookout> status --short` is the same before and after.
+- [ ] **Step 3: Run the affected suites once more**, in parallel groups: `budget census contract-docs dispatch evidence module-graph next-plan plan-facts
+  record scope skill-doc`, plus the two Jest files of Task 1.
 - [ ] **Step 4: Commit** any leftovers as `docs(audit): name db as the only grep dimension`.
 
 No UI changes, so there is no `/ui-verify` task. The by-hand audit of lookout (spec, Acceptance 2) spends real tokens and stays with the user.
