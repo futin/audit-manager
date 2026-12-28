@@ -4,7 +4,8 @@
 //
 // CLI: node settle.mjs plan --state <dir> [--prior <run.json>]
 //        reads findings-raw.md, priors-routed.json, scope.json and the prior; writes settle.json and one prompt per skeptic in skeptics/. Prints the counts,
-//        `<target> <prompt path>` per skeptic still to send, each open `question <id>` with both claims, and `unparsed <line>`.
+//        `<target> <prompt path>` per skeptic still to send, each open `question <id>` with both claims, `unparsed <line>`,
+//        and `no answer <block>` for a reply with no finding line and no `No findings.` in it, which `write` refuses.
 //      node settle.mjs answer --state <dir> <question id>=same|different …     adds to settle-answers.json; the ids are those of settle.json
 //      node settle.mjs write --state <dir> [--prior <run.json>] [--scenarios <file>]
 //        writes findings.json from the same inputs, the answers, findings-verified.md and `{"<target>": {"failureScenario", "fix"?}}`.
@@ -13,7 +14,7 @@
 //
 // What makes two lines one finding:
 //   - lines of different auditors in one file, at most 3 lines from the finding that is kept: the higher severity, then the longer evidence. Never chained. An
-//     auditor that writes two lines means two defects.
+//     auditor that writes two lines means two defects. Step 2's no-test-infrastructure line folds with none: a skeptic could refute the finding it went into.
 //   - a prior an auditor was handed, when a `still-open` line is that close to it or a line's evidence ends with `(was <file>:<line>)`.
 //   - a new line that is only close to a prior is never matched here: two bugs in neighbouring lines are not one finding, so it is a question.
 import crypto from "node:crypto";
@@ -55,7 +56,10 @@ const isCensusFact = (f) => f.claim.startsWith("No test infrastructure:") && f.e
 // ---- parse ----
 
 const PIPES = /`[^`]*`|\\\||\|/g;
-const WAS = /\(was\s+`?([^`]+?):(\d+)`?\)\.?$/;
+/** The `(was <file>:<line>)` that ends an evidence. Parentheses in the path are balanced, so an earlier "(was " that closes before the end is never it. */
+const WAS = /\(was\s+`?((?:[^`()]|\([^()]*\))+?):(\d+)(?:-\d+)?`?\)\.?$/;
+/** A reply without findings; references/edge-cases.md takes the second as an answer too. */
+const CLEAN = /^(?:No findings\.?$|\W*not applicable\b)/i;
 
 /** The dimension and shard a `### ` line of findings-raw.md names, or null for any other line. */
 function headerOf(line) {
@@ -77,8 +81,8 @@ function fieldsOf(text) {
 /**
  * findings-raw.md taken apart. A line's `block` is its header; its dimension is the block's, or its own field when it stands under none.
  * @param {string} text
- * @returns {{ lines: object[], unparsed: string[], blocks: Map<string, { dim: string, k: number, m: number, count: number }> }} `count` is a block's
- *   number of finding lines
+ * @returns {{ lines: object[], unparsed: string[], blocks: Map<string, { dim: string, k: number, m: number, count: number, answered: boolean }> }}
+ *   `count` is a block's number of finding lines; it is `answered` when one of them could be read or the reply says there is none
  */
 export function parseRaw(text) {
   const blocks = new Map();
@@ -90,14 +94,16 @@ export function parseRaw(text) {
     const block = headerOf(raw);
     if (block) {
       header = raw;
-      if (!blocks.has(raw)) blocks.set(raw, { ...block, count: 0 });
+      if (!blocks.has(raw)) blocks.set(raw, { ...block, count: 0, answered: false });
       continue;
     }
     // checkpoint.mjs run twice files a block twice.
     const key = `${header}\n${raw}`;
-    if (raw === "" || raw.trim() === "No findings." || seen.has(key)) continue;
+    if (raw === "" || seen.has(key)) continue;
     seen.add(key);
     const current = blocks.get(header);
+    if (current && CLEAN.test(raw.trim())) current.answered = true;
+    if (raw.trim() === "No findings.") continue;
     if (current && FINDING_LINE.test(raw)) current.count++;
     const fields = fieldsOf(raw);
     const dims = current ? [current.dim] : (fields?.dimension.split("+") ?? []).filter((d) => DIMENSIONS.includes(d));
@@ -105,15 +111,16 @@ export function parseRaw(text) {
       unparsed.push(raw);
       continue;
     }
+    if (current) current.answered = true;
     const was = WAS.exec(fields.evidence);
     lines.push({ ...fields, dims, block: header, order: lines.length, raw, was: was && { file: was[1], line: Number(was[2]) } });
   }
   return { lines, unparsed, blocks };
 }
 
-/** The headers of the planned blocks findings-raw.md does not hold, without their `### `. */
-function missingBlocks(scope, { blocks, lines }) {
-  const missing = [];
+/** The headers of the blocks this run planned. */
+function plannedBlocks(scope, { blocks, lines }) {
+  const planned = [];
   for (const [dim, { shards }] of Object.entries(scope.dims)) {
     if (isScriptDim(dim)) continue;
     const plain = blockHeader({ dim });
@@ -121,9 +128,9 @@ function missingBlocks(scope, { blocks, lines }) {
     if (lines.some((f) => f.block === plain && isCensusFact(f))) continue;
     // Without planned shards the lists were the session's own: the blocks that stand say how many there are.
     const m = shards ? shards.length : blocks.has(plain) ? 1 : Math.max(1, ...[...blocks.values()].filter((b) => b.dim === dim).map((b) => b.m));
-    for (let k = 1; k <= Math.max(1, m); k++) if (!blocks.has(blockHeader({ dim, k, m }))) missing.push(blockHeader({ dim, k, m }).slice(4));
+    for (let k = 1; k <= Math.max(1, m); k++) planned.push(blockHeader({ dim, k, m }));
   }
-  return missing;
+  return planned;
 }
 
 // ---- dedupe and priors ----
@@ -186,9 +193,10 @@ function nameTargets(findings) {
 /**
  * Everything the inputs settle by themselves. Pure.
  * @param {{ raw: string, routed: object[], priorRun: { findings: object[] } | null, scope: object }} input
- * @returns {{ missing: string[], unparsed: string[], blocks: Map, priors: object[], confirmed: Map<string, object>, findings: object[], questions: object[] }}
- *   `priors` are the routed ones this script settles; `confirmed` holds the `still-open` line per prior id; a finding's `prior` is set when its evidence
- *   names one
+ * @returns {{ missing: string[], unanswered: string[], unparsed: string[], blocks: Map, priors: object[], confirmed: Map<string, object>, findings: object[],
+ *   questions: object[] }}
+ *   `missing` and `unanswered` name planned blocks, without their `### `; `priors` are the routed ones this script settles; `confirmed` holds the
+ *   `still-open` line per prior id; a finding's `priors` are those the evidence of its lines names
  */
 export function settle({ raw, routed, priorRun, scope }) {
   const parsed = parseRaw(raw);
@@ -212,10 +220,11 @@ export function settle({ raw, routed, priorRun, scope }) {
   }
 
   const findings = [];
-  for (const f of dedupe(parsed.lines.filter((l) => l.severity !== STILL_OPEN))) {
+  const fresh = parsed.lines.filter((l) => l.severity !== STILL_OPEN);
+  for (const f of [true, false].flatMap((fact) => dedupe(fresh.filter((l) => isCensusFact(l) === fact)))) {
     f.dims = inOrder(f.lines.flatMap((l) => l.dims));
-    f.prior = f.lines.find((l) => l.prior)?.prior;
-    const beside = isHigh(f) || f.prior ? [] : standing.filter((l) => distance(l, f) <= NEAR && !f.lines.some((x) => x.block === l.block));
+    f.priors = [...new Set(f.lines.map((l) => l.prior).filter(Boolean))];
+    const beside = isHigh(f) || f.priors.length ? [] : standing.filter((l) => distance(l, f) <= NEAR && !f.lines.some((x) => x.block === l.block));
     if (beside.length === 0) {
       findings.push(f);
       continue;
@@ -227,11 +236,17 @@ export function settle({ raw, routed, priorRun, scope }) {
   findings.sort((a, b) => compareKeys([...rankKeys(a), a.order], [...rankKeys(b), b.order]));
   nameTargets(findings);
 
-  const named = new Set([...confirmed.keys(), ...findings.map((f) => f.prior?.id)]);
-  const questions = findings.filter((f) => !f.prior).flatMap((f) => handed
-    .filter((p) => (isHigh(f) || !named.has(p.id)) && [p, ...standing.filter((l) => l.prior === p)].some((at) => f.lines.some((l) => distance(l, at) <= NEAR)))
+  const named = new Set([...confirmed.keys(), ...findings.flatMap((f) => f.priors.map((p) => p.id))]);
+  // A line whose evidence names its prior is settled; one folded beside it is not.
+  const questions = findings.flatMap((f) => handed
+    .filter((p) => !f.priors.includes(p) && (isHigh(f) || !named.has(p.id)) &&
+      [p, ...standing.filter((l) => l.prior === p)].some((at) => f.lines.some((l) => !l.prior && distance(l, at) <= NEAR)))
     .map((p) => ({ id: `${p.id}@${f.target}`, prior: p, finding: f })));
-  return { missing: missingBlocks(scope, parsed), unparsed, blocks: parsed.blocks, priors, confirmed, findings, questions };
+  const planned = plannedBlocks(scope, parsed);
+  const names = (test) => planned.filter((header) => test(parsed.blocks.get(header))).map((header) => header.slice(4));
+  return {
+    missing: names((b) => !b), unanswered: names((b) => b && !b.answered), unparsed, blocks: parsed.blocks, priors, confirmed, findings, questions,
+  };
 }
 
 // ---- skeptics ----
@@ -329,11 +344,12 @@ const CARRIED = {
  * @returns {{ problems: string[], findings: object[] }}
  */
 export function outcomes(settled, { answers, verified, scenarios, versions }) {
-  const { findings, priors, confirmed, questions, blocks } = settled;
+  const { findings, priors, confirmed, questions, blocks, unanswered } = settled;
   const verdicts = new Map(skepticTargets(settled).map((t) => [t.target, verdictOf(verified, t)]));
   const upheld = (f) => isHigh(f) && verdicts.get(f.target)?.verdict !== "REFUTED";
   const scenario = (f) => String(scenarios[f.target]?.failureScenario ?? "").trim();
   const problems = [
+    ...unanswered.map((name) => `no answer: ${name}`),
     ...questions.filter((q) => !answers[q.id]).map((q) => `unanswered question: ${q.id}`),
     ...[...verdicts].filter(([, v]) => !v).map(([target]) => `no verdict: ${target}`),
     ...findings.filter((f) => verdicts.get(f.target)?.verdict === "UPHELD" && !scenario(f)).map((f) => `no failure scenario: ${f.target}`),
@@ -353,7 +369,7 @@ export function outcomes(settled, { answers, verified, scenarios, versions }) {
   });
   const atCap = ({ dim, shard }) => [...blocks.values()].some((b) => b.dim === dim && (shard === undefined || b.k === shard) && b.count >= LINE_CAP);
 
-  const matches = (f, p) => f.prior === p || questions.some((q) => q.finding === f && q.prior === p && answers[q.id] === "same");
+  const matches = (f, p) => f.priors.includes(p) || questions.some((q) => q.finding === f && q.prior === p && answers[q.id] === "same");
   const used = new Set();
   const absorbed = new Set();
   for (const p of priors) {
@@ -448,6 +464,7 @@ function plan({ state, prior }) {
     for (const side of ["prior", "new"]) console.log(`  ${side}: ${q[side].severity} | ${q[side].file}:${q[side].line} | ${q[side].claim}`);
   }
   for (const line of unparsed) console.log(`unparsed ${line}`);
+  for (const name of settled.unanswered) console.log(`no answer ${name}`);
   return 0;
 }
 
