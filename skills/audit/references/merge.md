@@ -42,8 +42,8 @@ claims do not settle it. Answer all of them in one command, each id quoted:
 
     node "$CLAUDE_SKILL_DIR/settle.mjs" answer --state "$STATE" '<question id>=same' '<question id>=different' …
 
-`same` keeps the prior open under its id; `different` leaves two findings, and a prior no other line stands for is `resolved`. The answers are saved, so a
-resume does not ask again.
+`same` keeps the prior open under its id; `different` leaves two findings, and a prior no other line stands for is `resolved`; a line folded into a finding
+you answered `different` still confirms its prior. The answers are saved, so a resume does not ask again.
 
 ### Verify (skeptic pass)
 

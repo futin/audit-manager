@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import "./tmp-cleanup.mjs";
 import { validateRun } from "../run-schema.mjs";
-import { parseRaw } from "../settle.mjs";
+import { outcomes, parseRaw, settle } from "../settle.mjs";
 
 const SKILL = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NO_TESTS = "Important | tests | package.json:1 | No test infrastructure: 0 test files and no runner config across 4 source files | " +
@@ -645,6 +645,169 @@ test("resolved: a prior whose own auditor never ran is resolved when the skeptic
     const [f] = of(w.settled(), "P1");
     assert.deepEqual([f.status, f.verification, f.reason], ["resolved", "guarded at line 9", undefined], `was: ${was}`);
   }
+});
+
+// ---- a finding whose kept line is another defect than the prior ----
+
+/** What the tests below compare: whose entry it is, its outcome, its place, its words and the dimensions it costs. */
+const shown = (f) => [f.priorId, f.status, f.severity, f.line, f.claim, f.dimensions];
+const LONGER = "a clearly longer evidence that wins";
+const lineA = (severity) => line(severity, "a.ts:11", { claim: "A", evidence: LONGER });
+const lineB = (severity, evidence = "e (was a.ts:10)") => line(severity, "a.ts:12", { dim: "security", claim: "B", evidence });
+
+const P1_BY_B = ["P1", "still-open", "Critical", 12, "B", ["security"]];
+const KEPT_APART = [
+  { name: "1: a folded Important that names the prior confirms it, and the upheld finding stays new",
+    blocks: { bugs: lineA("Important"), security: lineB("Important") }, answers: ["P1@a.ts:11=different"], verdict: "UPHELD",
+    expected: [P1_BY_B, [undefined, "new", "Important", 11, "A", ["bugs"]]] },
+  { name: "2: answered same, the upheld finding is the prior and keeps both dimensions",
+    blocks: { bugs: lineA("Important"), security: lineB("Important") }, answers: ["P1@a.ts:11=same"], verdict: "UPHELD",
+    expected: [["P1", "still-open", "Important", 11, "A", ["bugs", "security"]]] },
+  { name: "3: a folded Minor that names the prior does the same",
+    blocks: { bugs: lineA("Important"), security: lineB("Minor") }, answers: ["P1@a.ts:11=different"], verdict: "UPHELD",
+    expected: [P1_BY_B, [undefined, "new", "Important", 11, "A", ["bugs"]]] },
+  { name: "4: so does a folded line without a marker that was answered same",
+    blocks: { bugs: lineA("Important"), security: lineB("Important", "e") }, answers: ["P1@a.ts:11=different", "P1@a.ts:12=same"], verdict: "UPHELD",
+    expected: [P1_BY_B, [undefined, "new", "Important", 11, "A", ["bugs"]]] },
+  { name: "5: a kept Minor, which no skeptic reads, stays new too",
+    blocks: { bugs: lineA("Minor"), security: lineB("Minor", "e") }, answers: ["P1@a.ts:11=different", "P1@a.ts:12=same"],
+    expected: [P1_BY_B, [undefined, "new", "Minor", 11, "A", ["bugs"]]] },
+  { name: "6: the refuted finding loses the dimension of the line that left it",
+    blocks: { bugs: lineA("Important"), security: lineB("Important") }, answers: ["P1@a.ts:11=different"], verdict: "REFUTED",
+    expected: [P1_BY_B, [undefined, "refuted", "Important", 11, "A", ["bugs"]]] },
+  { name: "7: a still-open line gives the prior its words before a folded one",
+    blocks: { bugs: lineA("Important"), security: line("still-open", "a.ts:10", { dim: "security", claim: "S" }),
+      db: line("Minor", "a.ts:12", { dim: "db", claim: "C", evidence: "e (was a.ts:10)" }) }, answers: ["P1@a.ts:11=different"], verdict: "UPHELD",
+    expected: [["P1", "still-open", "Critical", 10, "S", ["security"]], [undefined, "new", "Important", 11, "A", ["bugs"]]] },
+];
+for (const { name, blocks, answers, verdict, expected } of KEPT_APART) {
+  test(`outcomes: a kept line and a prior, case ${name}`, () => {
+    const w = world({ priors: [prior("P1", "a.ts:10", { dim: "security", severity: "Critical" })], blocks });
+    assert.deepEqual(w.questions().sort(), answers.map((a) => a.split("=")[0]));
+    ok(w.answer(...answers));
+    if (verdict) w.verdicts(`a.ts:11 | ${verdict} | yes`);
+    if (verdict === "UPHELD") w.scenarios({ "a.ts:11": { failureScenario: "fs" } });
+    assert.deepEqual(w.settled().map(shown), expected);
+  });
+}
+
+test("outcomes: a folded line that is two priors gives its words to the first routed one, the other stays open in its own", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10", { dim: "security", severity: "Critical" }), prior("P2", "a.ts:13")], blocks: {
+    bugs: lineA("Important"), security: lineB("Important", "e"),
+  } });
+  ok(w.plan());
+  ok(w.answer("P1@a.ts:11=different", "P2@a.ts:11=different", "P1@a.ts:12=same", "P2@a.ts:12=same"));
+  w.verdicts("a.ts:11 | UPHELD | yes");
+  w.scenarios({ "a.ts:11": { failureScenario: "fs" } });
+  assert.deepEqual(w.settled().map(shown), [
+    P1_BY_B, [undefined, "new", "Important", 11, "A", ["bugs"]], ["P2", "still-open", "Minor", 13, "prior P2", ["bugs"]],
+  ]);
+});
+
+test("outcomes: a finding that is one prior does not keep the dimension of a folded line that is another", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10", { dim: "security", severity: "Critical" }), prior("P2", "a.ts:13")], blocks: {
+    bugs: lineA("Important"), security: lineB("Important"),
+  } });
+  ok(w.plan());
+  ok(w.answer("P1@a.ts:11=different", "P2@a.ts:11=same"));
+  w.verdicts("a.ts:11 | UPHELD | yes");
+  w.scenarios({ "a.ts:11": { failureScenario: "fs" } });
+  assert.deepEqual(w.settled().map(shown), [P1_BY_B, ["P2", "still-open", "Important", 11, "A", ["bugs"]]]);
+
+  const minor = world({ priors: [prior("P1", "a.ts:10", { dim: "security", severity: "Critical" }), prior("P2", "a.ts:13")], blocks: {
+    bugs: lineA("Minor"), security: lineB("Minor", "e"),
+  } });
+  ok(minor.plan());
+  ok(minor.answer("P1@a.ts:11=different", "P2@a.ts:11=same", "P1@a.ts:12=same", "P2@a.ts:12=different"));
+  assert.deepEqual(minor.settled().map(shown), [P1_BY_B, ["P2", "still-open", "Minor", 11, "A", ["bugs"]]]);
+});
+
+test("outcomes: a Minor beside a still-open line folds into it although a line folded into the Minor is another prior", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10"), prior("P2", "a.ts:14", { dim: "db" })], blocks: {
+    bugs: line("still-open", "a.ts:10", { claim: "S" }), security: line("Minor", "a.ts:11", { dim: "security", claim: "A", evidence: LONGER }),
+    db: line("Minor", "a.ts:13", { dim: "db", claim: "B" }),
+  } });
+  ok(w.plan());
+  ok(w.answer("P2@a.ts:11=different", "P2@a.ts:13=same"));
+  assert.deepEqual(w.settled().map(shown), [
+    ["P2", "still-open", "Minor", 13, "B", ["db"]], ["P1", "still-open", "Minor", 10, "S", ["bugs", "security"]],
+  ]);
+});
+
+/** Every way to pick one item from each of `lists`. */
+const product = (lists) => lists.reduce((rows, list) => rows.flatMap((row) => list.map((x) => [...row, x])), [[]]);
+
+/** The rules `findings` breaks, given what the lines, answers and verdicts say. Reads the header's table by itself, not through `outcomes`. */
+function broken({ settled, answers, refuted, findings }) {
+  const { priors, questions, confirmed } = settled;
+  const answered = (l, p, word) => questions.some((q) => q.line === l && q.prior === p && answers[q.id] === word);
+  const isPrior = (l, p) => l.prior === p || answered(l, p, "same");
+  const isOpen = (f) => !refuted.has(f.target);
+  const stands = (f, p) => isOpen(f) && !answered(f.lines[0], p, "different") && f.lines.some((l) => isPrior(l, p));
+  const foldedConfirms = (f, p) => f.lines.slice(1).some((l) => isPrior(l, p) && (l.severity === "Minor" || !isPrior(f.lines[0], p)));
+  const out = [];
+  for (const p of priors) {
+    const entries = of(findings, p.id);
+    if (entries.length !== 1) {
+      out.push(`${p.id} is on ${entries.length} entries`);
+      continue;
+    }
+    const [e] = entries;
+    if (questions.some((q) => q.prior === p && answers[q.id] === "different" && q.line?.claim === e.claim)) {
+      out.push(`${p.id} carries "${e.claim}", which was answered different`);
+    }
+    const confirms = confirmed.has(p.id) || questions.some((q) => !q.finding && q.prior === p && answers[q.id] === "same") ||
+      settled.findings.some((f) => stands(f, p) || foldedConfirms(f, p));
+    if (confirms && e.status !== "still-open") out.push(`${p.id} is ${e.status} although a line confirms it`);
+  }
+  for (const f of settled.findings) {
+    // A refuted finding that is another prior itself settled that prior, so it has no entry of its own either.
+    if (f.home || !priors.some((p) => answered(f.lines[0], p, "different")) || priors.some((p) => stands(f, p) || isPrior(f.lines[0], p))) continue;
+    if (!findings.some((e) => !e.priorId && e.claim === f.claim)) out.push(`"${f.claim}" was answered different and has no entry of its own`);
+  }
+  const claims = findings.map((e) => e.claim);
+  if (new Set(claims).size !== claims.length) out.push("one claim is in two entries");
+  return out;
+}
+
+test("outcomes: every combination of lines, answers and verdicts keeps each prior its own defect", () => {
+  const evidence = { bugs: LONGER, security: "e", db: "some evidence" };
+  const replies = (dim, places, markers) => [
+    "No findings.",
+    ...product([["Critical", "Important", "Minor", "still-open"], places, markers]).map(([severity, n, was]) =>
+      line(severity, `a.ts:${n}`, { dim, claim: `${dim} claim`, evidence: evidence[dim] + (was ? ` (was a.ts:${was})` : "") })),
+  ];
+  const places = [8, 11, 12, 15];
+  const p1 = prior("P1", "a.ts:10", { dim: "security", severity: "Critical" });
+  const walks = [
+    { priors: [p1], blocks: { bugs: replies("bugs", places, [0, 10]), security: replies("security", places, [0, 10]), db: replies("db", [12], [0, 10]) } },
+    { priors: [p1, prior("P2", "a.ts:13")], blocks: { bugs: replies("bugs", places, [0, 10, 13]), security: replies("security", places, [0, 10, 13]) } },
+  ];
+  let walked = 0;
+  for (const { priors, blocks } of walks) {
+    const dims = Object.keys(blocks);
+    const scope = { dims: Object.fromEntries(dims.map((dim) => [dim, { shards: null }])) };
+    const input = { routed: priors.map((p) => p.route), priorRun: { findings: priors.map((p) => p.finding) }, scope };
+    for (const picked of product(Object.values(blocks))) {
+      const raw = picked.map((reply, i) => `### ${dims[i]}\n${reply}\n`).join("");
+      const settled = settle({ raw, ...input });
+      if (settled.questions.length > 5) continue;
+      const targets = settled.findings.filter((f) => f.severity !== "Minor").map((f) => f.target);
+      const scenarios = Object.fromEntries(targets.map((t) => [t, { failureScenario: "fs" }]));
+      for (const words of product(settled.questions.map(() => ["same", "different"]))) {
+        const answers = Object.fromEntries(settled.questions.map((q, i) => [q.id, words[i]]));
+        for (const verdicts of product(targets.map(() => ["UPHELD", "REFUTED"]))) {
+          walked++;
+          const verified = targets.map((t, i) => `${t} | ${verdicts[i]} | reason\n`).join("");
+          const { problems, findings } = outcomes(settled, { answers, verified, scenarios, versions: {} });
+          const refuted = new Set(targets.filter((_, i) => verdicts[i] === "REFUTED"));
+          const rules = problems.length ? problems : broken({ settled, answers, refuted, findings });
+          if (rules.length) assert.fail([...rules, raw, JSON.stringify(answers), verified, JSON.stringify(findings.map(shown))].join("\n"));
+        }
+      }
+    }
+  }
+  assert.ok(walked > 50_000, `only ${walked} combinations`);
 });
 
 // ---- skeptics ----

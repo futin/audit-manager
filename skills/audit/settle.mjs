@@ -19,8 +19,14 @@
 //   - a prior an auditor was handed, when a `still-open` line is that close to it or a line's evidence ends with `(was <file>:<line>)`.
 //   - a new line that is only close to a prior is never matched here: two bugs in neighbouring lines are not one finding, so it is a question.
 // A prior of route `auditor` is `resolved` only when no line confirmed it and every question about it was answered `different`, or when the skeptic refuted the
-// very line that was it. A line that was folded into another finding still speaks for its own prior, but a Critical or Important one folded into a line that is
-// the same prior falls with it: the skeptic refuted that defect.
+// very line that was it.
+//
+// What a finding means for a prior that one of its lines is. The skeptic read the kept line only, so that line decides (`rulingOf`):
+//   the kept line, about this prior      | the finding is a Minor, or upheld              | the finding is refuted
+//   is it: its evidence or `same`        | it stands for the prior                        | the defect was refuted: only a folded Minor still confirms it
+//   answered `different`                 | it keeps its own entry, folded lines confirm   | the same, and its entry is `refuted`
+//   not asked about, names no such prior | it stands for the prior                        | it keeps its own `refuted` entry, folded lines confirm
+// A folded line that confirms its prior does so in its own words and takes its dimension along.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -397,7 +403,7 @@ export function outcomes(settled, { answers, verified, scenarios, versions }) {
 
   const out = [];
   /** A finding in its own words; `more` is what a prior it stands for adds. */
-  const ownEntry = (f, status, { cited = [], dims = f.dims, ...more } = {}) => entry({ ...f, dims }, {
+  const ownEntry = (f, status, { cited = [], dims = dimsOf(f), ...more } = {}) => entry({ ...f, dims }, {
     fix: scenarios[f.target]?.fix, failureScenario: isHigh(f) ? scenario(f) : "",
     verification: isCensusFact(f) ? CENSUS_VERIFIED : verdicts.get(f.target)?.reason ?? "unverified",
     cited: [...citedIn(f, versions), ...cited], status, ...more,
@@ -408,16 +414,32 @@ export function outcomes(settled, { answers, verified, scenarios, versions }) {
   });
   const blocksOf = (route) => [...blocks.values()].filter((b) => handedTo(b, route));
   const isSame = (q) => answers[q.id] === "same";
-  /** The lines of `f` that are prior `p`, by their evidence or by an answer. */
-  const linesFor = (f, p) => f.lines.filter((l) => l.prior === p || questions.some((q) => q.line === l && q.prior === p && isSame(q)));
+  /** Whether line `l` is prior `p`, by its evidence or by an answer. */
+  const isPrior = (l, p) => l.prior === p || questions.some((q) => q.line === l && q.prior === p && isSame(q));
+  /** The header's table for finding `f` and prior `p`: whether `f` stands for `p`, whether it is `spent`, with no entry of its own, and the folded lines that
+   *  confirm `p` beside it. Null when no line of `f` is `p`. */
+  const rulingOf = (f, p) => {
+    const [kept, ...rest] = f.lines;
+    const mine = rest.filter((l) => isPrior(l, p));
+    const isIt = isPrior(kept, p);
+    if (!isIt && !mine.length) return null;
+    const isOther = questions.some((q) => q.line === kept && q.prior === p && !isSame(q));
+    const stands = !isOther && (!isHigh(f) || upheld(f));
+    return { f, stands, spent: stands || isIt, beside: stands ? [] : mine.filter((l) => !(isIt && isHigh(l))) };
+  };
+  const rulings = new Map(priors.map((p) => [p, findings.map((f) => rulingOf(f, p)).filter(Boolean)]));
+  const ruled = [...rulings.values()].flat();
+  const spent = new Set(ruled.filter((r) => r.spent).map((r) => r.f));
+  const left = new Set(ruled.flatMap((r) => r.beside));
+  /** The dimensions of the lines that stayed with `f`, and of those that are `p`, the prior it stands for. */
+  const dimsOf = (f, p) => inOrder(f.lines.filter((l) => !left.has(l) || (p && isPrior(l, p))).flatMap((l) => l.dims));
   /** The `still-open` line of `p`, with the dimensions of the Minors that fold into it. */
   const standing = (p) => {
     const line = confirmed.get(p.id);
-    return line && { ...line, dims: inOrder([...line.dims, ...folded.filter((f) => f.home === p).flatMap((f) => f.dims)]) };
+    return line && { ...line, dims: inOrder([...line.dims, ...folded.filter((f) => f.home === p).flatMap((f) => dimsOf(f))]) };
   };
-  const folded = findings.filter((f) => f.home && !questions.some((q) => q.finding === f && isSame(q)));
+  const folded = findings.filter((f) => f.home && !spent.has(f));
   const used = new Set();
-  const absorbed = new Set(folded);
   for (const p of priors) {
     const { route } = p.route;
     if (CARRIED[route]) {
@@ -429,35 +451,29 @@ export function outcomes(settled, { answers, verified, scenarios, versions }) {
       out.push(priorEntry(p, { status: recheckStatus(verdict), verification: reason, failureScenario: p.failureScenario }));
       continue;
     }
-    const same = findings.filter((f) => linesFor(f, p).length);
-    const holds = same.filter(upheld);
-    // The skeptic read the kept line only: a finding refuted for a claim of its own keeps its entry, and a line folded into it still confirms the prior. When
-    // the kept line is this prior, the skeptic refuted the defect itself: a folded Critical or Important line falls too, a Minor does not.
-    const beside = same.filter((f) => isHigh(f) && !upheld(f)).flatMap((f) => {
-      const [kept, ...rest] = f.lines;
-      const mine = linesFor(f, p);
-      return rest.filter((l) => mine.includes(l) && !(isHigh(l) && mine.includes(kept)));
-    });
-    for (const f of same) if (!isHigh(f) || upheld(f) || linesFor(f, p).includes(f.lines[0])) absorbed.add(f);
+    const same = rulings.get(p);
+    const standFor = same.filter((r) => r.stands).map((r) => r.f);
+    const holds = standFor.filter(isHigh);
+    const beside = same.flatMap((r) => r.beside);
     const late = questions.find((q) => !q.finding && q.prior === p && isSame(q));
     const line = standing(p) ?? late?.line;
-    const minor = same.find((f) => !isHigh(f));
+    const minor = standFor.find((f) => !isHigh(f));
     // In rank order, so the first is the one with the highest severity.
     const winner = holds.find((f) => !used.has(f));
-    const words = line ?? (minor && !used.has(minor) ? minor : holds.length || minor ? undefined : beside[0]);
+    const words = line ?? (minor && !used.has(minor) ? minor : holds.length || minor ? undefined : beside.find((l) => !used.has(l)));
     if (winner) {
       used.add(winner);
-      const dims = inOrder([...p.dimensions, ...(line?.dims ?? []), ...[...holds, ...(minor ? [minor] : [])].flatMap((f) => f.dims)]);
+      const dims = inOrder([...p.dimensions, ...(line?.dims ?? []), ...[...holds, ...(minor ? [minor] : [])].flatMap((f) => dimsOf(f, p))]);
       out.push(ownEntry(winner, STILL_OPEN, { dims, cited: citedPaths(p), priorId: p.id }));
     } else if (words) {
       used.add(words);
-      out.push({ ...confirmedEntry(p, words), failureScenario: p.failureScenario ?? "" });
-    } else if (holds.length || minor || late) {
-      // The finding already carries an earlier prior's id, or the line that confirms this one could not be read.
+      out.push({ ...confirmedEntry(p, words === minor ? { ...minor, dims: dimsOf(minor, p) } : words), failureScenario: p.failureScenario ?? "" });
+    } else if (holds.length || minor || beside.length || late) {
+      // The finding or the folded line already carries an earlier prior's id, or the line that confirms this one could not be read.
       out.push(priorEntry(p, { status: STILL_OPEN, verification: CONFIRMED, failureScenario: p.failureScenario }));
     } else if (same.length) {
       // The skeptic read this very defect and refuted it, so the prior is settled even when its own auditor never ran: only one nobody read is carried.
-      out.push(priorEntry(p, { status: "resolved", verification: verdicts.get(same[0].target).reason, failureScenario: p.failureScenario }));
+      out.push(priorEntry(p, { status: "resolved", verification: verdicts.get(same[0].f.target).reason, failureScenario: p.failureScenario }));
     } else if (!blocksOf(p.route).some((b) => b.answered)) {
       // Step 2 filed the no-test-infrastructure line and sent no auditor.
       out.push(priorEntry(p, { status: "carried-not-run", ...CARRIED["carried-not-run"] }));
@@ -467,7 +483,7 @@ export function outcomes(settled, { answers, verified, scenarios, versions }) {
       out.push(priorEntry(p, { status: "resolved", verification: "its auditor re-checked it and no longer reports it", failureScenario: p.failureScenario }));
     }
   }
-  for (const f of findings) if (!absorbed.has(f)) out.push(ownEntry(f, isHigh(f) && !upheld(f) ? "refuted" : "new"));
+  for (const f of findings) if (!spent.has(f) && !folded.includes(f)) out.push(ownEntry(f, isHigh(f) && !upheld(f) ? "refuted" : "new"));
   const keys = (f) => [...rankKeys({ ...f, dims: f.dimensions }), f.priorId ?? "", f.claim];
   return { problems, findings: out.sort((a, b) => compareKeys(keys(a), keys(b))) };
 }
