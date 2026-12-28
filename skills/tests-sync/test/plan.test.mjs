@@ -340,6 +340,22 @@ test("isConfig counts the steps of one config list across calls", () => {
   assert.equal(inChild("const config = [glob]; for (const p of paths) isConfig(p, config);"), TOO_MANY_STEPS);
 });
 
+test("the work after a path's last character counts too", () => {
+  // One state for the whole path, then 19900 empty alternatives at its end.
+  const late = `const late = "s/" + "?".repeat(9) + "{" + ",".repeat(19900) + "}";
+const short = Array.from({ length: 5000 }, (_, i) => "s/" + String(i).padStart(9, "a"));`;
+  assert.equal(inChild(`${late} inScopeSources(short, { sources: [late] });`), TOO_MANY_STEPS);
+  assert.equal(inChild(`${late} const config = [late]; for (const p of short) isConfig(p, config);`), TOO_MANY_STEPS);
+});
+
+test("the step budget grows with the listing: an ordinary plan passes on 50000 long paths", () => {
+  const sources = ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.mjs", "packages/*/src/**/*.vue"];
+  const exclude = ["dist", "build", "coverage", "generated", "vendor", "fixtures", "mocks", "stories", "e2e", "scripts"].map((dir) => `**/${dir}/**`);
+  const paths = Array.from({ length: 50_000 }, (_, i) => `packages/scheduling/src/features/appointments/components/Item${String(i).padStart(6, "0")}.ts`);
+  assert.equal(inScopeSources(paths, { sources, exclude }).length, paths.length);
+  for (const p of paths) assert.equal(isConfig(p, exclude), false);
+});
+
 test("this repo's plan stays inside the step budget over 100000 paths", () => {
   const plan = readPlan(fileURLToPath(new URL("../../..", import.meta.url)));
   const shapes = [

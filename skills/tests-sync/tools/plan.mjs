@@ -7,8 +7,11 @@ import { isTestSide } from "../../audit/test-paths.mjs";
 const DEFAULT_THRESHOLD = { lines: 80, branches: 70 };
 // The plan comes from the audited checkout, and matching costs glob length x path length for every tracked file, so its globs are held to a total length.
 const MAX_GLOB_CHARS = 20_000;
-// Steps, not time, so a gate answers the same everywhere: the worst globs reach this in under 5 s, and this repo's plan over 100000 paths needs under a tenth.
+// The matching budget of one glob set, in steps and not in time, so a gate answers the same everywhere: MAX_STEPS, or STEPS_PER_CHAR for every character of the
+// paths asked so far when that is more. The first bounds a small repo (the worst globs reach it in seconds); the second lets an ordinary plan, some tens of
+// live states per character, pass on a repo of any size, and still bounds the work per tracked file.
 const MAX_STEPS = 70_000_000;
+const STEPS_PER_CHAR = 100;
 
 /** A plan that cannot be used; the message is the one-line reason. */
 export class PlanError extends Error {
@@ -111,13 +114,21 @@ const isAny = () => true;
 const isNotSlash = (c) => c !== "/";
 const isSlash = (c) => c === "/";
 
+// `chars` is the length of the paths asked, `steps` what matching them took.
+const newMeter = () => ({ steps: 0, chars: 0 });
+
+function spend(meter, steps) {
+  meter.steps += steps;
+  if (meter.steps > MAX_STEPS && meter.steps > meter.chars * STEPS_PER_CHAR) throw new PlanError("the globs take too many steps to match");
+}
+
 // Compiles one glob into a predicate over a POSIX relative path. `**` spans directories (and may span none), `*` and `?` stay inside one segment,
 // `{a,b}` is an alternation (no nesting: a PlanError).
 //
 // The glob becomes a list of states: `on` holds the moves that consume one character, `free` the moves that consume none. Matching walks the path once and
-// keeps the set of states the glob can be in, so it never backtracks and costs at most glob length x path length. Every state in that set is one step per
-// character, added to `meter`, which the globs of one set share; past MAX_STEPS the predicate throws a PlanError.
-function compileGlob(glob, meter = { steps: 0 }) {
+// keeps the set of states the glob can be in, so it never backtracks and costs at most glob length x path length. Every state in that set is one step, before
+// the first character and after each one, added to `meter`, which the globs of one set share; past the budget the predicate throws a PlanError.
+function compileGlob(glob, meter = newMeter()) {
   const states = [];
   const add = () => states.push({ on: [], free: [] }) - 1;
   let at = add();
@@ -197,9 +208,8 @@ function compileGlob(glob, meter = { steps: 0 }) {
   let other = [];
   return (filePath) => {
     let reached = start;
+    spend(meter, reached.length);
     for (let i = 0; i < filePath.length && reached.length > 0; i++) {
-      meter.steps += reached.length;
-      if (meter.steps > MAX_STEPS) throw new PlanError("the globs take too many steps to match");
       const after = reached === spare ? other : spare;
       after.length = 0;
       round += 1;
@@ -210,16 +220,18 @@ function compileGlob(glob, meter = { steps: 0 }) {
         for (let m = 0; m < moves.length; m++) if (moves[m][0](c)) join(after, moves[m][1]);
       }
       reached = close(after);
+      spend(meter, reached.length);
     }
     // The last round marked exactly the states of `reached`; only an empty path consumes nothing.
     return reached === start ? start.includes(accept) : mark[accept] === round;
   };
 }
 
-// One predicate for a list of globs, true when any matches; they count their steps on the one `meter`.
+// One predicate for a list of globs, true when any matches; they count their steps on the one `meter`, and each path asked adds its length to it.
 function compileSet(globs, meter) {
   const matchers = globs.map((glob) => compileGlob(glob, meter));
   return (filePath) => {
+    meter.chars += filePath.length;
     for (let i = 0; i < matchers.length; i++) if (matchers[i](filePath)) return true;
     return false;
   };
@@ -238,7 +250,7 @@ export function matchGlob(filePath, glob) {
 export function isConfig(filePath, config = []) {
   let matches = configSets.get(config);
   if (!matches) {
-    matches = compileSet(config, { steps: 0 });
+    matches = compileSet(config, newMeter());
     configSets.set(config, matches);
   }
   return matches(filePath);
@@ -246,7 +258,7 @@ export function isConfig(filePath, config = []) {
 
 /** The tracked files the plan measures, sorted: matched by a `sources` glob, by no `exclude` glob, and not on the test side. */
 export function inScopeSources(tracked, plan) {
-  const meter = { steps: 0 };
+  const meter = newMeter();
   const include = compileSet(plan.sources, meter);
   const skip = compileSet(plan.exclude ?? [], meter);
   return tracked.filter((f) => include(f) && !skip(f) && !isTestSide(f)).sort();

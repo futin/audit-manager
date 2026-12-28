@@ -47,8 +47,9 @@ one-line message: that is the cue for bootstrap.
    - `config`: repo-relative files or globs (`*`, `**`, `?`, `{a,b}`) whose change can change a suite's result — the runners' configs, `package.json`,
      the lockfile.
    - every glob field (`sources`, `exclude`, `config`, each suite's `tests`): a brace group may not hold another, and the four hold at most 20000 characters
-     together. Matching is bounded too: one step per glob position per path character, at most 70,000,000 for `sources` and `exclude` over one file listing,
-     and as many for `config`; past that the plan is refused as `the globs take too many steps to match`.
+     together. Matching is bounded too, by a budget that grows with the listing: some fifteen `**/…` globs pass on a repo of any size, thousands of
+     wildcards do not. Past it the plan is refused as `the globs take too many steps to match`: use fewer or simpler globs in `sources` and `exclude`, which
+     share one budget, or in `config`, which has its own.
    - optional per suite, for the fix pass: `tests` (a non-empty array of globs of the test files the suite runs, from the runner config) and `scoped` (a
      command with the literal `{files}` exactly once and no `{lcov}`, replaced by the space-separated shell-quoted test paths: Jest
      `<the repo's jest command> --runTestsByPath {files}`, node:test `node --test {files}`, with the suite's env). Without them `run-tests` runs the
