@@ -15,7 +15,9 @@
 // A sweep (fix loop 2 of backlog #54) set every config key `git help --config` lists as naming a program, every hook name, local trace2 targets and
 // a promisor remote, and ran each argv this skill uses: nothing else fired. The keys that stayed silent (core.pager, pager.*, diff.<d>.textconv and
 // .command, diff.external, merge.<d>.driver, core.editor, core.askPass, credential.helper, core.alternateRefsCommand, …) are only read by output
-// to a terminal, patch output, merges, editors or network commands, none of which these calls make.
+// to a terminal, patch output, merges, editors or network commands. One call makes patch output, settle.mjs's `deletion`: it passes `--no-textconv`
+// and `--no-ext-diff`, so neither diff.<d>.textconv nor an external diff program runs, and any new call that prints a patch must pass both too. None of
+// these calls does the rest.
 // A new git call, or new flags on an old one, must be checked against every key and hook named above before it ships: the tests catch a direct spawn,
 // not a new argv.
 //

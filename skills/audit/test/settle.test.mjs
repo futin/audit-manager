@@ -855,6 +855,29 @@ test("skeptics: a re-check whose cited file is gone says so, with the change tha
   assert.ok(prompt("P2").includes("deleted, not in git history"));
 });
 
+test("skeptics: the change that removed a cited file is printed without the checkout's textconv program", () => {
+  const w = world({ priors: [prior("P1", "gone.ts:1", { route: "recheck" })], blocks: { bugs: "No findings." } });
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: w.repo });
+  const marker = path.join(w.root, "ran");
+  const textconv = path.join(w.root, "textconv.sh");
+  fs.writeFileSync(textconv, `#!/bin/sh\necho ran >> '${marker}'\ncat "$1"\n`, { mode: 0o755 });
+  git("init", "--quiet");
+  fs.writeFileSync(path.join(w.repo, ".gitattributes"), "* diff=x\n");
+  fs.writeFileSync(path.join(w.repo, "gone.ts"), "const old = 1;\n");
+  git("add", "--all");
+  git("commit", "--quiet", "-m", "add");
+  fs.rmSync(path.join(w.repo, "gone.ts"));
+  git("commit", "--quiet", "--all", "-m", "remove it");
+  git("config", "diff.x.textconv", textconv);
+  // Control: plain git log -p runs the planted textconv, so the assertion below checks something.
+  git("log", "-1", "-p");
+  assert.ok(fs.existsSync(marker), "fixture did not trigger the textconv program");
+  fs.rmSync(marker);
+  const prompt = fs.readFileSync(ok(w.plan()).match(/^P1 (.*)$/m)[1], "utf8");
+  assert.equal(fs.existsSync(marker), false, "the repo's textconv program ran");
+  assert.ok(prompt.includes("-const old = 1;"));
+});
+
 test("skeptics: a re-check says so too when only its second cited file is gone", () => {
   const cited = [{ path: "a.ts", v: "old" }, { path: "gone.ts", v: "old" }];
   const w = world({ priors: [prior("P1", "a.ts:1", { route: "recheck", cited })], blocks: { bugs: "No findings." } });

@@ -307,7 +307,7 @@ const skepticTargets = ({ findings, priors }) => [
 function deletion(repo, rel) {
   let diff = "";
   try {
-    diff = gitSafe(repo, ["log", "--diff-filter=D", "-1", "-p", "--no-color", "--", `:(literal)${rel}`], {
+    diff = gitSafe(repo, ["log", "--diff-filter=D", "-1", "-p", "--no-color", "--no-textconv", "--no-ext-diff", "--", `:(literal)${rel}`], {
       encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"],
     }).trimEnd();
   } catch {
