@@ -1878,6 +1878,40 @@ test("security scope: in nested frontend folders the innermost one decides", () 
   assert.ok(!got.includes("web/plain.ts"));
 });
 
+test("security scope: a backend package that only mentions a frontend framework keeps its files", () => {
+  const kept = {
+    "services/billing": manifest(["hono"], { description: "Workers that react to billing events" }),
+    "services/refunds": JSON.stringify({ dependencies: { hono: "1" }, devDependencies: { "eslint-plugin-react": "1" } }),
+    "packages/mailer": manifest(["@react-email/components"]),
+  };
+  const files = {
+    "apps/api/package.json": manifest(["express"]), "apps/api/s.ts": PLAIN, "packages/kit/package.json": manifest(["react"]), "packages/kit/plain.ts": PLAIN,
+  };
+  for (const [dir, text] of Object.entries(kept)) Object.assign(files, { [`${dir}/package.json`]: text, [`${dir}/plain.ts`]: PLAIN });
+  const got = securityFiles(files);
+  for (const dir of Object.keys(kept)) assert.ok(got.includes(`${dir}/plain.ts`), dir);
+  assert.ok(!got.includes("packages/kit/plain.ts"), "a package that depends on react itself is a frontend");
+});
+
+test("security scope: a server package nested in a frontend folder keeps its files, by the package.json nearest to each file", () => {
+  const files = {
+    "server/s.ts": PLAIN,
+    "frontend/package.json": JSON.stringify({ workspaces: ["apps/*"] }), "frontend/plain.ts": PLAIN,
+    "frontend/apps/site/package.json": manifest(["react", "next"]), "frontend/apps/site/app/api/users/route.ts": PLAIN,
+    "web/package.json": manifest(["react"]), "web/plain.ts": PLAIN,
+    "web/bff/package.json": manifest(["express"]), "web/bff/src/index.ts": PLAIN,
+    "web/broken/package.json": "{ nope", "web/broken/index.ts": PLAIN,
+  };
+  const got = securityFiles(files);
+  for (const f of ["frontend/apps/site/app/api/users/route.ts", "web/bff/src/index.ts", "web/broken/index.ts"]) assert.ok(got.includes(f), f);
+  for (const f of ["frontend/plain.ts", "web/plain.ts"]) assert.ok(!got.includes(f), f);
+});
+
+test("security scope: a backend framework in the root package.json does not make a frontend folder without its own a server", () => {
+  const files = { "package.json": manifest(["express", "react"]), "server/s.ts": PLAIN, "client/src/plain.ts": PLAIN };
+  assert.ok(!securityFiles(files).includes("client/src/plain.ts"));
+});
+
 test("securityScope: without a boundary section every source file stays, and nothing throws", () => {
   const source = ["client/a.ts", "server/b.ts"];
   const census = { security: { envFiles: [], grepHits: {} } };

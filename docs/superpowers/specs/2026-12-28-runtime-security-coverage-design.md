@@ -81,11 +81,17 @@ next-run preview saved under the old rule reads as stale, not as a mismatch.
 2. it is not under a folder in `boundary.beDirs` (a folder can be both, for example a full-stack package);
 3. it is not in `security.envFiles` and matches no security keyword.
 
-Two kinds of frontend folder are not removed either, because folder detection calls them frontend although they can hold server code:
+Three kinds of file are not removed either, because folder detection calls their folder a frontend although they can be server code:
 
-- one whose nearest `package.json` (its own, else the audited root's) lists a full-stack framework in `dependencies` or `devDependencies`: `next`, `nuxt`,
-  `@sveltejs/kit`, `astro` by exact name, or any `@remix-run/` package. A manifest that exists but cannot be read counts as listing one;
-- one named `app` whose own `package.json` does not list a frontend framework: in Rails, Laravel or Flask that folder is the server.
+- one whose nearest `package.json` (going up from the file to the audited root) lists a full-stack framework in `dependencies` or `devDependencies`: `next`,
+  `nuxt`, `@sveltejs/kit`, `astro` by exact name, or any `@remix-run/` package. A manifest that exists but cannot be read counts as listing one;
+- one whose nearest `package.json` is inside the frontend folder and lists a backend framework: a server package in a frontend workspace. The root's manifest
+  does not count here, because in a single-package repo it lists the backend of the whole repo;
+- one in a folder that has no frontend name (`client`, `frontend`, `web`, `ui`) and whose own `package.json` does not list a frontend framework by exact name.
+  Folder detection searches the raw text, so a description or `eslint-plugin-react` is enough for it. This includes a folder named `app`: in Rails, Laravel
+  or Flask that is the server.
+
+(The second kind, the walk up from the file and the exact names were added after the branch review, which found server packages dropped without them.)
 
 The check is local to the security scope. `boundary` itself does not change, because `fe-be` uses it. An entry point that leaves the scope can still be read on
 the quick tier; that read earns no ledger entry.

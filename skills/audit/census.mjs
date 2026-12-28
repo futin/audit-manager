@@ -172,6 +172,8 @@ function containsToken(text, token) {
 
 const FE_DEP_RE = buildTokenSetRegex(["react", "vue", "svelte", "angular"]);
 const BE_DEP_RE = buildTokenSetRegex(["express", "fastify", "@nestjs/core", "koa", "hapi"]);
+/** Dependency names that make a package a frontend. FE_DEP_RE also matches `eslint-plugin-react` or a description, which say nothing about the package. */
+const FE_FRAMEWORK_RE = /^(?:react|react-dom|react-native|vue|svelte|angular|@angular\/core)$/;
 /** Dependency names of the frameworks whose package holds server code beside the UI: exact names, and every `@remix-run/` package. */
 const FULL_STACK_DEP_RE = /^(?:next|nuxt|@sveltejs\/kit|astro|@remix-run\/.+)$/;
 
@@ -1615,23 +1617,17 @@ const isUnder = (rel, dir) => rel.startsWith(`${dir}/`);
 const dependencyNames = (json) => [...Object.keys(json?.dependencies ?? {}), ...Object.keys(json?.devDependencies ?? {})];
 
 /**
- * Whether security keeps every file of the frontend folder `dir`, because it can hold server code although `boundary` calls it a frontend: its nearest
- * package.json (its own, else the audited root's) lists a full-stack framework or cannot be read, or it is named `app`, which is the server in Rails, Laravel
- * and Flask, and its own package.json lists no frontend framework.
- */
-function mayHoldServerCode(dir, manifestOf) {
-  const own = manifestOf(`${dir}/package.json`);
-  const nearest = own.exists ? own : manifestOf("package.json");
-  if (nearest.exists && nearest.json === null) return true;
-  if (dependencyNames(nearest.json).some((name) => FULL_STACK_DEP_RE.test(name))) return true;
-  return path.posix.basename(dir) === "app" && !dependencyNames(own.json).some((name) => FE_DEP_RE.test(name));
-}
-
-/**
  * The files security reads, sorted: every source file, env file and keyword match, minus the UI code an attacker reaches only through a sink the keywords
- * name. That is a source file under a frontend folder and under no backend folder that matches no keyword; mayHoldServerCode names the frontend folders this
- * leaves alone, and in nested ones the innermost decides. The rule lists what is removed, so a folder nobody detected is still reviewed. Without a backend
- * folder, or when the `boundary` section failed, nothing is removed. `boundary` itself keeps calling those folders frontend, because `fe-be` uses it.
+ * name. That is a source file that matches no keyword, lies under a frontend folder and under no backend one, and has nothing that says it may be server
+ * code. The rule lists what is removed, so a folder nobody detected is still reviewed. Without a backend folder, or when the `boundary` section failed,
+ * nothing is removed. `boundary` itself is not changed, because `fe-be` uses it.
+ *
+ * What says a file may be server code, though `boundary` calls its folder (the innermost one, when they nest) a frontend:
+ * - The package.json nearest to the file, up to the audited root's, lists a full-stack framework or cannot be read.
+ * - That package.json is in the folder, not above it, and lists a backend framework: a server package inside a frontend workspace. The root's own backend
+ *   framework says nothing about a `client/` with no package.json.
+ * - The folder's own package.json lists no frontend framework and the folder does not have a frontend's name either: `boundary` searches the raw text, so a
+ *   description or a lint plugin is enough for it. A folder named `app` needs that dependency too, being the server in Rails, Laravel and Flask.
  * @param {object} census
  * @param {string[]} source the source files
  * @param {(rel: string) => { exists: boolean, json: object | null }} manifestOf the package.json at a repo-relative path; `json` null: it could not be read
@@ -1640,13 +1636,33 @@ export function securityScope(census, source, manifestOf) {
   const { envFiles, grepHits } = census.security;
   const matched = new Set([...envFiles, ...Object.values(grepHits).flatMap((list) => list.map((h) => h.path))]);
   const { feDirs = [], beDirs = [] } = census.boundary ?? {};
-  const innermostFirst = beDirs.length === 0 ? [] : [...feDirs].sort((a, b) => b.length - a.length);
-  const keeps = new Map(innermostFirst.map((dir) => [dir, mayHoldServerCode(dir, manifestOf)]));
-  const isReached = (rel) => {
-    const dir = innermostFirst.find((d) => isUnder(rel, d));
-    return dir === undefined || keeps.get(dir) || beDirs.some((d) => isUnder(rel, d));
+  if (beDirs.length === 0) return sorted(new Set([...source, ...matched]));
+
+  const nearest = new Map();
+  /** `{ dir, json }` of the package.json nearest to `dir`, going up to the root (""); null when there is none. */
+  const nearestManifest = (dir) => {
+    if (!nearest.has(dir)) {
+      const { exists, json } = manifestOf(dir === "" ? "package.json" : `${dir}/package.json`);
+      const parent = dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "";
+      nearest.set(dir, exists ? { dir, json } : dir === "" ? null : nearestManifest(parent));
+    }
+    return nearest.get(dir);
   };
-  return sorted(new Set([...source.filter(isReached), ...matched]));
+  const lists = (json, re) => dependencyNames(json).some((name) => re.test(name));
+  const isFrontend = (dir) => {
+    const name = path.posix.basename(dir);
+    return (name !== "app" && FE_DIR_NAME_RE.test(name)) || lists(manifestOf(`${dir}/package.json`).json, FE_FRAMEWORK_RE);
+  };
+  const frontends = new Map([...feDirs].sort((x, y) => y.length - x.length).map((dir) => [dir, isFrontend(dir)]));
+  const mayBeServer = (rel) => {
+    const folder = [...frontends.keys()].find((dir) => isUnder(rel, dir));
+    if (folder === undefined || !frontends.get(folder) || beDirs.some((dir) => isUnder(rel, dir))) return true;
+    const manifest = nearestManifest(path.posix.dirname(rel));
+    if (manifest === null) return false;
+    const inFolder = manifest.dir === folder || isUnder(manifest.dir, folder);
+    return manifest.json === null || lists(manifest.json, FULL_STACK_DEP_RE) || (inFolder && lists(manifest.json, BE_DEP_RE));
+  };
+  return sorted(new Set([...source.filter(mayBeServer), ...matched]));
 }
 
 const SCOPE_BUILDERS = {
