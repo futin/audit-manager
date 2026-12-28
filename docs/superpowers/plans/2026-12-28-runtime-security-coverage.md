@@ -87,8 +87,8 @@ Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.te
   read, so their share could not reach the firm threshold.
 - [ ] **Step 4: Update the docs listed above.** Where they name the three dimensions as grep dimensions, they name `db`. Report and run-json wording about
   "listed grep non-hits" stays true for `db`; say so. `SKILL.md` §1: `hits` exists for the grep dimension `db`.
-- [ ] **Step 5: Run Step 2's command, plus** `skill-doc` and `contract-docs`, **and** `TZ=Europe/Berlin NODE_OPTIONS=--experimental-vm-modules pnpm exec jest
-  --runTestsByPath test/server/skill-bridge.test.ts test/server/rows.e2e.test.ts`. All pass.
+- [ ] **Step 5: Run Step 2's command, plus** `observability`, `skill-doc` and `contract-docs`, **and** `TZ=Europe/Berlin NODE_OPTIONS=--experimental-vm-modules
+  pnpm exec jest --runTestsByPath test/server/skill-bridge.test.ts test/server/rows.e2e.test.ts`. All pass.
 - [ ] **Step 6: Commit** `feat(audit): runtime and security read their whole scope`.
 
 ### Task 2: Security scope and browser keywords (D2)
