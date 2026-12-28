@@ -30,7 +30,7 @@ import { findTranscript } from "./transcript-path.mjs";
 
 export const ATTEMPTS_DIR = "attempts";
 export const ATTEMPT_VERSION = 1;
-const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+export const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const ROLES = ["auditor", "skeptic"];
 /** The run's evidence id from `evidence-id.txt`, or null. Never created here: a mistyped `--state` must not start a new run. */
 function existingEvidenceId(state) {

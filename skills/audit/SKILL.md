@@ -149,9 +149,9 @@ read `$CLAUDE_SKILL_DIR/references/resume.md` in full before you reuse, delete o
   goes on, and every trace call below is skipped.
 
 Whenever `TRACE` is set, run `node "$CLAUDE_SKILL_DIR/trace.mjs" beat --launch "$TRACE"` at each step boundary (the start of steps 1–6) and after each
-checkpoint (3c, and each skeptic verdict in step 4): it is the board's proof of life. When the audit stops on an error you report (a failed section that
-halts it, a usage limit, a refusal), run `trace.mjs end --launch "$TRACE" --outcome failed --reason "<that line>"` before you say so. Under
-`--trace <launchId>` that is all you ever write to the record: the Measure session writes the rest.
+checkpoint (3c, and the skeptic verdicts in step 4; `collect.mjs --trace` does that one itself): it is the board's proof of life. When the
+audit stops on an error you report (a failed section that halts it, a usage limit, a refusal), run `trace.mjs end --launch "$TRACE" --outcome failed --reason
+"<that line>"` before you say so. Under `--trace <launchId>` that is all you ever write to the record: the Measure session writes the rest.
 
 ## 1. Census — get the facts
 
@@ -395,8 +395,9 @@ post-dedupe finding order. For a weak plan: a usage limit then costs at most the
 limit notice ("You've hit your … limit · resets …") instead of finding lines or a verdict — a brief rate limit included — ends dispatch: no retry,
 no next wave, no next serial agent. In this order:
 1. Checkpoint every reply that did succeed (in parallel mode, the rest of that wave).
-2. Write nothing for the limit-failed agent — no `checkpoint.mjs`, no hand-written block, no verdict line; any of them reads as done on resume. Its evidence is the one
-   exception: when the Agent result names an id, `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role auditor --attempt <n> --dim <dispatch key> --repo <manifest repo>`
+2. Write nothing for the limit-failed agent — no `checkpoint.mjs` (`collect.mjs` skips it by itself), no hand-written block, no verdict line; any of them reads
+   as done on resume. Its evidence is the one exception: when the Agent result names an id,
+   `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role auditor --attempt <n> --dim <dispatch key> --repo <manifest repo>`
    (no `--accepted`) saves it under `$STATE/attempts/`, which a resume never reads as a finished reply.
 3. End the run: no step 4 after a step-3 stop, no merge, grade, report or `report-path.txt`, and keep `$STATE` — never `rm -rf` it. Pause the claim without
    deleting: `node "$CLAUDE_SKILL_DIR/state-owner.mjs" release --state "$STATE" --token "$TOKEN"`.
@@ -549,42 +550,50 @@ The script keeps the original severity so step 4 can restore a `still-open` conf
 
 ### 3c. Checkpoint every reply
 
-As each auditor returns, append its reply to `$STATE/findings-raw.md` **before** doing anything
-with it:
+As auditors return, save their replies **before** doing anything with them. One command takes every agent that has returned, a whole wave or the one agent of
+`serial`, by the `agentId` its Agent result names:
+
+    node "$CLAUDE_SKILL_DIR/collect.mjs" --state "$STATE" --repo <manifest repo> --trace "$TRACE" auditor <agentId> <agentId> …
+
+It reads each reply out of the subagent's own transcript, **so never re-type one** (a reply re-typed is paid for twice, once in context and once as output
+tokens), and the shard's key out of the agent's own prompt. Per agent it appends the block to `$STATE/findings-raw.md`:
 
     ### <dimension>
     <the auditor's reply, verbatim — its finding lines, or `No findings.`>
-
-After each checkpoint, beat the trace (step 0's `trace.mjs beat`).
 
 Verbatim and un-merged: a resume re-parses this file as step 4's input, and a reflowed line is a
 corrupted finding. One `### <dimension>` block per dimension, written once; a sharded dimension
 writes one `### <dimension> · shard <k>/<m>` block per shard instead, so a resume can tell which shards are done.
 
-**Copy the reply from disk, never re-type it.** The Agent result names the auditor's `agentId`; run
+Beside it go the auditor's read spans (which lines of which files its own tool calls read) as `$STATE/spans/<agentId>.json`, which step 6 turns into coverage,
+its evidence as `$STATE/attempts/<agentId>.json`, and its id in `$STATE/agents.json`, from which step 6 sums the token cost (this session's own comes from their
+parent transcripts). Last it beats the trace; an empty `$TRACE` is no trace. It prints one line per agent and never stops at a bad one:
+
+- `saved`, with the number of finding lines, or `kept` (the block stood already): done. A second run of the same command changes nothing.
+- `wrong key`: nothing was written and stderr says why. When the prompt names no dispatch file, or several, give the key yourself: `<agentId>=<dispatch key>`,
+  the dispatch file's own suffix (`bugs`, `bugs-2of3`).
+- `no transcript` or `no reply`: nothing was written. Write the block by hand, as below, but never for an agent that failed on a usage limit (step 3's stop
+  rule); a transcript ending on a limit notice is `no reply` too.
+- `failed`: stderr names the cause. Fix it and run the command again: it writes only what is missing.
+
+It exits 1 when any agent has one of the last three, 0 when all are done, and 2 for a wrong command, with nothing written: correct it and run it again.
+Exit 3 comes only with `paired` on (`references/pairs.md`).
+
+The single-agent form, which checks for no block that stands already, adds no id and beats no trace:
 
     node "$CLAUDE_SKILL_DIR/checkpoint.mjs" <agentId> "$STATE/findings-raw.md" --header "<dimension>" --spans "$STATE/spans" --dim <dimension> --repo <manifest repo> --state "$STATE"
 
-A shard: `--header "<dimension> · shard <k>/<m>"` and `--dim <dimension>-<k>of<m>` — the dispatch file's own suffix (the dispatch key), which is how step 6's
-`record.mjs` knows which shard's files this auditor was handed. `--spans` also saves the auditor's read spans (which lines of which files its own tool
-calls read) as `$STATE/spans/<agentId>.json`; step 6 turns them into coverage. Then add the id to `$STATE/agents.json`, creating it on first use (step
-6 sums the auditors' and skeptics' token cost from it, and this session's own from their parent transcripts):
+A shard: `--header "<dimension> · shard <k>/<m>"` and `--dim <dimension>-<k>of<m>`.
 
-    node -e 'const fs=require("fs"),[f,k,id]=process.argv.slice(1),a=fs.existsSync(f)?JSON.parse(fs.readFileSync(f,"utf8")):{auditors:[],skeptics:[]};if(!a[k].includes(id))a[k].push(id);fs.writeFileSync(f,JSON.stringify(a))' "$STATE/agents.json" auditors <agentId>
+**A block written by hand** records no spans, so that auditor's files earn no new coverage: no transcript, no coverage. Still add its id under `auditors` in
+`agents.json` (`{"auditors":[…],"skeptics":[…]}`) and beat the trace (step 0's `trace.mjs beat`).
 
-It reads the reply out of the subagent's own transcript and appends it verbatim, so the
-reply enters this context once, as the Agent result, instead of a second time as a heredoc you emit — the 2026-10-24 backlog-manager deep run paid
-for every reply twice, once in context and once as output tokens. Only when it exits 1 (no transcript, no reply found) fall back to writing
-the block by hand — never for an agent that failed on a usage limit (step 3's stop rule); a transcript ending on a limit notice exits 1 too. Exit 2 is a
-wrong command: correct it and run it again. A
-hand-written block records no spans, so that auditor's files earn no new coverage: no transcript, no coverage. Still add its
-id to `agents.json`.
-
-`--state` also saves the auditor's evidence — each tool call and the line fragments it showed — as `$STATE/attempts/<agentId>.json`, beside `spans/` and never inside
-it; a failure there only warns and never fails the checkpoint. A reply you had to write by hand still has an agent id: record it as missing evidence with the same
+The evidence is each tool call and the line fragments it showed, kept beside `spans/` and never inside it; a failure there only warns and never fails the
+checkpoint. A reply you had to write by hand still has an agent id: record it as missing evidence with the same
 dispatch key, `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role auditor --attempt <n> --dim <dispatch key> --repo <manifest repo> --accepted`
-(with no transcript it saves an `unavailable` attempt; when the transcript exists but held no reply — `checkpoint.mjs` exited 1 with `no reply in …` — it saves a `captured` one, so the shard shows `reported` with no gap while the hand-written block still earns no coverage). With no agent id at all there is nothing to record: the shard shows as a gap.
-A re-dispatched shard (a retry) is its own agent: pass the next `--attempt` number.
+(with no transcript it saves an `unavailable` attempt; when the transcript exists but held no reply — `no reply` above — it saves a
+`captured` one, so the shard shows `reported` with no gap while the hand-written block still earns no coverage). With no agent id at all there is nothing to
+record: the shard shows as a gap. A re-dispatched shard (a retry) is its own agent: pass the next `--attempt` number.
 
 ## 4. Merge, verify, rank
 
