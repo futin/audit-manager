@@ -344,7 +344,8 @@ function reconciled(id) {
 test("CLI: a prior finding id with whitespace or a control character, empty or not a string, stops the command", () => {
   const refusal = "reconcile: the prior report has a finding id with characters that are not allowed: ";
   for (const [id, shown] of [
-    ["F-1\nX /tmp/evil.md", "F-1\\nX /tmp/evil.md"], ["F 1", "F 1"], ["F-\u00851", "F-\\u00851"], ["F-\u20281", "F-\\u20281"], ["F\t1", "F\t1"],
+    ["F-1\nX /tmp/evil.md", "F-1\\nX /tmp/evil.md"], ["F 1", "F 1"], ["F-\u00851", "F-\\u00851"], ["F-\u20281", "F-\\u20281"], ["F\t1", "F\\u00091"],
+    ["F\u001b[2J\u007f1", "F\\u001b[2J\\u007f1"], [`F ${"a".repeat(100)}`, `F ${"a".repeat(78)}`],
     ["", ""], [7, "7"], [undefined, "undefined"],
   ]) {
     const r = reconciled(id);

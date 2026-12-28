@@ -100,6 +100,24 @@ export function routePriors({ priorRun, scope, full, census }) {
 // A finding's id is printed for the session and typed back to settle.mjs and collect.mjs as a key, so it is refused, never escaped.
 const ID_REFUSED = /[\s\p{Cc}]/u;
 const badId = (id) => typeof id !== "string" || id === "" || ID_REFUSED.test(id);
+const ID_SHOWN = 80;
+
+/** A refused id as the message shows it: cut to ID_SHOWN characters, line breaks and every other control character written visibly. */
+const shownId = (id) => oneLine((typeof id === "string" ? id : String(JSON.stringify(id))).slice(0, ID_SHOWN))
+  .replace(/\p{Cc}/gu, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
+/**
+ * Throws unless every entry, of priors-routed.json or of the prior's findings, has an id that may be printed and typed back. Every script that reads
+ * them calls it: a state folder may have been written without the check, and `--prior` may name another record than reconcile.mjs got.
+ * @param {...object[]} lists
+ */
+export function checkFindingIds(...lists) {
+  for (const list of lists) {
+    for (const entry of list) {
+      if (badId(entry?.id)) throw new Error(`the prior report has a finding id with characters that are not allowed: ${shownId(entry?.id)}`);
+    }
+  }
+}
 
 export function recheckStatus(verdict) {
   if (verdict === "UPHELD") return "still-open";
@@ -117,11 +135,10 @@ function main(argv) {
   }
   const scope = JSON.parse(fs.readFileSync(path.join(state, "scope.json"), "utf8"));
   const priorRun = prior ? JSON.parse(fs.readFileSync(prior, "utf8")) : null;
-  const bad = (priorRun?.findings ?? []).find((finding) => badId(finding?.id));
-  if (bad !== undefined) {
-    const id = bad?.id;
-    const shown = oneLine(typeof id === "string" ? id : String(JSON.stringify(id)));
-    process.stderr.write(`reconcile: the prior report has a finding id with characters that are not allowed: ${shown}\n`);
+  try {
+    checkFindingIds(priorRun?.findings ?? []);
+  } catch (error) {
+    process.stderr.write(`reconcile: ${error.message}\n`);
     return 1;
   }
   const censusFile = path.join(state, "census.json");

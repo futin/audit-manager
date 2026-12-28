@@ -7,6 +7,7 @@ import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS, isScriptDim } from "./dimensions.mjs";
 import { dispatchEntry, dispatchStates, listIdentity, loadDispatch, saveDispatch } from "./dispatch-facts.mjs";
 import { PAIR_MAX_LINES, blockHeader, pairShards } from "./pairs.mjs";
+import { checkFindingIds } from "./reconcile.mjs";
 import { hasLineBreak, oneLine } from "./source-paths.mjs";
 import { isTestCodeFile } from "./test-paths.mjs";
 
@@ -324,12 +325,14 @@ function main(argv) {
   try {
     const { repo, tier, dimensions, paired } = readJson(path.join(state, "manifest.json"));
     if (filed.some((dim) => !dimensions.includes(dim))) return usage();
+    if (typeof repo !== "string") throw new Error("manifest.json has no repo path");
     if (hasLineBreak(repo)) throw new Error(`the repo path holds a line break: ${oneLine(repo)}`); // every dispatch file names it
     const census = readJson(path.join(state, "census.json"));
     const scope = readJson(path.join(state, "scope.json"));
     const routed = readJson(path.join(state, "priors-routed.json"));
     const conventions = readBody(path.join(state, "conventions.md"));
     const findings = prior === undefined ? [] : readJson(prior).findings ?? [];
+    checkFindingIds(routed, findings);
     const auditors = routed.filter((r) => r.route === "auditor");
     if (auditors.length && !prior) throw new Error(`--prior is required: ${auditors.length} findings routed to auditors`);
     for (const { id } of auditors) lookupFinding(findings, id);

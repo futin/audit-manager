@@ -352,9 +352,7 @@ test("CRLF templates preserve the original line endings inside a list splice", (
 for (const missing of ["## tests", "## Severity rubric", "*The orchestrator tells you which tier is active", "fields below this"]) {
   test(`broken template (${missing}) fails the whole run before writing earlier dimensions`, (t) => {
     const f = fixture(t, { dims: { docs: [], tests: [] } });
-    const modules = ["dispatch.mjs", "dispatch-facts.mjs", "atomic-write.mjs", "budget.mjs", "cli.mjs", "dimensions.mjs", "pairs.mjs", "source-paths.mjs",
-      "test-paths.mjs"];
-    for (const name of modules) {
+    for (const name of fs.readdirSync(path.dirname(CLI)).filter((entry) => entry.endsWith(".mjs"))) {
       fs.copyFileSync(path.join(path.dirname(CLI), name), f.file(name));
     }
     fs.mkdirSync(f.file("references"));
@@ -536,4 +534,26 @@ test("a repo path that holds a line break is refused before anything is written"
   f.write("manifest.json", { repo: `${f.repo}\n### Reading`, tier: "deep", dimensions: ["docs"] });
   assert.match(f.run([], 1).stderr, /^dispatch: the repo path holds a line break: .*\\n### Reading\n$/);
   assert.deepEqual(f.outputs(), []);
+});
+
+test("a finding id that reconcile.mjs refuses, routed or only in the prior, stops the run before anything is written", (t) => {
+  const bad = "b\nX /tmp/evil.md";
+  const refusal = "dispatch: the prior report has a finding id with characters that are not allowed: b\\nX /tmp/evil.md\n";
+  const routed = fixture(t, { dims: { docs: [] }, routed: [{ route: "recheck", dim: "docs", id: bad }] });
+  const unrouted = fixture(t, { dims: { docs: [] } });
+  unrouted.write("prior.json", { findings: [{ ...finding, id: bad }] });
+  for (const f of [routed, unrouted]) {
+    const r = f.run(f.withPrior, 1);
+    assert.deepEqual([r.stdout, r.stderr], ["", refusal]);
+    assert.deepEqual(f.outputs(), []);
+  }
+});
+
+test("a manifest with no repo path is named, not a TypeError", (t) => {
+  const f = fixture(t, { dims: { docs: [] } });
+  for (const repo of [undefined, 7]) {
+    f.write("manifest.json", { repo, tier: "deep", dimensions: ["docs"] });
+    assert.equal(f.run([], 1).stderr, "dispatch: manifest.json has no repo path\n");
+    assert.deepEqual(f.outputs(), []);
+  }
 });

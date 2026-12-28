@@ -957,6 +957,29 @@ test("plan refuses a repo path that holds a line break and writes nothing", () =
   assert.equal(fs.existsSync(w.file("skeptics")), false);
 });
 
+const BAD_ID = `P2\nb.ts:1 /tmp/evil.md`;
+const REFUSED_ID = "settle: the prior report has a finding id with characters that are not allowed: P2\\nb.ts:1 /tmp/evil.md\n";
+
+test("plan and write refuse a finding id that reconcile.mjs refuses, routed or only in the prior, before they write or print anything", () => {
+  const routed = world({ priors: [prior(BAD_ID, "a.ts:1", { route: "recheck" })], blocks: { bugs: line("Critical", "a.ts:10") } });
+  const unrouted = world({ priors: [prior("P1", "a.ts:1", { route: "recheck" })], blocks: { bugs: line("Critical", "a.ts:10") } });
+  unrouted.put("../prior.json", { date: "2026-12-01", findings: [prior("P1", "a.ts:1").finding, prior(BAD_ID, "x.ts:1").finding] });
+  for (const [what, w] of [["a routed id", routed], ["an id in the prior alone", unrouted]]) {
+    for (const r of [w.plan(), w.write()]) assert.deepEqual([r.status, r.stdout, r.stderr], [1, "", REFUSED_ID], what);
+    for (const name of ["settle.json", "findings.json", "skeptics"]) assert.equal(fs.existsSync(w.file(name)), false, `${what}: ${name}`);
+  }
+});
+
+test("plan refuses a manifest with no repo path and writes nothing", () => {
+  const w = world({ blocks: { bugs: line("Critical", "a.ts:10") } });
+  for (const manifest of [{}, { repo: 7 }]) {
+    w.put("manifest.json", manifest);
+    const r = w.plan();
+    assert.deepEqual([r.status, r.stderr], [1, "settle: manifest.json has no repo path\n"]);
+    assert.equal(w.text("settle.json"), null);
+  }
+});
+
 test("skeptics: two findings of one auditor on one line have a verdict each", () => {
   const w = world({ blocks: { bugs: [line("Critical", "a.ts:10", { claim: "one" }), line("Critical", "a.ts:10", { claim: "two" })].join("\n") } });
   assert.deepEqual(w.targets(), ["a.ts:10", "a.ts:10#2"]);

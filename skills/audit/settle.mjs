@@ -38,7 +38,7 @@ import { DIMENSIONS, isScriptDim } from "./dimensions.mjs";
 import { codegraphLine } from "./dispatch.mjs";
 import { gitSafe } from "./git.mjs";
 import { blockHeader } from "./pairs.mjs";
-import { recheckStatus } from "./reconcile.mjs";
+import { checkFindingIds, recheckStatus } from "./reconcile.mjs";
 import { SEVERITIES } from "./run-schema.mjs";
 import { hasLineBreak, oneLine } from "./source-paths.mjs";
 
@@ -512,10 +512,10 @@ const writeJson = (file, value) => writeAtomic(file, `${JSON.stringify(value, nu
 /** Reads what `plan` and `write` share. Throws when a planned shard has no block. */
 function load(state, prior) {
   const scope = readJson(path.join(state, "scope.json"));
-  const settled = settle({
-    raw: readIfThere(path.join(state, "findings-raw.md"), ""), routed: readJson(path.join(state, "priors-routed.json")),
-    priorRun: prior === undefined ? null : readJson(prior), scope,
-  });
+  const routed = readJson(path.join(state, "priors-routed.json"));
+  const priorRun = prior === undefined ? null : readJson(prior);
+  checkFindingIds(routed, priorRun?.findings ?? []);
+  const settled = settle({ raw: readIfThere(path.join(state, "findings-raw.md"), ""), routed, priorRun, scope });
   if (settled.missing.length) throw new Error(`no block in findings-raw.md for: ${settled.missing.join(", ")}`);
   return { ...settled, versions: scope.versions ?? {}, verified: readIfThere(path.join(state, "findings-verified.md"), "") };
 }
@@ -525,6 +525,7 @@ const printUnparsed = (lines) => lines.forEach((line) => console.log(`unparsed $
 
 function plan({ state, prior }) {
   const { repo } = readJson(path.join(state, "manifest.json"));
+  if (typeof repo !== "string") throw new Error("manifest.json has no repo path");
   if (hasLineBreak(repo)) throw new Error(`the repo path holds a line break: ${oneLine(repo)}`); // every prompt names it
   const settled = load(state, prior);
   const { findings, confirmed, unparsed } = settled;
