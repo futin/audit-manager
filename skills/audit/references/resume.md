@@ -13,8 +13,8 @@ names is step 6's, in `references/report.md`.
 - Keep `conventions.md` and every existing file in `lists/`. Supply only missing inputs and re-run `dispatch.mjs` (step 3). It writes only the missing
   dispatch files, even if the run stopped partway through a shard set. A sharded dimension is done when all `m` `### <dim> · shard <k>/<m>` blocks
   exist in `findings-raw.md`. Re-dispatch only the missing `k` from their saved files.
-- `findings-verified.md` present → step 4 dispatches a skeptic **only** for post-dedupe
-  Critical/Important findings whose `file:line` has no verdict line in it, and a re-check only for a prior id with no `recheck` line.
+- Every auditor's block there → step 4 starts with `settle.mjs plan` (`merge.md`), whatever it had reached: the plan lists only the skeptics with no verdict
+  line in `findings-verified.md` and only the questions with no answer in `settle-answers.json`.
 - `report-path.txt` present → that run reached step 6. If the report at that path exists the
   run rendered its report: run the ledger and registration commands (step 6's fifth and sixth; the ledger writes the same entries again) and close the trace (its seventh), say the run
   had finished, and stop unless the user wants a fresh one. If it does not, redo step 6 from its first command at **that same path** — never re-derive a `-2`

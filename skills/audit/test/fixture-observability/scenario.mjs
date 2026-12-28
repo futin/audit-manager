@@ -103,7 +103,7 @@ const AUDITORS = [
   },
 ];
 
-/** Step 4's output for those replies (in-model, so fixed here): the two findings, verified and ranked. */
+/** Step 4's output for those replies (settle.mjs writes it from the replies and the verdicts; fixed here): the two findings, verified and ranked. */
 const FINDINGS = [
   {
     dimensions: ["security"], severity: "Important", file: "src/server.js", line: 7, claim: "request.query reaches a shell",

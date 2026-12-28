@@ -1,0 +1,524 @@
+// settle.mjs: step 4 of /audit from a script. The parser is tested as a function; the rest runs the CLI over a small fixture state, as a session does.
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import "./tmp-cleanup.mjs";
+import { validateRun } from "../run-schema.mjs";
+import { parseRaw } from "../settle.mjs";
+
+const SKILL = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const NO_TESTS = "Important | tests | package.json:1 | No test infrastructure: 0 test files and no runner config across 4 source files | " +
+  "census tests.testFileCount=0, tests.runners=[]";
+
+const parseOne = (line) => parseRaw(line).lines[0];
+const line = (severity, at, { dim = "bugs", claim = `claim ${at}`, evidence = "ev" } = {}) => `${severity} | ${dim} | ${at} | ${claim} | ${evidence}`;
+const minors = (n, dim = "bugs") => Array.from({ length: n }, (_, i) => line("Minor", `many.ts:${(i + 1) * 100}`, { dim })).join("\n");
+/** An open prior finding and its route; `route` "auditor" and dimension bugs unless given. */
+const prior = (id, at, { route = "auditor", dim = "bugs", shard, ...rest } = {}) => {
+  const [file, n] = at.split(":");
+  return {
+    finding: {
+      id, severity: "Minor", dimensions: [dim], file, line: Number(n), claim: `prior ${id}`, evidence: `evidence ${id}`, status: "new",
+      failureScenario: "", cited: [{ path: file, v: "old" }], ...rest,
+    },
+    route: { id, route, dim, ...(shard ? { shard } : {}), firstSeen: "2026-12-01" },
+  };
+};
+
+/** A fixture state. `blocks` maps a header (without `### `) to its reply; `shards` a dimension to its number of shards, null for none planned. */
+function world({ blocks = {}, priors = [], shards, versions = {} } = {}) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-settle-")));
+  const state = path.join(root, "state");
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(state);
+  fs.mkdirSync(repo);
+  const file = (name) => path.join(state, name);
+  const text = (name) => (fs.existsSync(file(name)) ? fs.readFileSync(file(name), "utf8") : null);
+  const put = (name, value) => fs.writeFileSync(file(name), typeof value === "string" ? value : JSON.stringify(value));
+  const counts = shards ?? Object.fromEntries(Object.keys(blocks).map((h) => [h.split(" ")[0], 1]));
+  const dims = Object.fromEntries(Object.entries(counts).map(([dim, m]) => [dim, {
+    mode: "full", reason: "requested", changed: [], dependents: [], sample: [], skipped: [], shards: m === null ? null : Array.from({ length: m }, () => ["a.ts"]),
+  }]));
+  put("manifest.json", { invokedAt: repo, repo, tier: "deep", dimensions: Object.keys(dims), date: "2026-12-28" });
+  put("scope.json", { runId: "20261228T090000-abc1234", commit: "abc1234", date: "2026-12-28", scopePath: ".", tier: "deep", versions, dims });
+  put("priors-routed.json", priors.map((p) => p.route));
+  put("findings-raw.md", Object.entries(blocks).map(([h, reply]) => `### ${h}\n${reply}\n`).join(""));
+  const priorFile = path.join(root, "prior.json");
+  fs.writeFileSync(priorFile, JSON.stringify({ date: "2026-12-01", findings: priors.map((p) => p.finding) }));
+  const withPrior = priors.length ? ["--prior", priorFile] : [];
+  const spawn = (script, ...args) => spawnSync(process.execPath, [path.join(SKILL, script), ...args], { encoding: "utf8", env: { ...process.env, HOME: root } });
+  const w = {
+    root, state, repo, file, text, put, spawn, withPrior,
+    json: (name) => JSON.parse(text(name)),
+    plan: () => spawn("settle.mjs", "plan", "--state", state, ...withPrior),
+    answer: (...answers) => spawn("settle.mjs", "answer", "--state", state, ...answers),
+    verdicts: (...lines) => put("findings-verified.md", `${lines.join("\n")}\n`),
+    scenarios: (value) => put("scenarios.json", value),
+    write: () => spawn("settle.mjs", "write", "--state", state, ...withPrior, ...(text("scenarios.json") === null ? [] : ["--scenarios", file("scenarios.json")])),
+    /** plan, then write; returns findings.json. */
+    settled: () => {
+      ok(w.plan());
+      ok(w.write());
+      return w.json("findings.json");
+    },
+    targets: () => ok(w.plan()).split("\n").map((l) => l.match(/^(\S+) (\/.*\.md)$/)).filter(Boolean).map((m) => m[1]),
+    questions: () => ok(w.plan()).split("\n").map((l) => l.match(/^question (\S+)$/)).filter(Boolean).map((m) => m[1]),
+  };
+  return w;
+}
+
+function ok(r) {
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout;
+}
+
+/** The entries that carry `id` as their priorId. */
+const of = (findings, id) => findings.filter((f) => f.priorId === id);
+
+// ---- parsing ----
+
+test("parsing: an escaped pipe in the claim and a plain one in the evidence", () => {
+  const f = parseOne("Minor | db | a.ts:5 | x \\| y | e | f");
+  assert.deepEqual([f.severity, f.dims, f.file, f.line, f.claim, f.evidence], ["Minor", ["db"], "a.ts", 5, "x | y", "e | f"]);
+});
+
+test("parsing: a pipe in a matched pair of backticks does not split, one behind a single unmatched backtick does", () => {
+  const span = parseOne("Minor | db | a.ts:5 | `a | b` is null | e");
+  assert.deepEqual([span.claim, span.evidence], ["`a | b` is null", "e"]);
+  const single = parseOne("Minor | db | a.ts:5 | a ` b | c | d");
+  assert.deepEqual([single.claim, single.evidence], ["a ` b", "c | d"]);
+});
+
+test("parsing: too few separators, an unknown severity and a location without a line are unparsed, verbatim; `No findings.` is nothing", () => {
+  const bad = ["Minor | db | a.ts:5 | claim only", "High | db | a.ts:5 | c | e", "Minor | db | a.ts | c | e"];
+  assert.deepEqual(parseRaw(`### db\n${bad.join("\n")}\n\n### bugs\nNo findings.\n`).unparsed, bad);
+  assert.deepEqual(parseRaw("### bugs\nNo findings.\n").lines, []);
+});
+
+test("parsing: a header sets the block; a heading that names no dimension is unparsed and leaves the block open", () => {
+  const { lines, unparsed } = parseRaw(`### bugs · shard 2/3\n### Notes\n${line("Minor", "a.ts:1")}\n`);
+  assert.equal(lines[0].block, "### bugs · shard 2/3");
+  assert.deepEqual(unparsed, ["### Notes"]);
+});
+
+test("parsing: a block that was filed twice counts once", () => {
+  const block = `### bugs\n${line("Minor", "a.ts:1")}\n`;
+  assert.equal(parseRaw(block + block).lines.length, 1);
+});
+
+test("plan prints unparsed lines and keeps them in settle.json", () => {
+  const w = world({ blocks: { bugs: "High | bugs | a.ts:5 | c | e" } });
+  assert.match(ok(w.plan()), /^unparsed High \| bugs \| a\.ts:5 \| c \| e$/m);
+  assert.deepEqual(w.json("settle.json").unparsed, ["High | bugs | a.ts:5 | c | e"]);
+});
+
+// ---- dedupe ----
+
+test("dedupe: two auditors within 3 lines are one finding at the higher severity, with both dimensions", () => {
+  const run = (at) => {
+    const w = world({ blocks: { bugs: line("Minor", "a.ts:10"), security: line("Important", at, { dim: "security" }) } });
+    w.verdicts(`${at} | UPHELD | yes`);
+    w.scenarios({ [at]: { failureScenario: "fs" } });
+    return w.settled();
+  };
+  const near = run("a.ts:13");
+  assert.deepEqual(near.map((f) => [f.severity, f.dimensions, f.line]), [["Important", ["bugs", "security"], 13]]);
+  assert.equal(run("a.ts:14").length, 2);
+});
+
+test("dedupe: at one severity the longer evidence wins", () => {
+  const w = world({ blocks: { bugs: line("Minor", "a.ts:10"), security: line("Minor", "a.ts:11", { dim: "security", evidence: "a longer evidence" }) } });
+  assert.deepEqual(w.settled().map((f) => f.evidence), ["a longer evidence"]);
+});
+
+test("dedupe: distance is measured from the kept finding and never chains", () => {
+  const w = world({ blocks: { db: line("Minor", "a.ts:10", { dim: "db" }), bugs: line("Minor", "a.ts:13"), security: line("Minor", "a.ts:16", { dim: "security" }) } });
+  assert.deepEqual(w.settled().map((f) => [f.line, f.dimensions]), [[10, ["db", "bugs"]], [16, ["security"]]]);
+});
+
+test("dedupe: two lines of one auditor stay two findings", () => {
+  const w = world({ blocks: { bugs: [line("Minor", "a.ts:10"), line("Minor", "a.ts:12")].join("\n") } });
+  assert.equal(w.settled().length, 2);
+});
+
+test("dedupe: a new Minor beside another auditor's still-open line folds into it, one of the same auditor does not", () => {
+  const priors = [prior("P1", "a.ts:10")];
+  const other = world({ priors, blocks: { bugs: line("still-open", "a.ts:10"), security: line("Minor", "a.ts:12", { dim: "security" }) } });
+  assert.deepEqual(other.questions(), []);
+  assert.deepEqual(other.settled().map((f) => [f.priorId, f.dimensions]), [["P1", ["bugs", "security"]]]);
+  const same = world({ priors, blocks: { bugs: [line("still-open", "a.ts:10"), line("Minor", "a.ts:12")].join("\n") } });
+  assert.deepEqual(same.questions(), []);
+  assert.deepEqual(same.settled().map((f) => f.status), ["still-open", "new"]);
+});
+
+// ---- priors ----
+
+test("priors: a still-open line within 3 lines confirms the prior at its own severity, without a question", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10", { severity: "Important" })], blocks: { bugs: line("still-open", "a.ts:12") } });
+  assert.deepEqual(w.questions(), []);
+  const [f, ...rest] = w.settled();
+  assert.deepEqual(rest, []);
+  assert.deepEqual([f.status, f.severity, f.priorId, f.line, f.verification], ["still-open", "Important", "P1", 12, "re-checked by its auditor"]);
+  assert.deepEqual(f.cited, [{ path: "a.ts" }]);
+});
+
+test("priors: a still-open line that matches no prior is unparsed", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10")], blocks: { bugs: line("still-open", "a.ts:20") } });
+  ok(w.plan());
+  assert.deepEqual(w.json("settle.json").unparsed, [line("still-open", "a.ts:20")]);
+});
+
+test("priors: `(was …)` matches a finding that moved to another file, and the new file joins its citations", () => {
+  const w = world({ priors: [prior("P1", "old.ts:40"), prior("P2", "new.ts:8")], blocks: {
+    bugs: [line("still-open", "new.ts:7", { evidence: "moved (was old.ts:40)" }), line("still-open", "new.ts:8")].join("\n"),
+  } });
+  const findings = w.settled();
+  assert.deepEqual(of(findings, "P1").map((f) => [f.status, f.file, f.line, f.cited]), [["still-open", "new.ts", 7, [{ path: "new.ts" }, { path: "old.ts" }]]]);
+  assert.equal(of(findings, "P2")[0].status, "still-open");
+});
+
+test("priors: a new Minor with `(was …)` confirms its prior without a question", () => {
+  const w = world({ priors: [prior("P1", "old.ts:40", { severity: "Important" })], blocks: { bugs: line("Minor", "new.ts:7", { evidence: "e (was old.ts:40)" }) } });
+  assert.deepEqual(w.questions(), []);
+  assert.deepEqual(w.settled().map((f) => [f.priorId, f.status, f.severity]), [["P1", "still-open", "Important"]]);
+});
+
+test("priors: one auditor's two still-open lines confirm two neighbouring priors, each by its claim", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10"), prior("P2", "a.ts:12")], blocks: {
+    bugs: [line("still-open", "a.ts:12", { claim: "prior P1" }), line("still-open", "a.ts:14", { claim: "prior P2" })].join("\n"),
+  } });
+  assert.deepEqual(w.settled().map((f) => [f.priorId, f.status, f.line]), [["P1", "still-open", 12], ["P2", "still-open", 14]]);
+});
+
+test("priors: one auditor's two still-open lines never share a prior while another one fits, also with reworded claims", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10"), prior("P2", "a.ts:13")], blocks: { bugs: [line("still-open", "a.ts:10"), line("still-open", "a.ts:11")].join("\n") } });
+  assert.deepEqual(w.settled().map((f) => [f.priorId, f.status, f.line]), [["P1", "still-open", 10], ["P2", "still-open", 11]]);
+});
+
+test("priors: a still-open line that fits several takes the nearest, then the first routed", () => {
+  const near = world({ priors: [prior("P1", "a.ts:10"), prior("P2", "a.ts:12")], blocks: { bugs: line("still-open", "a.ts:13") } });
+  assert.deepEqual(near.settled().map((f) => [f.priorId, f.status]), [["P1", "resolved"], ["P2", "still-open"]]);
+  const tie = world({ priors: [prior("P1", "a.ts:12"), prior("P2", "a.ts:10")], blocks: { bugs: line("still-open", "a.ts:11") } });
+  assert.equal(of(tie.settled(), "P1")[0].status, "still-open");
+});
+
+test("a question: a new Important beside a prior another auditor confirmed", () => {
+  const make = () => {
+    const w = world({ priors: [prior("P1", "a.ts:10")], blocks: { bugs: line("still-open", "a.ts:10"), security: line("Important", "a.ts:12", { dim: "security" }) } });
+    assert.deepEqual(w.questions(), ["P1@a.ts:12"]);
+    w.scenarios({ "a.ts:12": { failureScenario: "fs", fix: "do x" } });
+    return w;
+  };
+  const upheld = make();
+  upheld.verdicts("a.ts:12 | UPHELD | it holds");
+  ok(upheld.answer("P1@a.ts:12=same"));
+  assert.deepEqual(upheld.settled(), [{
+    dimensions: ["bugs", "security"], severity: "Important", file: "a.ts", line: 12, claim: "claim a.ts:12", evidence: "ev", fix: "do x", failureScenario: "fs",
+    verification: "it holds", cited: [{ path: "a.ts" }], status: "still-open", priorId: "P1",
+  }]);
+
+  const refuted = make();
+  refuted.verdicts("a.ts:12 | REFUTED | no");
+  ok(refuted.answer("P1@a.ts:12=same"));
+  assert.deepEqual(refuted.settled().map((f) => [f.status, f.severity, f.claim, f.priorId]), [["still-open", "Minor", "claim a.ts:10", "P1"]]);
+
+  const different = make();
+  different.verdicts("a.ts:12 | UPHELD | it holds");
+  ok(different.answer("P1@a.ts:12=different"));
+  assert.deepEqual(different.settled().map((f) => [f.status, f.severity, f.priorId]), [["new", "Important", undefined], ["still-open", "Minor", "P1"]]);
+});
+
+test("a question: a new Minor beside a prior nobody confirmed; both claims are printed", () => {
+  const make = () => world({ priors: [prior("P1", "a.ts:10", { severity: "Important" })], blocks: { bugs: line("Minor", "a.ts:11") } });
+  const w = make();
+  const out = ok(w.plan());
+  assert.match(out, /^question P1@a\.ts:11$/m);
+  assert.ok(out.includes("prior P1") && out.includes("claim a.ts:11"), out);
+  ok(w.answer("P1@a.ts:11=same"));
+  assert.doesNotMatch(ok(w.plan()), /^question /m);
+  assert.deepEqual(w.settled().map((f) => [f.status, f.priorId, f.severity]), [["still-open", "P1", "Important"]]);
+
+  const other = make();
+  ok(other.plan());
+  ok(other.answer("P1@a.ts:11=different"));
+  assert.deepEqual(other.settled().map((f) => [f.status, f.priorId, f.verification]), [
+    ["resolved", "P1", "its auditor re-checked it and no longer reports it"], ["new", undefined, "unverified"],
+  ]);
+});
+
+test("a question: a refuted line that was the same defect resolves an unconfirmed prior with the skeptic's reason", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10")], blocks: { bugs: line("Critical", "a.ts:11") } });
+  assert.deepEqual(w.questions(), ["P1@a.ts:11"]);
+  w.verdicts("a.ts:11 | REFUTED | guarded at line 9");
+  ok(w.answer("P1@a.ts:11=same"));
+  assert.deepEqual(w.settled().map((f) => [f.status, f.priorId, f.claim, f.verification]), [["resolved", "P1", "prior P1", "guarded at line 9"]]);
+});
+
+test("a question survives dedupe: the line near the prior was folded into a longer one further away", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10")], blocks: {
+    bugs: line("Minor", "a.ts:13"), security: line("Minor", "a.ts:15", { dim: "security", evidence: "much longer evidence" }),
+  } });
+  assert.deepEqual(w.questions(), ["P1@a.ts:15"]);
+});
+
+test("the line cap: an unmatched prior is resolved when its shard returned 14 lines, carried when it returned 15", () => {
+  const run = (n) => {
+    const w = world({ priors: [prior("P1", "a.ts:10", { shard: 2 })], shards: { bugs: 2 }, blocks: { "bugs · shard 1/2": minors(15), "bugs · shard 2/2": minors(n) } });
+    const [f] = of(w.settled(), "P1");
+    return [f.status, f.reason, f.verification];
+  };
+  assert.deepEqual(run(14), ["resolved", undefined, "its auditor re-checked it and no longer reports it"]);
+  assert.deepEqual(run(15), ["carried-not-run", "auditor at line cap", "not re-checked"]);
+});
+
+test("the line cap: a route without a shard is carried when one shard of the dimension is at the cap", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10")], shards: { bugs: 2 }, blocks: { "bugs · shard 1/2": "No findings.", "bugs · shard 2/2": minors(15) } });
+  assert.equal(of(w.settled(), "P1")[0].reason, "auditor at line cap");
+});
+
+test("one prior of each route: every id once, except census and left-scope", () => {
+  const w = world({ blocks: { bugs: "No findings." }, priors: [
+    prior("A", "a.ts:10"), prior("U", "b.ts:1", { route: "carried-unchanged" }), prior("D", "c.ts:1", { route: "carried-deferred" }),
+    prior("N", "d.ts:1", { route: "carried-not-run", dim: "db" }), prior("R", "e.ts:1", { route: "recheck" }),
+    prior("C", "f.md:1", { route: "census", dim: "docs", key: "docs-sync:f.md" }), prior("L", "g.md:1", { route: "left-scope", dim: "docs" }),
+  ] });
+  w.verdicts("recheck | R | UPHELD | still there");
+  const byId = Object.fromEntries(w.settled().map((f) => [f.priorId, [f.status, f.verification, f.reason]]));
+  assert.deepEqual(byId, {
+    A: ["resolved", "its auditor re-checked it and no longer reports it", undefined], U: ["carried-unchanged", "not re-checked", undefined],
+    D: ["carried-deferred", "not re-checked — over this run's read budget", undefined], N: ["carried-not-run", "not re-checked", "dimension not run"],
+    R: ["still-open", "still there", undefined],
+  });
+});
+
+test("two priors folded into one finding: two entries, the first routed one gives the finding its id", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10"), prior("P2", "a.ts:12")], blocks: { bugs: line("Important", "a.ts:11") } });
+  assert.deepEqual(w.questions(), ["P1@a.ts:11", "P2@a.ts:11"]);
+  w.verdicts("a.ts:11 | UPHELD | yes");
+  w.scenarios({ "a.ts:11": { failureScenario: "fs" } });
+  ok(w.answer("P1@a.ts:11=same", "P2@a.ts:11=same"));
+  assert.deepEqual(w.settled().map((f) => [f.priorId, f.status, f.severity, f.claim]), [
+    ["P1", "still-open", "Important", "claim a.ts:11"], ["P2", "still-open", "Minor", "prior P2"],
+  ]);
+});
+
+test("two findings that are one prior: the higher one carries the id, the other does not come back as new", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10")], blocks: { bugs: [line("Minor", "a.ts:9"), line("Important", "a.ts:11")].join("\n") } });
+  assert.deepEqual(w.questions().sort(), ["P1@a.ts:11", "P1@a.ts:9"]);
+  w.verdicts("a.ts:11 | UPHELD | yes");
+  w.scenarios({ "a.ts:11": { failureScenario: "fs" } });
+  ok(w.answer("P1@a.ts:11=same", "P1@a.ts:9=same"));
+  assert.deepEqual(w.settled().map((f) => [f.priorId, f.line]), [["P1", 11]]);
+});
+
+// ---- skeptics ----
+
+test("skeptics: a Critical, an Important and a re-check of a Minor get one each; a Minor gets none; a verdict line ends it", () => {
+  const w = world({ priors: [prior("P1", "gone.ts:1", { route: "recheck" })], blocks: {
+    bugs: [line("Critical", "a.ts:10"), line("Important", "b.ts:20"), line("Minor", "c.ts:30")].join("\n"),
+  } });
+  assert.deepEqual(w.targets(), ["a.ts:10", "b.ts:20", "P1"]);
+  w.verdicts("a.ts:10 | UPHELD | yes", "recheck | P1 | REFUTED | gone");
+  assert.deepEqual(w.targets(), ["b.ts:20"]);
+});
+
+test("skeptics: the no-test-infrastructure line gets none, needs no scenario and is census-verified, also beside a sharded plan", () => {
+  const w = world({ blocks: { tests: NO_TESTS }, shards: { tests: 2 } });
+  assert.deepEqual(w.targets(), []);
+  assert.deepEqual(w.settled().map((f) => [f.status, f.severity, f.verification]), [["new", "Important", "census-verified"]]);
+});
+
+test("skeptics: the prompt names the place, the claim and the evidence, and the code index only when there is one", () => {
+  const w = world({ blocks: { bugs: line("Critical", "a.ts:10", { claim: "it breaks", evidence: "see here" }) } });
+  const prompt = () => fs.readFileSync(ok(w.plan()).match(/^a\.ts:10 (.*)$/m)[1], "utf8");
+  const bare = prompt();
+  for (const text of [`\`a.ts:10\` in \`${w.repo}\``, '"it breaks"', '"see here"', "Default to REFUTED", "`UPHELD | <reason>` or `REFUTED | <reason>`", "<REDACTED>"]) {
+    assert.ok(bare.includes(text), text);
+  }
+  assert.ok(!bare.includes("codegraph"));
+  fs.mkdirSync(path.join(w.repo, ".codegraph"));
+  assert.ok(prompt().includes(`codegraph explore "<symbols or question>" -p ${w.repo}`));
+});
+
+test("skeptics: a re-check whose cited file is gone says so, with the change that removed it", () => {
+  const w = world({ priors: [prior("P1", "gone.ts:1", { route: "recheck" }), prior("P2", "never.ts:1", { route: "recheck" })], blocks: { bugs: "No findings." } });
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: w.repo });
+  git("init", "--quiet");
+  fs.writeFileSync(path.join(w.repo, "gone.ts"), "const old = 1;\n");
+  git("add", "--all");
+  git("commit", "--quiet", "-m", "add");
+  fs.rmSync(path.join(w.repo, "gone.ts"));
+  git("commit", "--quiet", "--all", "-m", "remove it");
+  const out = ok(w.plan());
+  const prompt = (id) => fs.readFileSync(out.match(new RegExp(`^${id} (.*)$`, "m"))[1], "utf8");
+  assert.ok(prompt("P1").includes("`gone.ts` has since been deleted; here is the change that removed it."));
+  assert.ok(prompt("P1").includes("-const old = 1;"));
+  assert.ok(prompt("P2").includes("deleted, not in git history"));
+});
+
+test("skeptics: two findings of one auditor on one line have a verdict each", () => {
+  const w = world({ blocks: { bugs: [line("Critical", "a.ts:10", { claim: "one" }), line("Critical", "a.ts:10", { claim: "two" })].join("\n") } });
+  assert.deepEqual(w.targets(), ["a.ts:10", "a.ts:10#2"]);
+  w.verdicts("a.ts:10 | UPHELD | yes", "a.ts:10#2 | REFUTED | no");
+  w.scenarios({ "a.ts:10": { failureScenario: "fs" } });
+  assert.deepEqual(w.settled().map((f) => [f.claim, f.status]), [["one", "new"], ["two", "refuted"]]);
+});
+
+test("verdicts: REFUTED is refuted with its reason; a re-check is still-open when UPHELD and resolved when REFUTED", () => {
+  const w = world({ priors: [prior("P1", "x.ts:1", { route: "recheck" }), prior("P2", "y.ts:1", { route: "recheck" })], blocks: { bugs: line("Critical", "a.ts:10") } });
+  w.verdicts("a.ts:10 | REFUTED | a | b", "recheck | P1 | UPHELD | holds", "recheck | P2 | REFUTED | fixed");
+  assert.deepEqual(w.settled().map((f) => [f.priorId, f.status, f.verification]), [
+    [undefined, "refuted", "a | b"], ["P1", "still-open", "holds"], ["P2", "resolved", "fixed"],
+  ]);
+});
+
+// ---- answer and write ----
+
+test("answer: an unknown id or another word is exit 2 and saves nothing; answers add up", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10"), prior("P2", "b.ts:10")], blocks: { bugs: [line("Minor", "a.ts:11"), line("Minor", "b.ts:11")].join("\n") } });
+  ok(w.plan());
+  for (const bad of [["P1@a.ts:11=same", "P9@a.ts:11=same"], ["P1@a.ts:11=maybe"], ["P1@a.ts:11"], ["P1@a.ts:11=same", "P1@a.ts:11=different"], []]) {
+    assert.equal(w.answer(...bad).status, 2, bad.join(" "));
+    assert.equal(w.text("settle-answers.json"), null);
+  }
+  ok(w.answer("P1@a.ts:11=same"));
+  ok(w.answer("P2@b.ts:11=different"));
+  assert.deepEqual(w.json("settle-answers.json"), { "P1@a.ts:11": "same", "P2@b.ts:11": "different" });
+});
+
+test("write refuses while a question, a verdict or a failure scenario is missing: each named, findings.json untouched", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10"), prior("P2", "x.ts:1", { route: "recheck" })], blocks: {
+    bugs: [line("Minor", "a.ts:11"), line("Critical", "b.ts:20"), line("Important", "c.ts:30")].join("\n"),
+  } });
+  w.put("findings.json", "[ ]");
+  w.verdicts("c.ts:30 | UPHELD | yes");
+  w.scenarios({ "c.ts:30": { failureScenario: " " } });
+  ok(w.plan());
+  const r = w.write();
+  assert.equal(r.status, 1);
+  for (const text of ["unanswered question: P1@a.ts:11", "no verdict: b.ts:20", "no verdict: P2", "no failure scenario: c.ts:30"]) assert.ok(r.stderr.includes(text), r.stderr);
+  assert.equal(w.text("findings.json"), "[ ]");
+});
+
+test("write refuses a --scenarios file that is no JSON object", () => {
+  const w = world({ blocks: { bugs: line("Minor", "a.ts:1") } });
+  for (const bad of ["[]", "null", "{"]) {
+    w.scenarios(bad);
+    const r = w.write();
+    assert.equal(r.status, 1, bad);
+    assert.ok(r.stderr.includes("scenarios.json"), r.stderr);
+  }
+});
+
+test("cited: the finding's file, then every known path the evidence names with a line, each once", () => {
+  const cited = (evidence, versions) => world({ versions, blocks: { bugs: line("Minor", "a.ts:10", { evidence }) } }).settled()[0].cited.map((c) => c.path);
+  assert.deepEqual(cited("see b.ts:3, b.ts:9 and nowhere.ts:1", { "b.ts": "v" }), ["a.ts", "b.ts"]);
+  assert.deepEqual(cited("./b.ts:3 and x/b.ts:4", { "b.ts": "v" }), ["a.ts", "b.ts"]);
+  assert.deepEqual(cited("x/b.ts:4", { "b.ts": "v" }), ["a.ts"]);
+  assert.deepEqual(cited("src/b.ts:3 and app/(x)/[id]/p.tsx:4 (was c.ts:1)", { "b.ts": "v", "src/b.ts": "v", "app/(x)/[id]/p.tsx": "v", "c.ts": "v" }),
+    ["a.ts", "src/b.ts", "app/(x)/[id]/p.tsx"]);
+});
+
+test("rank: severity, then the dimension order, then file and line", () => {
+  const w = world({ blocks: {
+    bugs: [line("Minor", "b.ts:9"), line("Minor", "a.ts:20"), line("Minor", "a.ts:3"), line("Critical", "z.ts:1")].join("\n"), db: line("Minor", "z.ts:50", { dim: "db" }),
+  } });
+  w.verdicts("z.ts:1 | REFUTED | no");
+  assert.deepEqual(w.settled().map((f) => `${f.file}:${f.line}`), ["z.ts:1", "z.ts:50", "a.ts:3", "a.ts:20", "b.ts:9"]);
+});
+
+test("plan and write change nothing when they run again", () => {
+  const w = world({ priors: [prior("P1", "x.ts:1", { route: "recheck" })], blocks: { bugs: line("Critical", "a.ts:10") } });
+  w.scenarios({ "a.ts:10": { failureScenario: "fs" } });
+  const snapshot = () => ["settle.json", "findings.json", ...fs.readdirSync(w.file("skeptics")).map((n) => `skeptics/${n}`)].map((n) => [n, w.text(n)]);
+  ok(w.plan());
+  const planned = snapshot();
+  assert.equal(planned.length, 4);
+  ok(w.plan());
+  assert.deepEqual(snapshot(), planned);
+  w.verdicts("a.ts:10 | UPHELD | yes", "recheck | P1 | UPHELD | yes");
+  ok(w.write());
+  const written = snapshot();
+  ok(w.write());
+  assert.deepEqual(snapshot(), written);
+});
+
+test("plan exits 1 and names a planned shard without a block, and write refuses too", () => {
+  const w = world({ shards: { db: 1, bugs: 3, dependencies: null }, blocks: { "bugs · shard 1/3": "No findings.", "bugs · shard 3/3": "No findings." } });
+  for (const r of [w.plan(), w.write()]) {
+    assert.equal(r.status, 1);
+    assert.ok(r.stderr.includes("bugs · shard 2/3") && /\bdb\b/.test(r.stderr), r.stderr);
+    assert.ok(!r.stderr.includes("dependencies"), r.stderr);
+  }
+  assert.equal(w.text("settle.json"), null);
+});
+
+test("plan takes the blocks of a dimension without planned shards as they are, and names a missing one of a split list", () => {
+  ok(world({ shards: { bugs: null }, blocks: { bugs: "No findings." } }).plan());
+  ok(world({ shards: { bugs: null }, blocks: { "bugs · shard 1/2": "No findings.", "bugs · shard 2/2": "No findings." } }).plan());
+  const r = world({ shards: { bugs: null }, blocks: { "bugs · shard 1/2": "No findings." } }).plan();
+  assert.equal(r.status, 1);
+  assert.ok(r.stderr.includes("bugs · shard 2/2"), r.stderr);
+});
+
+test("a first audit without --prior has no questions; a run of script dimensions only writes an empty list", () => {
+  const w = world({ blocks: { bugs: line("Minor", "a.ts:10") } });
+  assert.deepEqual(w.questions(), []);
+  const script = world({ shards: { dependencies: null } });
+  fs.rmSync(script.file("findings-raw.md"));
+  assert.deepEqual(script.settled(), []);
+});
+
+test("priors routed to an auditor need --prior", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10")], blocks: { bugs: "No findings." } });
+  const r = w.spawn("settle.mjs", "plan", "--state", w.state);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /--prior/);
+});
+
+test("a wrong command is exit 2 with a usage line", () => {
+  const w = world();
+  for (const args of [[], ["write"], ["plan"], ["nope", "--state", w.state], ["plan", "--state", w.state, "extra"], ["plan", "--state", w.state, "--scenarios", "x"],
+    ["answer", "--state", w.state, "--prior", "x", "a=same"]]) {
+    const r = w.spawn("settle.mjs", ...args);
+    assert.equal(r.status, 2, args.join(" "));
+    assert.match(r.stderr, /^usage: settle\.mjs/);
+  }
+});
+
+test("the whole chain: plan, answer, write, census merge, grade and runjson accept each other's files", () => {
+  const w = world({
+    shards: { bugs: 2, security: 1 }, versions: { "a.ts": "va", "b.ts": "vb" },
+    blocks: {
+      "bugs · shard 1/2": [line("Important", "a.ts:12", { evidence: "see b.ts:3" }), line("Minor", "b.ts:40")].join("\n"), "bugs · shard 2/2": "No findings.",
+      security: line("Critical", "b.ts:90", { dim: "security" }),
+    },
+    priors: [
+      prior("P1", "a.ts:10", { shard: 1 }), prior("P2", "b.ts:200", { shard: 2 }), prior("P3", "gone.ts:1", { route: "recheck" }),
+      prior("P4", "README.md:1", { route: "census", dim: "docs", key: "docs-sync:README.md" }), prior("P5", "c.ts:1", { route: "carried-not-run", dim: "db" }),
+    ],
+  });
+  w.put("census.json", { inventory: { fileCount: 3, locByLang: { ".ts": 100 } }, loc: { source: 100, docs: 0 }, scope: {} });
+  assert.deepEqual(w.questions(), ["P1@a.ts:12"]);
+  assert.deepEqual(w.targets(), ["b.ts:90", "a.ts:12", "P3"]);
+  ok(w.answer("P1@a.ts:12=same"));
+  w.verdicts("a.ts:12 | UPHELD | yes", "b.ts:90 | REFUTED | no", "recheck | P3 | REFUTED | gone");
+  w.scenarios({ "a.ts:12": { failureScenario: "fs" } });
+  ok(w.write());
+  ok(w.spawn("census-findings.mjs", "merge", "--state", w.state, ...w.withPrior));
+  ok(w.spawn("grade.mjs", "--state", w.state));
+  const out = path.join(w.root, "audits", "2026-12-28-audit.json");
+  ok(w.spawn("runjson.mjs", "--state", w.state, "--out", out));
+  const run = JSON.parse(fs.readFileSync(out, "utf8"));
+  assert.deepEqual(validateRun(run), []);
+  assert.deepEqual(run.findings.map((f) => [f.id, f.status]), [
+    ["F-20261228T090000-abc1234-1", "refuted"], ["P1", "still-open"], ["P5", "carried-not-run"], ["P4", "carried-not-run"], ["F-20261228T090000-abc1234-2", "new"],
+    ["P2", "resolved"], ["P3", "resolved"],
+  ]);
+  assert.deepEqual(run.findings[1].cited, [{ path: "a.ts", v: "va" }, { path: "b.ts", v: "vb" }]);
+});

@@ -159,7 +159,7 @@ Array in report order — *checked:* an array. Each:
 
 | Field | Meaning |
 |---|---|
-| `id` | *checked.* Stable id: the prior finding's id when the orchestrator matched it (§4 Reconcile, `priorId` in `findings.json`), else `F-<runId>-<n>` from 1 in report order. Never matched by position. |
+| `id` | *checked.* Stable id: the prior finding's id when step 4 matched it (`settle.mjs`, `priorId` in `findings.json`), else `F-<runId>-<n>` from 1 in report order. Never matched by position. |
 | `severity` | *checked.* `Critical` \| `Important` \| `Minor` — for a prior finding, its restored severity. |
 | `dimensions` | *checked.* Non-empty; two after a cross-dimension dedupe (`["db", "bugs"]`). |
 | `file`, `line` | Where the defect is. |
@@ -205,7 +205,7 @@ Five optional fields, absent on records written before them:
 | `dependencies.json` | `dependencies.mjs` (§2), only when the dimension was picked | its findings and *Not covered* bullets, through `census-findings.mjs` |
 | `coverage-stats.json` | `record.mjs --dry-run` (§6) | buckets from `dispatched` on |
 | `priors-routed.json` | `reconcile.mjs` (§3b) | `firstSeen`; every routed id must appear in `findings` once: `runjson.mjs` refuses to write a run that drops one or repeats one |
-| `findings.json` | orchestrator (§4) | `findings`, counts |
+| `findings.json` | `settle.mjs write`, then `census-findings.mjs merge` (§4) | `findings`, counts |
 | `grades.json` | `grade.mjs` (§5) | `score`, `grade`, `note`, `overall`, `overallScore`, `heldBy` |
 | `census.json` | `census.mjs` (§1) plus the orchestrator's `stamps` | `census`, and each dimension's `scope` file list for `state.dims[dim].changedSince` |
 | `manifest.json` | orchestrator (§2) | `repo`, `tier`, `serial` |

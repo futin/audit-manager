@@ -34,8 +34,20 @@ import { findTranscript } from "./transcript-path.mjs";
 const USAGE = "usage: collect.mjs --state <dir> --repo <root> [--trace <launch id>] auditor <agentId>[=<key>] ...\n" +
   "       collect.mjs --state <dir> --repo <root> [--trace <launch id>] skeptic <agentId>=<file>:<line> | <agentId>=<prior id> ...";
 const PROMPT_FILE = /(?<![\w+-])(?:dispatch|pair)-([\w+-]+)\.md\b/g;
-const FINDING_LINE = /^(?:Critical|Important|Minor|still-open)\s*\|/;
+/** A line of an auditor's reply that is a finding, whether or not its fields can be told apart. */
+export const FINDING_LINE = /^(?:Critical|Important|Minor|still-open)\s*\|/;
 const VERDICT_LINE = /^(UPHELD|REFUTED) \|(.*)$/;
+
+/** What a verdict line in findings-verified.md starts with: a finding's `<file>:<line>`, or a re-checked prior's id. */
+export const verdictPrefix = (target, isPrior) => (isPrior ? `recheck | ${target} | ` : `${target} | `);
+
+/** The verdict lines that stand in `text` under `prefix`, in order; the first one counts. @returns {{ line: string, verdict: string, reason: string }[]} */
+export function verdictLines(text, prefix) {
+  return text.split("\n").filter((line) => line.startsWith(prefix)).flatMap((line) => {
+    const m = VERDICT_LINE.exec(line.slice(prefix.length));
+    return m ? [{ line, verdict: m[1], reason: m[2].trim() }] : [];
+  });
+}
 
 const readIfThere = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
 
@@ -126,10 +138,10 @@ function collectSkeptic({ id, target, jsonl, reply }, { state, repo, priors }) {
   if (reply === null) return { target, status: "no reply" };
 
   const out = path.join(state, "findings-verified.md");
-  const prefix = priors.has(target) ? `recheck | ${target} | ` : `${target} | `;
+  const prefix = verdictPrefix(target, priors.has(target));
   const verdicts = reply.split("\n").map((line) => VERDICT_LINE.exec(line.trimEnd())).filter(Boolean);
   const line = verdicts.length === 1 ? `${prefix}${verdicts[0][1]} | ${verdicts[0][2].trim()}` : null;
-  const standing = readIfThere(out).split("\n").filter((l) => l.startsWith(prefix) && VERDICT_LINE.test(l.slice(prefix.length)));
+  const standing = verdictLines(readIfThere(out), prefix).map((v) => v.line);
   if (line && !standing.length) appendLines(out, `${line}\n`);
 
   const accepted = line !== null && (!standing.length || standing.includes(line));
