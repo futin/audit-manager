@@ -8,7 +8,7 @@ import path from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { cliEnv } from "./helpers.mjs";
+import { cliEnv, isolatedPathDir } from "./helpers.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(HERE, "..", "dependencies.mjs");
@@ -315,6 +315,17 @@ describe("dependencies.mjs", { concurrency: 6 }, () => {
     const r = await run(fx, { env: { AUDIT_PNPM_BIN: undefined, PATH: empty } });
     notChecked(r, "pnpm not installed");
     assert.deepEqual(r.events, []);
+  });
+
+  test("a pnpm on a PATH entry inside the checkout is not run", async () => {
+    const fx = fixture();
+    const binDir = path.join(fx.repo, "node_modules", ".bin");
+    const marker = path.join(path.dirname(fx.repo), "ran");
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.writeFileSync(path.join(binDir, "pnpm"), `#!/bin/sh\necho planted >> '${marker}'\necho 9.9.9\n`, { mode: 0o755 });
+    const PATH = [binDir, isolatedPathDir()].join(path.delimiter);
+    notChecked(await run(fx, { env: { AUDIT_PNPM_BIN: undefined, PATH } }), "pnpm not installed");
+    assert.equal(fs.existsSync(marker), false, "the checkout's pnpm ran");
   });
 
   test("a pnpm that cannot start is a failed command", async () => {

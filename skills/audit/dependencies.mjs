@@ -155,7 +155,7 @@ function readManifests(repo, importers) {
 async function check(repo, trusted) {
   if (!trusted) throw new NotChecked("untrusted checkout");
   const lock = readLock(repo);
-  const found = findTool("pnpm", "AUDIT_PNPM_BIN");
+  const found = findTool("pnpm", "AUDIT_PNPM_BIN", repo);
   if (!found) throw new NotChecked("pnpm not installed");
 
   const pnpm = { bin: found.bin, cwd: repo };
