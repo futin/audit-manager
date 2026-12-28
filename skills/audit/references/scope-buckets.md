@@ -10,10 +10,13 @@ For deep ledger dimensions, classify each delta file by the first matching rule.
 | `unread` | No entry, or only `listed` at any version, rubric or tier. |
 | `changed` | The file's version differs from the reviewed version. |
 | `stale` | Same version, different rubric hash or shallower tier. |
-| `dependents` | Valid review, but an import, tested file or documented target changed. With an unknown baseline, any edge into the repo qualifies. |
+| `dependents` | Only `db`, `runtime`, `tests`, `docs` and `bugs`. Valid review, but an import, tested file or documented target changed. With an unknown baseline, any edge into the repo qualifies. |
 | `sample` | Selected from the remaining valid reviews, including files with no edges and no baseline. |
 | `skipped` | Remaining valid reviews outside the sample. |
 | `deferred` | A file from changed, dependents, unread or stale that did not fit. Keep its old entry and date. |
+
+For `architecture`, `fe-be` and `security`, `dependents` is always empty and such a file goes to the sample pool: a changed import does not move the
+importer's place in the architecture, its side of the client/server contract or its own security, and the changed file is reviewed itself.
 
 For `db`, `runtime` and `security`, treat a `listed` entry as a read when the file is a non-hit this run. Non-hits cost zero and never defer.
 Dispatched non-hits ride in shard 1. Non-hits in the sample pool still count toward its line target.

@@ -19,9 +19,10 @@ reached or a stop rule fires. `/recurring` reads closed issues and merged fixes 
 still in the code, and offers to file one issue for each.
 
 Deep runs are incremental: a per-repo coverage ledger records which files each dimension's auditor actually read. The next run takes the changed
-files and their dependents first, then files not read yet or last read under other audit instructions or by a quick run, then a rotating ~15% sample of the
-rest. Each dimension has a read budget of 36,000 lines a run; what does not fit is deferred to a later run and named in the report. `/audit deep full` puts
-every file up for reading again under the same budget, and the ledger keeps the still valid reads of the files it defers.
+files and (not for `architecture`, `fe-be` and `security`) their dependents first, then files not read yet or last read under other audit instructions or
+by a quick run, then a rotating ~15% sample of the rest. Each dimension has a read budget of 36,000 lines a run; what does not fit is deferred to a later
+run and named in the report. `/audit deep full` puts every file up for reading again under the same budget, and the ledger keeps the still valid reads of
+the files it defers.
 
 `/audit deep paired` sends one auditor instead of two where a shard of one of `architecture`, `fe-be` and `bugs` lists the same or nearly the same files as a
 shard of another, so those files are read once. It is off by default until a comparison run shows that it finds as much.

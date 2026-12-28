@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { runCensus } from "../census.mjs";
-import { DIMENSIONS, isScriptDim, tierOf } from "../dimensions.mjs";
+import { DEPENDENTS_DIMENSIONS, DIMENSIONS, isScriptDim, tierOf } from "../dimensions.mjs";
 import { contentVersions, makeRunId, templateHash } from "../ledger.mjs";
 import { computeScope, sampleOrder } from "../scope-plan.mjs";
 import { makeTmpRepo } from "./helpers.mjs";
@@ -61,6 +61,8 @@ const ledgerOf = (runs, entries, scope = ".") => ({ ledger: { schema: 1, scope, 
 
 /** The dimensions an auditor reads for: the ones with buckets. */
 const AUDITED = DIMENSIONS.filter((d) => !isScriptDim(d));
+/** The audited dimensions that never get a `dependents` file. */
+const NO_DEPENDENTS = ["architecture", "fe-be", "security"];
 
 function scopeOf(dir, ledgerResult, opts = {}) {
   return computeScope({
@@ -188,6 +190,61 @@ test("dependents: importer, paired test, doc naming the file — cross-dimension
   assert.deepEqual(s.dims.docs.dependents, ["docs/x.md"]);
   assert.ok(s.dims.tests.dependents.includes("src/a.test.ts"));
   assert.ok(!s.dims.bugs.dependents.includes("src/d.ts"));
+});
+
+test("DEPENDENTS_DIMENSIONS: every audited dimension but architecture, fe-be and security, in DIMENSIONS order", () => {
+  assert.deepEqual(DEPENDENTS_DIMENSIONS, ["db", "runtime", "tests", "docs", "bugs"]);
+  assert.deepEqual(DEPENDENTS_DIMENSIONS, AUDITED.filter((d) => !NO_DEPENDENTS.includes(d)));
+});
+
+/** BASE with a React manifest in src/, which puts a.ts and its importer b.ts in fe-be's scope too: none of the three passes for having no files. */
+const FE_BASE = { ...BASE, "src/package.json": '{ "dependencies": { "react": "19.0.0" } }\n' };
+
+test("no dependents for architecture, fe-be and security: an importer of a changed file is sampled or skipped, the changed file is still read", () => {
+  const { dir, head } = makeRepo(FE_BASE);
+  const run = makeRunId(NOW, head);
+  const entries = cover(dir, Object.keys(FE_BASE), DIMENSIONS, { run });
+  write(dir, { "src/a.ts": "export const a = 2;\n" });
+  commitAll(dir);
+  const census = runCensus(dir);
+  const s = scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries), { census });
+  assert.deepEqual(s.dims.bugs.dependents, ["src/b.ts"]);
+  for (const dim of NO_DEPENDENTS) {
+    const d = s.dims[dim];
+    assert.equal(d.mode, "delta", dim);
+    assert.deepEqual(d.dependents, [], dim);
+    for (const rel of ["src/a.ts", "src/b.ts"]) assert.ok(census.scope[dim].files.includes(rel), `${dim} has ${rel} in scope`);
+    assert.ok(d.changed.includes("src/a.ts"), dim);
+    assert.ok([...d.sample, ...d.skipped].includes("src/b.ts"), dim);
+    for (const bucket of ["changed", "unread", "stale", "deferred"]) assert.ok(!d[bucket].includes("src/b.ts"), `${dim}.${bucket}`);
+  }
+});
+
+test("no dependents for architecture, fe-be and security on an unknown baseline either; bugs still takes every file with an edge", () => {
+  const { dir, head } = makeRepo(FE_BASE);
+  const run = "20261101T000000-x";
+  const s = scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: true } }, cover(dir, Object.keys(FE_BASE), DIMENSIONS, { run })));
+  assert.deepEqual(s.dims.bugs.dependents, ["src/a.ts", "src/b.ts"]);
+  for (const dim of NO_DEPENDENTS) {
+    assert.equal(s.dims[dim].mode, "delta", dim);
+    assert.deepEqual(s.dims[dim].dependents, [], dim);
+    assert.ok([...s.dims[dim].sample, ...s.dims[dim].skipped].includes("src/b.ts"), dim);
+  }
+});
+
+test("architecture alone: an importer of a changed file waits its turn in the sample, oldest review first", () => {
+  const hundred = "// filler\n".repeat(99);
+  const files = { "src/a.ts": "export const a = 1;\n", "src/b.ts": `import { a } from "./a";\n${hundred}`, "src/c.ts": `import { a } from "./a";\n${hundred}` };
+  const { dir, head } = makeRepo(files);
+  const run = makeRunId(NOW, head);
+  const entries = mergeEntries(
+    cover(dir, ["src/a.ts", "src/b.ts"], ["architecture"], { run, date: "2026-11-01" }), cover(dir, ["src/c.ts"], ["architecture"], { run, date: "2026-10-01" }),
+  );
+  write(dir, { "src/a.ts": "export const a = 2;\n" });
+  commitAll(dir);
+  const d = scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries), { dims: ["architecture"] }).dims.architecture;
+  assert.deepEqual([d.changed, d.dependents, d.sample, d.skipped], [["src/a.ts"], [], ["src/c.ts"], ["src/b.ts"]]);
+  assert.equal(d.sampleOldest, "2026-10-01");
 });
 
 test("dependents: an uncommitted edit to a tracked file, staged or not, and an untracked file each make a dependent", () => {

@@ -10,6 +10,12 @@ export const DIMENSIONS = ["architecture", "fe-be", "db", "runtime", "tests", "d
 /** Dimensions whose deep rule greps the whole repo; their scope is all source plus fixed sets, and `hits` are the files they must read. */
 export const GREP_DIMENSIONS = ["db", "runtime", "security"];
 /**
+ * Dimensions that re-read an unchanged file whole because something it imports, tests or documents changed: that can break the file's behaviour, its test or
+ * its doc. It cannot change the file's place in the architecture, its side of the client/server contract or its own security, which the changed file's own
+ * review covers, so those dimensions leave the file to the sample.
+ */
+export const DEPENDENTS_DIMENSIONS = ["db", "runtime", "tests", "docs", "bugs"];
+/**
  * Dimensions a script measures whole, with no auditor: no dispatch file, no shards, no coverage-ledger entries. Editing dimensions.md to describe one would
  * change the rubric hash every ledger entry stores and force a full re-read of every repo, so SKILL.md describes them instead.
  */

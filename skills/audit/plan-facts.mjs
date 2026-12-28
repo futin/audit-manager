@@ -14,7 +14,7 @@ import { writeAtomic } from "./atomic-write.mjs";
 import {
   BACKFILL_RESERVE_LINES, CEILING_LINES, MAX_SHARDS, SAMPLE_FRACTION, SHARD_TARGET_LINES,
 } from "./budget.mjs";
-import { QUICK_TIER, isScriptDim } from "./dimensions.mjs";
+import { DEPENDENTS_DIMENSIONS, QUICK_TIER, isScriptDim } from "./dimensions.mjs";
 import { stableJson } from "./evidence-schema.mjs";
 import { gitSafe } from "./git.mjs";
 import { serializeLedger } from "./ledger.mjs";
@@ -30,11 +30,14 @@ const PLAN_VERSION = 1;
 const sha256 = (data) => crypto.createHash("sha256").update(data).digest("hex");
 const byPath = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The scheduler's limits as budget.mjs defines them: the only copy of the numbers a run's facts and planning digest carry. */
+/**
+ * The scheduler's limits as budget.mjs defines them, the only copy of the numbers a run's facts and planning digest carry, plus the dimensions that have a
+ * `dependents` bucket: a next-run preview saved under other rules is then stale, not a mismatch.
+ */
 export function budgetPolicy() {
   return {
     shardTargetLines: SHARD_TARGET_LINES, maxShards: MAX_SHARDS, ceilingLines: CEILING_LINES, backfillReserveLines: BACKFILL_RESERVE_LINES,
-    sampleFraction: SAMPLE_FRACTION,
+    sampleFraction: SAMPLE_FRACTION, dependentsDimensions: DEPENDENTS_DIMENSIONS,
   };
 }
 

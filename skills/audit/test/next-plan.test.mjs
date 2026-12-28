@@ -177,6 +177,20 @@ test("unknown baseline: a dirty prior run makes an importing file a conservative
   assert.equal(rows["b.ts"].baseline, "unknown");
 });
 
+test("unknown baseline: the previewed architecture plan has no dependents, where the bugs plan has the importing file", () => {
+  const files = { ...ABCD, "e.ts": 'import { a0 } from "./a";\nexport const e = a0;\n' };
+  const env = firstAudit(files, { dims: ["architecture", "bugs"], reads: { ...READS, "e.ts": [[1, 2]] }, commitLedger: false });
+  env.after.runs[Object.keys(env.after.runs)[0]].dirty = true;
+  writeLedgerFile(env.dir, serializeLedger(env.after));
+  commitAll(env.dir, "audits");
+  const p = preview(env);
+  assert.equal(p.status, "available");
+  assert.ok(p.plan.dims.bugs.buckets.dependents.includes("e.ts"));
+  assert.deepEqual(p.plan.dims.architecture.buckets.dependents, []);
+  const row = p.plan.dims.architecture.files["e.ts"];
+  assert.deepEqual([["sample", "valid_skip"].includes(row.reason), row.baseline, ["sample", "skipped"].includes(row.bucket)], [true, "unknown", true]);
+});
+
 test("a non-Git snapshot keeps the actual baseline rules: the saved snapshot decides, and the preview is available", () => {
   const env = firstAudit(ABCD, { git: false });
   assert.equal(env.scope.git, false);
