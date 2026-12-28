@@ -59,7 +59,7 @@ This file is the program; the parts a run needs late, or only on a branch, live 
 | `scope-buckets.md` | step 2: how `scope.mjs` picks, caps and defers files | only to explain a pick or a deferral |
 | `conventions-brief.md` | step 3: what goes into `conventions.md` | before writing that file |
 | `pairs.md` | step 3 with `paired`: which files to send, how a pair's reply is checkpointed | `paired` is on and step 3 starts |
-| `merge.md` | steps 4 and 5: parse, dedupe, reconcile, verify, rank, grade | step 4 starts |
+| `merge.md` | steps 4 and 5: the `settle.mjs` commands, what counts as the same defect, verify, rank, grade | step 4 starts |
 | `report.md` | steps 6 and 7: the destination claim, the report commands, the chat output, the cleanup | step 6 starts |
 | `edge-cases.md` | what to do in the situations *Edge cases* names | one of them comes up |
 
@@ -98,7 +98,8 @@ refused.
 It holds `manifest.json`, `census.json`, `dependencies.json` and `scope.json` (step 2), `prior.json` (step 3b, a markdown prior only), `priors-routed.json`
 (step 3b), `census-findings.json`, `conventions.md`, `lists/` and `dispatch-<dim>.md` (or `dispatch-<dim>-<k>of<m>.md` per shard) in step 3,
 `findings-raw.md`, `spans/` and `agents.json` (step 3c),
-`findings-verified.md`, `findings.json` (step 4), `grades.json` (step 5), `report-path.txt`, `report-extras.json` and `coverage-stats.json` (step 6).
+`settle.json`, `settle-answers.json`, `skeptics/`, `findings-verified.md`, `scenarios.json`, `findings.json` (step 4), `grades.json` (step 5),
+`report-path.txt`, `report-extras.json` and `coverage-stats.json` (step 6).
 Outside the audited repo on purpose — step 6's report, its run.json and the coverage ledger stay the only files you write there. Not the session
 scratchpad either: that path is session-scoped, and the session dying is the case this exists for.
 
@@ -597,7 +598,7 @@ record: the shard shows as a gap. A re-dispatched shard (a retry) is its own age
 
 ## 4. Merge, verify, rank
 
-When every auditor's reply is checkpointed, read `$CLAUDE_SKILL_DIR/references/merge.md` in full before you parse a single finding. It holds steps 4 and 5.
+When every auditor's reply is checkpointed, read `$CLAUDE_SKILL_DIR/references/merge.md` in full before you touch a single finding. It holds steps 4 and 5.
 A run that stopped on a usage limit ends before this step and does not read it.
 
 ## 5. Grade

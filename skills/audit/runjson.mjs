@@ -29,8 +29,8 @@ const STAT_KEYS = ["dispatched", "read", "listed", "changedNotRead", "neverCover
 const TOP_LANGUAGES = 5;
 
 /**
- * Stable ids: a finding the orchestrator matched to a prior one (§4 Reconcile sets `priorId`) keeps that id; every other finding is new and gets
- * `F-<runId>-<n>`, n counting from 1 in report order. Never matched by position here — "same defect" is the orchestrator's call.
+ * Stable ids: a finding step 4 matched to a prior one (settle.mjs sets `priorId`) keeps that id; every other finding is new and gets
+ * `F-<runId>-<n>`, n counting from 1 in report order. Never matched by position here — "same defect" is the auditor's or the orchestrator's call.
  */
 export function assignIds(findings, runId) {
   let n = 0;

@@ -5,94 +5,64 @@ Steps 0–3, and the rules for `$STATE` and `$TOKEN`, are in SKILL.md.
 
 ## 4. Merge, verify, rank
 
-### Parse each finding line
+`settle.mjs` parses the auditors' lines, dedupes them, matches them to the prior findings and writes `findings.json`. Never write a script for any of that, and
+never edit `findings.json` by hand. Yours are four things: say whether two findings are the same defect, dispatch the skeptics, checkpoint their verdicts, and
+write the failure scenarios. `<prior>` below is the same prior you passed `reconcile.mjs`; leave `--prior` out on a first audit.
 
-Auditors reply in one format, or with the single line `No findings.`:
+### Plan
+
+    node "$CLAUDE_SKILL_DIR/settle.mjs" plan --state "$STATE" --prior <prior>
+
+It reads the lines auditors reply with, or the single line `No findings.`:
 
     <severity> | <dimension> | <file>:<line> | <claim> | <evidence>
 
-**Split on the first four separators only; the fifth field is the entire remainder, unsplit.** Claim
-and evidence are prose and may legitimately contain a pipe — a naive split-on-every-pipe turns
-one finding into six fields and corrupts it. A `|` is a separator only when it is (a) not written `\|` and (b) not inside a matched pair of backticks
-(a code span on that line). So: severity = before the 1st separator; dimension = between 1st and 2nd; `file:line` = between 2nd and 3rd; claim = between
-3rd and 4th; evidence = everything after the 4th separator, verbatim. Then turn every `\|` in the claim and the evidence back into `|`, and trim each field.
-The contract (`references/dimensions.md`) asks auditors to write a claim's pipe as `\|`; rule (b) recovers one quoted in code without the escape, but a bare
-pipe outside backticks in the claim still mis-splits.
+and prints the counts, then:
 
-A line with fewer than four separators, a third field with no `:`, or a severity outside
-`Critical` / `Important` / `Minor` / `still-open` is malformed: reproduce it verbatim under
-*Refuted*, marked `unparsed`. Never guess its fields, never drop it silently.
+- `<target> <prompt path>`: a skeptic to send (*Verify*, below).
+- `question <id>`, with the prior's claim and the line in question under it: yours to answer (*Same defect?*, below).
+- `unparsed <line>`: a line whose fields it could not tell apart, or a `still-open` line that matches no prior. Never guess its fields, never drop it silently:
+  `$STATE/settle.json` keeps these under `unparsed`, and step 6 copies them into `report-extras.json`. `write` prints them again.
+- `no answer <block>`: that auditor's reply holds neither a finding line that can be read nor `No findings.`, so it is not a clean result. This comes first,
+  before any answer or skeptic: both are kept by `<file>:<line>`, where the new reply can put another finding. `plan` names no skeptic until then.
+  Re-dispatch it once from its saved dispatch file, save the reply with step 3c's single-agent `checkpoint.mjs` form (`collect.mjs` keeps the block
+  that stands and would not add it), add the agent's id under `auditors` in `agents.json`, and run `plan` again. When the second reply is no better, end the
+  run as step 3's stop rule does, keeping `$STATE`, and name the block to the user. Never write `No findings.` for an auditor.
 
-### Dedupe
+Exit 1 names what is wrong: a planned shard with no block in `findings-raw.md` still needs its auditor (step 3), and a file it cannot read is named. Run it
+again after fixing that. It is safe to run at any time: a target with a verdict and an answered question are not listed again.
 
-Two findings citing the same file with lines within ±3 are one finding: keep the higher
-severity and the more concrete evidence, and record both dimensions (`db+bugs`). A `still-open`
-line dedupes the same way and loses to a new `Critical`/`Important` about the same place.
-Restore each surviving `still-open` to the severity it carried in the prior report (step 3b).
+### Same defect?
 
-### Reconcile with the prior report
+A question is a new line within 3 lines of a prior finding that no auditor confirmed, or a new Critical or Important one beside a prior that was confirmed. An
+id with `@unparsed-` is a line that says a known finding still holds but fits no prior: is it this one, in a file it names?
+It is the same defect only when both claims describe the same thing going wrong. Two different bugs in neighbouring lines are not one finding: a positional
+match alone once kept a fixed Loading-state bug "still open" through an unrelated logs bug three lines away (ixray, 2026-11-06). Read the code when the two
+claims do not settle it. Answer all of them in one command, each id quoted:
 
-Skip this on a first audit. Otherwise every entry of `$STATE/priors-routed.json` (step 3b) lands in exactly one outcome, by its `route`:
+    node "$CLAUDE_SKILL_DIR/settle.mjs" answer --state "$STATE" '<question id>=same' '<question id>=different' …
 
-- `carried-unchanged` → status `carried-unchanged`, the prior's own severity, file, line, claim, evidence and cited files. No auditor read it and no
-  skeptic checks it; it is **graded** — its files are unchanged and covered, so the defect is still there.
-- `carried-deferred` → status `carried-deferred`. Keep the prior's severity, file, line, claim, evidence and citations. Keep it open and **graded**.
-  Set `verification` to `not re-checked — over this run's read budget`. Omit `reason`.
-- `carried-not-run` → status `carried-not-run`, reason `dimension not run`. Not graded.
-- `recheck` → the outcome of its re-check in *Verify* below: `still-open` (UPHELD) or `resolved` (REFUTED).
-- `auditor` → the table below.
-- `census` and `left-scope` → nothing: leave them out of `findings.json`. Step 4's merge command (below) writes their outcome.
-
-An `auditor`-routed prior finding is sorted into exactly one of
-these outcomes, taking the **first row that applies**, top to bottom. A prior finding **matches** a line from this run when that line names the same file
-with a line number within ±3 of the prior one, or when the line's evidence ends with
-`(was <file>:<line>)` and that names the prior finding. A **new** (Critical/Important/Minor) line within ±3 matches only when its claim
-describes the same defect. Two different bugs in neighbouring lines are not one finding, and a positional match alone once
-kept a fixed Loading-state bug "still open" through an unrelated logs bug three lines away (ixray, 2026-11-06). A `still-open` line
-or a `(was …)` reference needs no claim check.
-
-| Prior finding | Outcome |
-|---|---|
-| a `still-open` or new line from this run matches it | **still open** (re-checked), status `still-open`. Dedupe above already placed it: in the Still-open table, or merged into a new finding that beat it |
-| its auditor (the shard it was routed to) returned 15 lines (the cap) | **carried**, status `carried-not-run`, reason `auditor at line cap` |
-| otherwise | **resolved**, status `resolved`: its auditor was handed it, re-checked it and dropped it, which the template allows only when the claim no longer holds |
-
-The cap case is not "resolved" because an auditor that ran out of lines may simply have dropped
-the confirmation. A `carried-not-run` finding goes in the Still-open table and is **not graded**: nobody
-looked at it this run. A finding that matched a prior keeps the prior's id (`priorId` in `findings.json`, below); one merged into a new finding
-that beat it hands that new finding its `priorId`.
+`same` keeps the prior open under its id; `different` leaves two findings, and a prior no other line stands for is `resolved`. The answers are saved, so a
+resume does not ask again.
 
 ### Verify (skeptic pass)
 
-Every **Critical** and **Important** finding, post-dedupe, gets one skeptic subagent.
-Dispatch them **all in one parallel batch** — in waves of at most 20, per the cap in step 3;
-this is the step that most often exceeds it — `Explore` again. Under `serial`, one at a time, in post-dedupe finding order; a usage limit stops
-the pass per step 3's stop rule. Prompt:
+Every `<target> <prompt path>` line is one skeptic: each **Critical** and **Important** finding, and each re-check of a prior that step 3b routed `recheck`,
+whatever its severity. Dispatch them **all in one parallel batch** — in waves of at most 20, per the cap in step 3; this is the step that most often exceeds
+it — `Explore` again. Under `serial`, one at a time, in the printed order; a usage limit stops the pass per step 3's stop rule. Give each the prompt path and
+one instruction only: read that file in full, follow it exactly, write nothing. The questions need not be answered first.
 
-> Re-read the code around `<file>:<line>` in `<repo>`. A prior auditor claims: "<claim>". Its
-> stated evidence: "<evidence>". Your job is to **refute** this, not to confirm it — read the
-> actual lines, and follow the callers when the claim depends on them. Default to REFUTED
-> whenever you are uncertain: an unproven finding is worse than a missing one. Reply with
-> exactly one line and nothing else — `UPHELD | <reason>` or `REFUTED | <reason>`. If the
-> code you read contains a secret value (key, password, token), your reason names its
-> identifier and writes the value as `<REDACTED>` — never the value itself.
-
-Append step 3's code index line to this prompt too when `<repo>/.codegraph/` exists — "follow
-the callers" is the query it answers in one call.
-
-**Re-checks ride the same pass.** Every `recheck`-routed prior finding (step 3b), whatever its severity — Minor included, since the alternative is
-carrying it unseen — gets one skeptic with the same prompt, using the prior's `<file>:<line>`, claim and evidence. When a cited file no longer exists,
-add one sentence and the diff that removed it (`git -C <repo> log --diff-filter=D -1 -p -- <path>`, or "deleted, not in git history" when that is
-empty): "`<path>` has since been deleted; here is the change that removed it." Batch them with the new findings' skeptics, in the same waves of at
-most 20 (under `serial`, after them, in `priors-routed.json` order).
+A Minor gets no skeptic, nor does a finding an auditor re-checked, a carried one, or step 2's no-test-infrastructure line: a number the census measured is not a
+claim to refute, and a skeptic sent to `package.json:1` would hand a zero-test repo an A.
 
 As skeptics return, re-checks included, save every verdict you have with one command, for a whole wave or the one agent of `serial`:
 
     node "$CLAUDE_SKILL_DIR/collect.mjs" --state "$STATE" --repo <manifest repo> --trace "$TRACE" skeptic <agentId>=<file>:<line> <agentId>=<prior id> …
 
-The target is the finding's own `<file>:<line>`, or for a re-check the prior's id in `priors-routed.json`; quote it when the path holds a character the shell
-reads. The command takes the verdict from the skeptic's transcript, so never re-type one. It writes the verdict line (*Checkpoint each verdict*, below), saves
-the skeptic's evidence, adds its id to `$STATE/agents.json` and beats the trace. A second run changes nothing. Its line per agent says:
+The target is the one `plan` printed: a finding's `<file>:<line>` (with `#2` for a second finding on the same line), or for a re-check the prior's id. Quote
+it when it holds a character the shell reads. The command takes the verdict from the skeptic's transcript, so never re-type one. It writes the verdict line
+(*Checkpoint each verdict*, below), saves the skeptic's evidence, adds its id to `$STATE/agents.json` and beats the trace. A second run changes nothing. Its
+line per agent says:
 
 - `saved`, or `kept` when the target has a verdict line already: done.
 - `bad reply`: the reply does not hold exactly one verdict. No line was written; the rule for a broken reply contract is below.
@@ -103,20 +73,6 @@ the skeptic's evidence, adds its id to `$STATE/agents.json` and beats the trace.
   Never for a usage limit.
 - `failed`: stderr names the cause. Fix it and run the command again.
 
-What a verdict does:
-
-- **UPHELD** → keeps its severity; the reason becomes its *verification note*.
-- **REFUTED** → moves to the *Refuted* appendix with the refutation text, and is
-  **excluded from the grade**.
-- **Minor** findings get no skeptic and are labeled `unverified` in the report.
-- **Census-derived findings you filed yourself** — step 2's no-test-infrastructure line, or any
-  finding whose evidence is a census field, not a claim about code — get no skeptic and are
-  labeled `census-verified`. A fact the script measured is not an LLM claim to refute, and a
-  skeptic sent to `package.json:1` would default to REFUTED and hand a zero-test repo an A.
-- **still-open** findings get no skeptic either — the auditor's re-check of the cited
-  `file:line` *is* their verification. They are listed **only** under *Still open from last
-  audit*, never repeated in Critical/Important, but they do count toward the grade.
-
 **Checkpoint each verdict.** `collect.mjs skeptic` appends one line per skeptic to
 `$STATE/findings-verified.md`:
 
@@ -126,51 +82,42 @@ and for a re-check, tagged with the prior's id so a resume does not repeat it:
 
     recheck | <prior id> | UPHELD|REFUTED | <reason>
 
-A re-check's verdict maps as `reconcile.mjs`'s `recheckStatus` does: `UPHELD` → `still-open` at the prior's severity, the reason its verification
-note; `REFUTED` → `resolved`. Any other verdict is a skeptic that broke its reply contract: re-dispatch it once, and never guess its status.
-
-Findings that get no skeptic — Minor, `census-verified`, `still-open`, `carried-unchanged`, `carried-deferred`, `carried-not-run` — get no line; there is
-nothing to re-run for them. A skeptic that failed on a usage limit gets no line either (step 3's stop rule). On a resume, any finding already
-listed here keeps its recorded verdict and is not re-dispatched.
+**UPHELD** keeps the finding at its severity, with the reason as its *verification note*. **REFUTED** moves it to the *Refuted* appendix, **excluded from the
+grade**. A re-check stays open or is resolved. Any other verdict is a skeptic that broke its reply contract: re-dispatch it once, and never guess its status. A
+skeptic that failed on a usage limit gets no line (step 3's stop rule). On a resume, any target already listed here keeps its recorded verdict and is not
+re-dispatched.
 
 ### Rank
 
 Critical, then Important, then Minor. Within a severity, order by dimension in this
-fixed order: `architecture`, `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`, `dependencies`.
+fixed order: `architecture`, `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`, `dependencies`. `write` does it; the report keeps it.
 
 ### Write `findings.json`
 
-Step 4 ends by writing `$STATE/findings.json`: a JSON array, in rank order, of **every** finding this run settled — new ones (verified, census-verified
-or Minor), refuted ones, and every prior finding from `priors-routed.json` in its outcome. Each object:
+First write `$STATE/scenarios.json`: for each upheld Critical and Important finding, under its target, the concrete inputs or state that go wrong, in one or two
+sentences, and the auditor's suggested fix when its reply gave one:
 
-| Field | Value |
-|---|---|
-| `dimensions` | array of dimension names; two after a cross-dimension dedupe (`["db","bugs"]`) |
-| `severity` | `Critical` \| `Important` \| `Minor` — a prior's restored severity |
-| `file`, `line` | from the `file:line` field; `line` a number |
-| `claim`, `evidence` | the line's fields, verbatim |
-| `fix` | the auditor's suggested fix, when its reply gave one; else omit |
-| `failureScenario` | the concrete inputs or state that go wrong, one or two sentences (`""` for a Minor or a carried prior) |
-| `verification` | the skeptic's reason (UPHELD or REFUTED), `census-verified`, `unverified` (Minor), `re-checked by its auditor` (an auditor-matched `still-open`), or `not re-checked — over this run's read budget` (carried-deferred) or `not re-checked` (other carries) |
-| `cited` | `[{"path": …}]`: `file`, then every other `path:line` the evidence names, de-duplicated; a prior's own `cited` paths for a carried or re-checked prior |
-| `status` | `new`, `refuted`, `still-open`, `carried-unchanged`, `carried-deferred`, `carried-not-run` or `resolved` |
-| `reason` | `carried-not-run` only: `dimension not run` or `auditor at line cap` |
-| `priorId` | the prior finding's `id` whenever this finding is, or absorbed, a prior one; else omit |
-| `key` | script-filed findings only (`docs-sync:<doc path>`, `docs-budget:<doc path>`, `tests-sync:<path>`, `deps:<package>`, `deps-behind`) — never set it by hand |
+    {"<file>:<line>": {"failureScenario": "…", "fix": "…"}, …}
 
-Every id in `priors-routed.json` must appear as a `priorId` exactly once — after the merge below, not before it: step 6's `runjson.mjs` refuses to
-write a run that drops one or repeats one. When dedupe
-folds two prior findings into one, that finding takes the first one's id in `priors-routed.json` order, and the other is written as its own
-`still-open` entry with its prior fields and `priorId`.
+Then:
+
+    node "$CLAUDE_SKILL_DIR/settle.mjs" write --state "$STATE" --prior <prior> --scenarios "$STATE/scenarios.json"
+
+It writes `$STATE/findings.json`: in rank order, **every** finding this run settled — new, refuted, and every prior finding from `priors-routed.json` in its
+outcome, except those routed `census` or `left-scope`. It writes nothing and exits 1 while something is missing, and names each: `no answer`,
+`unanswered question`, `no verdict`, `no failure scenario`. Supply that and run it again.
+
+A prior its auditor did not confirm is `resolved`: the auditor was handed it and dropped it, which its template allows only when the claim no longer holds. When
+that auditor returned 15 lines (the cap) it may simply have run out, so the prior is `carried-not-run`, reason `auditor at line cap`, and is **not graded**.
 
 ### Merge the census-script findings
 
 Then, on **every** run — a first audit, a run without `docs`, `tests` or `dependencies` and a repo without a docs-sync or tests-sync plan included — before
 step 5:
 
-    node "$CLAUDE_SKILL_DIR/census-findings.mjs" merge --state "$STATE" --prior <the same prior you passed reconcile.mjs>
+    node "$CLAUDE_SKILL_DIR/census-findings.mjs" merge --state "$STATE" --prior <prior>
 
-with no `--prior` on a first audit. The command owns every finding that has a `key` and every prior routed `census` or `left-scope`: it drops any of
+The command owns every finding that has a `key` and every prior routed `census` or `left-scope`: it drops any of
 them you wrote, adds the filed entries (`census-verified`, status `new`, or `still-open` with the prior's `priorId` when a prior has the same key) and
 each such prior's outcome at its rank, and rewrites `findings.json` only when that changes it — with nothing of its own to add, it leaves the file
 untouched. So never write, dedupe or re-word a keyed finding or a `census` / `left-scope` prior yourself. A keyed prior comes back
