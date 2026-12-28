@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
+import { once } from "node:events";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -205,15 +207,50 @@ test("check: an untrusted checkout is never contacted, so core.sshCommand and re
   }
 });
 
-test("check: a silent remote is given up on", () => {
+/** Waits until the process whose id `pidFile` holds is gone, for at most 5 s. */
+async function assertGone(pidFile) {
+  const pid = Number(fs.readFileSync(pidFile, "utf8"));
+  assert.ok(pid > 0);
+  for (let i = 0; i < 50; i++) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.fail(`process ${pid} outlived the call`);
+}
+
+test("check: a silent remote is given up on, and the ssh program git started for it ends too", async () => {
   const { root, repo } = setup();
   const script = path.join(root, "sleep.sh");
-  fs.writeFileSync(script, "#!/bin/sh\nexec sleep 20\n", { mode: 0o755 });
+  fs.writeFileSync(script, `#!/bin/sh\necho $$ > '${root}/pid'\nexec sleep 20\n`, { mode: 0o755 });
   git(repo, "config", "core.sshCommand", script);
   git(repo, "config", "remote.origin.url", "ssh://example.invalid/x");
   const started = performance.now();
   assertNotChecked(repo, "the remote did not answer within 10 s", { env: { AUDIT_FRESHNESS_TIMEOUT_MS: "1000" } });
   assert.ok(performance.now() - started < 15_000, "the call waited for the remote");
+  await assertGone(path.join(root, "pid"));
+});
+
+test("check: a silent http remote is given up on, and git's http helper hangs up", async () => {
+  const { repo } = setup();
+  const server = net.createServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  let socket;
+  try {
+    git(repo, "config", "remote.origin.url", `http://127.0.0.1:${server.address().port}/x.git`);
+    const accepted = once(server, "connection");
+    // The call blocks this process, so the connection waits in the kernel and nothing ever answers it.
+    assertNotChecked(repo, "the remote did not answer within 10 s", { env: { AUDIT_FRESHNESS_TIMEOUT_MS: "1000", no_proxy: "127.0.0.1" } });
+    [socket] = await accepted;
+    socket.on("error", () => {}).resume();
+    await once(socket, "close", { signal: AbortSignal.timeout(5000) });
+  } finally {
+    socket?.destroy(); // a helper that did live on would keep this process alive as well
+    server.close();
+  }
 });
 
 test("check: a password in the remote's URL reaches neither the output nor freshness.json", () => {
@@ -351,6 +388,29 @@ test("moved: a record without a commit, a commit the checkout lacks and a trunk 
   commit(other, { "z.ts": "z\n" });
   git(repo, "remote", "set-url", "origin", other);
   assert.equal(cause(head), "no common history");
+});
+
+test("moved: a finding of a package audit that cites a file outside the package is re-checked when the trunk changed that file", () => {
+  const { repo, head, push } = setup();
+  push({ "a.ts": "fixed\n" });
+  const findings = [finding("F-1", "../a.ts"), finding("F-2", "p.ts", { cited: [{ path: "p.ts" }, { path: "../a.ts" }] }), finding("F-3", "../b.ts")];
+  const answer = moved(path.join(repo, "pkg"), { commit: head, findings });
+  assert.deepEqual([recheckOf(answer), answer.unaffected], [{ "F-1": ["../a.ts"], "F-2": ["../a.ts"] }, 1]);
+});
+
+test("moved: a fetch that never ends is given up on, and what git started for it ends too", async () => {
+  const { root, repo, head, push } = setup();
+  push();
+  const script = path.join(root, "once.sh");
+  fs.writeFileSync(script, `#!/bin/sh\nif [ -e '${root}/used' ]; then echo $$ > '${root}/pid'; exec sleep 20; fi\n: > '${root}/used'\nexec git-upload-pack "$@"\n`,
+    { mode: 0o755 });
+  git(repo, "config", "remote.origin.uploadpack", script);
+  const started = performance.now();
+  assert.deepEqual(moved(repo, { commit: head, findings: [] }, { env: { AUDIT_FRESHNESS_FETCH_TIMEOUT_MS: "1000" } }), {
+    status: "not-checked", reason: "the trunk could not be fetched",
+  });
+  assert.ok(performance.now() - started < 15_000, "the call waited for the fetch");
+  await assertGone(path.join(root, "pid"));
 });
 
 test("moved: a trunk that cannot be fetched gives its cause", () => {

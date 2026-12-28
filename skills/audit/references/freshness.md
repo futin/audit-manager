@@ -47,7 +47,7 @@ holds the ones that moved):
 
     git -C <repo> cat-file blob <to>:<path>
 
-From a package audit, whose paths are relative to the package, write `<to>:./<path>`. A path that is gone there is part of the evidence, not proof of a fix: the
+From a package audit, whose paths are relative to the package, write `<to>:./<path>` (`<to>:./../server/x.ts` for a cited `../server/x.ts`). A path that is gone there is part of the evidence, not proof of a fix: the
 code may have moved, so look for it (`git -C <repo> grep -n <text> <to>`). Each finding ends as one of:
 
 | Verdict | Do |

@@ -18,12 +18,13 @@ import path from "node:path";
 import { writeAtomic } from "./atomic-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { gitSafe } from "./git.mjs";
+import { processGroups } from "./process-group.mjs";
 import { OPEN_STATUSES } from "./run-schema.mjs";
 
 const USAGE = "usage: freshness.mjs check <repo> --state <dir> [--trusted]\n       freshness.mjs moved <repo> --record <run.json> [--trusted]\n";
-/** How long the remote may take to name its default branch. Only the tests change it, so the cause names the default. */
+/** How long the remote may take to name its default branch, and to send its commits. Only the tests change them, so the cause names the default. */
 const REMOTE_TIMEOUT_MS = Number(process.env.AUDIT_FRESHNESS_TIMEOUT_MS ?? 10_000);
-const FETCH_TIMEOUT_MS = 60_000;
+const FETCH_TIMEOUT_MS = Number(process.env.AUDIT_FRESHNESS_FETCH_TIMEOUT_MS ?? 60_000);
 /** A missing credential fails instead of waiting for input. GIT_SSH_COMMAND stays alone: it would override the user's own core.sshCommand. */
 const NO_PROMPT = { GIT_TERMINAL_PROMPT: "0", SSH_ASKPASS_REQUIRE: "never", GCM_INTERACTIVE: "never" };
 const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -78,6 +79,24 @@ function headOf(repo) {
   return head;
 }
 
+/**
+ * A git command that contacts the remote. On a timeout git gets SIGTERM, so that it can remove its temporary pack, but it does not end the ssh or http
+ * program it started, which would go on for as long as the remote holds the connection. So git leads a process group of its own, and what is left of that
+ * group is killed.
+ */
+function remoteGit(repo, args, timeout) {
+  try {
+    return git(repo, args, { env: { ...process.env, ...NO_PROMPT }, timeout, killSignal: "SIGTERM", detached: true });
+  } catch (err) {
+    if (err.code === "ETIMEDOUT") {
+      const groups = processGroups();
+      groups.track(err.pid);
+      groups.killAll();
+    }
+    throw err;
+  }
+}
+
 /** The default branch of the remote named `origin`, or of the only remote, and its commit there now: `{ remote, branch, commit }`. */
 function findTrunk(repo, trusted) {
   const remotes = (gitOrNull(repo, ["remote"]) ?? "").split("\n").filter(Boolean);
@@ -87,9 +106,7 @@ function findTrunk(repo, trusted) {
   if (!trusted) throw new NotChecked("untrusted checkout");
   let out;
   try {
-    // SIGTERM, so that git ends the transport program it started.
-    const opts = { env: { ...process.env, ...NO_PROMPT }, timeout: REMOTE_TIMEOUT_MS, killSignal: "SIGTERM" };
-    out = git(repo, ["ls-remote", "--symref", "--", remote, "HEAD"], opts);
+    out = remoteGit(repo, ["ls-remote", "--symref", "--", remote, "HEAD"], REMOTE_TIMEOUT_MS);
   } catch (err) {
     throw new NotChecked(err.code === "ETIMEDOUT" ? "the remote did not answer within 10 s" : "the remote could not be read");
   }
@@ -151,8 +168,7 @@ function fetchTrunk(repo, { remote, branch, commit }) {
     "--", remote, `refs/heads/${branch}`,
   ];
   try {
-    // SIGTERM, so that git can remove its temporary pack.
-    git(repo, args, { env: { ...process.env, ...NO_PROMPT }, timeout: FETCH_TIMEOUT_MS, killSignal: "SIGTERM" });
+    remoteGit(repo, args, FETCH_TIMEOUT_MS);
   } catch {
     throw new NotChecked("the trunk could not be fetched");
   }
@@ -180,15 +196,18 @@ export function movedSince(repo, record, { trusted = false } = {}) {
     if (!hasObject(repo, to)) fetchTrunk(repo, trunk);
     if (contains(repo, from, to)) return { status: "same" };
     if (!gitSays(repo, ["merge-base", from, to])) throw new NotChecked("no common history");
-    // --relative, in the audited directory, so the paths match the record's in a package audit too.
-    const diff = gitOrNull(repo, ["diff", "--name-only", "--no-renames", "-z", "--relative", `${from}...${to}`]);
-    if (diff === null) throw new NotChecked("git could not compare the commits");
+    // Since the merge base: a file only the audited branch changed got no fix on the trunk, so its findings are filed as they are.
+    // Paths from the repo's root, and the record's resolved to match: a package audit can cite a file outside its package, as `../server/x.ts`.
+    const prefix = gitOrNull(repo, ["rev-parse", "--show-prefix"]);
+    const diff = gitOrNull(repo, ["diff", "--name-only", "--no-renames", "--no-relative", "-z", `${from}...${to}`]);
+    if (prefix === null || diff === null) throw new NotChecked("git could not compare the commits");
     const changedOnTrunk = new Set(diff.split("\0"));
+    const movedOnTrunk = (cited) => typeof cited === "string" && changedOnTrunk.has(path.posix.join(prefix, cited));
     const recheck = [];
     let unaffected = 0;
     for (const { id, severity, file, line, claim, status, cited } of Array.isArray(record.findings) ? record.findings : []) {
       if (!OPEN_STATUSES.has(status)) continue;
-      const changed = [...new Set([file, ...(cited ?? []).map((c) => c.path)])].filter((p) => changedOnTrunk.has(p));
+      const changed = [...new Set([file, ...(cited ?? []).map((c) => c.path)])].filter(movedOnTrunk);
       if (changed.length) recheck.push({ id, severity, file, line, claim, changed });
       else unaffected++;
     }
