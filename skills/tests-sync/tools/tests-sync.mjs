@@ -580,6 +580,17 @@ async function checkMain(rest) {
  * `guard`. Resolves the exit code.
  */
 export async function main(argv) {
+  // A plan can load and still be refused later, once matching its globs passes the step budget: said as `loadPlan` says it, for every subcommand.
+  try {
+    return await dispatch(argv);
+  } catch (err) {
+    if (!(err instanceof PlanError)) throw err;
+    console.error(`tests-sync: plan.json: ${err.message}`);
+    return 2;
+  }
+}
+
+async function dispatch(argv) {
   const [command, ...rest] = argv;
   if (command === "check") return checkMain(rest);
   // Dynamic: worklist.mjs imports this file, so a static import would be a cycle.

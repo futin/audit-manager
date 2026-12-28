@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { PlanError, inScopeSources, isConfig, matchGlob, readPlan } from "../tools/plan.mjs";
 import { makeRepo } from "./helpers.mjs";
 
@@ -309,5 +310,74 @@ test("readPlan holds the globs of sources, exclude, config and every suite's tes
     over[field].push("x");
     const dir = repoWithPlan(planOf(over));
     assert.throws(() => readPlan(dir), (err) => err instanceof PlanError && err.message === "the globs hold 20001 characters, the limit is 20000", field);
+  }
+});
+
+const TOO_MANY_STEPS = "PlanError: the globs take too many steps to match";
+
+// Runs `body` with plan.mjs's exports in a child, so a matcher with no bound fails the test instead of stopping the suite; returns what it wrote.
+function inChild(body) {
+  const code = `import { inScopeSources, isConfig } from ${JSON.stringify(new URL("../tools/plan.mjs", import.meta.url).href)};
+const glob = "*".repeat(19990);
+const paths = Array.from({ length: 2000 }, (_, i) => String(i).padStart(100, "a"));
+try {
+  ${body}
+  process.stdout.write("no error");
+} catch (err) {
+  process.stdout.write(err.name + ": " + err.message);
+}`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL" });
+  assert.equal(run.signal, null, "the match did not finish");
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout;
+}
+
+test("inScopeSources stops at the step budget", () => {
+  assert.equal(inChild("inScopeSources(paths, { sources: [glob] });"), TOO_MANY_STEPS);
+});
+
+test("isConfig counts the steps of one config list across calls", () => {
+  assert.equal(inChild("const config = [glob]; for (const p of paths) isConfig(p, config);"), TOO_MANY_STEPS);
+});
+
+test("this repo's plan stays inside the step budget over 100000 paths", () => {
+  const plan = readPlan(fileURLToPath(new URL("../../..", import.meta.url)));
+  const shapes = [
+    (n) => `skills/audit/census-part-${n}.mjs`,
+    (n) => `skills/tests-sync/test/gate-${n}.test.mjs`,
+    (n) => `server/src/board/board-${n}.service.ts`,
+    (n) => `client/src/features/run/RunFindingList${n}.tsx`,
+    (n) => `shared/plans-${n}.ts`,
+    (n) => `test/client/features/coverage/CoverageFile${n}.test.tsx`,
+    (n) => `docs/design/mockups/html/Board${n}.html`,
+    (n) => `audits/2026-12-28-run-${n}/report.md`,
+  ];
+  const paths = Array.from({ length: 100_000 }, (_, i) => shapes[i % shapes.length](i));
+  assert.ok(inScopeSources(paths, plan).length > 0);
+  for (const p of paths) isConfig(p, plan.config);
+});
+
+test("every subcommand prints one line and exits 2 when the plan's globs pass the step budget", () => {
+  const glob = "*".repeat(19990);
+  const names = Array.from({ length: 60 }, (_, i) => `${String(i).padStart(150, "a")}.js`);
+  const files = Object.fromEntries(names.map((name) => [name, "x\n"]));
+  const planOf = (extra) => JSON.stringify({ schema: 1, suites: [{ name: "a", command: "true {lcov}" }], sources: ["*.js"], ...extra });
+  const sourced = makeRepo({ ...files, ".tests-sync/plan.json": planOf({ sources: [glob] }) });
+  const configured = makeRepo({ ".tests-sync/plan.json": planOf({ config: [glob] }) });
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(configured, name), text);
+  const cli = fileURLToPath(new URL("../tools/tests-sync.mjs", import.meta.url));
+  const cases = [
+    [sourced, ["check"]],
+    [sourced, ["check", "--base", "HEAD"]],
+    [sourced, ["worklist"]],
+    [sourced, ["measure"]],
+    [configured, ["guard"]],
+  ];
+  for (const [repo, args] of cases) {
+    const run = spawnSync(process.execPath, [cli, ...args], { cwd: repo, encoding: "utf8", timeout: 60_000 });
+    const said = run.stderr.split("\n").filter((line) => line.includes("too many steps"));
+    assert.deepEqual(said, ["tests-sync: plan.json: the globs take too many steps to match"], `${args.join(" ")}: ${run.stderr.slice(0, 2000)}`);
+    assert.doesNotMatch(run.stderr, /^\s+at /m, args.join(" "));
+    assert.equal(run.status, 2, args.join(" "));
   }
 });
