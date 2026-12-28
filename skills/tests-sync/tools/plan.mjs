@@ -5,6 +5,8 @@ import { readRepoFile } from "../../audit/repo-file.mjs";
 import { isTestSide } from "../../audit/test-paths.mjs";
 
 const DEFAULT_THRESHOLD = { lines: 80, branches: 70 };
+// The plan comes from the audited checkout, and matching costs glob length x path length for every tracked file, so its globs are held to a total length.
+const MAX_GLOB_CHARS = 20_000;
 
 /** A plan that cannot be used; the message is the one-line reason. */
 export class PlanError extends Error {
@@ -73,6 +75,7 @@ export function readPlan(gitRoot) {
   const sources = stringList(raw.sources, "sources", { required: true });
   const exclude = stringList(raw.exclude, "exclude");
   const config = stringList(raw.config, "config");
+  checkGlobs([["sources", sources], ["exclude", exclude], ["config", config], ...suites.map((s) => [`suite "${s.name}": tests`, s.tests ?? []])]);
 
   const given = raw.threshold ?? {};
   if (typeof given !== "object" || Array.isArray(given)) throw new PlanError("threshold must be an object");
@@ -89,55 +92,121 @@ export function readPlan(gitRoot) {
   return plan;
 }
 
-// Translates one glob to a RegExp over a POSIX relative path. `**` spans directories (and may span none), `*` and `?` stay inside one segment,
-// `{a,b}` is an alternation (no nesting).
-function globToRegExp(glob) {
-  let re = "";
-  let inBraces = false;
+// Throws a PlanError when the globs of all `[field, globs]` lists are too long together, or naming the field of the first glob that does not compile.
+function checkGlobs(fields) {
+  const held = fields.reduce((sum, [, globs]) => globs.reduce((n, glob) => n + glob.length, sum), 0);
+  if (held > MAX_GLOB_CHARS) throw new PlanError(`the globs hold ${held} characters, the limit is ${MAX_GLOB_CHARS}`);
+  for (const [field, globs] of fields) {
+    try {
+      globs.forEach(compileGlob);
+    } catch (err) {
+      throw new PlanError(`${field}: ${err.message}`);
+    }
+  }
+}
+
+const isAny = () => true;
+const isNotSlash = (c) => c !== "/";
+const isSlash = (c) => c === "/";
+
+// Compiles one glob into a predicate over a POSIX relative path. `**` spans directories (and may span none), `*` and `?` stay inside one segment,
+// `{a,b}` is an alternation (no nesting: a PlanError).
+//
+// The glob becomes a list of states: `on` holds the moves that consume one character, `free` the moves that consume none. Matching walks the path once and keeps
+// the set of states the glob can be in, so it never backtracks and costs at most glob length x path length.
+function compileGlob(glob) {
+  const states = [];
+  const add = () => states.push({ on: [], free: [] }) - 1;
+  let at = add();
+  let group = null;
+  const lastClose = glob.lastIndexOf("}");
+  // Consumes one character that `accepts`.
+  const one = (accepts) => {
+    const next = add();
+    states[at].on.push([accepts, next]);
+    at = next;
+  };
+  // Consumes any run, empty included, of characters that `accepts`.
+  const run = (accepts) => {
+    const next = add();
+    states[at].on.push([accepts, at]);
+    states[at].free.push(next);
+    at = next;
+  };
+  const openAlternative = () => {
+    at = add();
+    states[group.start].free.push(at);
+  };
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];
     if (c === "*") {
       if (glob[i + 1] === "*") {
         const atSegmentStart = i === 0 || glob[i - 1] === "/";
         if (atSegmentStart && glob[i + 2] === "/") {
-          re += "(?:.*/)?";
+          // Nothing, or anything that ends in a slash.
+          const inside = add();
+          const next = add();
+          states[at].free.push(inside, next);
+          states[inside].on.push([isAny, inside], [isSlash, next]);
+          at = next;
           i += 2;
         } else {
-          re += ".*";
+          run(isAny);
           i += 1;
         }
       } else {
-        re += "[^/]*";
+        run(isNotSlash);
       }
-    } else if (c === "?") re += "[^/]";
-    else if (c === "{" && glob.indexOf("}", i) !== -1) {
-      inBraces = true;
-      re += "(?:";
-    } else if (c === "}" && inBraces) {
-      inBraces = false;
-      re += ")";
-    } else if (c === "," && inBraces) re += "|";
-    else re += c.replace(/[.+^$()|[\]\\{}]/g, "\\$&");
+    } else if (c === "?") one(isNotSlash);
+    else if (c === "{" && i < lastClose) {
+      if (group) throw new PlanError("nested braces are not supported in a glob");
+      group = { start: at, end: add() };
+      openAlternative();
+    } else if (c === "}" && group) {
+      states[at].free.push(group.end);
+      at = group.end;
+      group = null;
+    } else if (c === "," && group) {
+      states[at].free.push(group.end);
+      openAlternative();
+    } else one((x) => x === c);
   }
-  return new RegExp(`^${re}$`);
+  const accept = at;
+
+  // Adds to `reached` every state a free move leads to; a Set's iteration also visits what is added during it.
+  const close = (reached) => {
+    for (const state of reached) for (const next of states[state].free) reached.add(next);
+    return reached;
+  };
+  return (filePath) => {
+    let reached = close(new Set([0]));
+    for (let i = 0; i < filePath.length && reached.size > 0; i++) {
+      const after = new Set();
+      for (const state of reached) {
+        for (const [accepts, next] of states[state].on) if (accepts(filePath[i])) after.add(next);
+      }
+      reached = close(after);
+    }
+    return reached.has(accept);
+  };
 }
 
 /** True when the repo-relative POSIX `filePath` matches `glob` (`*`, `**`, `?`, `{a,b}`). */
 export function matchGlob(filePath, glob) {
-  return globToRegExp(glob).test(filePath);
+  return compileGlob(glob)(filePath);
 }
 
 /** True when `filePath` is one of the plan's `config` files. An entry is a glob, and an exact path is a glob that matches only itself. The one reading of
  * `config`: the stamp's inputs, the PR gate and the fix guard all go through it. */
 export function isConfig(filePath, config = []) {
-  return config.some((glob) => matchGlob(filePath, glob));
+  return config.map(compileGlob).some((matches) => matches(filePath));
 }
 
 /** The tracked files the plan measures, sorted: matched by a `sources` glob, by no `exclude` glob, and not on the test side. */
 export function inScopeSources(tracked, plan) {
-  const include = plan.sources.map(globToRegExp);
-  const skip = (plan.exclude ?? []).map(globToRegExp);
+  const include = plan.sources.map(compileGlob);
+  const skip = (plan.exclude ?? []).map(compileGlob);
   return tracked
-    .filter((f) => include.some((re) => re.test(f)) && !skip.some((re) => re.test(f)) && !isTestSide(f))
+    .filter((f) => include.some((matches) => matches(f)) && !skip.some((matches) => matches(f)) && !isTestSide(f))
     .sort();
 }

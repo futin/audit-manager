@@ -46,6 +46,8 @@ one-line message: that is the cue for bootstrap.
    - `sources`: globs of the source files that count, from the source dirs the census shows. Test files and fixture paths are always excluded.
    - `config`: repo-relative files or globs (`*`, `**`, `?`, `{a,b}`) whose change can change a suite's result — the runners' configs, `package.json`,
      the lockfile.
+   - every glob field (`sources`, `exclude`, `config`, each suite's `tests`): a brace group may not hold another, and the four hold at most 20000 characters
+     together.
    - optional per suite, for the fix pass: `tests` (a non-empty array of globs of the test files the suite runs, from the runner config) and `scoped` (a
      command with the literal `{files}` exactly once and no `{lcov}`, replaced by the space-separated shell-quoted test paths: Jest
      `<the repo's jest command> --runTestsByPath {files}`, node:test `node --test {files}`, with the suite's env). Without them `run-tests` runs the
