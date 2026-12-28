@@ -17,7 +17,7 @@
     "test:skill": "node --test --import ./skills/audit/test/tmp-cleanup.mjs --test-concurrency=4 'skills/audit/test/*.test.mjs' 'skills/docs-sync/tools/*.test.mjs' 'skills/tests-sync/test/*.test.mjs' 'skills/fe-arch/test/*.test.mjs' 'skills/improve/test/*.test.mjs' 'skills/recurring/test/*.test.mjs'",
     "test:app": "TZ=Europe/Berlin NODE_OPTIONS=--experimental-vm-modules jest",
     "typecheck": "tsc --noEmit",
-    "types:skill": "tsc --allowJs --declaration --emitDeclarationOnly --skipLibCheck --target ES2022 --module nodenext --moduleResolution nodenext --outDir dist/types-skill skills/audit/register.mjs && cp dist/types-skill/register.d.mts skills/audit/register.d.mts",
+    "types:skill": "tsc --ignoreConfig --allowJs --declaration --emitDeclarationOnly --skipLibCheck --target ES2022 --module nodenext --moduleResolution nodenext --outDir dist/types-skill skills/audit/register.mjs && cp dist/types-skill/register.d.mts skills/audit/register.d.mts",
     "docker:up": "docker compose up",
     "docker:down": "docker compose down",
     "docker:sync": "docker compose down && docker volume rm -f audit-manager_audit-manager-node-modules && docker compose up --build -d",
@@ -59,7 +59,7 @@
     "supertest": "^7.2.2",
     "ts-jest": "^29.4.12",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vite": "^8.4.6"
   }
 }
