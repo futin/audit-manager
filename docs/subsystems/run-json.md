@@ -211,8 +211,8 @@ Five optional fields, absent on records written before them:
 | `manifest.json` | orchestrator (§2) | `repo`, `tier`, `serial` |
 | `report-extras.json` | orchestrator (§6) | `{ reportPath, priorReport, notCovered, unparsed, skippedDims: { [dim]: reason }, cardNotes: { [dim]: string } }` |
 | the other records in `audits/` | earlier runs | `state`: `runjson.mjs` folds them under the board reader's rules (a report name `parseReportName` accepts, a regular file, schema 1, passing `validateRun` and `validateState`) |
-| `attempts/` | `checkpoint.mjs` (§3c), `attempt.mjs` | `paired` |
-| `agents.json` | orchestrator (§3c, §4) | `{ auditors: [agentId], skeptics: [agentId] }` for `cost` |
+| `attempts/` | `collect.mjs` (§3c, §4), `checkpoint.mjs`, `attempt.mjs` | `paired` |
+| `agents.json` | `collect.mjs` (§3c, §4) | `{ auditors: [agentId], skeptics: [agentId] }` for `cost` |
 
 <!-- docs-sync:
   sources:

@@ -433,3 +433,15 @@ test("references/pairs.md holds the pair's whole path: send, checkpoint, exit 3,
   const command = s.match(/checkpoint\.mjs"[^`]*/)[0];
   assert.ok(!command.includes("--header"), "a pair key refuses --header");
 });
+
+// ---- one command for a wave's replies ----
+
+test("§3c, merge.md's Verify and pairs.md run collect.mjs as a command, with the state, the manifest repo and the trace", () => {
+  const command = 'node "$CLAUDE_SKILL_DIR/collect.mjs" --state "$STATE" --repo <manifest repo> --trace "$TRACE" ';
+  const c = doc.slice(doc.indexOf("### 3c."), doc.indexOf("## 4."));
+  const verify = stepFile("merge.md").slice(stepFile("merge.md").indexOf("### Verify"), stepFile("merge.md").indexOf("### Rank"));
+  assert.ok(c.includes(`    ${command}auditor <agentId>`), "§3c");
+  assert.ok(verify.includes(`    ${command}skeptic <agentId>=<file>:<line> <agentId>=<prior id>`), "merge.md");
+  assert.ok(stepFile("pairs.md").includes(`    ${command}auditor `), "pairs.md");
+  assert.ok(!program.includes("node -e"), "the agents.json one-liner is gone");
+});

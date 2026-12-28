@@ -86,8 +86,24 @@ add one sentence and the diff that removed it (`git -C <repo> log --diff-filter=
 empty): "`<path>` has since been deleted; here is the change that removed it." Batch them with the new findings' skeptics, in the same waves of at
 most 20 (under `serial`, after them, in `priors-routed.json` order).
 
-After every skeptic returns — a re-check included — add its id to `$STATE/agents.json` with step 3c's command, `skeptics` in place of `auditors`, and save its
-evidence: `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role skeptic --attempt 1 --repo <manifest repo>`.
+As skeptics return, re-checks included, save every verdict you have with one command, for a whole wave or the one agent of `serial`:
+
+    node "$CLAUDE_SKILL_DIR/collect.mjs" --state "$STATE" --repo <manifest repo> --trace "$TRACE" skeptic <agentId>=<file>:<line> <agentId>=<prior id> …
+
+The target is the finding's own `<file>:<line>`, or for a re-check the prior's id in `priors-routed.json`; quote it when the path holds a character the shell
+reads. The command takes the verdict from the skeptic's transcript, so never re-type one. It writes the verdict line (*Checkpoint each verdict*, below), saves
+the skeptic's evidence, adds its id to `$STATE/agents.json` and beats the trace. A second run changes nothing. Its line per agent says:
+
+- `saved`, or `kept` when the target has a verdict line already: done.
+- `bad reply`: the reply does not hold exactly one verdict. No line was written; the rule for a broken reply contract is below.
+- `wrong key`: the target is neither a `<file>:<line>` nor a routed prior's id, or the agent is an auditor. Nothing was written: correct it and run it again.
+- `no transcript` or `no reply`: nothing was written. When the Agent result holds the verdict, append its line by hand, add the id under `skeptics` in
+  `agents.json`, and save the evidence:
+  `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role skeptic --attempt 1 --repo <manifest repo> --accepted`.
+  Never for a usage limit.
+- `failed`: stderr names the cause. Fix it and run the command again.
+
+What a verdict does:
 
 - **UPHELD** → keeps its severity; the reason becomes its *verification note*.
 - **REFUTED** → moves to the *Refuted* appendix with the refutation text, and is
@@ -101,7 +117,7 @@ evidence: `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentI
   `file:line` *is* their verification. They are listed **only** under *Still open from last
   audit*, never repeated in Critical/Important, but they do count toward the grade.
 
-**Checkpoint each verdict.** As each skeptic returns, append one line to
+**Checkpoint each verdict.** `collect.mjs skeptic` appends one line per skeptic to
 `$STATE/findings-verified.md`:
 
     <file>:<line> | UPHELD|REFUTED | <reason>

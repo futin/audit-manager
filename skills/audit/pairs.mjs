@@ -4,7 +4,7 @@
 // order. Only architecture, fe-be and bugs pair: the other dimensions' lists do not bound what their auditors read. The pairs are a pure function of
 // scope.json, which is written once per run, so a resumed run computes the same ones. No file access.
 //
-// Library: import { pairShards, pairOf, ownPaths, blockHeader, splitKey, parseKey } from "./pairs.mjs"
+// Library: import { pairShards, pairOf, plannedShard, ownPaths, blockHeader, splitKey, parseKey } from "./pairs.mjs"
 
 import { SHARD_TARGET_LINES } from "./budget.mjs";
 import { DIMENSIONS, tierOf } from "./dimensions.mjs";
@@ -57,6 +57,22 @@ export function pairOf(scope, keyA, keyB) {
   const a = find(keyA);
   const b = find(keyB);
   return a && b && a.dim !== b.dim ? describe(scope, a, b).pair : null;
+}
+
+/**
+ * The shard a plain key names as `{ dim, k, m, key }`, or null when scope.json plans no such shard. A dimension whose shards the ledger did not plan (the quick
+ * tier, a fallback by directory, an empty scope) is split by hand if at all, so there a numbered key brings its own `m`.
+ */
+export function plannedShard(scope, key) {
+  const { dim } = parseKey(key);
+  if (!Object.hasOwn(scope.dims ?? {}, dim)) return null;
+  if (scope.dims[dim]?.shards?.length) {
+    const found = shardsOf(scope, dim).find((s) => s.key === key);
+    return found ? { dim, k: found.k, m: found.m, key } : null;
+  }
+  if (key === dim) return { dim, k: 1, m: 1, key };
+  const [k, m] = key.slice(dim.length + 1).split("of").map(Number);
+  return !scope.dims[dim]?.shards && k >= 1 && k <= m ? { dim, k, m, key } : null;
 }
 
 /** The paths only the other half lists. Half `a` or `b` of `pair` was told not to judge them, so a read of one earns that half no credit. */
