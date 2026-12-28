@@ -33,7 +33,7 @@ describe('skill bridge', () => {
 
   it('exposes the grep dimensions, whose unmatched files are listed instead of read', async () => {
     const skill = await loadSkill();
-    expect(skill.GREP_DIMENSIONS).toEqual(['db', 'runtime', 'security']);
+    expect(skill.GREP_DIMENSIONS).toEqual(['db']);
   });
 
   it('validates the skill fixture run record as clean', async () => {

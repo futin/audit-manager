@@ -13,12 +13,12 @@ export const EXCERPT_FIELDS = {
   architecture: ["inventory.fileCount", "inventory.locByLang", "inventory.biggestFiles", "meta.churnTop", "meta.entryPoints", "meta.workspaces", "deadCode"],
   "fe-be": ["boundary"],
   db: ["db"],
-  runtime: ["db.deps", "db.dataFiles", "db.schemaPaths", "boundary.beDirs", "meta.entryPoints", "meta.churnTop"],
+  runtime: ["db.deps", "db.dataFiles", "db.schemaPaths", "boundary.feDirs", "boundary.beDirs", "meta.entryPoints", "meta.churnTop"],
   tests: ["tests", "meta.churnTop"],
   docs: ["docs.docs", "docs.plan", "docs.planError"],
   bugs: ["meta.churnTop", "meta.entryPoints", "inventory.fileCount", "deadCode.applicable", "deadCode.tools.knip",
     "deadCode.unlistedDeps", "deadCode.unlistedDepCount"],
-  security: ["security", "meta.entryPoints"],
+  security: ["security", "boundary.feDirs", "boundary.beDirs", "meta.entryPoints"],
 };
 
 export function censusExcerpt(census, dim) {

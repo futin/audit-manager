@@ -38,7 +38,7 @@ Keyed by the run id (`YYYYMMDDTHHMMSS-<7-char commit>` or `-nogit`, `makeRunId`;
 | `date` | The run's date. |
 | `run` | The run id; a key of `runs`. |
 | `tpl` | `templateHash` of `skills/audit/references/dimensions.md` for this dimension: sha256 of the *Severity rubric* section plus the dimension's own section. Editing either makes same-version reviews stale. |
-| `kind` | `read` means at least half the captured lines were read (`READ_THRESHOLD`). `listed` means dispatched but below threshold. Only grep non-hits can reuse listed coverage. |
+| `kind` | `read` means at least half the captured lines were read (`READ_THRESHOLD`). `listed` means dispatched but below threshold. Only a non-hit of the grep dimension `db` can reuse listed coverage. |
 
 ## Validity
 
@@ -46,20 +46,21 @@ Keyed by the run id (`YYYYMMDDTHHMMSS-<7-char commit>` or `-nogit`, `makeRunId`;
 A deep delta run uses these rules in order.
 
 1. A planned doc outside `current` or over its prose budget is *changed* regardless of its entry.
-2. Missing and `listed` entries are *unread*, even after a content change. For `db`, `runtime` and `security` only, a current grep non-hit
+2. Missing and `listed` entries are *unread*, even after a content change. For `db`, the one grep dimension, a current non-hit
    with a `listed` entry follows the same checks as a `read` entry.
 3. A different version is *changed*. At the same version, a different template or shallower tier is *stale*.
 4. In `db`, `runtime`, `tests`, `docs` and `bugs`, valid coverage goes to *dependents* when an import, tested file or documented target changed since the
    entry's run. If that baseline is unknown (dirty run, missing snapshot or unreachable commit), any edge into the repo qualifies. Every other valid file is
    sampled or skipped, in `architecture`, `fe-be` and `security` whatever changed around it: the changed file's own review covers what they look for.
 
-A full deep run starts with every file *unread* in path order. Both modes cap each dimension at nine 4,000-line shards, charging only grep hits in grep
-dimensions. A docs file is charged by size, 52 bytes to a line, never less than its lines. *Deferred* paths remain in scope and retain their old entries and
-dates. They get no new entries, even on incidental reads.
+A full deep run starts with every file *unread* in path order. Both modes cap each dimension at nine 4,000-line shards, charging only grep hits in `db`. A docs
+file is charged by size, 52 bytes to a line, never less than its lines. *Deferred* paths remain in scope and retain their old entries and dates. They get no
+new entries, even on incidental reads.
 
 A qualifying read can update any other in-scope file. Below threshold, dispatched *unread*, *dependents* and *sample* files get `listed`.
-An *unread* file with a still-valid `read` keeps that review even on full runs. *Changed* and *stale* files below threshold keep their old entries,
-except grep non-hits and files over 8,000 lines. These get `listed` so a huge file that cannot reach threshold rotates behind older backfill.
+An *unread* or *sample* file with a still-valid `read` keeps that review and its date, even on full runs. *Changed* and *stale* files below threshold keep
+their old entries, except `db` grep non-hits and files over 8,000 lines. These get `listed` so a huge file that cannot reach threshold rotates behind older
+backfill.
 Files edited mid-run and dimensions without a ledger (`dependencies` never keeps one) get no new entries.
 
 `readLedger` returns one of `{ ledger }`, `{ missing: true }` (no file), or `{ unusable: <cause> }` where the cause is exactly one of `merge-conflict

@@ -407,21 +407,47 @@ test("join: a file that earned no read credit says why — each exception, and t
   assert.equal(exception(all(unreported, prior())), "shard_unreported");
 });
 
-test("join: a listed file of a grep dimension is grep_non_hit unless the grep hit it", (t) => {
-  const w = world(t, { dims: ["bugs", "security"], extra: { "src/hit.js": 'import { exec } from "node:child_process";\nexec(process.argv[2]);\n' } });
+test("join: a listed file of a grep dimension is grep_non_hit unless the grep hit it; in security an unmatched one is below_threshold", (t) => {
+  const w = world(t, { dims: ["bugs", "db", "security"], extra: { "src/hit.js": "export const q = `SELECT x FROM y`;\n" } });
   const args = batchArgs(w);
-  const row = args.scope.dims.security;
-  const ids = new Map(readPlan(w.state).facts.files.map((f) => [f.file_id, f.path]));
-  const rel = ids.get(readPlan(w.state).facts.decisions.find((d) => d.dim === "security").file_id);
-  const listed = { ...args.entries["src/a.js"].bugs, tpl: args.scope.tpl.security, kind: "listed" };
-  for (const table of [args.entries, args.after.entries]) table[rel] = { ...table[rel], security: listed };
-  args.spansByDim.set("security", new Map());
-  const exception = (hits) => {
-    const batch = baseBatch({ ...args, scope: { ...args.scope, dims: { ...args.scope.dims, security: { ...row, hits } } } });
-    return batch.decisions.find((d) => d.dim === "security" && d.file_id === fileId(batch, rel)).exception_code;
+  const plan = readPlan(w.state).facts;
+  const ids = new Map(plan.files.map((f) => [f.file_id, f.path]));
+  /** The exception of `dim`'s first planned file, listed below threshold, when the census's hits for `dim` are `hits`. */
+  const exception = (dim, hits) => {
+    const a = structuredClone(args);
+    const rel = ids.get(plan.decisions.find((d) => d.dim === dim).file_id);
+    const listed = { ...args.entries["src/a.js"].bugs, tpl: args.scope.tpl[dim], kind: "listed" };
+    for (const table of [a.entries, a.after.entries]) table[rel] = { ...table[rel], [dim]: listed };
+    a.spansByDim.set(dim, new Map());
+    a.scope.dims[dim].hits = hits === "it" ? [rel] : hits;
+    const batch = baseBatch(a);
+    return batch.decisions.find((d) => d.dim === dim && d.file_id === fileId(batch, rel)).exception_code;
   };
-  assert.equal(exception([]), "grep_non_hit");
-  assert.equal(exception([rel]), "below_threshold");
+  assert.equal(exception("db", []), "grep_non_hit");
+  assert.equal(exception("db", "it"), "below_threshold");
+  assert.equal(exception("security", []), "below_threshold");
+});
+
+test("join: a sampled file nobody reached keeps its prior read: the exception is prior_read_kept and the ledger row counts as retained", (t) => {
+  const w = world(t, { reads: [{ rel: "src/b.js" }, { rel: "src/c.js" }] });
+  const rel = "src/a.js";
+  // The first audit planned a.js as unread. Make it a sample with a valid review from an earlier run.
+  const file = path.join(w.state, "scope.json");
+  const scope = JSON.parse(fs.readFileSync(file, "utf8"));
+  const bugs = scope.dims.bugs;
+  assert.ok(bugs.unread.includes(rel), "fixture: a.js was planned");
+  scope.dims.bugs = { ...bugs, unread: bugs.unread.filter((f) => f !== rel), sample: [rel] };
+  fs.writeFileSync(file, JSON.stringify(scope));
+  const prior = { v: scope.versions[rel], tier: "deep", date: "2026-11-01", run: "earlier", tpl: scope.tpl.bugs, kind: "read" };
+  const runs = { earlier: { date: "2026-11-01", commit: null, dirty: false } };
+  fs.writeFileSync(path.join(w.repo, "audits", "coverage.json"), serializeLedger({ schema: 1, scope: ".", lastFull: null, runs, entries: { [rel]: { bugs: prior } } }));
+
+  const args = batchArgs(w);
+  assert.deepEqual(args.after.entries[rel].bugs, prior);
+  const batch = baseBatch(args);
+  const d = actualDecision(batch, rel);
+  assert.deepEqual([d.exception_code, d.expected_disposition, d.resulting_kind, d.resulting_run], ["prior_read_kept", "retained", "read", "earlier"]);
+  assert.deepEqual(batch.issues.filter((x) => x.code === "ledger_outcome_mismatch"), []);
 });
 
 test("join: an uncredited file whose ledger row is the prior one is retained; a changed, missing or own-run row is a mismatch", (t) => {

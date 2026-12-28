@@ -195,7 +195,7 @@ They are in no other list, the private inventory included.
 | `db` | `deps[]`, `schemaPaths[]`, `sqlFiles[]`, `queryHits[]` (`path`, `count`), `dataFiles[]` (`path`, `bytes`, `walBytes`; SQLite-style files found by their own walk, gitignored ones included, largest first, top 20) |
 | `tests` | `testFileCount`, `sourceFileCount`, `runners[]`, `testDirs[]`, `zeroTestDirs[]`; only with a tests-sync plan (`.tests-sync/plan.json` at the git root): `plan` (`path`, `measured` (commit or null), `source?` (`"fresh"`), `planChanged`, `inputsChanged[]` (≤ 5) + `inputsChangedCount`, `suitesFailed[]`, `threshold` (`lines`, `branches`), `counts` (`covered`, `below`, `stale`, `unmeasured`), `snapshotError?`) and `coverage[]` (`path`, `state`, `why?`, `loaded?`, `lines?`, `branches?`, `uncovered?`; the plan's sources inside the audited directory); only when the plan file is there but unusable: `planError` (one line) |
 | `docs` | `docs[]` (`path`, `links`, `deadLinks[]`, `staleAgainst[]`; only with a docs-sync plan: `sync` (`kind?`, `state`, `verified?`, `sources[]`, `changed[]?`, `bad[]?` — `state` is the checker's: `current`, `stale`, `unstamped`, `baseline-missing`, `bad-sources`, `no-sources` or `untracked`) and `syncDeadLinks[]` (`line`, `target`, `reason`), `lines` (its prose lines), and, when a cap applies, `budget` (`max`, `kind?`, `reason?`) with `overBudget` (true when `lines` > `max`)); only with a docs-sync plan: `plan` (`path`, `layout`, `planned`, `outOfScope`, `violations[]`); only when the repo has a plan file the checker could not use: `planError` (one line) |
-| `security` | `envFiles[]`, `lockfile` (bool), `manifestAgeDays` (days since the manifest's last commit; its mtime when untracked or without git), `grepHits` (keyed by the literals `eval(`, `child_process`, `exec(`, `dangerouslySetInnerHTML`, `pickle.loads`, `yaml.load(` → `{path, count}[]`) |
+| `security` | `envFiles[]`, `lockfile` (bool), `manifestAgeDays` (days since the manifest's last commit; its mtime when untracked or without git), `grepHits` (keyed by the literals `eval(`, `child_process`, `exec(`, `dangerouslySetInnerHTML`, `pickle.loads`, `yaml.load(`, `innerHTML`, `insertAdjacentHTML`, `postMessage`, `localStorage`, `sessionStorage`, `document.cookie` → `{path, count}[]`) |
 | `meta` | `churnTop[]` (`path`, `commits`; files in the census's own file list only, so no deleted or moved-away path; empty when the top-level `git` is false), `entryPoints[]`, `priorAudits[]` (**string-sorted, NOT newest first** — see step 3b), `workspaces` (`type`, `packages[]`) |
 | `deadCode` | `applicable` (`reason` when false — no `package.json` at the root), `tools.knip` / `tools.jscpd` (`status`: `ran` \| `not-installed` \| `untrusted` (knip only: no `--trusted`) \| `timed-out` \| `failed`, plus `source`, `version`, `secs`, `message`), `unusedFiles[]` (cap 50) + `unusedFileCount`, `unusedExports[]` (`path`, `name`, `line`; cap 50) + `unusedExportCount`, `unusedDeps[]` (`name`, `manifest`, `dev`), `unlistedDeps[]` (`name`, `path`; cap 20) + `unlistedDepCount`, `dupes[]` (`lines`, `a`, `b`; cap 30) + `dupeCount`, `dupePercent`. The list fields are present only for a tool whose status is `ran` (knip's lists for knip, the `dupe*` fields for jscpd) |
 
@@ -220,7 +220,9 @@ only when the repo path does not exist.
 and follow it.
 
 The census also emits, beside the eight sections, `loc` (`source`, `docs`: the grading denominators of step 5) and `scope` (per dimension, the
-`files` its template would have an auditor enumerate at deep tier, and `hits` for the grep dimensions `db`, `runtime`, `security`). They feed
+`files` its template would have an auditor enumerate at deep tier, and `hits` for the grep dimension `db`). `security`'s
+`files` leave out a source file under `feDirs` and not under `beDirs` that matches no `grepHits` key, unless `beDirs` is empty or it may be
+server code (its nearest `package.json` lists a full-stack or backend framework, or the folder is no frontend by name or dependency). They feed
 `scope.mjs` and `grade.mjs`; never splice them into a dispatch. Both are absent when the walk or `inventory` failed, and a dimension is absent from `scope`
 when the section its rule reads failed. This table and paragraph are `census.mjs`'s output contract: a field is added here first, then to the code.
 
@@ -234,7 +236,7 @@ run; the other six are signal-gated.
 | `architecture` | always | — |
 | `fe-be` | `boundary.feDirs` **and** `boundary.beDirs` both non-empty | skip |
 | `db` | any of `db.schemaPaths`, `db.sqlFiles`, `db.queryHits` non-empty (`db.deps` alone never counts — below) | skip |
-| `runtime` | `boundary.beDirs` non-empty, **or** `db` is applicable | skip |
+| `runtime` | `boundary.beDirs` non-empty, **or** `db` is applicable, **or**, on the deep tier only, `boundary.feDirs` non-empty | skip; on the quick tier with `boundary.feDirs` non-empty, reason `not checked: runtime in a frontend-only repo needs a deep run`, word for word in step 6's `skippedDims` (the prefix keeps the last measured score standing) |
 | `tests` | `tests.testFileCount > 0` **or** `tests.testDirs` non-empty (`tests.runners` alone never counts — below) | **no auditor** — file the finding yourself (below) |
 | `docs` | `docs.docs` non-empty | skip; with `docs.plan` set and `docs.docs` empty, reason `no planned docs in <scope>` (`<scope>` the audited path, `.` at the repo top) |
 | `bugs` | always | — |
@@ -491,7 +493,7 @@ or `[sample]`. The list ends with this paragraph, verbatim:
 > <D> more files are deferred to a later run and are not on your list. Do not go looking for either group.
 > When your reading budget runs out first, stop there: files you did not reach are picked up by a later run.
 
-`<S>` counts the dimension's `skipped` files and `<D>` its `deferred` files. For the grep dimensions (`db`, `runtime`, `security`) the template's own
+`<S>` counts the dimension's `skipped` files and `<D>` its `deferred` files. For the grep dimension `db` the template's own
 deep rule stands — grep the repo yourself and read every hit, wherever it is, except files this run deferred (the `<D>` group); the list and its tags
 tell you which files changed, and a listed file your grep does not hit needs no read.
 An empty `shards` (`[]`: the dimension's scope holds no file) reaches this step only when the user named the dimension — step 2

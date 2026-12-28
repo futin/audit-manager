@@ -42,7 +42,9 @@ export function dimUniverse(scope, dim) {
 
 /**
  * Keep deferred entries untouched even on incidental reads. Preserve the old date on changed or stale files below threshold, except grep
- * non-hits and files too large to reach the threshold in a shard. Only reporting shards can produce listed entries.
+ * non-hits and files too large to reach the threshold in a shard. An unread or sampled file below threshold keeps a `read` that is still valid: nobody
+ * reached it, which says nothing about the review it has. A dependent does not, because something it relies on changed. Only reporting shards can produce
+ * listed entries.
  */
 export function buildEntries({ scope, spansByDim, tier, currentVersions, reportedShards, ledger }) {
   const out = {};
@@ -69,7 +71,7 @@ export function buildEntries({ scope, spansByDim, tier, currentVersions, reporte
         const huge = scope.lines[rel] > 2 * SHARD_TARGET_LINES;
         if ((bucket === "changed" || bucket === "stale") && !huge && !nonHitListed(rel)) continue;
         const prior = ledger?.entries?.[rel]?.[dim];
-        if (bucket === "unread" && prior?.kind === "read" && isValid(prior, { v, tpl: scope.tpl[dim], tier })) continue;
+        if ((bucket === "unread" || bucket === "sample") && prior?.kind === "read" && isValid(prior, { v, tpl: scope.tpl[dim], tier })) continue;
         put(rel, dim, "listed");
       }
     }

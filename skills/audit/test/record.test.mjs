@@ -42,10 +42,12 @@ test("50% of lines read → read; 49% → listed (sample bucket)", () => {
 test("listed from changed: no entry, except a grep dimension's non-hit file; listed from dependents or sample: entry", () => {
   const scope = scopeOf({
     bugs: dimOf({ changed: ["c.ts"], dependents: ["d.ts"], sample: ["s.ts"] }),
-    security: dimOf({ changed: [".env", "server/b.ts"], hits: [".env"] }),
-  }, { "c.ts": 10, "d.ts": 10, "s.ts": 10, ".env": 1, "server/b.ts": 2 });
-  const entries = buildEntries({ scope, spansByDim: spansOf({ bugs: {}, security: { ".env": read(null, null, 0, 1) } }), tier: "deep", currentVersions: current(scope) });
-  assert.deepEqual(kinds(entries), { "d.ts#bugs": "listed", "s.ts#bugs": "listed", "server/b.ts#security": "listed" });
+    db: dimOf({ changed: ["q.ts", "server/b.ts"], hits: ["q.ts"] }),
+    security: dimOf({ changed: ["server/b.ts"] }),
+  }, { "c.ts": 10, "d.ts": 10, "s.ts": 10, "q.ts": 1, "server/b.ts": 2 });
+  const spansByDim = spansOf({ bugs: {}, db: { "q.ts": read(null, null, 0, 1) }, security: {} });
+  const entries = buildEntries({ scope, spansByDim, tier: "deep", currentVersions: current(scope) });
+  assert.deepEqual(kinds(entries), { "d.ts#bugs": "listed", "s.ts#bugs": "listed", "server/b.ts#db": "listed" });
 });
 
 test("a ledger:false dimension gets no entries though its auditor read files; another dimension in the run does", () => {
@@ -98,6 +100,55 @@ test("a file edited mid-run (current version ≠ captured) gets no entry", () =>
 const entry = (over = {}) => ({ v: "v1", tier: "deep", date: "2026-11-01", run: "R0", tpl: "t:bugs", kind: "read", ...over });
 const ledgerOf = (entries, runs = { R0: { date: "2026-11-01", commit: "c0", dirty: false } }, lastFull = null) => ({ schema: 1, scope: ".", lastFull, runs, entries });
 const inScopeOf = (obj) => new Map(Object.entries(obj).map(([dim, rels]) => [dim, new Set(rels)]));
+
+// --- a dispatched file nobody read to threshold, by its bucket and prior entry --------------------------------------------------------------------------
+
+/** The entries of a deep run in which `x.ts` (10 lines) sat in `bucket` of `dim` with `prior` in the ledger and only `lines` of it were read. */
+function entriesAfter({ dim = "bugs", bucket = "sample", prior = null, lines = 4, over = {}, reportedShards } = {}) {
+  const scope = scopeOf({ [dim]: dimOf({ [bucket]: ["x.ts"], ...over }) }, { "x.ts": 10 });
+  const ledger = prior && ledgerOf({ "x.ts": { [dim]: prior } });
+  return buildEntries({ scope, spansByDim: spansOf({ [dim]: { "x.ts": read(1, lines) } }), tier: "deep", currentVersions: current(scope), reportedShards, ledger });
+}
+const validPrior = (dim, over = {}) => entry({ v: "v:x.ts", tpl: `t:${dim}`, ...over });
+
+test("a sampled file nobody reached keeps its valid review and its old date, in every dimension", () => {
+  const scope = scopeOf({ architecture: dimOf({ sample: ["x.ts"] }), security: dimOf({ sample: ["x.ts"] }) }, { "x.ts": 10 });
+  const priors = { architecture: validPrior("architecture", { date: "2026-10-05" }), security: validPrior("security", { date: "2026-11-02" }) };
+  const ledger = ledgerOf({ "x.ts": priors });
+  const spansByDim = spansOf({ architecture: { "x.ts": read(1, 4) }, security: {} });
+  const entries = buildEntries({ scope, spansByDim, tier: "deep", currentVersions: current(scope), ledger });
+  assert.deepEqual(entries, {});
+  const after = applyRun(structuredClone(ledger), entries, scope, { full: false, inScope: inScopeOf({ architecture: ["x.ts"], security: ["x.ts"] }) });
+  assert.deepEqual(after.entries["x.ts"], priors);
+});
+
+test("a sampled file nobody reached is listed when its prior review is not valid for this run", () => {
+  for (const over of [{ v: "v:older" }, { tpl: "t:older" }, { tier: "quick" }]) {
+    assert.deepEqual(kinds(entriesAfter({ prior: validPrior("bugs", over) })), { "x.ts#bugs": "listed" }, JSON.stringify(over));
+  }
+});
+
+test("a sampled db non-hit whose prior entry is listed is listed again", () => {
+  const e = entriesAfter({ dim: "db", prior: validPrior("db", { kind: "listed" }) })["x.ts"].db;
+  assert.deepEqual([e.kind, e.date], ["listed", "2026-11-30"]);
+});
+
+test("an unreached dependent becomes listed although its prior review is valid: something it relies on changed", () => {
+  assert.deepEqual(kinds(entriesAfter({ bucket: "dependents", prior: validPrior("bugs") })), { "x.ts#bugs": "listed" });
+});
+
+test("a sampled file read to threshold gets a read entry of this run although a valid one exists", () => {
+  const e = entriesAfter({ prior: validPrior("bugs"), lines: 5 })["x.ts"].bugs;
+  assert.deepEqual([e.kind, e.date, e.run], ["read", "2026-11-30", RUN]);
+});
+
+test("a sampled file in a shard that did not report gets no entry", () => {
+  const over = { sample: ["x.ts", "z.ts"], shards: [["x.ts"], ["z.ts"]] };
+  for (const prior of [null, validPrior("bugs")]) {
+    const entries = entriesAfter({ prior, over, reportedShards: new Map([["bugs", new Set([1])]]) });
+    assert.equal(entries["x.ts"], undefined);
+  }
+});
 
 test("applyRun: untouched entries survive byte-identical; a security-only run updates only x.ts × security", () => {
   const before = ledgerOf({
@@ -186,10 +237,10 @@ function cliFixture({ git = true, scope: header = {}, reason } = {}) {
   const scope = {
     runId: RUN, commit: "abc1234def", date: "2026-11-30", dirty: false, scopePath: ".",
     versions: Object.fromEntries(v), bytes: Object.fromEntries(Object.entries(files).map(([r, t]) => [r, t.length])),
-    lines: Object.fromEntries(Object.entries(files).map(([r, t]) => [r, t.split("\n").length - 1])), tpl: { bugs: "t:bugs", security: "t:security" },
+    lines: Object.fromEntries(Object.entries(files).map(([r, t]) => [r, t.split("\n").length - 1])), tpl: { bugs: "t:bugs", db: "t:db" },
     dims: {
       bugs: dimOf({ changed: ["src/x.ts", "src/y.ts"], dependents: ["src/z.ts"], skipped: ["src/s.ts"], ...(reason ? { mode: "full", reason } : {}) }),
-      security: dimOf({ changed: [".env", "server/b.ts"], hits: [".env"], ...(reason ? { mode: "full", reason } : {}) }),
+      db: dimOf({ changed: [".env", "server/b.ts"], hits: [".env"], ...(reason ? { mode: "full", reason } : {}) }),
     },
     ...header,
   };
@@ -199,13 +250,13 @@ function cliFixture({ git = true, scope: header = {}, reason } = {}) {
   fs.writeFileSync(path.join(state, "spans", "a1.json"), JSON.stringify({ agentId: "a1", dim: "bugs", files: {
     "src/x.ts": read(1, 60), "src/y.ts": read(1, 10), "src/s.ts": read(1, 10),
   } }));
-  fs.writeFileSync(path.join(state, "spans", "a2.json"), JSON.stringify({ agentId: "a2", dim: "security", files: {} }));
+  fs.writeFileSync(path.join(state, "spans", "a2.json"), JSON.stringify({ agentId: "a2", dim: "db", files: {} }));
   return { dir, state, scope };
 }
 const runCli = (dir, state, ...extra) => spawnSync(process.execPath, [RECORD_CLI, dir, "--state", state, ...extra], { encoding: "utf8" });
 const EXPECTED_STATS = {
   bugs: { dispatched: 3, read: 2, listed: 1, changedNotRead: 1, neverCovered: 1, oldestCoverage: "2026-11-30", readShare: 0.5 },
-  security: { dispatched: 2, read: 0, listed: 1, changedNotRead: 1, neverCovered: 1, oldestCoverage: "2026-11-30", readShare: 0 },
+  db: { dispatched: 2, read: 0, listed: 1, changedNotRead: 1, neverCovered: 1, oldestCoverage: "2026-11-30", readShare: 0 },
 };
 
 test("CLI: writes coverage.json and coverage-stats.json with the per-dimension counts", () => {
@@ -215,11 +266,11 @@ test("CLI: writes coverage.json and coverage-stats.json with the per-dimension c
   assert.equal(r.stdout.trim(), "ledger: 2 read, 2 listed, 2 changed-not-read");
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(state, "coverage-stats.json"), "utf8")), EXPECTED_STATS);
   const ledger = JSON.parse(fs.readFileSync(path.join(dir, "audits", "coverage.json"), "utf8"));
-  assert.deepEqual(kinds(ledger.entries), { "server/b.ts#security": "listed", "src/s.ts#bugs": "read", "src/x.ts#bugs": "read", "src/z.ts#bugs": "listed" });
+  assert.deepEqual(kinds(ledger.entries), { "server/b.ts#db": "listed", "src/s.ts#bugs": "read", "src/x.ts#bugs": "read", "src/z.ts#bugs": "listed" });
   assert.deepEqual(Object.keys(ledger.runs), [RUN]);
 });
 
-const EXPECTED_KINDS = { "server/b.ts#security": "listed", "src/s.ts#bugs": "read", "src/x.ts#bugs": "read", "src/z.ts#bugs": "listed" };
+const EXPECTED_KINDS = { "server/b.ts#db": "listed", "src/s.ts#bugs": "read", "src/x.ts#bugs": "read", "src/z.ts#bugs": "listed" };
 
 test("CLI: the run's tier and lastFull follow the dims' reasons — quick tier, --full (requested), and delta", () => {
   const PRIOR_FULL = "2026-10-01";
@@ -280,7 +331,7 @@ test("CLI --dry-run: stats only; coverage.json absent, or byte-identical when it
 test("CLI: a run where no dimension has a ledger (errors.walk) leaves coverage.json untouched", () => {
   const { dir, state, scope } = cliFixture();
   const off = (dim) => dimOf({ mode: "full", reason: `census unavailable for ${dim}`, ledger: false, shards: null });
-  fs.writeFileSync(path.join(state, "scope.json"), JSON.stringify({ ...scope, dims: { bugs: off("bugs"), security: off("security") } }));
+  fs.writeFileSync(path.join(state, "scope.json"), JSON.stringify({ ...scope, dims: { bugs: off("bugs"), db: off("db") } }));
   fs.mkdirSync(path.join(dir, "audits"));
   const file = path.join(dir, "audits", "coverage.json");
   const text = serializeLedger(ledgerOf({ ".env": { security: entry({ tpl: "t:security" }) } }));
@@ -295,7 +346,7 @@ test("CLI: a run where no dimension has a ledger (errors.walk) leaves coverage.j
 test("CLI: spans named <dim>-<k>of<m> attribute coverage to that shard only", () => {
   const { dir, state, scope } = cliFixture();
   scope.dims.bugs = dimOf({ sample: ["src/s.ts", "src/z.ts"], shards: [["src/s.ts"], ["src/z.ts"]] });
-  delete scope.dims.security;
+  delete scope.dims.db;
   fs.writeFileSync(path.join(state, "scope.json"), JSON.stringify(scope));
   fs.rmSync(path.join(state, "spans"), { recursive: true });
   fs.mkdirSync(path.join(state, "spans"));
@@ -309,7 +360,7 @@ test("CLI: a bare-dim spans file beside a shard file lifts the shard limit, whic
   for (const [bareName, shardName] of [["a0.json", "a1.json"], ["b9.json", "a1.json"]]) {
     const { dir, state, scope } = cliFixture();
     scope.dims.bugs = dimOf({ sample: ["src/s.ts", "src/z.ts"], shards: [["src/s.ts"], ["src/z.ts"]] });
-    delete scope.dims.security;
+    delete scope.dims.db;
     fs.writeFileSync(path.join(state, "scope.json"), JSON.stringify(scope));
     fs.rmSync(path.join(state, "spans"), { recursive: true });
     fs.mkdirSync(path.join(state, "spans"));
@@ -327,7 +378,7 @@ test("two auditors of one dimension reading halves of the same file are merged: 
   for (const [first, second] of [halves, halves.toReversed()]) {
     const { dir, state, scope } = cliFixture();
     scope.dims.bugs = dimOf({ sample: ["src/x.ts", "src/z.ts"], shards: [["src/x.ts"], ["src/z.ts"]] });
-    delete scope.dims.security;
+    delete scope.dims.db;
     fs.writeFileSync(path.join(state, "scope.json"), JSON.stringify(scope));
     fs.rmSync(path.join(state, "spans"), { recursive: true });
     fs.mkdirSync(path.join(state, "spans"));

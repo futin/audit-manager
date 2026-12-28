@@ -243,12 +243,13 @@ describe('the missing-shard run of the skill', () => {
     await boot();
 
     // By hand: the three files of `src/` are 4 + 9 + 9 lines. Architecture and bugs make three reads each, 15 lines apiece, over the same 22 lines.
+    // Security was handed the same three files and is charged for each, whether or not a keyword matched: 3 × 3 targets, six of them with a trace.
     const summary = await answer<CoverageSummary>(repo, run);
     expect(summary).toMatchObject({
       status: 'partial', runs: { included: [run], missing: [] }, signals: { missing_evidence: 3, assigned_no_read: 0 },
       totals: {
         lines: 22, uniqueLines: 22, occurrences: 30, repeated: 8, coverage: 1, repeatShare: null, lowerBound: true, calls: 6,
-        assignedWithoutRead: { count: 0, targetsWithTrace: 6, targets: 7 }, shards: { expected: 3, complete: 2 }
+        assignedWithoutRead: { count: 0, targetsWithTrace: 6, targets: 9 }, shards: { expected: 3, complete: 2 }
       }
     });
     const shards = summary.dimensions.flatMap((d) => d.shards.map((s) => [s.dim, s.trace, s.missedTargets]));
