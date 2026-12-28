@@ -436,6 +436,36 @@ test("resolved: a line that names its prior confirms it although the finding it 
   }
 });
 
+test("resolved: two auditors' Important lines that are one prior fall together when the skeptic refutes the one that was kept", () => {
+  for (const was of [false, true]) {
+    const evidence = (text) => (was ? `${text} (was a.ts:10)` : text);
+    const make = (severity) => {
+      const w = world({ priors: [prior("P1", "a.ts:10")], blocks: {
+        bugs: line("Important", "a.ts:11", { claim: "P1 reworded A", evidence: evidence("longer evidence") }),
+        security: line(severity, "a.ts:12", { dim: "security", claim: "P1 reworded B", evidence: evidence("e") }),
+      } });
+      assert.deepEqual(w.questions().sort(), was ? [] : ["P1@a.ts:11", "P1@a.ts:12"]);
+      if (!was) ok(w.answer("P1@a.ts:11=same", "P1@a.ts:12=same"));
+      w.verdicts("a.ts:11 | REFUTED | guarded at line 9");
+      return w.settled().map((f) => [f.priorId, f.status, f.claim, f.verification]);
+    };
+    assert.deepEqual(make("Important"), [["P1", "resolved", "prior P1", "guarded at line 9"]], `was: ${was}`);
+    // No skeptic reads a Minor, so a folded one still speaks for the prior.
+    assert.deepEqual(make("Minor"), [["P1", "still-open", "P1 reworded B", "re-checked by its auditor"]], `was: ${was}`);
+  }
+});
+
+test("resolved: a new line near a prior is a question while only two folded Important lines, which fall together, name that prior", () => {
+  const w = world({ priors: [prior("P1", "old.ts:40")], blocks: {
+    bugs: line("Important", "n.ts:10", { evidence: "longer evidence (was old.ts:40)" }),
+    security: line("Important", "n.ts:12", { dim: "security", evidence: "e (was old.ts:40)" }), db: line("Minor", "old.ts:41", { dim: "db" }),
+  } });
+  assert.deepEqual(w.questions(), ["P1@old.ts:41"]);
+  w.verdicts("n.ts:10 | REFUTED | no");
+  ok(w.answer("P1@old.ts:41=same"));
+  assert.deepEqual(w.settled().map((f) => [f.priorId, f.status, f.claim]), [["P1", "still-open", "claim old.ts:41"]]);
+});
+
 test("resolved: a question is about the line near the prior, also when that line was folded, and `same` confirms the prior through it", () => {
   const w = world({ priors: [prior("P1", "a.ts:10")], blocks: {
     bugs: line("Minor", "a.ts:12", { claim: "P1 reworded" }), security: line("Important", "a.ts:14", { dim: "security", claim: "other defect" }),
@@ -552,6 +582,19 @@ test("resolved: a tests prior is carried when step 2 filed the no-test-infrastru
   const w = world({ priors: [prior("P1", "x.ts:10", { dim: "tests", shard: 1 })], shards: { tests: 2 }, blocks: { tests: NO_TESTS } });
   const [f] = of(w.settled(), "P1");
   assert.deepEqual([f.status, f.verification, f.reason], ["carried-not-run", "not re-checked", "dimension not run"]);
+});
+
+test("resolved: a prior whose own auditor never ran is resolved when the skeptic refuted another auditor's line that was it", () => {
+  for (const was of [false, true]) {
+    const w = world({ priors: [prior("P1", "a.ts:10", { dim: "tests", shard: 1 })], shards: { tests: 2, bugs: 1 }, blocks: {
+      tests: NO_TESTS, bugs: line("Important", "a.ts:11", { evidence: was ? "e (was a.ts:10)" : "e" }),
+    } });
+    assert.deepEqual(w.questions(), was ? [] : ["P1@a.ts:11"]);
+    if (!was) ok(w.answer("P1@a.ts:11=same"));
+    w.verdicts("a.ts:11 | REFUTED | guarded at line 9");
+    const [f] = of(w.settled(), "P1");
+    assert.deepEqual([f.status, f.verification, f.reason], ["resolved", "guarded at line 9", undefined], `was: ${was}`);
+  }
 });
 
 // ---- skeptics ----

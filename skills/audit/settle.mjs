@@ -18,7 +18,8 @@
 //   - a prior an auditor was handed, when a `still-open` line is that close to it or a line's evidence ends with `(was <file>:<line>)`.
 //   - a new line that is only close to a prior is never matched here: two bugs in neighbouring lines are not one finding, so it is a question.
 // A prior of route `auditor` is `resolved` only when no line confirmed it and every question about it was answered `different`, or when the skeptic refuted the
-// very line that was it. A line that was folded into another finding still speaks for its own prior.
+// very line that was it. A line that was folded into another finding still speaks for its own prior, but a Critical or Important one folded into a line that is
+// the same prior falls with it: the skeptic refuted that defect.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -262,8 +263,10 @@ export function settle({ raw, routed, priorRun, scope }) {
   findings.sort((a, b) => compareKeys([...rankKeys(a), a.order], [...rankKeys(b), b.order]));
   nameTargets(findings);
 
-  // The priors that stay open whatever a skeptic says. One that only a kept Critical or Important line names is resolved when that line is refuted.
-  const named = new Set([...standing, ...findings.flatMap((f) => (isHigh(f) ? f.lines.slice(1) : f.lines))].map((l) => l.prior?.id));
+  // The priors that stay open whatever a skeptic says. One that only a kept Critical or Important line names, or such a line folded into it, is resolved when
+  // that line is refuted.
+  const lasting = (f) => (isHigh(f) ? f.lines.slice(1).filter((l) => !isHigh(l) || l.prior !== f.lines[0].prior) : f.lines);
+  const named = new Set([...standing, ...findings.flatMap(lasting)].map((l) => l.prior?.id));
   const isClose = (l, p) => (!named.has(p.id) && l.was?.file === p.file) ||
     [p, ...standing.filter((x) => x.prior === p)].some((at) => distance(l, at) <= NEAR);
   // A line whose evidence names its prior is settled; one folded beside it is not.
@@ -425,8 +428,13 @@ export function outcomes(settled, { answers, verified, scenarios, versions }) {
     }
     const same = findings.filter((f) => linesFor(f, p).length);
     const holds = same.filter(upheld);
-    // The skeptic read the kept line only: a finding refuted for a claim of its own keeps its entry, and a line folded into it still confirms the prior.
-    const beside = same.filter((f) => isHigh(f) && !upheld(f)).flatMap((f) => linesFor(f, p).filter((l) => l !== f.lines[0]));
+    // The skeptic read the kept line only: a finding refuted for a claim of its own keeps its entry, and a line folded into it still confirms the prior. When
+    // the kept line is this prior, the skeptic refuted the defect itself: a folded Critical or Important line falls too, a Minor does not.
+    const beside = same.filter((f) => isHigh(f) && !upheld(f)).flatMap((f) => {
+      const [kept, ...rest] = f.lines;
+      const mine = linesFor(f, p);
+      return rest.filter((l) => mine.includes(l) && !(isHigh(l) && mine.includes(kept)));
+    });
     for (const f of same) if (!isHigh(f) || upheld(f) || linesFor(f, p).includes(f.lines[0])) absorbed.add(f);
     const late = questions.find((q) => !q.finding && q.prior === p && isSame(q));
     const line = standing(p) ?? late?.line;
@@ -445,6 +453,7 @@ export function outcomes(settled, { answers, verified, scenarios, versions }) {
       // The finding already carries an earlier prior's id, or the line that confirms this one could not be read.
       out.push(priorEntry(p, { status: STILL_OPEN, verification: CONFIRMED, failureScenario: p.failureScenario }));
     } else if (same.length) {
+      // The skeptic read this very defect and refuted it, so the prior is settled even when its own auditor never ran: only one nobody read is carried.
       out.push(priorEntry(p, { status: "resolved", verification: verdicts.get(same[0].target).reason, failureScenario: p.failureScenario }));
     } else if (!blocksOf(p.route).some((b) => b.answered)) {
       // Step 2 filed the no-test-infrastructure line and sent no auditor.
