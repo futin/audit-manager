@@ -31,6 +31,9 @@ export default defineConfig({
     // Vite's default answers every localhost origin on any port, so a page of another project's dev server could read the board. The board's page and its
     // API share one origin, so nothing needs a cross-origin answer. Writes are refused by the API itself (`originGuard`, host-guard.ts).
     cors: false,
+    // No page may frame the board: a click inside a hidden frame is a same-origin write, which the API accepts. The API sends the same two (`frameGuard`,
+    // host-guard.ts): change both together.
+    headers: { 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'" },
     // Never `xfwd: true`: the API reads X-Forwarded-For as "came over the tailnet" and refuses writes carrying it (`tailnetWriteGuard`, host-guard.ts),
     // so a forwarding header added here would make every local write look remote.
     proxy: { '/api': { target: API_TARGET } },

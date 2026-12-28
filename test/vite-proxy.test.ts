@@ -61,4 +61,8 @@ describe('vite dev server', () => {
   it('answers no cross-origin request, so a page on another localhost port cannot read the board', () => {
     expect(loadConfig({}).cors).toBe(false);
   });
+
+  it('forbids framing, so another page cannot show the board and collect clicks on it', () => {
+    expect(loadConfig({}).headers).toEqual({ 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'" });
+  });
 });
