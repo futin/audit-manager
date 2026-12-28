@@ -1,6 +1,6 @@
 # Mock audit — the board as currently designed
 
-Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 27 (State and StateRunModal: version 1796911396-8e74, 2026-12-10; State, Run and Settings: version 1797268252-6527, 2026-12-14; the Coverage tab on State, Run and Trends: version 1797843754-06eb, 2026-12-21; CoverageFile and CoverageNext: version 1797988308-b2bd, 2026-12-22; Coverage, RunReads and Run's reads tile: version 1798014103-81dd, 2026-12-23). The
+Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 27 (State and StateRunModal: version 1796911396-8e74, 2026-12-10; State, Run and Settings: version 1797268252-6527, 2026-12-14; the Coverage tab on State, Run and Trends: version 1797843754-06eb, 2026-12-21; CoverageFile and CoverageNext: version 1797988308-b2bd, 2026-12-22; Coverage, RunReads and Run's reads tile: version 1798014103-81dd, 2026-12-23; the missing plan notice on State and StateRunModal: version 1798447972-e608, 2026-12-28; Main's grid columns: version 1798447992-9976, 2026-12-28). The
 `.dc.html` files here are that page's boards; `html/` holds static renders of them, made by `node docs/design/render-mocks.mjs` (initial state, no
 interaction). This folder and the canvas always hold the latest design only; older versions live in git history and the canvas's version list.
 
