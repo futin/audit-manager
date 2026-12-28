@@ -23,8 +23,8 @@ narrows security's scope by rule. `buildEntries` keeps a valid review when a sam
 - Authored prose wraps at 160 columns; `dimensions.md` keeps its own narrower wrap. Never reflow untouched text. Commit bodies wrap at 72.
 - `SKILL.md` stays at or under 57,000 characters without its frontmatter (`skill-doc.test.mjs`).
 - Never edit or regenerate `skills/audit/test/fixture-observability/baseline.json`: it is frozen from an older revision on purpose. `observability.test.mjs`
-  compares today's ledger, grades and dispatch files with it, for `architecture`, `bugs` and `security`. Task 2 exempts exactly two security values (see there);
-  a difference anywhere else is a bug in this change.
+  compares today's ledger, grades and dispatch files with it, for `architecture`, `bugs` and `security`. Task 1 exempts exactly two security values (see there),
+  because the changed list already reorders lines in security's dispatch file; a difference anywhere else is a bug in this change.
 - Commit by path, `git add` and `git commit` as separate commands. No push, no PR.
 - Run only the suites a task names. CI runs everything.
 
@@ -44,7 +44,7 @@ narrows security's scope by rule. `buildEntries` keeps a valid review when a sam
 | `skills/audit/census.mjs` | Modify, Tasks 1 and 2 |
 | `skills/audit/record.mjs` | Modify, Task 3 |
 | `skills/audit/dispatch.mjs`, `references/dimensions.md`, `agents/auditor.md` | Modify, Task 4 |
-| `skills/audit/test/fixture-observability/scenario.mjs`, `skills/audit/test/observability.test.mjs` | Modify, Task 2 |
+| `skills/audit/test/fixture-observability/scenario.mjs`, `skills/audit/test/observability.test.mjs` | Modify, Task 1 |
 | `skills/audit/SKILL.md` | Modify, Tasks 1, 2 and 4 |
 | `docs/subsystems/{coverage-json,run-json}.md`, `skills/audit/references/scope-buckets.md`, `references/report.md` | Modify, Tasks 1, 3 and 4 |
 | Tests named in each task | Modify |
@@ -56,11 +56,14 @@ narrows security's scope by rule. `buildEntries` keeps a valid review when a sam
 **Files:** Modify `skills/audit/dimensions.mjs:10-11`, `skills/audit/census.mjs:1593-1594,1636-1649`, `skills/audit/plan-facts.mjs:36-42`,
 `server/src/rows/repo-state.ts:98-106` (comment only), `skills/audit/SKILL.md:221-222`, `docs/subsystems/coverage-json.md:41,49-50,56-57,61`,
 `docs/subsystems/run-json.md:67,71`, `skills/audit/references/scope-buckets.md:21-22,35`, `skills/audit/references/report.md:110`.
-Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.test.mjs`, `test/server/{skill-bridge.test,rows.e2e.test}.ts`.
+Also modify `skills/audit/test/fixture-observability/scenario.mjs` (the new helper).
+Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record,observability}.test.mjs`, `test/server/{skill-bridge.test,rows.e2e.test}.ts`.
 
 **Interfaces:**
 - Produces: `GREP_DIMENSIONS = ["db"]`; `census.scope.runtime` and `census.scope.security` are `{ files }` with no `hits` key; `budgetPolicy()` returns an extra
   `grepDimensions: GREP_DIMENSIONS`.
+- Produces: in `scenario.mjs`, `export function withoutSecurityContract(outputs)`: a copy of `outputs` without `dispatch["dispatch-security.md"]`, and with
+  every `tpl` value of a `security` ledger entry replaced by `<security-tpl>` in the ledger text. The rest of the text is unchanged byte for byte.
 
 - [ ] **Step 1: Write or change the tests.**
   - `census.test.mjs:1722`: `GREP_DIMENSIONS` is `["db"]`; rename the test ("the grep-rule three" is gone).
@@ -78,16 +81,19 @@ Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.te
   - `plan-facts.test.mjs:363`, beside `dependentsPolicy`: a policy with another `grepDimensions` list changes the planning digest, and
     `budgetPolicy().grepDimensions` equals `GREP_DIMENSIONS`. A changed digest is what makes a preview saved under the old rule read as stale, so no second test
     is needed for that.
+  - Compatibility: `observability.test.mjs` compares `withoutSecurityContract` of both sides at :52 and in the interrupted-publication test. The list of
+    dispatch file names is still compared in full. Add to "compatibility check bites": after `withoutSecurityContract`, a changed byte in `dispatch-bugs.md`, a
+    changed `kind` of a security ledger entry and a changed `tpl` of a `bugs` entry are each still reported; a changed security `tpl` is not.
   - `skill-bridge.test.ts:36`: `['db']`. `rows.e2e.test.ts:537,541`: both grep rows use `db`. Add two rows: `security`, `{ inScope: 160, neverCovered: 7,
     readShare: 0.35 }` → 104, and `runtime`, `{ inScope: 150, neverCovered: 9, readShare: 0.28 }` → 108.
 - [ ] **Step 2: Run them and see the changed and new cases fail.**
-  `node --test --import ./skills/audit/test/tmp-cleanup.mjs skills/audit/test/{scope,next-plan,plan-facts,evidence,record,census}.test.mjs`
+  `node --test --import ./skills/audit/test/tmp-cleanup.mjs skills/audit/test/{scope,next-plan,plan-facts,evidence,record,census,observability}.test.mjs`
 - [ ] **Step 3: Implement.** Change the list; remove `hits` from the two scope builders; remove `RUNTIME_TOKENS` with its comment and the content reads that
-  used it; add the policy field. Say in the `dimensions.mjs` comment why only `db` is left: for the other two an unmatched file counted as reviewed but never as
-  read, so their share could not reach the firm threshold.
+  used it; add the policy field; write `withoutSecurityContract`. Say in the `dimensions.mjs` comment why only `db` is left: for the other two an unmatched file
+  counted as reviewed but never as read, so their share could not reach the firm threshold.
 - [ ] **Step 4: Update the docs listed above.** Where they name the three dimensions as grep dimensions, they name `db`. Report and run-json wording about
   "listed grep non-hits" stays true for `db`; say so. `SKILL.md` §1: `hits` exists for the grep dimension `db`.
-- [ ] **Step 5: Run Step 2's command, plus** `observability`, `skill-doc` and `contract-docs`, **and** `TZ=Europe/Berlin NODE_OPTIONS=--experimental-vm-modules
+- [ ] **Step 5: Run Step 2's command, plus** `skill-doc` and `contract-docs`, **and** `TZ=Europe/Berlin NODE_OPTIONS=--experimental-vm-modules
   pnpm exec jest --runTestsByPath test/server/skill-bridge.test.ts test/server/rows.e2e.test.ts`. All pass.
 - [ ] **Step 6: Commit** `feat(audit): runtime and security read their whole scope`.
 
@@ -95,7 +101,7 @@ Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.te
 
 **Files:** Modify `skills/audit/census.mjs:173-174` (constants), `:220-227` (`GREP_NEEDLES`), `:1645-1649` (security builder); `skills/audit/SKILL.md:197` (the
 `grepHits` key list) and `:221-222` (one sentence with the security rule). Line numbers in `SKILL.md` are the ones before Task 1. Tests:
-`skills/audit/test/{census,observability}.test.mjs`, `skills/audit/test/fixture-observability/scenario.mjs`.
+`skills/audit/test/census.test.mjs`.
 
 **Interfaces:**
 - Consumes: Task 1's `{ files }` shape.
@@ -105,8 +111,6 @@ Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.te
   `manifestOf(rel)` returns `{ exists: boolean, json: object | null }` for a repo-relative `package.json` path. The security builder takes `exists` from
   `ctx.files` and `json` from the existing `readManifest(repoPath, relPath)` (`census.mjs:268`), which is null for text that is unreadable, too large or not
   JSON.
-- Produces: in `scenario.mjs`, `export function withoutSecurityContract(outputs)`: a copy of `outputs` without `dispatch["dispatch-security.md"]`, and with
-  every `tpl` value of a `security` ledger entry replaced by `<security-tpl>` in the ledger text. The rest of the text is unchanged byte for byte.
 
 - [ ] **Step 1: Write the tests.**
   - "deep scope per dimension on one layout": `s.security.files` is `[".env", "db/migrations/001.sql", "lib/d.ts", "server/a.ts", "server/b.ts"]`
@@ -126,17 +130,14 @@ Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.te
   - Boundary failed: `runCensus` has no seam that makes `boundary` throw, so call `securityScope` directly with a census that has no `boundary`: it returns
     every source file, and does not throw.
   - `securityScope` called directly with `manifestOf` returning `{ exists: true, json: null }` for `web/package.json`: `web/plain.ts` is in.
-  - Compatibility: `observability.test.mjs` compares `withoutSecurityContract` of both sides at :52 and in the interrupted-publication test. The list of
-    dispatch file names is still compared in full. Add to "compatibility check bites": after `withoutSecurityContract`, a changed byte in `dispatch-bugs.md`, a
-    changed `kind` of a security ledger entry and a changed `tpl` of a `bugs` entry are each still reported; a changed security `tpl` is not.
   - Keywords: one file per new keyword, each found under its own key with the right count. A file that holds only `dangerouslySetInnerHTML` is not under
     `innerHTML`.
 - [ ] **Step 2: Run** `node --test --import ./skills/audit/test/tmp-cleanup.mjs skills/audit/test/census.test.mjs`; the new cases fail.
 - [ ] **Step 3: Implement.** Match folders by `<dir>/` prefix. Follow the two exceptions in spec D2. Read framework names from the `dependencies` and
   `devDependencies` keys of the nearest manifest (the folder's own, else the audited root's); `@remix-run/` matches as a prefix, the others match the exact
-  name. A folder is "named `app`" by its last path segment (`apps/app` too); its own manifest lists a frontend framework when a dependency key matches the
-  existing `FE_DEP_RE`. A manifest that exists with `json` null keeps the folder. The comment on the rule says what is removed and why, and that `boundary` is
-  not changed because `fe-be` uses it.
+  name. A folder is "named `app`" by its last path segment (`apps/app` too); its own manifest lists a frontend framework when a key of its `dependencies` or
+  `devDependencies` matches the existing `FE_DEP_RE`. A manifest that exists with `json` null keeps the folder. The comment on the rule says what is removed and
+  why, and that `boundary` is not changed because `fe-be` uses it.
 - [ ] **Step 4: Run** `census`, `scope`, `skill-doc`, `census-skip-runners`, `observability`, `evidence`, `next-plan`, `plan-facts` and `record`; all pass.
 - [ ] **Step 5: Commit** `feat(audit): security leaves out frontend files no keyword matches`.
 
@@ -178,8 +179,8 @@ Tests: `skills/audit/test/{census,scope,next-plan,plan-facts,evidence,record}.te
     runtime entry (score 71, tier `deep`) as it was. It passes at once, because the prefix rule exists; keep it as a guard.
   - `skill-doc.test.mjs`: `SKILL.md` §2 holds that reason word for word.
   - `skill-doc.test.mjs`, text guards: every `GREP_NEEDLES` key is named in `dimensions.md`'s `security` section and in `SKILL.md` §1 (read the keys from a
-    census of a small fixture, not from a copied list); `SKILL.md` §3 and `agents/auditor.md` never name `runtime` or `security` in the parentheses after "grep
-    dimension" or "grep dimensions".
+    census of a small fixture, not from a copied list); `SKILL.md` §3 and `agents/auditor.md` never name `runtime` or `security` in a sentence that holds "grep
+    dimension".
 - [ ] **Step 2: Run the three files; every new case fails except the `state` guard.**
 - [ ] **Step 3: Write the contract text** from spec D4, in the file's own style and wrap.
   - `runtime`: Role, the five new bullets, the border to `bugs` and `fe-be` as the last paragraph of *What to look for*, the census field, the deep rule.
