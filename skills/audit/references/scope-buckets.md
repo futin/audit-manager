@@ -25,6 +25,7 @@ A full ledger dimension starts with every file `unread` in path order. The same 
 Use `full` once, then plain deep runs to catch up. Delta picks within each priority bucket use oldest entry date first (missing first), then path.
 
 `budget.mjs` caps each dimension at nine shards of 4,000 lines (36,000 total). Charge the smaller of captured lines and 4,000 per file.
+A `docs` file is charged by size, 52 bytes to a line and never less than its lines; every line count below means charged lines there.
 Stop each pass at the first file that would exceed its limit. Never jump ahead to a smaller file within a pass.
 
 1. Take `changed` then `dependents` up to 30,000 lines if backfill waits, otherwise 36,000.
