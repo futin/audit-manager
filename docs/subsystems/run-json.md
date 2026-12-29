@@ -4,8 +4,9 @@ One file per /audit run, written beside its markdown report as `audits/<date>-au
 `$STATE`; `skills/audit/render-report.mjs` renders the markdown report from it alone. Every writer of a record or report — `runjson.mjs`,
 `render-report.mjs --out`, `import-legacy.mjs` — goes through `skills/audit/audits-write.mjs`, which refuses a symlinked `audits` folder or target.
 The board reads this file, the registry (`~/.audit-manager/registry.json`) and, from the same `audits/` folder, the `.md` report beside each record
-(served as is, never parsed) and the count of markdown reports that have no record beside them. It treats a record whose `schema` is not 1, or that
-fails `validateRun`, as unreadable.
+(served as is, never parsed) and the count of markdown reports that have no record beside them. Outside `audits/` it looks whether the repo's git root has
+the two sync plans, `.tests-sync/plan.json` and `docs/.docs-sync.yml` (`shared/plans.ts`), and a file's coverage page reads that file from git at the audited
+commit. It treats a record whose `schema` is not 1, or that fails `validateRun`, as unreadable.
 `validateRun` in `skills/audit/run-schema.mjs` checks the fields marked *checked*; `validateState` in `skills/audit/state.mjs` checks the `state` block when a
 record has one, and the
 board's reader treats a record that fails either as unreadable.
@@ -226,6 +227,7 @@ Five optional fields, absent on records written before them:
     - server/src/records/
     - server/src/rows/
     - shared/types.ts
+    - shared/plans.ts
   kind: subsystem
-  verified: 9ef15792e8d8e933bf7b5e4eb7e275033d7a979d
+  verified: 79f0384384f6d2a3c42e2d50fae4b740f3d02f1d
 -->
