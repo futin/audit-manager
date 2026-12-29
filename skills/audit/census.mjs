@@ -1462,15 +1462,21 @@ const JS_TS_EXTENSIONS = new Set([".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", 
 const JSCPD_TEST_GLOBS = ["**/*.test.*", "**/*.spec.*", "**/test/**", "**/tests/**", "**/__tests__/**"];
 
 /**
- * The folders on disk named like build output that hold no file of the census, sorted: the ones it left out, and output git does not track. jscpd needs both
- * by name, since its `--gitignore` reads no .gitignore below the scanned directory and knows nothing of output that is untracked but not ignored.
+ * In git, the globs for build output that jscpd must not read. Its own `--gitignore` is not enough: it reads no .gitignore below the scanned directory and
+ * knows nothing of output that is untracked but not ignored. A name of OUTPUT_DIRS that no folder with source in it bears is left out at any depth, as
+ * outside git. A name that source does use is left out folder by folder, as found on disk: each one that holds no JS or TS file of the census, whether the
+ * census left it out, git does not track it, or it is a symlink, which jscpd follows and git does not.
  */
-function outputDirsOnDisk(ctx) {
-  const holdsCensusFile = new Set();
+function outputGlobs(ctx, literal) {
+  const sourceDirs = new Set();
   for (const file of ctx.files) {
-    for (let dir = path.posix.dirname(file); dir !== "." && !holdsCensusFile.has(dir); dir = path.posix.dirname(dir)) holdsCensusFile.add(dir);
+    if (!JS_TS_EXTENSIONS.has(path.posix.extname(file))) continue;
+    for (let dir = path.posix.dirname(file); dir !== "." && !sourceDirs.has(dir); dir = path.posix.dirname(dir)) sourceDirs.add(dir);
   }
-  const found = [];
+  const usedNames = new Set([...sourceDirs].map((dir) => path.posix.basename(dir)).filter((name) => OUTPUT_DIRS.has(name)));
+  const globs = [...OUTPUT_DIRS].filter((name) => !usedNames.has(name)).map((name) => `**/${name}/**`);
+  if (usedNames.size === 0) return globs;
+
   const walk = (rel) => {
     let entries;
     try {
@@ -1479,27 +1485,26 @@ function outputDirsOnDisk(ctx) {
       return; // Unreadable: jscpd cannot read it either.
     }
     for (const entry of entries) {
-      if (!entry.isDirectory() || NEVER_SOURCE_DIRS.has(entry.name)) continue;
       const dir = rel === "" ? entry.name : `${rel}/${entry.name}`;
-      if (OUTPUT_DIRS.has(entry.name) && !holdsCensusFile.has(dir)) found.push(dir);
-      else walk(dir);
+      if (usedNames.has(entry.name) && !sourceDirs.has(dir)) globs.push(`${literal(dir)}/**`);
+      else if (entry.isDirectory() && !NEVER_SOURCE_DIRS.has(entry.name) && (usedNames.has(entry.name) || !OUTPUT_DIRS.has(entry.name))) walk(dir);
     }
   };
   walk("");
-  return found.sort();
+  return globs;
 }
 
 /**
- * jscpd's `--ignore` value: what the census itself leaves out, and the tests. In git the build-output folders are named one by one (`outputDirsOnDisk`);
- * without git they are left out by name at any depth, as in the walk. jscpd matches absolute paths, so every entry starts at `root`: a bare `**\/build/**`
- * would also match a folder above the repo. It splits the value on commas and reads the rest as globs, so a comma or a glob character in a real path is
- * written `?`, which matches any one character.
+ * jscpd's `--ignore` value: what the census itself leaves out, and the tests. Without git the build-output names are left out at any depth, as in the walk;
+ * in git `outputGlobs` decides. jscpd matches absolute paths, so every entry starts at `root`: a bare `**\/build/**` would also match a folder above the
+ * repo. It splits the value on commas and reads the rest as globs, so a comma or a glob character in a real path is written `?`, which matches any one
+ * character.
  */
 function jscpdIgnore(ctx, root) {
   const literal = (p) => p.replace(/[,*?[\]{}()|!+@\\]/g, "?");
-  const byName = [...NEVER_SOURCE_DIRS, ...(ctx.git ? [] : OUTPUT_DIRS)].map((name) => `**/${name}/**`);
-  const byPlace = ctx.git ? outputDirsOnDisk(ctx).map((dir) => `${literal(dir)}/**`) : [];
-  return [...byName, ...byPlace, ...JSCPD_TEST_GLOBS].map((glob) => `${literal(root)}/${glob}`).join(",");
+  const byName = (names) => [...names].map((name) => `**/${name}/**`);
+  const output = ctx.git ? outputGlobs(ctx, literal) : byName(OUTPUT_DIRS);
+  return [...byName(NEVER_SOURCE_DIRS), ...output, ...JSCPD_TEST_GLOBS].map((glob) => `${literal(root)}/${glob}`).join(",");
 }
 
 /**
