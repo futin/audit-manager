@@ -59,6 +59,7 @@ test("step 1 answers every question /audit can raise in a deep run: no backlog f
     return line.split("|")[2].trim();
   };
   assert.match(answer("Promote these to the backlog?"), /file nothing/i);
+  assert.match(answer("Behind the remote"), /^Audit this commit anyway/);
   assert.match(answer("Monorepo"), /`all`/);
   assert.match(answer("Trust"), /--trusted/);
   assert.match(answer("Seed the coverage ledger"), /^No\b/);

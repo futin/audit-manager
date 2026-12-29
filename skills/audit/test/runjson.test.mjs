@@ -766,3 +766,71 @@ test("CLI: no paired key when no pair was fully accepted, also when the manifest
   assert.ok(!("paired" in pairedOf(fx)));
   assert.ok(!("paired" in pairedOf(stateFixture())), "a state without attempts");
 });
+
+// ---- freshness.json ----
+
+const ID = (c) => c.repeat(40);
+const BEHIND = { status: "behind", commit: `abc1234${"0".repeat(33)}`, trunk: { remote: "origin", branch: "main", commit: `def5678${"0".repeat(33)}` }, missing: 3 };
+
+/** The *Not covered* bullets the CLI writes with `text` as $STATE/freshness.json (none when undefined) in an audit of `commit`, after the fixture's own one. */
+function freshnessBullets(text, commit = BEHIND.commit) {
+  const fx = stateFixture();
+  patch(fx, "scope.json", (scope) => ({ ...scope, commit }));
+  if (text !== undefined) fs.writeFileSync(path.join(fx.state, "freshness.json"), text);
+  const r = runCli(fx);
+  assert.equal(r.status, 0, r.stderr);
+  const [first, ...rest] = JSON.parse(fs.readFileSync(fx.out, "utf8")).notCovered;
+  assert.equal(first, "nothing else");
+  return rest;
+}
+
+test("freshness: a commit behind the trunk becomes one Not covered bullet, with the count only when it is known", () => {
+  assert.deepEqual(freshnessBullets(JSON.stringify(BEHIND)), [
+    "audited abc1234, which lacks 3 commits of origin/main (def5678): some findings may already be fixed there",
+  ]);
+  assert.deepEqual(freshnessBullets(JSON.stringify({ ...BEHIND, missing: null })), [
+    "audited abc1234, which lacks commits of origin/main (def5678): some findings may already be fixed there",
+  ]);
+});
+
+test("freshness: a check that could not run says why", () => {
+  assert.deepEqual(freshnessBullets(JSON.stringify({ status: "not-checked", commit: ID("a"), trunk: null, missing: null, reason: "no remote" })), [
+    "freshness not checked: no remote",
+  ]);
+});
+
+test("freshness: an answer about another commit than the audited one is not reported as the audited one's", () => {
+  const moved = ["freshness not checked: HEAD moved from abc1234 to def5678 after the check"];
+  const audited = BEHIND.trunk.commit; // the user pulled while the question was open
+  assert.deepEqual(freshnessBullets(JSON.stringify(BEHIND), audited), moved);
+  assert.deepEqual(freshnessBullets(JSON.stringify({ ...BEHIND, trunk: null }), audited), moved);
+  assert.deepEqual(freshnessBullets(JSON.stringify({ ...BEHIND, status: "current", missing: 0 }), audited), moved);
+  // A check that did not run has its cause whichever commit is audited.
+  assert.deepEqual(freshnessBullets(JSON.stringify({ status: "not-checked", commit: BEHIND.commit, reason: "no remote" }), audited), ["freshness not checked: no remote"]);
+  // Without both ids there is nothing to compare.
+  assert.deepEqual(freshnessBullets(JSON.stringify({ ...BEHIND, status: "current", commit: undefined }), audited), []);
+  assert.deepEqual(freshnessBullets(JSON.stringify({ ...BEHIND, status: "current" }), null), []);
+});
+
+test("freshness: a behind or not-checked file that lacks parts still adds a bullet, and never one that says undefined", () => {
+  const nameless = ["the audited commit lacks commits of the remote's default branch: some findings may already be fixed there"];
+  const { trunk } = BEHIND;
+  for (const broken of [
+    { status: "behind" }, { ...BEHIND, commit: undefined }, { ...BEHIND, commit: 7 }, { ...BEHIND, trunk: null }, { ...BEHIND, trunk: { commit: trunk.commit } },
+    { ...BEHIND, trunk: { ...trunk, remote: "" } }, { ...BEHIND, trunk: { ...trunk, branch: 1 } }, { ...BEHIND, trunk: { ...trunk, commit: undefined } },
+  ]) assert.deepEqual(freshnessBullets(JSON.stringify(broken)), nameless, JSON.stringify(broken));
+  for (const missing of [undefined, "3", 0, -1, 1.5]) {
+    assert.deepEqual(freshnessBullets(JSON.stringify({ ...BEHIND, missing })), [
+      "audited abc1234, which lacks commits of origin/main (def5678): some findings may already be fixed there",
+    ], String(missing));
+  }
+  for (const reason of [undefined, null, 1, " "]) {
+    assert.deepEqual(freshnessBullets(JSON.stringify({ status: "not-checked", reason })), ["freshness not checked: no cause recorded"], String(reason));
+  }
+});
+
+test("freshness: a current checkout, a missing file and one that is no check's answer add nothing", () => {
+  assert.deepEqual(freshnessBullets(JSON.stringify({ ...BEHIND, status: "current", missing: 0 })), []);
+  assert.deepEqual(freshnessBullets(undefined), []);
+  for (const broken of ["{", "null", "[]", "7", '"behind"', "{}", '{"status":"stale"}', '{"reason":"no remote"}']) assert.deepEqual(freshnessBullets(broken), [], broken);
+});
