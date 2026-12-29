@@ -64,7 +64,7 @@ function RangePicker({ range, runs, rowId, today, columns }: { range: RangeValue
       value={custom ? range : preset?.id === 'last30d' ? last30(today) : null}
       onChange={onChange}
       presets={RANGE_PRESETS}
-      isSelectable={(day) => days.has(day)}
+      selectableDays={days}
       marks={(day) => perDay.get(day) ?? 0}
       max={today}
       label={chipLabel(columns, custom ? formatRange(range.from, range.to) : (preset?.label ?? ''), today)}

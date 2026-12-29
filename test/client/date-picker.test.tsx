@@ -62,7 +62,7 @@ describe('DatePicker', () => {
   });
 
   it('disabled days are not pickable by click or keyboard', () => {
-    const { open, onChange } = setup({ isSelectable: (d) => d === '2026-11-27' || d === '2026-11-29' });
+    const { open, onChange } = setup({ selectableDays: new Set(['2026-11-27', '2026-11-29']) });
     open();
     expect(nov(28)).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(nov(28));
@@ -112,7 +112,7 @@ describe('DatePicker', () => {
     expect(popover()).not.toBeInTheDocument();
   });
 
-  const rangeSetup = () => setup({ mode: 'range', value: { from: '2026-11-01', to: '2026-11-02' }, isSelectable: (d) => d === '2026-11-20' });
+  const rangeSetup = () => setup({ mode: 'range', value: { from: '2026-11-01', to: '2026-11-02' }, selectableDays: new Set(['2026-11-20']) });
   const apply = () => screen.getByRole('button', { name: 'Apply' });
 
   it('range endpoints may be any day', () => {
@@ -227,6 +227,65 @@ describe('DatePicker', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
     fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
     expect(screen.getByRole('heading', { name: 'October 2026' })).toBeInTheDocument();
+  });
+});
+
+describe('Apply on a range from the address', () => {
+  const RUN_DAY = new Set(['2026-11-20']);
+  const apply = () => screen.getByRole('button', { name: 'Apply' });
+  /** Opens the picker on `value` and returns the ms the click took: Jest cannot interrupt a synchronous loop, so a slow open has to fail on its own number. */
+  const openOn = (from: string, to: string, over: Partial<DatePickerProps> = {}) => {
+    const { open } = setup({ mode: 'range', value: { from, to }, max: '2026-11-30', ...over });
+    const t0 = performance.now();
+    open();
+    return performance.now() - t0;
+  };
+
+  it('a far-future range opens at once, with Apply disabled', () => {
+    const ms = openOn('2027-01-01', '9999-12-31', { selectableDays: RUN_DAY });
+    expect(screen.getByRole('heading', { name: 'January 2027' })).toBeInTheDocument();
+    expect(apply()).toBeDisabled();
+    expect(ms).toBeLessThan(1000);
+  });
+
+  it('a far-past range without a selectable day opens at once, with Apply disabled', () => {
+    const ms = openOn('0100-01-01', '2026-11-19', { selectableDays: RUN_DAY });
+    expect(apply()).toBeDisabled();
+    expect(ms).toBeLessThan(1000);
+  });
+
+  it('a far-past range that reaches a selectable day can be applied', () => {
+    openOn('0100-01-01', '2026-11-20', { selectableDays: RUN_DAY });
+    expect(apply()).toBeEnabled();
+  });
+
+  it.each([
+    ['first', '2026-11-20', '2026-11-25'],
+    ['last', '2026-11-15', '2026-11-20']
+  ])("a selectable day that is the range's %s day counts", (_end, from, to) => {
+    openOn(from, to, { selectableDays: RUN_DAY });
+    expect(apply()).toBeEnabled();
+  });
+
+  it('a selectable day past max does not count', () => {
+    openOn('2026-11-01', '2026-12-31', { selectableDays: new Set(['2026-12-05']) });
+    expect(apply()).toBeDisabled();
+  });
+
+  it('without a set, a range past max cannot be applied', () => {
+    const ms = openOn('2027-01-01', '9999-12-31');
+    expect(apply()).toBeDisabled();
+    expect(ms).toBeLessThan(1000);
+  });
+
+  it('without a set, a range before min cannot be applied', () => {
+    openOn('2026-10-01', '2026-10-31', { min: '2026-11-01' });
+    expect(apply()).toBeDisabled();
+  });
+
+  it('without a set, a range across max can be applied', () => {
+    openOn('2026-11-01', '9999-12-31');
+    expect(apply()).toBeEnabled();
   });
 });
 

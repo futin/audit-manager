@@ -23,7 +23,8 @@ export interface DatePickerProps {
   value: DatePickerValue;
   onChange(change: DatePickerChange): void;
   presets: DatePickerPreset[];
-  isSelectable?: (day: string) => boolean;
+  /** The days that count, as `YYYY-MM-DD`; left out, every day does. Single mode picks only these; a range may end on any day but must hold one to apply. */
+  selectableDays?: ReadonlySet<string>;
   min?: string;
   max?: string;
   /** Text of the chip. */
@@ -56,7 +57,7 @@ function Chevron({ open }: { open: boolean }) {
 }
 
 export function DatePicker(props: DatePickerProps) {
-  const { mode, value, onChange, presets, isSelectable, min, max, label, activePresetId, marks, dayItems } = props;
+  const { mode, value, onChange, presets, selectableDays, min, max, label, activePresetId, marks, dayItems } = props;
   const today = props.today ?? localToday();
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState(today);
@@ -72,8 +73,8 @@ export function DatePicker(props: DatePickerProps) {
   const moveFocus = useRef(false);
 
   const inBounds = (day: string) => (min === undefined || day >= min) && (max === undefined || day <= max);
-  const pickable = (day: string) => inBounds(day) && (isSelectable?.(day) ?? true);
-  // A range's endpoints may be any in-bounds day; the predicate only gates Apply.
+  const pickable = (day: string) => inBounds(day) && (selectableDays?.has(day) ?? true);
+  // A range's endpoints may be any in-bounds day; `selectableDays` only gates Apply.
   const enabled = (day: string) => (mode === 'range' ? inBounds(day) : pickable(day));
 
   const close = (refocus: boolean) => {
@@ -161,13 +162,13 @@ export function DatePicker(props: DatePickerProps) {
     close(true);
   };
 
-  const hasSelectable = (d: NonNullable<Draft>) => {
-    if (d.to === null) return false;
-    for (let day = d.from; day <= d.to; day = shiftDay(day, 1)) if (pickable(day)) return true;
-    return false;
-  };
+  // Asked of the days on offer, never of the range's own days: a range from the address can be millions of days long, and this runs on every render.
+  const hasSelectable = (from: string, to: string) =>
+    selectableDays
+      ? [...selectableDays].some((day) => day >= from && day <= to && inBounds(day))
+      : (min === undefined || to >= min) && (max === undefined || from <= max);
   const complete = draft !== null && draft.to !== null ? { from: draft.from, to: draft.to } : null;
-  const canApply = draft !== null && hasSelectable(draft);
+  const canApply = complete !== null && hasSelectable(complete.from, complete.to);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {

@@ -125,6 +125,19 @@ describe('TrendsView range', () => {
     expect(novDay(19)).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('dialog')).toHaveTextContent('12 Nov – 20 Nov');
   });
+  it('opens the picker at once on a far-future route range, with Apply disabled', async () => {
+    mockApi(response(), ['2026-11-12', '2026-11-20', '2026-11-29']);
+    renderTrends(okRow(), { range: { from: '2027-01-01', to: '9999-12-31' } });
+    await loaded();
+    const chip = screen.getByRole('button', { name: '12 Nov – 29 Nov · 3 runs' });
+    // Timed here: Jest cannot interrupt a synchronous loop, so a frozen open would otherwise still pass.
+    const t0 = performance.now();
+    fireEvent.click(chip);
+    const ms = performance.now() - t0;
+    expect(screen.getByRole('heading', { name: 'January 2027' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    expect(ms).toBeLessThan(1000);
+  });
 });
 
 describe('TrendsView subtitle', () => {
