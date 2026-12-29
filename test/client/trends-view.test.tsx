@@ -203,6 +203,35 @@ describe('TrendsView states', () => {
   });
 });
 
+describe('TrendsView range picker before the runs are known', () => {
+  const pickRange = (chip: HTMLElement) => {
+    fireEvent.click(chip);
+    fireEvent.click(novDay(12));
+    fireEvent.click(novDay(20));
+  };
+  it('a range can be applied while the runs load', () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(() => new Promise(() => {}));
+    renderTrends(okRow());
+    pickRange(screen.getByRole('button', { name: 'Last 10 runs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(window.location.hash).toBe('#/r/cad/trends?from=2026-11-12&to=2026-11-20');
+  });
+  it('a range can be applied after a failed load', async () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(() => json({ message: 'Trends exploded.' }, 500));
+    renderTrends(okRow());
+    await screen.findByRole('button', { name: 'Retry' });
+    pickRange(screen.getByRole('button', { name: 'Last 10 runs' }));
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  });
+  it('a range cannot be applied once the runs are known to be none', async () => {
+    mockApi(response());
+    renderTrends(okRow());
+    await loaded();
+    pickRange(screen.getByRole('button', { name: '12 Nov – 29 Nov · 3 runs' }));
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  });
+});
+
 describe('TrendsView load failures', () => {
   it("shows the server's message when the trends read answers 400", async () => {
     (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) =>
