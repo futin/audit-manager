@@ -202,12 +202,13 @@ it("this repo's doc- and skill-reading suites are selected by the files they rea
 });
 
 /** A `pnpm` first on PATH that logs its first argument and exits `code`, so the CLI runs its real plan with nothing behind it. */
-function fakePnpm(code: number): { PATH: string; calls: () => string[]; done: () => void } {
+function fakePnpm(code: number): { PATH: string; log: string; calls: () => string[]; done: () => void } {
   const dir = mkdtempSync(join(tmpdir(), 'am-ci-scope-'));
   const log = join(dir, 'calls.log');
   writeFileSync(join(dir, 'pnpm'), `#!/bin/sh\necho "$1" >> "${log}"\nexit ${code}\n`, { mode: 0o755 });
   return {
     PATH: `${dir}${delimiter}${process.env.PATH}`,
+    log,
     calls: () => readFileSync(log, 'utf8').trim().split('\n'),
     done: () => rmSync(dir, { recursive: true, force: true })
   };
@@ -243,6 +244,34 @@ it('the CLI returns 0 when every step exits 0, runs them all, and posts the scop
   } finally {
     pnpm.done();
   }
+});
+
+it.each([
+  [['--dryrun', '--files', 'server/src/main.ts']],
+  [['--files=docs/workflows/ci.md']],
+  [['--files', 'README.md', '--files', 'CLAUDE.md']],
+  [['--dry-run', 'README.md']]
+])('the CLI refuses the arguments %j with the usage line and runs nothing', (args) => {
+  const pnpm = fakePnpm(0);
+  try {
+    const out = cli(args, { PATH: pnpm.PATH });
+    expect(out.status).toBe(2);
+    expect(out.stdout).toBe('');
+    expect(out.stderr).toBe('usage: ci-scope [--dry-run] [--files <path>...]\n');
+    expect(existsSync(pnpm.log)).toBe(false);
+  } finally {
+    pnpm.done();
+  }
+});
+
+it('the --files list takes a path that starts with one dash, and an empty list is a full run', () => {
+  const dashed = cli(['--dry-run', '--files', '-x.md']);
+  expect(dashed.status).toBe(0);
+  expect(dashed.stdout).toMatch(/^  -x\.md$/m);
+
+  const empty = cli(['--files', '--dry-run']);
+  expect(empty.status).toBe(0);
+  expect(empty.stdout).toMatch(/would run: pnpm typecheck\nwould run: pnpm build\nwould run: pnpm test/);
 });
 
 it('the CLI prints the plan under --dry-run and runs nothing', () => {

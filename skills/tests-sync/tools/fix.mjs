@@ -24,7 +24,9 @@ export class FixUsage extends Error {
   }
 }
 
-// scopedRuns plus the lcov temp dirs it made, so runTests can remove them.
+// The suite runs that cover `testFiles`: a suite whose `tests` matches runs its `scoped` command over the matching files, or its full `command` when it has
+// none; a suite without `tests` runs its full command. A file no suite runs is `dropped` as `no suite runs <path>`. A full command's `{lcov}` is a path in a
+// fresh temp dir outside the repo; `dirs` lists those, for runTests to remove.
 function planRuns(plan, testFiles) {
   const runs = [];
   const dirs = [];
@@ -37,28 +39,18 @@ function planRuns(plan, testFiles) {
   const ran = new Set();
   for (const suite of plan.suites) {
     if (suite.tests === undefined) {
-      runs.push({ suite: suite.name, command: fullCommand(suite), full: true });
+      runs.push({ suite: suite.name, command: fullCommand(suite) });
       for (const f of testFiles) ran.add(f);
       continue;
     }
     const mine = testFiles.filter((f) => suite.tests.some((g) => matchGlob(f, g)));
     if (mine.length === 0) continue;
     for (const f of mine) ran.add(f);
-    if (suite.scoped === undefined) runs.push({ suite: suite.name, command: fullCommand(suite), full: true });
-    else runs.push({ suite: suite.name, command: suite.scoped.split("{files}").join(mine.map(shellQuote).join(" ")), full: false });
+    if (suite.scoped === undefined) runs.push({ suite: suite.name, command: fullCommand(suite) });
+    else runs.push({ suite: suite.name, command: suite.scoped.split("{files}").join(mine.map(shellQuote).join(" ")) });
   }
   for (const f of testFiles) if (!ran.has(f)) dropped.push(`no suite runs ${f}`);
   return { runs, dirs, dropped };
-}
-
-/**
- * The suite runs that cover `testFiles`: a suite whose `tests` matches runs its `scoped` command over the matching files, or its full `command` (`full: true`)
- * when it has none; a suite without `tests` runs its full command. A file no suite runs is `dropped` as `no suite runs <path>`. A full command's `{lcov}` is a
- * path in a fresh temp dir outside the repo (not removed here; runTests removes its own).
- */
-export function scopedRuns(plan, testFiles) {
-  const { runs, dropped } = planRuns(plan, testFiles);
-  return { runs, dropped };
 }
 
 /**
