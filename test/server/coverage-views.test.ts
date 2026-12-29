@@ -395,6 +395,42 @@ describe('next', () => {
   });
 });
 
+describe('the snapshot', () => {
+  const HEX = /^[0-9a-f]{16}$/;
+  const at = { offset: 0, limit: 1 };
+  /** Every page of one selection: two pages, two sorts and two filters of each route. */
+  const answers = (f: SelectedFacts) => ({
+    files: [filesPage(f, {}, at), filesPage(f, {}, { ...at, offset: 1 }), filesPage(f, {}, { ...at, sort: 'path' }), filesPage(f, { dim: 'bugs' }, at),
+      filesPage(f, {}, { ...at, q: 'a.js' })],
+    file: [{}, { offset: 1 }, { limit: 5 }, { lo: 2, hi: 3 }].map((over) => fileDetail(f, {}, { e: 'e1', fileId: 1, ...at, ...over })!)
+      .concat(fileDetail(f, { confidence: 'both' }, { e: 'e1', fileId: 1, ...at })!),
+    next: [{}, { offset: 1 }, { bucket: 'sample' as const }, { dim: 'security' }].map((over) => nextPage(f, null, { ...at, ...over })),
+  });
+  const first = () => ingested('r1', previewed('e1', 'r1', { revision: 1 }));
+  const second = (revision = 1) => ingested('r2', previewed('e2', 'r2', { revision }));
+  const waiting = { runId: 'r2', state: 'pending' as const };
+
+  it.each(['files', 'file', 'next'] as const)('of /%s is the same for every page, sort and filter of the same evidence', (route) => {
+    const found = answers(facts(first(), second()))[route].map((a) => a.snapshot);
+    expect(found[0]).toMatch(HEX);
+    expect(new Set(found).size).toBe(1);
+    // Facts read again are other objects.
+    expect(answers(facts(first(), second()))[route][0].snapshot).toBe(found[0]);
+  });
+
+  it.each(['files', 'file', 'next'] as const)('of /%s is another one when a run is added, is ingested or is upgraded', (route) => {
+    const of = (...runs: SelectedFacts['runs']) => answers(facts(...runs))[route][0].snapshot;
+    const found = [of(first()), of(waiting, first()), of(second(), first()), of(second(2), first())];
+    for (const one of found) expect(one).toMatch(HEX);
+    expect(new Set(found).size).toBe(4);
+  });
+
+  it('tells rounds of a loop without evidence apart by round and file', () => {
+    const of = (round: number, file: string) => filesPage(facts({ runId: null, round, file, state: 'missing' }, first()), {}, at).snapshot;
+    expect(new Set([of(1, 'a.md'), of(2, 'a.md'), of(1, 'b.md')]).size).toBe(3);
+  });
+});
+
 describe('a paired auditor', () => {
   const f = facts(pairedRun());
   const events = (fileId: number, filters: CoverageFilters = {}) => fileDetail(f, filters, { e: 'e1', fileId, offset: 0, limit: 10 })!.events.items;

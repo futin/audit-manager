@@ -278,7 +278,12 @@ export function CoverageView({ rows, rowId, query, next = false, plan = {}, file
   const { dim, signal, sort, q = '' } = (file ? query : listed) ?? query;
   useListScroll(file ? 'file' : next ? 'other' : 'list', routeHref({ view: 'coverage', rowId, dim, signal, sort, q }));
   const summary = useCoverage('summary', rowId, null, {}, { enabled, refresh: runSet });
-  const files = useCoverage('files', rowId, null, { dim, q, signal, sort }, { enabled: enabled && listed !== undefined, refresh: runSet });
+  const files = useCoverage('files', rowId, null, { dim, q, signal, sort }, {
+    enabled: enabled && listed !== undefined,
+    refresh: runSet,
+    // The numbers above the list are of the evidence it was counted from before.
+    onRestart: summary.retry
+  });
 
   if (!row) return <p className="cv-state">No such repo.</p>;
 

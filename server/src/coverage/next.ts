@@ -4,6 +4,7 @@ import { forecastDims, frame, previewOf } from './metrics';
 import {
   acceptedSlots, type DecisionRow, type EvidenceRows, fileKey, groupBy, isConfirmed, isPicked, lengthOf, merged, readCounts, readsOf, type SelectedFacts,
 } from './signals';
+import { snapshotOf } from './snapshot';
 
 /** The next run of audit-observability spec §6.6: the anchor's saved plan, and whether a later run of the same inputs planned it that way. */
 
@@ -129,5 +130,5 @@ export function nextPage(facts: SelectedFacts, later: LaterRun | null, query: Ne
   const found = rows
     ? forecast(rows, later, query)
     : { totals: null, charge: null, overlap: null, files: null, newFiles: null, comparison: null, transitions: pageOf<Transition>([], query) };
-  return { status, code, assumptions, ...found, verificationCommand: facts.verificationCommand };
+  return { status, code, snapshot: snapshotOf(facts.runs), assumptions, ...found, verificationCommand: facts.verificationCommand };
 }
