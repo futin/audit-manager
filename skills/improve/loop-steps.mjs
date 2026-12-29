@@ -481,8 +481,12 @@ export async function land(ctx, {
     if (kind === "audit") await auditsOnly(ctx, wt, branch);
     await git(wt, "push", "origin", branch);
     expectHead = (await git(wt, "rev-parse", branch)).trim();
+    // Saved before the create and dropped in the write that saves the PR: a loop that ends in between knows no number, only that GitHub may have a PR.
+    step.opening = branch;
+    save();
     pr = await openPr(ctx, wt, n, branch, text, lookup, footer);
     step.prs[kind] = pr;
+    delete step.opening;
     save();
     await sleep(t.pollMs);
   }

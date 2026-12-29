@@ -2103,6 +2103,68 @@ test("CLI abandon of a dead loop with PRs in flight: the step goes, its PRs stay
   assert.deepEqual(loop.lastStep, { prs, repair: { prs: repair.prs } });
 });
 
+/** The note a loop ends with when a PR may have been opened from `branch` but its number was never saved. */
+const unrecorded = (branch) => `; a PR from branch ${branch} may have been opened without its number being saved: look for it on GitHub`;
+
+test("CLI abandon of a driver that died inside gh pr create: no lastStep, no PR number, the reason names the branch the PR may be open from", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  let atCreate;
+  const runner = (cmd, args) => {
+    // What a SIGKILL here leaves on disk: GitHub may have the PR, loop.json has not.
+    if (cmd === "gh" && args[1] === "create") atCreate ??= fs.readFileSync(path.join(s.dir, "loop.json"), "utf8");
+    return w.runner(cmd, args);
+  };
+  const landed = await drive(s, { ...w, runner });
+  assert.equal(landed.outcome, "reached", landed.reason);
+  assert.doesNotMatch(landed.reason, /may have been opened/);
+  const opened = [...w.contents].map((c) => JSON.parse(c)).filter((l) => l.step?.prs?.audit);
+  assert.ok(opened.length > 0 && opened.every((l) => !("opening" in l.step)), "the write that saves the PR drops the marker");
+
+  fs.writeFileSync(path.join(s.dir, "loop.json"), atCreate);
+  const code = await cliMain(["abandon", "--loop", s.dir], { kill: dead, runner: noRunner, ...capture() });
+  assert.equal(code, 0);
+  const { loop } = readLoop(s.dir);
+  assert.equal(loop.outcome, "stopped");
+  assert.equal(loop.step, undefined);
+  assert.equal("lastStep" in loop, false, "no PR is known, so none is invented");
+  assert.ok(loop.reason.startsWith("abandoned; "), loop.reason);
+  assert.ok(loop.reason.endsWith(unrecorded(AUDIT(1))), loop.reason);
+});
+
+test("CLI abandon of a driver that died while opening the repair PR: the merged audits PR stays in lastStep, the reason names the repair branch", async () => {
+  const prs = { audit: { number: 10, url: "https://gh/pull/10", pulled: true }, fix: null };
+  const branch = `improve/${LOOP_ID}/r2-reconcile`;
+  const h = cliHome({ step: { round: 2, at: "pr-audit", base: "b0", prs, repair: { prs: { audit: null, fix: null }, opening: branch } } });
+  const code = await cliMain(["abandon", "--loop", h.dir], { kill: dead, runner: noRunner, ...capture() });
+  assert.equal(code, 0);
+  const { loop } = readLoop(h.dir);
+  assert.deepEqual(loop.lastStep, { prs, repair: { prs: { audit: null, fix: null } } });
+  assert.equal(loop.reason, `abandoned; no worktree${unrecorded(branch)}`);
+});
+
+test("SIGTERM during a gh pr create whose answer is lost: stopped, no look-up, the reason names the branch the PR may be open from", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const after = [];
+  let killed = false;
+  const runner = (cmd, args) => {
+    if (killed) after.push([cmd, ...args].join(" "));
+    if (cmd === "gh" && args[1] === "create") {
+      killed = true;
+      process.emit("SIGTERM");
+      return { status: 1, stdout: "", stderr: "killed" };
+    }
+    return w.runner(cmd, args);
+  };
+  const loop = await runLoop({ dir: s.dir, runner, spawnSession: w.spawnSession, install: () => ok(), now: () => w.clock.t, sleep: async () => {}, pid: 4242, killSessions: () => {} });
+  assert.deepEqual(after, []);
+  assert.equal(loop.outcome, "stopped");
+  assert.equal("lastStep" in loop, false);
+  assert.match(loop.reason, /^abandoned while running/);
+  assert.ok(loop.reason.endsWith(unrecorded(AUDIT(1))), loop.reason);
+});
+
 test("only loop-state.mjs deletes a loop's step: every other writer that ends a loop would lose the PRs in flight", () => {
   const dir = path.dirname(LOOP_MJS);
   const found = fs
