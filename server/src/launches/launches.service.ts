@@ -76,8 +76,8 @@ export class LaunchesService {
   /**
    * A post-spawn write of the board's own field (`sessionId`, or `failed` after a refusal). It never throws and never fails the request: a session may
    * already be running, and an error would invite a second launch. A busy lock (or a throw) gets a second try the request does not await, waiting past the
-   * lock's stale limit; if that fails too, a warning names the launch and the field. Not awaited because the calls before it can already take 21 s of the
-   * client's 30 s launch timeout.
+   * lock's stale limit; if that fails too, a warning names the launch and the field. Not awaited because the calls before it, behind one other launch of the
+   * repo, and the first try can already take 29 s of the client's 30 s launch timeout.
    */
   private async writeAfterSpawn(file: string, launchId: string, field: string, patch: Record<string, unknown>): Promise<void> {
     const attempt = async (opts: { waitMs?: number }): Promise<string | null> => {
