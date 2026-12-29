@@ -8,7 +8,7 @@ import { SETTINGS_SOURCE_HEADER } from '../../shared/settings';
 import { STORAGE_KEY } from '../../client/src/lib/displaySettings';
 import { SettingsView } from '../../client/src/views/Settings/SettingsView';
 import { BANDS } from '../bands';
-import type { BoardSettings, Meta, RegistryView } from '../../shared/types';
+import type { BoardSettings, FolderState, Meta, RegistryView } from '../../shared/types';
 
 const NOT_CONFIGURED = "Settings can't be saved: no database is configured (AM_PG_URL is unset).";
 const UNAVAILABLE = "Settings can't be saved: the database is unavailable. Try again shortly.";
@@ -16,8 +16,8 @@ const UNSUPPORTED = "Settings can't be saved: the database schema is not one thi
 const NOTICE = 'Showing defaults — settings have not loaded from the database.';
 
 const meta: Meta = { projectsRoot: '~/Documents/custom-projects', registryCount: 2, dimensions: [], scriptDimensions: ['dependencies'], bands: BANDS };
-const entry = (id: string, name: string, scope: string, folderFound = true) => ({
-  id, name, scope, path: `/p/${name}`, registeredAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-02T00:00:00Z', folderFound
+const entry = (id: string, name: string, scope: string, folder: FolderState = { state: 'found' }) => ({
+  id, name, scope, path: `/p/${name}`, registeredAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-02T00:00:00Z', folder
 });
 
 const headers = (source: string | null) => ({ get: (name: string) => (name === SETTINGS_SOURCE_HEADER ? source : 'application/json') });
@@ -335,12 +335,23 @@ describe('Settings › Registered repos', () => {
   });
 
   it("marks a missing folder and shows an entry's name as the registry gives it", async () => {
-    mockApi({ registry: { readable: true, entries: [entry('a1', 'ixray', '', false), entry('b2', 'brick › apps/web', 'apps/web')] } });
+    mockApi({ registry: { readable: true, entries: [entry('a1', 'ixray', '', { state: 'not-found' }), entry('b2', 'brick › apps/web', 'apps/web')] } });
     renderSettings();
     expect(await screen.findByText('brick › apps/web')).toBeInTheDocument();
     const row = screen.getByText('ixray').closest('tr') as HTMLElement;
     expect(within(row).getByText('folder not found')).toBeInTheDocument();
     expect(within(screen.getByText('brick › apps/web').closest('tr') as HTMLElement).queryByText('folder not found')).toBeNull();
+  });
+
+  it('says a folder that is there and could not be read is not readable, with the cause, and never that it was not found', async () => {
+    const cause = 'could not read the folder — EACCES';
+    mockApi({ registry: { readable: true, entries: [entry('a1', 'ixray', '', { state: 'unreadable', cause }), entry('b2', 'brick', 'apps/web')] } });
+    renderSettings();
+    const pill = await screen.findByText('folder not readable');
+    expect(pill.closest('tr')).toHaveTextContent('ixray');
+    expect(pill).toHaveClass('pill', 'a');
+    expect(pill).toHaveAttribute('title', cause);
+    expect(screen.queryByText('folder not found')).toBeNull();
   });
 
   it('disables Remove when the registry is unreadable', async () => {

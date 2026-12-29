@@ -628,6 +628,16 @@ describe('RunModal: notes', () => {
     expect(runBtn()).toBeDisabled();
   });
 
+  it('the dashboard answering but unable to start sessions: its own message, red, Run disabled', async () => {
+    await open({ from: 'tests', api: { health: { reachable: true, spawnAvailable: false, desktopAvailable: false } } });
+    const note = await dlg().findByText(
+      'The dashboard on this machine answered, but it cannot start sessions, so nothing can be started from here. Copy the command and type it instead.'
+    );
+    expect(note.closest('.rm-note')).toHaveClass('r');
+    expect(dlg().queryByText(/did not answer/)).toBeNull();
+    expect(runBtn()).toBeDisabled();
+  });
+
   it('auto-merge false on Measure: the amber note, Run enabled', async () => {
     await open({ from: 'tests', api: { live: { allowAutoMerge: false } } });
     const note = await dlg().findByText('Auto-merge is off for this repo: the audit PR stays open for you to merge.');

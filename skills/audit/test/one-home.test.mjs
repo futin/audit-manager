@@ -69,6 +69,13 @@ const RULES = [
       "audit/dispatch.mjs": "cuts this plugin's own reference files at their ## lines",
     },
   },
+  {
+    // The short form takes a name such as `..cov.json` for a path outside. A test for "../" on a specifier or a normalised link asks something else.
+    what: "a test whether a relative path leaves its root",
+    pattern: /\.startsWith\(\s*(?:["'`]\.\.["'`]|`\.\.\$\{)|\[0\]\s*[!=]==?\s*["'`]\.\.["'`]/,
+    home: "audit/path-inside.mjs",
+    allowed: {},
+  },
 ];
 
 const files = fs.readdirSync(SKILLS, { recursive: true })

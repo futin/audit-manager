@@ -21,6 +21,7 @@ import { writeAtomic } from "./atomic-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { buildDepsFindings, isAuditShape, isOutdatedShape } from "./deps-findings.mjs";
 import { findTool } from "./find-tool.mjs";
+import { relativeInside } from "./path-inside.mjs";
 import { parsePnpmLock, UnsupportedLock } from "./pnpm-lock.mjs";
 import { endGroupsOnStop, processGroups } from "./process-group.mjs";
 
@@ -142,7 +143,7 @@ function readLock(repo) {
 function readManifests(repo, importers) {
   const manifests = new Map();
   for (const { dir } of importers) {
-    if (dir.startsWith("..")) continue;
+    if (relativeInside(repo, path.join(repo, dir)) === null) continue;
     try {
       manifests.set(dir, fs.readFileSync(path.join(repo, dir, "package.json"), "utf8"));
     } catch {

@@ -215,6 +215,13 @@ describe('App shell', () => {
     expect(links[1]).toMatch(/Settings/);
   });
 
+  it('says the registry is not readable when there is no repo count, never an empty one', async () => {
+    mockApi({ registry: { readable: false, cause: 'invalid JSON' }, rows: [] }, { ...meta, registryCount: null });
+    render(<App />);
+    expect(await screen.findByText('registry · not readable')).toBeInTheDocument();
+    expect(screen.queryByText(/registry ·.*repos/)).not.toBeInTheDocument();
+  });
+
   it('uses the saved board settings, not the fallbacks: Overview sort, stale days and the Trends range', async () => {
     // Every value differs from App's fallback (worst, 14, last5), so a dropped `board.settings?.…` turns this red. The firm-read
     // percentage has its own test below.
@@ -594,6 +601,113 @@ describe('App shell row refresh', () => {
   });
 });
 
+describe('App shell with a registry that could not be read', () => {
+  const CAUSE = 'EMFILE: too many open files';
+  const BANNER = `registry.json could not be read — ${CAUSE}`;
+  const NO_REPO = 'No such repo.';
+  const failed: RowsResponse = { registry: { readable: false, cause: CAUSE }, rows: [] };
+  const list = (...rows: RowSummary[]): RowsResponse => ({ registry: { readable: true }, rows });
+  /** A repo without runs: its State page is one line, which only the page itself draws. */
+  const bare = (name: string): RowSummary => ({ ...row('a', name, 0), state: 'no-run-record', latest: null, repoState: null, runCount: 0 });
+  const PAGE = 'registered · no run record — shows here after its next /audit';
+
+  beforeEach(() => localStorage.clear());
+  afterEach(() => cleanup());
+
+  /** Opens the shell at `hash`; each `/api/rows` read takes the next answer. The count is null for an unreadable one, as the server gives it. */
+  async function open(hash: string, answers: RowsResponse[]) {
+    window.location.hash = hash;
+    await new Promise((r) => setTimeout(r, 0));
+    const readable = () => answers[0].registry.readable;
+    const fetchMock = mockApi(answers[0]);
+    const rest = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/meta') return json({ ...meta, registryCount: readable() ? 1 : null });
+      if (url === '/api/rows') return json(answers.length > 1 ? answers.shift() : answers[0]);
+      if (url === '/api/rows/a/state') return json({ rowState: 'no-run-record', state: null });
+      return rest(url);
+    });
+    render(<App />);
+  }
+  /** The reader leaves the tab and comes back to it. */
+  async function comeBack() {
+    const set = (state: DocumentVisibilityState) => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    await act(async () => {
+      set('hidden');
+      fireEvent(document, new Event('visibilitychange'));
+      set('visible');
+      fireEvent(document, new Event('visibilitychange'));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+  }
+
+  it('keeps the open State page and the rail when a refresh cannot read it, and names the cause', async () => {
+    await open('#/r/a', [list(bare('alpha')), failed]);
+    const page = await screen.findByText(PAGE);
+    await comeBack();
+    expect(screen.getByText(BANNER)).toBeInTheDocument();
+    // The same element: the page was kept, not drawn anew.
+    expect(screen.getByText(PAGE)).toBe(page);
+    expect(rail().getByText('alpha')).toBeInTheDocument();
+    expect(screen.getByText('registry · not readable')).toBeInTheDocument();
+    expect(screen.queryByText(NO_REPO)).not.toBeInTheDocument();
+  });
+
+  it('keeps them through a second failed refresh too', async () => {
+    await open('#/r/a', [list(bare('alpha')), failed, failed]);
+    await screen.findByText(PAGE);
+    await comeBack();
+    await comeBack();
+    expect(screen.getByText(BANNER)).toBeInTheDocument();
+    expect(screen.getByText(PAGE)).toBeInTheDocument();
+  });
+
+  it('draws the new rows, without the banner, once it can be read again', async () => {
+    await open('#/r/a', [list(bare('alpha')), failed, list(bare('renamed'))]);
+    await screen.findByText(PAGE);
+    await comeBack();
+    expect(screen.getByText(BANNER)).toBeInTheDocument();
+    expect(screen.getByText(PAGE)).toBeInTheDocument();
+    await comeBack();
+    expect(screen.queryByText(BANNER)).not.toBeInTheDocument();
+    expect(rail().getByText('renamed')).toBeInTheDocument();
+    expect(rail().queryByText('alpha')).not.toBeInTheDocument();
+    expect(screen.getByText(PAGE)).toBeInTheDocument();
+  });
+
+  it('says "No such repo." once it can be read again and the repo is no longer in it', async () => {
+    await open('#/r/a', [list(bare('alpha')), failed, list({ ...bare('beta'), id: 'b' })]);
+    await screen.findByText(PAGE);
+    await comeBack();
+    expect(screen.getByText(PAGE)).toBeInTheDocument();
+    await comeBack();
+    expect(screen.queryByText(BANNER)).not.toBeInTheDocument();
+    expect(screen.getByText(NO_REPO)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['State', '#/r/a'],
+    ['Trends', '#/r/a/trends'],
+    ['Run', '#/r/a/run/r1'],
+    ['Coverage', '#/r/a/coverage'],
+    ['Reads', '#/r/a/run/r1/reads']
+  ])('a first load that cannot read it shows only the banner on the %s page', async (_page, hash) => {
+    await open(hash, [failed]);
+    const banner = await screen.findByText(BANNER);
+    expect(screen.queryByText(NO_REPO)).not.toBeInTheDocument();
+    expect(document.querySelector('.main .wrap')!.children).toHaveLength(1);
+    expect(document.querySelector('.main .wrap')).toContainElement(banner);
+  });
+
+  it('shows only the banner for a repo the kept rows do not have: it may have been registered since', async () => {
+    await open('#/r/new', [list(bare('alpha')), failed]);
+    expect(await screen.findByText(NO_REPO)).toBeInTheDocument();
+    await comeBack();
+    expect(screen.getByText(BANNER)).toBeInTheDocument();
+    expect(screen.queryByText(NO_REPO)).not.toBeInTheDocument();
+  });
+});
+
 describe('App shell scroll position', () => {
   const V1 = '7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44:405';
   const V2 = '7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44:406';
@@ -696,7 +810,7 @@ describe('App shell Settings Remove', () => {
       if (url === '/api/settings' && method === 'PUT') return heldPut.then(() => json({ ...settings, staleDays: 30 }));
       // A settings read after the first answers the pre-save value, and only once the PUT has answered: the order that loses the save.
       if (url === '/api/settings') return settingsGets++ === 0 ? json(settings) : heldPut.then(() => new Promise((r) => setTimeout(r, 5))).then(() => json(settings));
-      if (url === '/api/registry') return json({ readable: true, entries: [{ id: 'a1', name: 'ixray', scope: '', path: '/p/ixray', registeredAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-02T00:00:00Z', folderFound: true }] });
+      if (url === '/api/registry') return json({ readable: true, entries: [{ id: 'a1', name: 'ixray', scope: '', path: '/p/ixray', registeredAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-02T00:00:00Z', folder: { state: 'found' } }] });
       if (url === '/api/registry/a1' && method === 'DELETE') return Promise.resolve({ ok: true, status: 204, headers: { get: () => null }, json: () => Promise.reject(new Error('empty')), text: () => Promise.resolve('') });
       return json({ message: 'nope' }, 404);
     });

@@ -578,13 +578,15 @@ test("a file only in the snapshot and a file only in the fresh plan are each rep
 
 test("a temporary directory inside the project is refused before anything runs", () => {
   const w = direct(ABCD);
-  const inside = path.join(w.dir, "scratch");
-  fs.mkdirSync(inside);
-  const r = verify(w, { env: { TMPDIR: inside }, args: ["--json"] });
-  assert.equal(r.code, 2);
-  assert.equal(r.json().status, "invalid");
-  assert.match(r.json().message, /inside the project/);
-  assert.deepEqual(fs.readdirSync(inside), [], "its temporary directory is removed again");
+  for (const name of ["scratch", "..scratch"]) {
+    const inside = path.join(w.dir, name);
+    fs.mkdirSync(inside);
+    const r = verify(w, { env: { TMPDIR: inside }, args: ["--json"] });
+    assert.equal(r.code, 2, name);
+    assert.equal(r.json().status, "invalid", name);
+    assert.match(r.json().message, /inside the project/, name);
+    assert.deepEqual(fs.readdirSync(inside), [], `${name}: its temporary directory is removed again`);
+  }
 });
 
 test("a failing census or scope child is invalid (exit 2) with its name", () => {

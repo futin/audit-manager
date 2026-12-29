@@ -62,7 +62,8 @@ function Shell() {
     try {
       const [meta, rows] = await Promise.all([getJson<Meta>('/api/meta', { signal }), getJson<RowsResponse>('/api/rows', { signal }), withSettings ? board.load() : undefined]);
       if (mine !== ticket.current) return;
-      setData({ meta, rows });
+      // An unreadable registry lists no rows, which says nothing about the repos: the last ones read stay, under the banner that names the cause.
+      setData((shown) => ({ meta, rows: rows.registry.readable ? rows : { ...rows, rows: shown?.rows.rows ?? [] } }));
       setFailure(null);
     } catch (e) {
       if (isAbort(e) || mine !== ticket.current) return;
@@ -115,6 +116,8 @@ function Shell() {
   // A row's id is its path alone, so a repo registered again under another scope keeps it while every run and coverage answer changes: the pages that read
   // coverage start anew with the scope.
   const scopeKey = 'rowId' in route ? rows.find((r) => r.id === route.rowId)?.scope : undefined;
+  // A repo that is not among the rows while the registry cannot be read may well be registered: its page is then the banner alone, never "No such repo.".
+  const repoUnknown = data !== null && !data.rows.registry.readable && 'rowId' in route && !rows.some((r) => r.id === route.rowId);
   // The error boundary's reset key: any navigation clears a page that failed to draw.
   const routeKey = JSON.stringify(route);
   return (
@@ -134,7 +137,7 @@ function Shell() {
             <ErrorBoundary resetKey={routeKey}>
               {failure && (!data || isRefusal(failure)) ? (
                 <LoadError error={failure} onRetry={() => void load()} />
-              ) : data && route.view === 'overview' ? (
+              ) : repoUnknown ? null : data && route.view === 'overview' ? (
                 <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} sort={sort} onSort={pickSort} />
               ) : data && route.view === 'state' ? (
                 <StateView key={route.rowId} rows={data.rows.rows} meta={data.meta} rowId={route.rowId} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} onRunMoved={refreshRows} />

@@ -11,7 +11,7 @@ import { readProcess } from "../audit/process-identity.mjs";
 import { shellWord } from "../audit/shell-quote.mjs";
 import { RETENTION_DAYS, trySweep } from "../audit/sweep.mjs";
 import { lastLine } from "./loop-errors.mjs";
-import { SCHEMA, amHome, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, setDriver, writeLoop } from "./loop-state.mjs";
+import { SCHEMA, amHome, closeStep, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, setDriver, writeLoop } from "./loop-state.mjs";
 import { preflight, preflightMeasure } from "./preflight.mjs";
 import { asyncRunner, realInstall, realRunner, realSpawnSession, reapSession, unreapedLine } from "./process.mjs";
 import { STRAY_LEFT, applyPrune, planPrune, strayCommand } from "./prune.mjs";
@@ -375,7 +375,7 @@ async function writeStopped(dir, loop, what, { kill, log, error, now }) {
   const unreaped = unreapedLine(reaped, sessionPid);
   if (unreaped) loop.reason += `; ${unreaped}`;
   loop.status = "done";
-  delete loop.step;
+  closeStep(loop);
   loop.endedAt = new Date(now()).toISOString();
   writeLoop(dir, loop);
   log(`loop ${loop.loopId}: stopped (${loop.reason})`);

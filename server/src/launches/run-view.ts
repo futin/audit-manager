@@ -94,6 +94,7 @@ const optStr = (v: unknown) => v === undefined || typeof v === 'string';
 const optBool = (v: unknown) => v === undefined || typeof v === 'boolean';
 const strList = (v: unknown) => Array.isArray(v) && v.every((d) => typeof d === 'string');
 const prsOk = (v: unknown) => v === undefined || (isObj(v) && ['audit', 'fix'].every((k) => v[k] == null || (isObj(v[k]) && typeof v[k].number === 'number' && typeof v[k].url === 'string')));
+const stepPrsOk = (v: Record<string, unknown>) => prsOk(v.prs) && (v.repair === undefined || (isObj(v.repair) && prsOk(v.repair.prs)));
 
 /** Whether a schema-1 launch record has the field shapes the run view reads; a record that fails is skipped, never drawn and never allowed to throw. */
 export function wellFormedLaunch(r: unknown): r is LaunchRec {
@@ -113,6 +114,7 @@ export function wellFormedLoop(l: unknown): l is LoopRec {
   if (!['kind', 'dimension', 'outcome', 'reason', 'stopCommand', 'startedAt', 'endedAt', 'beat', 'launch'].every((k) => optStr(l[k]))) return false;
   if (!optBool(l.allowAutoMerge) || (l.maxRounds !== undefined && typeof l.maxRounds !== 'number') || (l.dims !== undefined && !strList(l.dims))) return false;
   if (l.rounds !== undefined && !(Array.isArray(l.rounds) && l.rounds.every((r) => isObj(r) && optStr(r.session) && prsOk(r.prs) && (r.score === undefined || r.score === null || typeof r.score === 'number')))) return false;
-  if (l.step !== undefined && !(isObj(l.step) && optStr(l.step.at) && optStr(l.step.session) && prsOk(l.step.prs) && (l.step.round === undefined || typeof l.step.round === 'number'))) return false;
+  if (l.step !== undefined && !(isObj(l.step) && optStr(l.step.at) && optStr(l.step.session) && stepPrsOk(l.step) && (l.step.round === undefined || typeof l.step.round === 'number'))) return false;
+  if (l.lastStep !== undefined && !(isObj(l.lastStep) && stepPrsOk(l.lastStep))) return false;
   return true;
 }

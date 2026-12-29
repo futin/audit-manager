@@ -14,11 +14,27 @@ const REFUSALS: Record<Exclude<DbStatus, 'ready'>, string> = {
   [ERROR_CODES.dbUnsupportedSchema]: "Settings can't be saved: the database schema is not one this board supports."
 };
 
+/**
+ * How long a save may take from its arrival, its wait for earlier saves included, before it is answered `busy`. The board's `REQUEST_TIMEOUT_MS`
+ * (`client/src/lib/api.ts`) is longer, so the reader gets this answer and not a guess. `test/server/request-budgets.test.ts` guards the two.
+ */
+export const SAVE_LIMIT_MS = 10_000;
+
+const LATE = {
+  nothingStored: "Settings can't be saved: the database did not answer in time. Nothing was stored. Try again shortly.",
+  mayBeStored: 'The database did not confirm the save in time. It may still be stored: reload the board to see.'
+};
+
+/** One save against its limit. `late`: the client has its answer. `committing`: the commit was sent, so only the database knows whether it is stored. */
+type Attempt = { late: boolean; committing: boolean };
+
 const refusal = (code: keyof typeof REFUSALS) => new ServiceUnavailableException({ message: REFUSALS[code], code });
 
 /** The board settings: stored in the `board` schema, served from a copy so a read never waits on the database. */
 @Injectable()
 export class SettingsService implements OnModuleInit {
+  /** Injectable for tests. */
+  saveLimitMs = SAVE_LIMIT_MS;
   private readonly log = new Logger(SettingsService.name);
   private copy?: BoardSettings;
   /** The last queued read or write of the row; they run one at a time, so the copy is never older than the last save. */
@@ -48,7 +64,25 @@ export class SettingsService implements OnModuleInit {
         throw new BadRequestException({ message: `Unknown value for ${k}: ${JSON.stringify(v)}` });
       }
     }
-    return this.queued(() => this.save(body as Partial<BoardSettings>));
+    return this.inTime((attempt) => this.queued(() => this.save(body as Partial<BoardSettings>, attempt)));
+  }
+
+  /**
+   * `run`'s outcome, or at the limit a `busy` that says whether anything can still be stored. Only the answer stops waiting: the work goes on until the
+   * database lets go of it, and keeps its place in the queue. One flag decides both the answer and what the work may still do, so they cannot disagree.
+   */
+  private inTime<T>(run: (attempt: Attempt) => Promise<T>): Promise<T> {
+    const attempt: Attempt = { late: false, committing: false };
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        attempt.late = true;
+        const message = attempt.committing ? LATE.mayBeStored : LATE.nothingStored;
+        reject(new ServiceUnavailableException({ message, code: ERROR_CODES.dbBusy }));
+      }, this.saveLimitMs);
+      void run(attempt)
+        .then(resolve, reject)
+        .finally(() => clearTimeout(timer));
+    });
   }
 
   private queued<T>(run: () => Promise<T>): Promise<T> {
@@ -66,7 +100,12 @@ export class SettingsService implements OnModuleInit {
     }
   }
 
-  private async save(patch: Partial<BoardSettings>): Promise<BoardSettings> {
+  private async save(patch: Partial<BoardSettings>, attempt: Attempt): Promise<BoardSettings> {
+    // Nobody hears these: a late save has been answered, and "nothing was stored" must stay true.
+    const refuseLate = () => {
+      if (attempt.late) throw new Error('the save passed its limit');
+    };
+    refuseLate();
     // Asked here, not on arrival: the database may have gone while this save was queued.
     const sql = this.db.sql('board');
     if (!sql) {
@@ -74,9 +113,14 @@ export class SettingsService implements OnModuleInit {
       throw refusal(status === 'ready' ? ERROR_CODES.dbUnavailable : status);
     }
     try {
-      this.keep(await saveRow(sql, patch));
+      const saved = await saveRow(sql, patch, (step) => {
+        refuseLate();
+        if (step === 'commit') attempt.committing = true;
+      });
+      this.keep(saved);
     } catch (err) {
-      this.log.warn(`could not save the board settings: ${reason(err)}`);
+      // A late save that rolled back did what its answer said; one that failed at the commit did not, and only the log can tell.
+      if (!attempt.late || attempt.committing) this.log.warn(`could not save the board settings: ${reason(err)}`);
       throw refusal(ERROR_CODES.dbUnavailable);
     }
     return this.get();
