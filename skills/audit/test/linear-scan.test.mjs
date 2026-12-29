@@ -97,6 +97,12 @@ for (const { name, module, body, files = {}, expected } of [
     expected: [0, 0, 0],
   },
   {
+    name: "parseStamp: a source with a long run of spaces",
+    module: PROVENANCE,
+    body: 'return m.parseStamp("<!-- docs-sync:\\n  sources:\\n    - a" + " ".repeat(1_000_000) + "b\\n-->\\n").sources.map((source) => source.length);',
+    expected: [1_000_002],
+  },
+  {
     name: "headingsOf: a heading of opening brackets",
     module: PROVENANCE,
     body: 'return m.headingsOf("# " + "[".repeat(1_000_000));',

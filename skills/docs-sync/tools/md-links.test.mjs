@@ -27,6 +27,39 @@ test("cleanTarget: trims, drops scheme and anchor-only links, cuts anchors, unwr
   for (const [raw, want] of cases) assert.equal(cleanTarget(raw), want, JSON.stringify(raw));
 });
 
+test("cleanTarget: cuts a query", () => {
+  const cases = [
+    ["README.md?plain=1", "README.md"],
+    ["shot.png?raw=true", "shot.png"],
+    ["docs/a.md?x=1#sec", "docs/a.md"],
+    ["docs/a.md#sec?x", "docs/a.md"],
+    ["src/a.ts:12?plain=1", "src/a.ts"],
+    ["<docs/a b.md?raw=true>", "docs/a b.md"],
+    ["?plain=1", null],
+  ];
+  for (const [raw, want] of cases) assert.equal(cleanTarget(raw), want, JSON.stringify(raw));
+});
+
+test("cleanTarget: decodes every escape, after the cut; a malformed one leaves the whole path as written", () => {
+  const cases = [
+    ["C%23.md", "C#.md"],
+    ["a%2Bb.md", "a+b.md"],
+    ["%40x/y.md", "@x/y.md"],
+    ["what%3F.md", "what?.md"],
+    ["a%20b.md", "a b.md"],
+    ["100%.md", "100%.md"],
+    ["C%23 100%.md", "C%23 100%.md"],
+  ];
+  for (const [raw, want] of cases) assert.equal(cleanTarget(raw), want, JSON.stringify(raw));
+});
+
+// The guard for the whole class: a character that is special in a URL, or to this module, must not be special once it is escaped.
+test("cleanTarget: any file name survives encodeURIComponent", () => {
+  const ascii = Array.from({ length: 0x7f - 0x20 }, (_, i) => String.fromCharCode(0x20 + i)).filter((c) => c !== "/");
+  const failing = [...ascii, "é", "日", "🚀"].filter((c) => cleanTarget(encodeURIComponent(`a${c}b.md`)) !== `a${c}b.md`);
+  assert.deepEqual(failing, [], `misread when escaped: ${failing.join(" ")}`);
+});
+
 test("linkTargets: document order, duplicates kept, non-path links dropped, no shared regex state", () => {
   const content = "[a](x.md) [b](mailto:q@r.s) [c](x.md) [d](#h) [e](<y z.md>)";
   assert.deepEqual(linkTargets(content), ["x.md", "x.md", "y z.md"]);
@@ -157,6 +190,21 @@ test("parseLinks: an address outside the repo is dropped with its anchor, also w
 test("parseLinks: the anchor is percent-decoded, raw stays as written; a malformed escape keeps the raw anchor", () => {
   assert.deepEqual(parseLinks("[a](doc.md#%C3%BCberblick)"), [{ line: 1, raw: "doc.md#%C3%BCberblick", path: "doc.md", anchor: "überblick" }]);
   assert.deepEqual(parseLinks("[m](#%E0%A4%A)"), [{ line: 1, raw: "#%E0%A4%A", path: null, anchor: "%E0%A4%A" }]);
+});
+
+// `?plain=1` opens a Markdown file as source on GitHub, where `#L10` is a line. Without it the page is rendered and only a heading can answer.
+test("parseLinks: a line anchor of the source view is no heading anchor; any other anchor is kept", () => {
+  const cases = [
+    ["README.md?plain=1#L10", "README.md", null],
+    ["README.md?plain=1#L10-L20", "README.md", null],
+    ["README.md?plain=1#L1C2-L3C4", "README.md", null],
+    ["README.md?raw=true&plain=1#L3", "README.md", null],
+    ["README.md?plain=1#install", "README.md", "install"],
+    ["README.md?plain=10#L3", "README.md", "L3"],
+    ["README.md#L10", "README.md", "L10"],
+    ["?plain=1#L10", null, null],
+  ];
+  for (const [raw, path, anchor] of cases) assert.deepEqual(parseLinks(`[a](${raw})`), [{ line: 1, raw, path, anchor }], raw);
 });
 
 test("parseLinks: links inside code spans and fences are not links", () => {

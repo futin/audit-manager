@@ -75,6 +75,7 @@ export const OVERLAP_THRESHOLD = 0.5
 // Body grammar, shared by both wrappers: `sources:` with `- item` lines, plus
 // `kind:` and `verified:`. Indentation is required — a dedented line ends the
 // block, which is what stops a frontmatter sibling key from being read as ours.
+// `kind:` and `verified:` are one word; a source is a path, so it is read by sourceOf.
 function parseBody(lines) {
   const meta = { sources: [], verified: null }
   let inSources = false
@@ -98,10 +99,21 @@ function parseBody(lines) {
       meta.kind = kind[1]
       continue
     }
-    const item = /^\s+-\s+([^\s#]+)/.exec(line)
-    if (item && inSources) meta.sources.push(item[1])
+    const source = inSources ? sourceOf(line) : null
+    if (source) meta.sources.push(source)
   }
   return meta
+}
+
+// The path of a `- item` line: the rest of the line, trimmed, spaces inside it kept. As in YAML, a `#` starts a comment only at the start of the item or after
+// whitespace, so `src/c#/a.cs` is a path. Null when the line is no item, '' when it holds only a comment. In steps, because one regex with a lazy path and an
+// optional comment tail is quadratic on a long run of spaces, and the stamp comes from a checkout nobody vouches for.
+function sourceOf(line) {
+  const marker = /^\s+-\s+/.exec(line)
+  if (!marker) return null
+  const item = line.slice(marker[0].length)
+  const comment = item.search(/(?:^|\s)#/)
+  return (comment < 0 ? item : item.slice(0, comment)).trim()
 }
 
 // Line-based rather than one regex, so the tail anchoring is legible: the stamp
@@ -288,11 +300,16 @@ export function statusOf(repo, doc, run = git) {
   if (run(repo, ['merge-base', '--is-ancestor', doc.meta.verified, 'HEAD']) === null) return { state: 'baseline-missing' }
 
   // `-z` for the same reason as lsFiles: without it git C-quotes a non-ASCII name.
-  const diff = (sources) => run(repo, ['diff', '--name-only', '-z', `${doc.meta.verified}..HEAD`, '--', ...sources])
-  const out = diff(doc.meta.sources)
-  // One source git refuses (a path outside the repo) fails the whole diff, so the doc has no answer, and no answer is never `current`. `bad` names
-  // the refused ones; it is empty when each source passes alone.
-  if (out === null) return { state: 'bad-sources', bad: doc.meta.sources.filter((source) => diff([source]) === null) }
+  const { sources, verified } = doc.meta
+  const diff = (pathspecs) => run(repo, ['diff', '--name-only', '-z', `${verified}..HEAD`, '--', ...pathspecs])
+  // Whether each pathspec names a file of the baseline commit or of the index: a source deleted since the baseline is known, a typo is not.
+  const known = (pathspecs) => run(repo, ['ls-files', '--error-unmatch', `--with-tree=${verified}`, '--', ...pathspecs]) !== null
+  const out = diff(sources)
+  // One source git refuses (a path outside the repo) fails the whole diff, and one that names no file gives the same empty diff as one that did not change.
+  // Either way that source was never compared, and no answer is never `current`. `bad` names those sources; it is empty when each source passes alone.
+  if (out === null || !known(sources)) {
+    return { state: 'bad-sources', bad: sources.filter((source) => diff([source]) === null || !known([source])) }
+  }
   const changed = out.split('\0').filter(Boolean)
   return changed.length ? { state: 'stale', changed } : { state: 'current' }
 }
