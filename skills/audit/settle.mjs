@@ -38,8 +38,9 @@ import { DIMENSIONS, isScriptDim } from "./dimensions.mjs";
 import { codegraphLine } from "./dispatch.mjs";
 import { gitSafe } from "./git.mjs";
 import { blockHeader } from "./pairs.mjs";
-import { recheckStatus } from "./reconcile.mjs";
+import { checkFindingIds, recheckStatus } from "./reconcile.mjs";
 import { SEVERITIES } from "./run-schema.mjs";
+import { hasLineBreak, oneLine } from "./source-paths.mjs";
 
 const USAGE = "usage: settle.mjs plan --state <dir> [--prior <run.json>]\n" +
   "       settle.mjs answer --state <dir> <question id>=same|different ...\n" +
@@ -222,7 +223,7 @@ const rankKeys = (f) => [SEVERITIES.indexOf(f.severity), DIMENSIONS.indexOf(f.di
 function nameTargets(findings) {
   const used = new Map();
   for (const f of [...findings, ...findings.flatMap((f) => f.lines.slice(1))]) {
-    const at = `${f.file}:${f.line}`;
+    const at = oneLine(`${f.file}:${f.line}`); // a target is printed and typed back
     const n = (used.get(at) ?? 0) + 1;
     used.set(at, n);
     f.target = n === 1 ? at : `${at}#${n}`;
@@ -303,11 +304,11 @@ const skepticTargets = ({ findings, priors }) => [
   ...priors.filter((p) => p.route.route === "recheck").map((p) => ({ target: p.id, isPrior: true, finding: p })),
 ];
 
-/** The change that deleted `rel`, cut to DIFF_LINES. */
+/** The change that deleted `rel`, cut to DIFF_LINES and fenced by more backticks than it holds, so nothing in it reads as the prompt's own text. */
 function deletion(repo, rel) {
   let diff = "";
   try {
-    diff = gitSafe(repo, ["log", "--diff-filter=D", "-1", "-p", "--no-color", "--", `:(literal)${rel}`], {
+    diff = gitSafe(repo, ["log", "--diff-filter=D", "-1", "-p", "--no-color", "--no-textconv", "--no-ext-diff", "--", `:(literal)${rel}`], {
       encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"],
     }).trimEnd();
   } catch {
@@ -315,14 +316,19 @@ function deletion(repo, rel) {
   }
   const lines = diff.split("\n");
   const cut = lines.length > DIFF_LINES ? `\n(cut: ${lines.length - DIFF_LINES} more lines)` : "";
-  return diff ? lines.slice(0, DIFF_LINES).join("\n") + cut : "deleted, not in git history";
+  if (!diff) return "deleted, not in git history";
+  const patch = lines.slice(0, DIFF_LINES).join("\n") + cut;
+  const fence = "`".repeat((patch.match(/`+/g) ?? []).reduce((length, run) => Math.max(length, run.length + 1), 3));
+  return `${fence}\n${patch}\n${fence}`;
 }
 
 function skepticPrompt({ finding: f, isPrior }, repo) {
   const cited = isPrior ? [...new Set([f.file, ...(f.cited ?? []).map((c) => c.path)])] : [];
+  // A prior's fields come from the checkout's committed record, so each is held to its own place in the text.
+  const [at, claim, evidence] = [f.line === undefined ? f.file : `${f.file}:${f.line}`, f.claim, f.evidence ?? ""].map((v) => oneLine(String(v)));
   return [
-    `Re-read the code around \`${f.line === undefined ? f.file : `${f.file}:${f.line}`}\` in \`${repo}\`. A prior auditor claims: "${f.claim}". Its
-stated evidence: "${f.evidence ?? ""}". Your job is to **refute** this, not to confirm it — read the
+    `Re-read the code around \`${at}\` in \`${repo}\`. A prior auditor claims: "${claim}". Its
+stated evidence: "${evidence}". Your job is to **refute** this, not to confirm it — read the
 actual lines, and follow the callers when the claim depends on them. Default to REFUTED
 whenever you are uncertain: an unproven finding is worse than a missing one. Reply with
 exactly one line and nothing else — \`UPHELD | <reason>\` or \`REFUTED | <reason>\`. If the
@@ -330,7 +336,7 @@ code you read contains a secret value (key, password, token), your reason names 
 identifier and writes the value as \`<REDACTED>\` — never the value itself.`,
     fs.statSync(path.join(repo, ".codegraph"), { throwIfNoEntry: false })?.isDirectory() && codegraphLine(repo),
     ...cited.filter((rel) => !fs.existsSync(path.join(repo, rel)))
-      .map((rel) => `\`${rel}\` has since been deleted; here is the change that removed it.\n\n${deletion(repo, rel)}`),
+      .map((rel) => `\`${oneLine(rel)}\` has since been deleted; here is the change that removed it.\n\n${deletion(repo, rel)}`),
   ].filter(Boolean).join("\n\n") + "\n";
 }
 
@@ -506,24 +512,27 @@ const writeJson = (file, value) => writeAtomic(file, `${JSON.stringify(value, nu
 /** Reads what `plan` and `write` share. Throws when a planned shard has no block. */
 function load(state, prior) {
   const scope = readJson(path.join(state, "scope.json"));
-  const settled = settle({
-    raw: readIfThere(path.join(state, "findings-raw.md"), ""), routed: readJson(path.join(state, "priors-routed.json")),
-    priorRun: prior === undefined ? null : readJson(prior), scope,
-  });
+  const routed = readJson(path.join(state, "priors-routed.json"));
+  const priorRun = prior === undefined ? null : readJson(prior);
+  checkFindingIds(routed, priorRun?.findings ?? []);
+  const settled = settle({ raw: readIfThere(path.join(state, "findings-raw.md"), ""), routed, priorRun, scope });
   if (settled.missing.length) throw new Error(`no block in findings-raw.md for: ${settled.missing.join(", ")}`);
   return { ...settled, versions: scope.versions ?? {}, verified: readIfThere(path.join(state, "findings-verified.md"), "") };
 }
 
+// The session acts on what stdout says line by line (`<target> <prompt path>` sends a skeptic), so no auditor's or record's text may start one.
+const printUnparsed = (lines) => lines.forEach((line) => console.log(`unparsed ${oneLine(line)}`));
+
 function plan({ state, prior }) {
+  const { repo } = readJson(path.join(state, "manifest.json"));
+  if (typeof repo !== "string") throw new Error("manifest.json has no repo path");
+  if (hasLineBreak(repo)) throw new Error(`the repo path holds a line break: ${oneLine(repo)}`); // every prompt names it
   const settled = load(state, prior);
   const { findings, confirmed, unparsed } = settled;
   const waits = settled.unanswered.length > 0;
   const targets = (waits ? [] : skepticTargets(settled)).map((t) => ({ ...t, prompt: promptFile(state, t.target) }));
   const open = targets.filter((t) => !verdictOf(settled.verified, t));
-  if (open.length) {
-    const { repo } = readJson(path.join(state, "manifest.json"));
-    for (const t of open) writeAtomic(t.prompt, skepticPrompt(t, repo));
-  }
+  for (const t of open) writeAtomic(t.prompt, skepticPrompt(t, repo));
   const brief = ({ severity, file, line, claim }) => ({ severity, file, line, claim });
   const questions = settled.questions.map((q) => ({ id: q.id, prior: brief(q.prior), new: q.raw ?? brief(q.line) }));
   writeJson(path.join(state, "settle.json"), { targets: targets.map(({ target, prompt }) => ({ target, prompt })), questions, unparsed });
@@ -538,9 +547,9 @@ function plan({ state, prior }) {
   for (const q of asked) {
     console.log(`question ${q.id}`);
     const text = (x) => (typeof x === "string" ? x : `${x.severity} | ${x.file}${x.line === undefined ? "" : `:${x.line}`} | ${x.claim}`);
-    for (const side of ["prior", "new"]) console.log(`  ${side}: ${text(q[side])}`);
+    for (const side of ["prior", "new"]) console.log(`  ${side}: ${oneLine(text(q[side]))}`);
   }
-  for (const line of unparsed) console.log(`unparsed ${line}`);
+  printUnparsed(unparsed);
   for (const name of settled.unanswered) console.log(`no answer ${name}`);
   return 0;
 }
@@ -574,7 +583,7 @@ function write({ state, prior, scenarios: file }) {
   }
   writeJson(path.join(state, "findings.json"), findings);
   console.log(`findings.json: ${findings.length} findings`);
-  for (const line of settled.unparsed) console.log(`unparsed ${line}`);
+  printUnparsed(settled.unparsed);
   return 0;
 }
 

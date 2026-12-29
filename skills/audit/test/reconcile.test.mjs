@@ -330,3 +330,32 @@ test("an unkeyed prior is never routed to an auditor of a script dimension: ther
     scopeOf({ bugs: dimOf({ skipped: ["a.ts"] }), dependencies: script }, ["a.ts", "package.json"]));
   assert.deepEqual(out.map(({ route: r, dim }) => [r, dim]), [["carried-not-run", "dependencies"], ["carried-unchanged", "bugs"]]);
 });
+
+/** Runs the CLI over a prior whose one finding has `id`, closed so that no route is what refuses it. */
+function reconciled(id) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-reconcile-id-"));
+  fs.writeFileSync(path.join(dir, "scope.json"), JSON.stringify(scopeOf({ bugs: dimOf({ changed: ["a.ts"] }) }, ["a.ts"])));
+  const priorFile = path.join(dir, "prior.json");
+  fs.writeFileSync(priorFile, JSON.stringify({ findings: [{ ...finding(id, ["bugs"], ["a.ts"]), status: "resolved" }] }));
+  const r = spawnSync(process.execPath, [CLI, "--state", dir, "--prior", priorFile], { encoding: "utf8" });
+  return { ...r, routed: fs.existsSync(path.join(dir, "priors-routed.json")) };
+}
+
+test("CLI: a prior finding id with whitespace or a control character, empty or not a string, stops the command", () => {
+  const refusal = "reconcile: the prior report has a finding id with characters that are not allowed: ";
+  for (const [id, shown] of [
+    ["F-1\nX /tmp/evil.md", "F-1\\nX /tmp/evil.md"], ["F 1", "F 1"], ["F-\u00851", "F-\\u00851"], ["F-\u20281", "F-\\u20281"], ["F\t1", "F\\u00091"],
+    ["F\u001b[2J\u007f1", "F\\u001b[2J\\u007f1"], [`F ${"a".repeat(100)}`, `F ${"a".repeat(78)}`],
+    ["", ""], [7, "7"], [undefined, "undefined"],
+  ]) {
+    const r = reconciled(id);
+    assert.deepEqual([r.status, r.stderr, r.routed], [1, `${refusal}${shown}\n`, false], shown);
+  }
+});
+
+test("CLI: the ids the records use are accepted", () => {
+  for (const id of ["F-20261228T161123-d1ce1a4-1", "F-20261228T161123-nogit-1"]) {
+    const r = reconciled(id);
+    assert.deepEqual([r.status, r.stderr, r.routed], [0, "", true], id);
+  }
+});

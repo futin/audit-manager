@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  extractRelativeSpecifiers, importCandidates, isDocFile, isDocPath, isRelativeSpecifier, resolveRelativeImport, sourceStem, testStem,
+  extractRelativeSpecifiers, hasLineBreak, importCandidates, isDocFile, isDocPath, isRelativeSpecifier, oneLine, resolveRelativeImport, sourceStem,
+  testStem,
 } from "../source-paths.mjs";
 
 test("isDocPath: a README at any depth or markdown under a docs/ dir, ignored doc dirs included", () => {
@@ -52,4 +53,16 @@ test("importCandidates: the path as written, the emitted extension's sources, ea
     "src/a.js", "src/a.ts", "src/a.tsx", "src/a.js.ts", "src/a.js.tsx", "src/a.js/index.ts", "src/a.js/index.tsx",
   ]);
   assert.deepEqual(importCandidates("src", "..", [".ts", ".tsx"]), ["src/index.ts", "src/index.tsx"]);
+});
+
+test("oneLine writes each line break visibly and hasLineBreak finds each one", () => {
+  for (const [raw, shown] of [
+    ["\n", "\\n"], ["\r", "\\r"], ["\v", "\\v"], ["\f", "\\f"], ["\u0085", "\\u0085"], ["\u2028", "\\u2028"], ["\u2029", "\\u2029"], ["\r\n", "\\r\\n"],
+  ]) {
+    assert.equal(oneLine(`a${raw}b${raw}`), `a${shown}b${shown}`, shown);
+    assert.equal(hasLineBreak(`a${raw}b`), true, shown);
+    assert.equal(hasLineBreak(`a${raw}b`), true, `${shown}, asked again`);
+  }
+  assert.equal(oneLine("a b"), "a b");
+  assert.equal(hasLineBreak("a b\tc"), false);
 });

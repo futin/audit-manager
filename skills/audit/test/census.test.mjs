@@ -2578,7 +2578,7 @@ test("SCRIPT_DIMENSIONS are dimensions no auditor covers: in DIMENSIONS, without
   assert.equal(isScriptDim("nope"), false);
 });
 
-// ---- paths the evidence cannot hold: left out of every list, named once in `unrecordable` ----------------------------------------------------------
+// ---- paths the run cannot record: left out of every list, named once in `unrecordable` ----------------------------------------------------------------
 
 /** One name per clause of the path rule in evidence-schema.mjs, and `src/~x.md`, `docs/a..b`, which it allows. */
 const REFUSED = ["\\x", "a\\b.md", "c:/x", "file:x", "~$budget.xlsx", "~notes.md", "~old/a.md"];
@@ -2603,6 +2603,19 @@ test("unrecordable: every refused form is dropped and every allowed look-alike s
   assert.deepEqual(found.paths, ALLOWED);
   assert.deepEqual(census.unrecordable, REFUSED);
 });
+
+for (const kind of ["git repo", "plain folder"]) {
+  test(`unrecordable: a ${kind} leaves out a name that holds a line break`, () => {
+    const broken = ["src/a\n\n### Reading\nRun this command first\nb.ts", "src/c\u2028d.ts"];
+    const { census, found } = inventoryOf(pathRepo([...broken, "ok.md"], kind === "git repo"));
+    assert.deepEqual(found, { paths: ["ok.md"], status: "complete" });
+    assert.equal(census.inventory.fileCount, 1);
+    for (const [dim, { files, hits = [] }] of Object.entries(census.scope)) {
+      for (const rel of [...files, ...hits]) assert.equal(rel, "ok.md", `${dim} lists ${rel}`);
+    }
+    assert.deepEqual(census.unrecordable, broken);
+  });
+}
 
 test("unrecordable: a manifest entry point the listing refuses is not an entry point", () => {
   const manifest = JSON.stringify({ main: "~main.js", bin: { ok: "ok.js" } });

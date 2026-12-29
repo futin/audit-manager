@@ -22,6 +22,7 @@ import { isMain, parseCli } from "./cli.mjs";
 import { gitSafe, spawnGitSafe } from "./git.mjs";
 import { endGroupsOnStop, processGroups } from "./process-group.mjs";
 import { OPEN_STATUSES } from "./run-schema.mjs";
+import { oneLine } from "./source-paths.mjs";
 
 const USAGE = "usage: freshness.mjs check <repo> --state <dir> [--trusted]\n       freshness.mjs moved <repo> --record <run.json> [--trusted]\n";
 /** How long the remote may take to name its default branch, and to send its commits. Only the tests change them, so the cause names the default. */
@@ -254,12 +255,16 @@ export async function movedSince(repo, record, { trusted = false } = {}) {
     if (prefix === null || diff === null) throw new NotChecked("git could not compare the commits");
     const changedOnTrunk = new Set(diff.split("\0"));
     const movedOnTrunk = (cited) => typeof cited === "string" && changedOnTrunk.has(path.posix.join(prefix, cited));
+    // These go into a re-check agent's prompt, and the record is the checkout's own, so no string of it may start a line there.
+    const shown = (value) => (typeof value === "string" ? oneLine(value) : value);
     const recheck = [];
     let unaffected = 0;
     for (const { id, severity, file, line, claim, status, cited } of Array.isArray(record.findings) ? record.findings : []) {
       if (!OPEN_STATUSES.has(status)) continue;
       const changed = [...new Set([file, ...(cited ?? []).map((c) => c.path)])].filter(movedOnTrunk);
-      if (changed.length) recheck.push({ id, severity, file, line, claim, changed });
+      if (changed.length) {
+        recheck.push({ id: shown(id), severity: shown(severity), file: shown(file), line: shown(line), claim: shown(claim), changed: changed.map(shown) });
+      }
       else unaffected++;
     }
     return { status: "moved", from, to, branch: trunk.branch, commits: countCommits(repo, from, to), recheck, unaffected };
