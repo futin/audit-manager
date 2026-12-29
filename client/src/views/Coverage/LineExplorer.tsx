@@ -40,6 +40,8 @@ const UNMEASURED = 600;
 /** Room under the viewer for the legend and the pane's and page's padding. */
 const BELOW = 90;
 const LOWEST = 360;
+/** How long a selection has to stand still before its reads are asked for, when it moved less than that ago: a held key moves it many times a second. */
+const STILL_MS = 250;
 
 const tintOf = (band: Band | undefined) => TINT[bucketOf(band ? band.occurrences : null)];
 
@@ -102,6 +104,31 @@ const rangeOf = ({ lo, hi }: FileAt): Selection | null => {
   return from === undefined ? null : { lo: from, hi: hi ?? from };
 };
 
+/**
+ * The selection once it stands still: at once when it had not changed for `STILL_MS`, else when it has not for that long, the last one meanwhile. None is
+ * none at once.
+ */
+function useStill(selection: Selection | null): Selection | null {
+  const key = selection && `${selection.lo}-${selection.hi}`;
+  const [still, setStill] = useState(selection);
+  const changed = useRef({ key, at: -Infinity });
+  useEffect(() => {
+    if (changed.current.key === key) return;
+    const now = performance.now();
+    const moving = now - changed.current.at < STILL_MS;
+    changed.current = { key, at: now };
+    if (selection === null || !moving) {
+      setStill(selection);
+      return;
+    }
+    const timer = setTimeout(() => setStill(selection), STILL_MS);
+    return () => clearTimeout(timer);
+    // `key` is all there is to a selection, which is a new object on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return still;
+}
+
 function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, loading, stale, retry, backLink }: ViewerProps) {
   const bands = loading ? NO_BANDS : file.bands;
   const uncertain = file.evidence.state === 'uncertain' || file.version === null;
@@ -157,21 +184,29 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, l
   const [active, setActive] = useState<number | null>(at.line ?? null);
   const [chosen, setChosen] = useState(() => rangeOf(at));
   const [drag, setDrag] = useState<Selection | null>(null);
-  const anchor = useRef<number | null>(at.lo ?? null);
+  // Where the selection was begun, which is what Shift extends it from. It says nothing without a selection: `startOf` is where one begins then.
+  const anchor = useRef<number | null>(rangeOf(at)?.lo ?? null);
+  /** The selection was cleared, and nothing has moved since: a Shift-click then selects its own line, not from the active one. */
+  const cleared = useRef(false);
   useEffect(() => {
     // This viewer's own write coming back late: the reader may be lines ahead of it by now.
     if (isOwn()) return;
     setActive(at.line ?? null);
-    setChosen(rangeOf(at));
-    // Where Shift extends from may be a line the address never got to: then it starts anew at the active one. A drag under way keeps its own start.
-    if (!drag && anchor.current !== at.lo && anchor.current !== at.hi && anchor.current !== at.line) anchor.current = null;
+    const range = rangeOf(at);
+    setChosen(range);
+    cleared.current = false;
+    // The known start may belong to a selection the address never got to. A drag under way keeps its own.
+    if (!drag && anchor.current !== range?.lo && anchor.current !== range?.hi) anchor.current = range?.lo ?? null;
     // `moves`: a filter changed while a write was held names the same line and selection as before, and the viewer is past them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at.line, at.lo, at.hi, isOwn, moves]);
   const selection = inFile(chosen);
-  /** The selection the reads are listed for: the address's, so a held Shift+Arrow does not ask for them on every repeat. */
-  const addressed = inFile(rangeOf(at));
+  /** The selection to list the reads of: the address's, or none as soon as there is none here. */
+  const addressed = selection === null ? null : inFile(rangeOf(at));
+  const settled = useStill(addressed);
   const shown = drag ?? selection;
+  /** The one place that says where a selection starts that is about to be extended: where it was begun, or at `other` when there is none. */
+  const startOf = (other: number) => (selection !== null && anchor.current !== null ? anchor.current : other);
 
   const viewer = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
@@ -234,9 +269,15 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, l
   });
 
   const write = (line: number | null, range: Selection | null) => {
+    cleared.current = false;
     setActive(line);
     setChosen(range);
     replace(href({ v: at.v, line: line ?? undefined, lo: range?.lo, hi: range?.hi }));
+  };
+  /** The next extension starts anew. */
+  const clear = () => {
+    write(on, null);
+    cleared.current = true;
   };
   const goTo = (line: number) => {
     scrollTo(line);
@@ -299,7 +340,7 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, l
     // Which also keeps the focus where it was, so it is given to the lines by hand.
     scroller.current!.focus({ preventScroll: true });
     picked.current = line;
-    if (!e.shiftKey || anchor.current === null) anchor.current = line;
+    anchor.current = e.shiftKey ? startOf(cleared.current || on === null ? line : on) : line;
     setDrag(between(anchor.current, line));
   };
   const mouseOver = (e: MouseEvent) => {
@@ -343,20 +384,15 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, l
       const line = clamp(steps[e.key]);
       reveal(line);
       if (e.shiftKey) {
-        anchor.current ??= from;
+        anchor.current = startOf(from);
         write(line, between(anchor.current, line));
-      } else {
-        anchor.current = line;
-        write(line, selection);
-      }
+      } else write(line, selection);
     } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       anchor.current = from;
       write(from, { lo: from, hi: from });
     } else if (e.key === 'Escape' && selection) {
-      // The next extension starts anew, as after “Clear selection”.
-      anchor.current = null;
-      write(on, null);
+      clear();
     }
   };
 
@@ -503,22 +539,19 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, l
           <span className="xs muted">Drag over line numbers, or click one and Shift-click another, to list their reads</span>
         </div>
       </section>
-      {addressed && (
+      {addressed && settled && (
         <Events
           rowId={rowId}
           runId={runId}
           filters={filters}
           v={at.v!}
-          selection={addressed}
+          selection={settled}
           // Until this filter's answer says what is missing, no read found is not yet none.
           partial={partial || loading}
           runs={runs}
           refresh={refresh}
           today={today}
-          onClear={() => {
-            anchor.current = null;
-            write(on, null);
-          }}
+          onClear={clear}
         />
       )}
     </div>

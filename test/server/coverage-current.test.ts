@@ -37,7 +37,7 @@ const agent = (agent_id: string, dim: string, over: Partial<EvidenceRows['agents
 
 function audit(n: number, spec: Spec): RunFacts {
   const rows: EvidenceRows = {
-    run: { e: `e${n}`, run_id: `r${n}`, commit_sha: `c${n}`, parent_session: null, preview_status: null, ledger_status: null },
+    run: { e: `e${n}`, run_id: `r${n}`, commit_sha: `c${n}`, parent_session: null, preview_status: null, ledger_status: null, revision: 1 },
     files: Object.entries(spec.files).map(([path, f], i) => {
       const { lines, sha = `sha-${path}`, state = 'confirmed' } = typeof f === 'number' ? { lines: f } : f;
       return { file_id: i + 1, path, version: null, byte_sha256: sha, lines, inventory_state: 'scoped', version_state: state };
@@ -436,6 +436,28 @@ describe('one file', () => {
   it('resolves no key outside the audits it was handed', () => {
     expect(detail('e3', 1, older(), newer())).toBeNull();
     expect(detail('e1', 9, older(), newer())).toBeNull();
+  });
+});
+
+describe('the snapshot', () => {
+  const one = (n: number, revision = 1) =>
+    audit(n, {
+      files: { 'a.ts': 100, 'b.ts': 50 }, dims: { bugs: ['a.ts', 'b.ts'] }, reads: [['bugs', 'a.ts', 1, 60]], edit: (rows) => (rows.run.revision = revision),
+    });
+  const window = (...runs: RunFacts[]) => ({ runs, leftOut: 0, dims: DIMS });
+  const at = { offset: 0, limit: 1 };
+  const answers = (...runs: RunFacts[]) => ({
+    files: [{}, { offset: 1 }, { sort: 'path' as const }, { dim: 'bugs' }, { q: 'a.ts' }].map((over) => currentFilesPage(window(...runs), { ...at, ...over })),
+    file: [{}, { offset: 1 }, { limit: 5 }, { lo: 2, hi: 3 }].map((over) => currentFileDetail(window(...runs), { e: 'e1', fileId: 1, ...at, ...over })!),
+  });
+
+  it.each(['files', 'file'] as const)('of /%s is the same for every page, sort and filter, and another one once the window’s evidence is', (route) => {
+    const same = answers(one(1))[route].map((a) => a.snapshot);
+    expect(same[0]).toMatch(/^[0-9a-f]{16}$/);
+    expect(new Set(same).size).toBe(1);
+    const pending: RunFacts = { runId: 'r2', state: 'pending' };
+    const others = [answers(one(1), pending), answers(one(1), one(2)), answers(one(1), one(2, 2))].map((a) => a[route][0].snapshot);
+    expect(new Set([same[0], ...others]).size).toBe(4);
   });
 });
 
