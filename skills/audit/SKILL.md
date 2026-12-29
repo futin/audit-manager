@@ -55,7 +55,7 @@ This file is the program; the parts a run needs late, or only on a branch, live 
 | File | Holds | Read it when |
 |---|---|---|
 | `resume.md` | step 0: what a resume reuses, and how a half-published run is finished or given up | the manifest matches this invocation, or `publication.json` exists and is not `settled` |
-| `freshness.md` | steps 1 and 7 on a checkout that lacks commits of the default branch | step 1 prints `freshness: behind`, or before filing |
+| `freshness.md` | steps 1 and 7 on a checkout that lacks commits of the default branch | step 1 prints `freshness: behind` or `not saved`, or before filing |
 | `census-fallback.md` | step 1 without a census, and step 3's directory shards | `census.mjs` fails, or a deep dimension's `shards` is null |
 | `scope-buckets.md` | step 2: how `scope.mjs` picks, caps and defers files | only to explain a pick or a deferral |
 | `conventions-brief.md` | step 3: what goes into `conventions.md` | before writing that file |
@@ -161,7 +161,8 @@ Once you know whether the checkout is trusted (below), and before the census, se
 
     node "$CLAUDE_SKILL_DIR/freshness.mjs" check <repo-path> --state "$STATE" [--trusted]
 
-On `freshness: behind`, read `$CLAUDE_SKILL_DIR/references/freshness.md` in full and follow it. On any other line, go on.
+On `freshness: behind`, read `$CLAUDE_SKILL_DIR/references/freshness.md` in full and follow it; on `freshness: not saved`, follow its *Not saved*.
+On any other line, go on.
 
 Run the bundled census (no dependencies of its own, reads only; it optionally invokes knip and jscpd when they are already installed — never
 downloads them). It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (a path, or `""` for not installed), then `PATH` — never in the

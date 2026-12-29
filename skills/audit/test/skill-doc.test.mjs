@@ -517,6 +517,14 @@ test("freshness.md: one question, a stop that ends the trace and drops the state
   assert.match(squash(before), /Never pull, merge, rebase or switch for the user/);
 });
 
+test("an answer check could not save reaches the report through report-extras.json", () => {
+  assert.match(squash(section("1. Census")), /on `freshness: not saved`, follow its \*Not saved\*/);
+  const s = squash(sectionOf(stepFile("freshness.md"), "Not saved", "freshness.md"));
+  assert.match(s, /`notCovered` of `\$STATE\/report-extras\.json`/);
+  assert.match(s, /rm -f "\$STATE\/freshness\.json"/);
+  assert.match(squash(stepFile("report.md")), /Do not repeat it there, unless step 1 printed `freshness: not saved`/);
+});
+
 test("§7 re-checks what the trunk changed before the first backlog-capture, on the written record and without $STATE", () => {
   const s = section("7.");
   const at = s.indexOf("references/freshness.md");

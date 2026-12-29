@@ -1,7 +1,7 @@
 # An outdated checkout — before the census, and before filing
 
-Reached from SKILL.md step 1 when `freshness.mjs check` printed `freshness: behind: …`, and from step 7 before anything is filed to the backlog. The checked-out
-commit lacks commits of the remote's default branch, so some of what the audit reports may already be fixed there.
+Reached from SKILL.md step 1 when `freshness.mjs check` printed `freshness: behind: …` or `freshness: not saved …`, and from step 7 before anything is filed to
+the backlog. On `behind`, the checked-out commit lacks commits of the remote's default branch, so some of what the audit reports may already be fixed there.
 
 ## Before the census
 
@@ -26,6 +26,16 @@ On stop, in this order, then end the run:
 3. Say how to update: `git pull` when the default branch is checked out, otherwise merge the default branch or rebase onto it. Then `/audit` again.
 
 Never pull, merge, rebase or switch for the user.
+
+## Not saved
+
+`freshness: not saved (<code>): …` means the check has its answer but could not write it to `$STATE/freshness.json`, so `runjson.mjs` cannot report it and you
+do. It never stops the audit.
+
+- `add to notCovered: <bullet>` → when step 6 writes the report's extras, put `<bullet>` verbatim into `notCovered` of `$STATE/report-extras.json`.
+- `nothing to report` → the checkout is current; add nothing.
+- `an earlier freshness.json could not be removed` on the next line → run `rm -f "$STATE/freshness.json"` before step 6 runs `runjson.mjs`, which would report
+  that earlier check's answer as this one's.
 
 ## Before filing
 

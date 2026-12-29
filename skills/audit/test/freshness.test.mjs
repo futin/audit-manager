@@ -289,6 +289,40 @@ test("check: a second run overwrites the first one's file", () => {
   assert.deepEqual(fs.readdirSync(state), ["freshness.json"]);
 });
 
+/** Makes every file write of the child process fail as on a full disk; removing a file still works there. */
+const FULL_DISK = { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(
+  'import fs from "node:fs"; fs.writeFileSync = () => { throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }); };',
+)}` };
+
+test("check: an answer that cannot be saved prints the bullet for the report, exits 0 and leaves no earlier answer behind", () => {
+  const { repo, head, push } = setup();
+  const { state } = check(repo);
+  const failed = (...flags) => {
+    fs.writeFileSync(path.join(state, "freshness.json"), JSON.stringify({ status: "not-checked", reason: "an earlier answer" }));
+    const r = run(["check", repo, "--state", state, ...flags], FULL_DISK);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(fs.readdirSync(state), []);
+    return r.stdout;
+  };
+  assert.equal(failed("--trusted"), `freshness: current: ${short(head)} contains origin/main (${short(head)})\nfreshness: not saved (ENOSPC): nothing to report\n`);
+  assert.equal(failed(), `${UNTRUSTED}freshness: not saved (ENOSPC): add to notCovered: freshness not checked: untrusted checkout\n`);
+  const trunk = push();
+  assert.equal(failed("--trusted").split("\n")[1], `freshness: not saved (ENOSPC): add to notCovered: audited ${short(head)}, which lacks commits of `
+    + `origin/main (${short(trunk)}): some findings may already be fixed there`);
+});
+
+test("check: an earlier freshness.json that cannot be removed after a failed save is named", () => {
+  const { repo } = setup();
+  const state = tmp();
+  // A folder in its place refuses both the rename and the removal, for root too.
+  fs.mkdirSync(path.join(state, "freshness.json", "x"), { recursive: true });
+  const r = run(["check", repo, "--state", state]);
+  assert.equal(r.status, 0, r.stderr);
+  const [, saved, stale] = r.stdout.split("\n");
+  assert.match(saved, /^freshness: not saved \(\w+\): add to notCovered: freshness not checked: untrusted checkout$/);
+  assert.equal(stale, "freshness: an earlier freshness.json could not be removed: delete it before step 6");
+});
+
 test("check: refs, index, config, FETCH_HEAD and objects are unchanged", () => {
   const { repo, push } = setup();
   push();

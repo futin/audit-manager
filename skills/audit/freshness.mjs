@@ -3,7 +3,8 @@
 // are already fixed there. Built-ins and sibling modules only.
 //
 // CLI: freshness.mjs check <repo> --state <dir> [--trusted]
-//        before the census: prints one `freshness:` line and writes <dir>/freshness.json, which runjson.mjs turns into a *Not covered* bullet
+//        before the census: prints one `freshness:` line and writes <dir>/freshness.json, which runjson.mjs turns into a *Not covered* bullet;
+//        when that file cannot be written, a `freshness: not saved` line carries the bullet for the session to report itself
 //      freshness.mjs moved <repo> --record <run.json> [--trusted]
 //        before filing: prints JSON, the record's open findings whose cited files the trunk changed since the audited commit
 //
@@ -163,12 +164,43 @@ function freshnessLine({ status, commit, trunk, missing, reason }) {
   return `freshness: behind: ${short(commit)} lacks ${missingCommits(missing, trunk)}${missing === null ? " that were never fetched here" : ""}`;
 }
 
-/** The *Not covered* bullet for `<state>/freshness.json`; null for a current checkout and for anything that is not such an object. */
+const isText = (value) => typeof value === "string" && value.trim() !== "";
+const isCommitId = (value) => typeof value === "string" && COMMIT_ID.test(value);
+
+/**
+ * The *Not covered* bullet for `<state>/freshness.json`; null for a current checkout and for anything that is no answer of `check`. One that says `behind`
+ * or `not-checked` always gets a bullet: what it lacks is left out of the text, never the fact itself.
+ */
 export function freshnessBullet(freshness) {
-  if (freshness?.status === "not-checked" && typeof freshness.reason === "string") return `freshness not checked: ${freshness.reason}`;
-  if (freshness?.status !== "behind" || !freshness.commit || !freshness.trunk?.commit) return null;
-  const lacks = missingCommits(freshness.missing ?? null, freshness.trunk);
-  return `audited ${short(freshness.commit)}, which lacks ${lacks}: some findings may already be fixed there`;
+  if (freshness?.status === "not-checked") return `freshness not checked: ${isText(freshness.reason) ? freshness.reason : "no cause recorded"}`;
+  if (freshness?.status !== "behind") return null;
+  const { commit, trunk, missing } = freshness;
+  const named = isCommitId(commit) && isText(trunk?.remote) && isText(trunk.branch) && isCommitId(trunk.commit);
+  const lacks = named
+    ? `audited ${short(commit)}, which lacks ${missingCommits(Number.isInteger(missing) && missing > 0 ? missing : null, trunk)}`
+    : "the audited commit lacks commits of the remote's default branch";
+  return `${lacks}: some findings may already be fixed there`;
+}
+
+/**
+ * Writes `<state>/freshness.json`. A failure returns the lines that tell the session what to put in the report instead, and removes an earlier check's file,
+ * which runjson.mjs would take for this answer.
+ */
+function saveAnswer(state, answer) {
+  const file = path.join(state, "freshness.json");
+  try {
+    writeAtomic(file, `${JSON.stringify({ ...answer, checkedAt: new Date().toISOString() }, null, 2)}\n`);
+    return "";
+  } catch (err) {
+    try {
+      fs.rmSync(file, { force: true });
+    } catch {
+      // named below when it is still there
+    }
+    const bullet = freshnessBullet(answer);
+    const left = fs.existsSync(file) ? "freshness: an earlier freshness.json could not be removed: delete it before step 6\n" : "";
+    return `freshness: not saved (${err.code ?? "write failed"}): ${bullet ? `add to notCovered: ${bullet}` : "nothing to report"}\n${left}`;
+  }
 }
 
 /**
@@ -250,11 +282,7 @@ async function main(argv) {
     endGroupsOnStop(groups);
     const answer = await checkFreshness(repo, { trusted });
     process.stdout.write(`${freshnessLine(answer)}\n`);
-    try {
-      writeAtomic(path.join(state, "freshness.json"), `${JSON.stringify({ ...answer, checkedAt: new Date().toISOString() }, null, 2)}\n`);
-    } catch (err) {
-      process.stderr.write(`freshness: not saved: ${err.message}\n`);
-    }
+    process.stdout.write(saveAnswer(state, answer));
     return 0;
   }
   if (repo && extra.length === 0 && command === "moved" && recordFile && state === undefined) {

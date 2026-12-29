@@ -39,7 +39,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `census.topLanguages` | `[[lang, loc]]` | The five largest entries of `inventory.locByLang`, largest first. |
 | `census.deadCode` | object \| null | `{ applicable: true, tools: { knip, jscpd } }` with each tool's status (`ran`, `failed`, `timed-out`, `not-installed`, `untrusted`); `{ applicable: false, reason }` without a `package.json`; `{ error }` when the section failed. |
 | `census.stamps` | string[] | Header stamps the orchestrator set on `census.json`, e.g. `census unavailable — figures approximated`. |
-| `notCovered` | string[] | The *Not covered* bullets of SKILL.md §6, markdown, without the leading `- `. `runjson.mjs` appends one bullet listing deferred paths for each affected dimension, and one from `freshness.json`: the commits of the remote's default branch the audited one lacks, or `freshness not checked: <cause>`. A current checkout adds none. |
+| `notCovered` | string[] | The *Not covered* bullets of SKILL.md §6, markdown, without the leading `- `. `runjson.mjs` appends one bullet listing deferred paths for each affected dimension, and one from `freshness.json`: the commits of the remote's default branch the audited one lacks, or `freshness not checked: <cause>`. A current checkout adds none; when the check could not save that file, the orchestrator adds the bullet through `report-extras.json`. |
 | `unparsed` | string[] | Auditor lines step 4 could not parse, verbatim. Rendered under *Refuted*, marked `unparsed`. |
 | `cost` | object \| null | *checked:* absent, null, or an object whose `agents` and every `auditors` / `skeptics` field below is a number ≥ 0; the optional `toolCalls` / `peakContext` / `compacted`, `auditorAgent` and `orchestrator` are checked when present. See *Cost*. |
 | `state` | object | Optional. The repo's state as of this run; see *`state`*. Absent on records from before it existed and on imported records. |
@@ -209,7 +209,7 @@ Five optional fields, absent on records written before them:
 | `findings.json` | `settle.mjs write`, then `census-findings.mjs merge` (§4) | `findings`, counts |
 | `grades.json` | `grade.mjs` (§5) | `score`, `grade`, `note`, `overall`, `overallScore`, `heldBy` |
 | `census.json` | `census.mjs` (§1) plus the orchestrator's `stamps` | `census`, and each dimension's `scope` file list for `state.dims[dim].changedSince` |
-| `freshness.json` | `freshness.mjs check` (§1) | one `notCovered` bullet; a missing or broken file adds none |
+| `freshness.json` | `freshness.mjs check` (§1) | one `notCovered` bullet for `behind` and `not-checked`, in general words when the file lacks a part; a missing file, or one that is no answer of the check, adds none |
 | `manifest.json` | orchestrator (§2) | `repo`, `tier`, `serial` |
 | `report-extras.json` | orchestrator (§6) | `{ reportPath, priorReport, notCovered, unparsed, skippedDims: { [dim]: reason }, cardNotes: { [dim]: string } }` |
 | the other records in `audits/` | earlier runs | `state`: `runjson.mjs` folds them under the board reader's rules (a report name `parseReportName` accepts, a regular file, schema 1, passing `validateRun` and `validateState`) |
