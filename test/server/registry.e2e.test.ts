@@ -1,8 +1,9 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
+import type { FolderState } from '../../shared/types';
 import { rowId } from '../../server/src/registry/row-id';
 import { baseRun, bootApp, makeHome, makeRepo, writeRegistry } from '../fixtures';
 
@@ -51,15 +52,15 @@ describe('registry API', () => {
     expect(res.body).toEqual({ readable: true, entries: [] });
   });
 
-  it('lists entries with row ids and folderFound', async () => {
+  it('lists entries with row ids and whether each folder is there', async () => {
     const a = makeRepo(root, 'a', []);
     const b = join(root, 'gone');
     writeRegistry(home, [entry(a), entry(b)]);
     const res = await request(app.getHttpServer()).get('/api/registry').expect(200);
     expect(res.body.readable).toBe(true);
-    expect(res.body.entries.map((e: { id: string; folderFound: boolean }) => [e.id, e.folderFound])).toEqual([
-      [rowId(a), true],
-      [rowId(b), false]
+    expect(res.body.entries.map((e: { id: string; folder: FolderState }) => [e.id, e.folder])).toEqual([
+      [rowId(a), { state: 'found' }],
+      [rowId(b), { state: 'not-found' }]
     ]);
   });
 
@@ -161,6 +162,23 @@ describe('registry API', () => {
     writeFileSync(f, 'x');
     writeRegistry(home, [entry(f)]);
     const res = await request(app.getHttpServer()).get('/api/registry').expect(200);
-    expect(res.body.entries[0].folderFound).toBe(false);
+    expect(res.body.entries[0].folder).toEqual({ state: 'not-found' });
+  });
+
+  it.each(['EACCES', 'EMFILE'])('a folder that is there and cannot be looked at (%s) is unreadable, with the cause its row gives', async (code) => {
+    const a = makeRepo(root, 'a', []);
+    writeRegistry(home, [entry(a)]);
+    const real = fs.statSync as (...args: unknown[]) => unknown;
+    const spy = jest.spyOn(fs, 'statSync').mockImplementation(((...args: unknown[]) => {
+      if (args[0] === a) throw Object.assign(new Error(`${code}: planted`), { code });
+      return real.apply(fs, args);
+    }) as never);
+    try {
+      const cause = `could not read the folder — ${code}`;
+      expect((await request(app.getHttpServer()).get('/api/registry').expect(200)).body.entries[0].folder).toEqual({ state: 'unreadable', cause });
+      expect((await request(app.getHttpServer()).get('/api/rows').expect(200)).body.rows[0]).toMatchObject({ state: 'unreadable', unreadable: [{ file: a, cause }] });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

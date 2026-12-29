@@ -29,7 +29,7 @@ export class RowsService {
   list(): RowsResponse {
     const read = this.registry.read();
     const registry = read.readable ? { readable: true } : { readable: false, cause: read.cause };
-    // An unreadable registry gives no entries; a pruning read of none would empty the memo for nothing, so only a readable one does the full read.
+    // An unreadable registry has no entries; a pruning read of an empty list would empty the memo for nothing, so only a readable one does the full read.
     const rows = read.readable ? readRows(read.entries, this.skill) : [];
     return { registry, rows: rows.map((r) => this.summary(r)) };
   }
@@ -54,9 +54,7 @@ export class RowsService {
 
   /** The row in whatever state it is in. Only `state()`, which passes that state on, reads it: everything else asks `row()`. */
   private anyRow(id: string): RowData {
-    const entry: RegistryEntry | undefined = this.registry.read().entries.find((e) => e.id === id);
-    if (!entry) throw new NotFoundException({ message: 'No such repo.', code: ERROR_CODES.noSuchRepo });
-    return readRow(entry, this.skill);
+    return readRow(this.registry.entry(id), this.skill);
   }
 
   /** The row to answer from: a 500 that names the cause when its records could not be read, so no route takes that for a repo without runs. */

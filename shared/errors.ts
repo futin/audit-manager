@@ -2,6 +2,7 @@
 
 export const ERROR_CODES = {
   noSuchRepo: 'no-such-repo',
+  registryUnreadable: 'registry-unreadable',
   noSuchRun: 'no-such-run',
   recordsUnreadable: 'records-unreadable',
   reportMissing: 'report-missing',
