@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { commitManyFiles, makeTmpRepo } from "../../audit/test/helpers.mjs";
@@ -160,6 +161,15 @@ test("run is the newest record; reused echoes the flag", () => {
   assert.equal(decide({ ...base, repoDir: f.dir }).run, N);
   assert.equal(decide({ ...base, repoDir: f.dir }).reused, false);
   assert.equal(decide({ ...base, repoDir: f.dir, reused: true }).reused, true);
+});
+
+test("reusableRecord: a record whose commit is a git option is not reused and writes nothing", () => {
+  const f = fixture();
+  const victim = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "decide-victim-")), "victim.txt");
+  fs.writeFileSync(victim, "keep me\n");
+  f.write(N, record({ commit: `--output=${victim}` }));
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), null);
+  assert.equal(fs.readFileSync(victim, "utf8"), "keep me\n");
 });
 
 test("reusableRecord: deep, measured, only audits/ changed since", () => {

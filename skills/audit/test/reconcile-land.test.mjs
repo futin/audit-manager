@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -594,4 +595,16 @@ test("CLI: a symlinked audits/ file in the write set → exit 1, one stderr line
   assert.equal(r.stderr, `${mdOf(NAME_B)} is a symlink — refusing to write through it\n`);
   assert.equal(r.stdout, "");
   assert.deepEqual(snapshot(), before);
+});
+
+test("rebuildState: an earlier record whose commit is a git option is not passed to git: changedSince null, the file untouched", () => {
+  const dir = repoWith();
+  const victim = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "reconcile-victim-")), "victim.txt");
+  fs.writeFileSync(victim, "keep me\n");
+  const records = [{ file: "2026-12-09-audit.json", run: mkRun(ID_D, "docs", { commit: `--output=${victim}` }) }];
+  const census = () => ({ scope: { docs: { files: ["README.md"] } } });
+  const state = rebuildState(dir, mkRun(ID_L, "tests", { rel: NAME_B }), sha(dir, "HEAD"), { census, records });
+  assert.equal(fs.readFileSync(victim, "utf8"), "keep me\n");
+  assert.equal(state.dims.docs.status, "measured");
+  assert.equal(state.dims.docs.changedSince, null);
 });

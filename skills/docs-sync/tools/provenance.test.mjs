@@ -496,6 +496,59 @@ test('statusOf flags an amended baseline, though git still resolves the old comm
   assert.deepEqual(statusOf(r.dir, trackedDocs(r.dir)[0]), { state: 'baseline-missing' })
 })
 
+// A repo whose first commit message holds `a;id;b`, so `HEAD^{/a;id;b}` is a revision git resolves; `change` then edits the doc's source.
+function revisionFixture({ change }) {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('a;id;b')
+  r.write('notes.txt', 'x\n')
+  r.commit('second')
+  if (change) {
+    r.write('src/a.ts', 'export const a = 2\n')
+    r.commit('move a')
+  }
+  const status = (verified, run) => {
+    r.write('README.md', docWith(['src/a.ts'], verified))
+    r.g('add', 'README.md')
+    return statusOf(r.dir, trackedDocs(r.dir)[0], run)
+  }
+  return { ...r, base, status }
+}
+
+test('statusOf reads a stamp that is a revision but not a commit id as baseline-missing, without calling git', () => {
+  const r = revisionFixture({ change: true })
+  for (const verified of ['HEAD^{/a;id;b}', 'HEAD~1', 'main', '--output=x']) {
+    let calls = 0
+    const counting = (...args) => {
+      calls += 1
+      return provenance.git(...args)
+    }
+    assert.deepEqual(r.status(verified, counting), { state: 'baseline-missing' }, verified)
+    assert.equal(calls, 0, verified)
+  }
+})
+
+test('the CLI says a refused stamp is not a commit id and shows at most its first 40 characters', () => {
+  const r = revisionFixture({ change: true })
+  const verified = `release/${'x'.repeat(60)}`
+  r.write('README.md', docWith(['src/a.ts'], verified))
+  r.g('add', 'README.md')
+  const out = spawnSync(process.execPath, [fileURLToPath(new URL('./provenance.mjs', import.meta.url)), '--repo', r.dir], { encoding: 'utf8' })
+  assert.match(out.stdout, new RegExp(`^ +baseline ${verified.slice(0, 40)} is not a commit id$`, 'm'))
+  assert.ok(!out.stdout.includes(verified.slice(0, 41)), out.stdout)
+  assert.ok(!out.stdout.includes('not an ancestor'), out.stdout)
+})
+
+test('statusOf accepts a full and a 7-character commit id as a stamp', () => {
+  for (const change of [true, false]) {
+    const r = revisionFixture({ change })
+    for (const verified of [r.base, r.base.slice(0, 7)]) {
+      const want = change ? { state: 'stale', changed: ['src/a.ts'] } : { state: 'current' }
+      assert.deepEqual(r.status(verified), want, verified)
+    }
+  }
+})
+
 test('statusOf flags an empty sources list rather than diffing the whole repo', () => {
   const r = repoFixture()
   r.write('src/a.ts', 'export const a = 1\n')

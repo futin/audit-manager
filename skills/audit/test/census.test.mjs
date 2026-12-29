@@ -2223,6 +2223,16 @@ test("docs-sync: docs[] holds exactly the planned docs, each with its sync state
   assert.deepEqual(by["CLAUDE.md"].sync, { kind: "index", state: "untracked", sources: [] });
 });
 
+test("docs-sync: a stamp that is a revision but not a commit id reads as baseline-missing", () => {
+  const { dir, write, commit } = makeDocsSyncRepo();
+  write("docs/overview.md", `# Overview\n\n${docsSyncStamp({ sources: ["src/a.ts"], kind: "overview", verified: "HEAD^{/a;id;b}" })}`);
+  commit("a;id;b");
+  write("src/a.ts", "export const a = 2;\n");
+  commit("move a");
+  const entry = runCensus(dir).docs.docs.find((d) => d.path === "docs/overview.md");
+  assert.equal(entry.sync.state, "baseline-missing");
+});
+
 test("docs-sync: a planned over-budget doc's entry carries lines, budget and overBudget at its top level, not under sync", () => {
   const { dir, b0, write, commit } = makeDocsSyncRepo();
   write("docs/overview.md", `# Overview\n\n${"A prose line.\n\n".repeat(80)}${docsSyncStamp({ sources: ["src/a.ts"], kind: "overview", verified: b0 })}`);

@@ -7,7 +7,7 @@ import path from "node:path";
 
 import { PLAN_BUCKETS, docsLines, fileCost, pickReadSet } from "./budget.mjs";
 import { DEPENDENTS_DIMENSIONS, DIMENSIONS, GREP_DIMENSIONS, QUICK_TIER, isScriptDim } from "./dimensions.mjs";
-import { gitSafe } from "./git.mjs";
+import { gitSafe, isCommitId } from "./git.mjs";
 import { contentVersions, isValid, makeRunId, templateHash } from "./ledger.mjs";
 import { countLines } from "./lines.mjs";
 import { extractRelativeSpecifiers, isSourceFile, resolveRelativeImport, sourceStem, testStem } from "./source-paths.mjs";
@@ -144,9 +144,10 @@ function makeGitDiffer(repoRoot) {
   return (commit) => {
     if (cache.has(commit)) return cache.get(commit);
     let result = null;
-    if (gitOrNull(repoRoot, ["cat-file", "-e", `${commit}^{commit}`]) !== null) {
+    // The commit comes from the ledger in the checkout: anything but a commit id is an unknown commit.
+    if (isCommitId(commit) && gitOrNull(repoRoot, ["cat-file", "-e", `${commit}^{commit}`]) !== null) {
       // --ignore-submodules=dirty: see SUBMODULES_DIRTY above.
-      const out = gitOrNull(repoRoot, ["diff", "--name-status", "-M", "-z", "--relative", SUBMODULES_DIRTY, commit]);
+      const out = gitOrNull(repoRoot, ["diff", "--name-status", "-M", "-z", "--relative", SUBMODULES_DIRTY, "--end-of-options", commit, "--"]);
       if (out !== null) {
         const parts = out.split("\0").filter((p) => p.length > 0);
         result = new Set();
