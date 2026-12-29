@@ -1462,15 +1462,43 @@ const JS_TS_EXTENSIONS = new Set([".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", 
 const JSCPD_TEST_GLOBS = ["**/*.test.*", "**/*.spec.*", "**/test/**", "**/tests/**", "**/__tests__/**"];
 
 /**
- * jscpd's `--ignore` value: what the census itself leaves out, and the tests. In git the build-output folders are the ones the census named, since
- * `--gitignore` covers the untracked ones; without git they are left out by name at any depth, as in the walk. jscpd matches absolute paths, so every entry
- * starts at `root`: a bare `**\/build/**` would also match a folder above the repo. It splits the value on commas and reads the rest as globs, so a comma
- * or a glob character in a real path is written `?`, which matches any one character.
+ * The folders on disk named like build output that hold no file of the census, sorted: the ones it left out, and output git does not track. jscpd needs both
+ * by name, since its `--gitignore` reads no .gitignore below the scanned directory and knows nothing of output that is untracked but not ignored.
+ */
+function outputDirsOnDisk(ctx) {
+  const holdsCensusFile = new Set();
+  for (const file of ctx.files) {
+    for (let dir = path.posix.dirname(file); dir !== "." && !holdsCensusFile.has(dir); dir = path.posix.dirname(dir)) holdsCensusFile.add(dir);
+  }
+  const found = [];
+  const walk = (rel) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(path.join(ctx.repoPath, rel), { withFileTypes: true });
+    } catch {
+      return; // Unreadable: jscpd cannot read it either.
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || NEVER_SOURCE_DIRS.has(entry.name)) continue;
+      const dir = rel === "" ? entry.name : `${rel}/${entry.name}`;
+      if (OUTPUT_DIRS.has(entry.name) && !holdsCensusFile.has(dir)) found.push(dir);
+      else walk(dir);
+    }
+  };
+  walk("");
+  return found.sort();
+}
+
+/**
+ * jscpd's `--ignore` value: what the census itself leaves out, and the tests. In git the build-output folders are named one by one (`outputDirsOnDisk`);
+ * without git they are left out by name at any depth, as in the walk. jscpd matches absolute paths, so every entry starts at `root`: a bare `**\/build/**`
+ * would also match a folder above the repo. It splits the value on commas and reads the rest as globs, so a comma or a glob character in a real path is
+ * written `?`, which matches any one character.
  */
 function jscpdIgnore(ctx, root) {
   const literal = (p) => p.replace(/[,*?[\]{}()|!+@\\]/g, "?");
   const byName = [...NEVER_SOURCE_DIRS, ...(ctx.git ? [] : OUTPUT_DIRS)].map((name) => `**/${name}/**`);
-  const byPlace = ctx.git ? ctx.skippedDirs.map((dir) => `${literal(dir)}/**`) : [];
+  const byPlace = ctx.git ? outputDirsOnDisk(ctx).map((dir) => `${literal(dir)}/**`) : [];
   return [...byName, ...byPlace, ...JSCPD_TEST_GLOBS].map((glob) => `${literal(root)}/${glob}`).join(",");
 }
 
@@ -1808,7 +1836,6 @@ export function runCensus(repoPath, { trusted = false, docsSync, testsSync, test
   const ctx = {
     repoPath: absRepoPath,
     files,
-    skippedDirs,
     git,
     trusted,
     docsSync: docsSync === undefined ? docsSyncSnapshot : docsSync,

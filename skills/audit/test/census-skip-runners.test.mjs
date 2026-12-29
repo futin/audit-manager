@@ -66,6 +66,10 @@ test("skippedDirs 2: in git such a folder is left out only beside a tracked mani
   assert.deepEqual(census.skippedDirs, ["dist", "go/vendor", "packages/a/dist"]);
 });
 
+test("skippedDirs 2b: of two such folders on one path, the upper one is the folder left out", () => {
+  assert.deepEqual(runCensus(treeOf(["package.json", "build/package.json", "build/dist/z.js"], { git: true })).skippedDirs, ["build"]);
+});
+
 test("skippedDirs 3: without git such a folder is left out at any depth, and every one is named", () => {
   const census = runCensus(treeOf(NAMED_DIRS, { git: false }));
   assert.deepEqual(census.scope.bugs.files, ["src/a.ts"]);

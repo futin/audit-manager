@@ -1380,12 +1380,15 @@ test("jscpd recorded report parses, sorts and rounds; temp dir removed", () => {
   assert.ok(!args.includes("."), args.join(" "));
 });
 
-/** The `--ignore` entries jscpd got for a repo of `files` at `dir` (default: a fresh tmpdir), and that repo's real path. */
-function jscpdIgnore(files, options) {
-  const dir = writeRepo(Object.fromEntries(files.map((rel) => [rel, rel === "package.json" ? "{}\n" : "const x = 1;\n"])), options);
+/** The `--ignore` entries jscpd got for the repo at `dir`, and that repo's real path. */
+function jscpdIgnoreOf(dir) {
   const record = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-rec-")), "rec.jsonl");
   censusWithFakeJscpd({ REPORT_FILE: JSCPD_SAMPLE, RECORD: record }, dir);
   return { entries: argValue(recordedArgs(record), "--ignore").split(","), root: fs.realpathSync(dir) };
+}
+/** The same for a repo of `files`, written at `options.dir` (default: a fresh tmpdir). */
+function jscpdIgnore(files, options) {
+  return jscpdIgnoreOf(writeRepo(Object.fromEntries(files.map((rel) => [rel, rel === "package.json" ? "{}\n" : "const x = 1;\n"])), options));
 }
 const NAMED_DIR_FILES = ["package.json", "dist/x.js", "src/coverage/c.ts"];
 
@@ -1406,6 +1409,22 @@ test("jscpd ignore 9: a comma or a glob character in the scanned path is written
   const { entries, root } = jscpdIgnore(NAMED_DIR_FILES, { dir });
   assert.ok(entries.includes(`${path.dirname(root)}/a?b ?c? ?d?/dist/**`), entries.join("\n"));
   assert.equal(entries.length, jscpdIgnore(NAMED_DIR_FILES).entries.length);
+});
+
+test("jscpd ignore 10: in git, output on disk that git does not track is left out too, wherever its .gitignore stands, and source is not", () => {
+  const files = {
+    "package.json": "{}\n", "packages/a/package.json": "{}\n", "packages/a/.gitignore": "dist\n", "packages/a/src/x.js": "x;\n",
+    "src/coverage/c.ts": "c;\n", "coverage/logo.png": "png\n",
+  };
+  const dir = writeRepo(files);
+  const untracked = ["packages/a/dist/x.js", "build/y.js", "src/coverage/dist/z.js", "new/pkg/vendor/v.js", "node_modules/p/dist/i.js"];
+  for (const rel of untracked) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), "y;\n");
+  }
+  const { entries, root } = jscpdIgnoreOf(dir);
+  const named = entries.filter((e) => /\/(dist|build|coverage|target|vendor)\//.test(e.slice(root.length)));
+  assert.deepEqual(named.sort(), ["build", "coverage", "new/pkg/vendor", "packages/a/dist", "src/coverage/dist"].map((d) => `${root}/${d}/**`));
 });
 
 test("jscpd names are rebased to the censused dir", () => {
