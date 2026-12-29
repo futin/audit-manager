@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -26,6 +26,14 @@ function tree(files) {
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     fs.writeFileSync(abs, content);
   }
+  return dir;
+}
+
+/** `tree(files)` as a git repo with every file tracked. */
+function gitTree(files) {
+  const dir = tree(files);
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  execFileSync("git", ["add", "-A"], { cwd: dir });
   return dir;
 }
 
@@ -68,6 +76,38 @@ test("scan skips tests, node_modules, dist, build and non-source files", () => {
     "styles.css": "",
   });
   assert.equal(scan(root).totals.files, 1);
+});
+
+const COVERAGE_FEATURE = { "src/features/coverage/C.tsx": "import { A } from '../a/A'\n", "src/features/a/A.tsx": "export const A = 1\n" };
+
+test("scan 11: a feature folder named coverage is measured when git tracks it", () => {
+  const m = scan(path.join(gitTree(COVERAGE_FEATURE), "src"));
+  assert.equal(m.totals.files, 2);
+  assert.deepEqual(m.crossFeature.map((e) => [e.from, e.to]), [["features/coverage", "features/a"]]);
+  assert.deepEqual(m.skippedDirs, []);
+});
+
+test("scan 12: without git the same folder is skipped by its name, and named", () => {
+  const m = scan(path.join(tree(COVERAGE_FEATURE), "src"));
+  assert.equal(m.totals.files, 1);
+  assert.deepEqual(m.skippedDirs, ["features/coverage"]);
+});
+
+test("scan 13: a tracked dist beside a manifest is skipped, and named", () => {
+  const m = scan(gitTree({ "package.json": "{}\n", "dist/x.js": "", "lib/a.ts": "" }));
+  assert.equal(m.totals.files, 1);
+  assert.deepEqual(m.skippedDirs, ["dist"]);
+});
+
+test("scan: in git, a folder with such a name that holds no tracked file is skipped, and files not tracked yet still count elsewhere", () => {
+  const root = gitTree({ "lib/a.ts": "" });
+  for (const rel of ["lib/coverage/x.js", "lib/new.ts"]) {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), "");
+  }
+  const m = scan(root);
+  assert.equal(m.totals.files, 2);
+  assert.deepEqual(m.skippedDirs, ["lib/coverage"]);
 });
 
 test("scan counts the five import forms, not require, and edges only source specifiers", () => {
@@ -500,12 +540,17 @@ test("renderText: header, totals, aliases and the five sections in order", () =>
   const lines = text.split("\n");
   assert.equal(lines[0], `fe-metrics — ${root}`);
   assert.deepEqual(text.match(TOTALS_LINE).slice(1).map(Number), [6, 9, 2, 3, 1]);
-  assert.ok(lines.includes("Aliases: none"));
+  assert.equal(lines[lines.indexOf("Aliases: none") + 1], "Skipped by name: none");
   const at = SECTIONS.map((h) => lines.indexOf(h));
   assert.ok(at.every((i) => i > 0), JSON.stringify(at));
   assert.deepEqual([...at].sort((a, b) => a - b), at);
   const up = lines.slice(at[1] + 1, at[2]);
   assert.ok(up.some((l) => l.includes("lib → components/ui") && l.includes("1") && l.includes(" (type-only)")), up.join("\n"));
+});
+
+test("renderText names the folders skipped by name on one line after the aliases", () => {
+  const lines = renderText(scan(tree({ "out/o.js": "", "lib/coverage/c.js": "" }))).split("\n");
+  assert.equal(lines[lines.indexOf("Aliases: none") + 1], "Skipped by name: lib/coverage, out");
 });
 
 test("renderText prints none under each empty section", () => {

@@ -50,6 +50,13 @@ const RULES = [
     home: "audit/source-paths.mjs",
     allowed: {},
   },
+  {
+    // The names say "build output" only beside a manifest, so a list that skips them anywhere drops hand-written source.
+    what: "a list of build-output folder names",
+    pattern: /["'`]dist["'`]/,
+    home: "audit/skip-dirs.mjs",
+    allowed: { "fe-arch/tools/fe-metrics.mjs": "its own names: `out` too, and neither `vendor` nor `target`; the check itself comes from the home" },
+  },
   { what: 'the "quick tier" reason', pattern: /["'`]quick tier["'`]/, home: "audit/dimensions.mjs", allowed: {} },
   {
     what: "a regex for a code fence",

@@ -13,8 +13,9 @@ every dimension `census unavailable for <dim>`, so they dispatch by directory as
 **Deep tier, by directory** (a dimension whose `shards` is null: `census unavailable for <dim>`). The census emits no file list for it, so where a
 deep rule says "every file under X" or "every file the census counted", hand over the census-named **directories** instead of
 paths, plus this line: "Enumerate these yourself with Glob, skipping the census's own skip set
-— `.git`, `node_modules`, `dist`, `build`, `vendor`, `coverage`, `.next`, `.venv`, `target`,
-lockfiles and binary assets — and treat that enumeration as your file list." Name whatever it
+— `.git`, `node_modules`, `.next`, `.venv`, lockfiles and binary assets anywhere; a folder named `dist`,
+`build`, `coverage`, `target` or `vendor` only when it stands directly beside a manifest (`package.json`,
+`go.mod`, …) or git tracks no file in it — and treat that enumeration as your file list." Name whatever it
 still excludes in *Not covered*. Shard a large scope — ~150 paths per agent when you hold
 paths, else a split of the directory set — same dimension and template plus `Shard <k> of <m>`,
 so the template's "treat your shard as complete" rule lands. All shards ride the one batch (under `serial`, one at a time).

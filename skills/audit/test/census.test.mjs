@@ -1380,6 +1380,34 @@ test("jscpd recorded report parses, sorts and rounds; temp dir removed", () => {
   assert.ok(!args.includes("."), args.join(" "));
 });
 
+/** The `--ignore` entries jscpd got for a repo of `files` at `dir` (default: a fresh tmpdir), and that repo's real path. */
+function jscpdIgnore(files, options) {
+  const dir = writeRepo(Object.fromEntries(files.map((rel) => [rel, rel === "package.json" ? "{}\n" : "const x = 1;\n"])), options);
+  const record = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-rec-")), "rec.jsonl");
+  censusWithFakeJscpd({ REPORT_FILE: JSCPD_SAMPLE, RECORD: record }, dir);
+  return { entries: argValue(recordedArgs(record), "--ignore").split(","), root: fs.realpathSync(dir) };
+}
+const NAMED_DIR_FILES = ["package.json", "dist/x.js", "src/coverage/c.ts"];
+
+test("jscpd ignore 7: in git, the folders the census left out and the never-source names, every entry anchored at the scanned dir", () => {
+  const { entries, root } = jscpdIgnore(NAMED_DIR_FILES);
+  assert.ok(entries.includes(`${root}/dist/**`), entries.join("\n"));
+  assert.ok(entries.includes(`${root}/**/node_modules/**`), entries.join("\n"));
+  assert.deepEqual(entries.filter((e) => e.includes("coverage") || !e.startsWith(`${root}/`)), []);
+});
+
+test("jscpd ignore 8: without git, the build-output names at any depth too", () => {
+  const { entries, root } = jscpdIgnore(NAMED_DIR_FILES, { git: false });
+  for (const name of ["dist", "coverage", "node_modules"]) assert.ok(entries.includes(`${root}/**/${name}/**`), entries.join("\n"));
+});
+
+test("jscpd ignore 9: a comma or a glob character in the scanned path is written as ?, so no entry is split or misread", () => {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-scope-")), "a,b (c) [d]");
+  const { entries, root } = jscpdIgnore(NAMED_DIR_FILES, { dir });
+  assert.ok(entries.includes(`${path.dirname(root)}/a?b ?c? ?d?/dist/**`), entries.join("\n"));
+  assert.equal(entries.length, jscpdIgnore(NAMED_DIR_FILES).entries.length);
+});
+
 test("jscpd names are rebased to the censused dir", () => {
   const dir = makeTmpRepo().dir;
   const root = fs.realpathSync(dir);
