@@ -48,10 +48,11 @@ function chipLabel(columns: TrendsResponse['columns'] | undefined, fallback: str
   return `${first === last ? first : `${first} – ${last}`} · ${n} ${n === 1 ? 'run' : 'runs'}`;
 }
 
-function RangePicker({ range, runs, rowId, today, columns }: { range: RangeValue; runs: RunListItem[]; rowId: string; today: string; columns?: TrendsResponse['columns'] }) {
-  const days = new Set(runs.map((r) => r.runDay));
+/** `runs` is left out while they load and after a failed load: the days are then unknown, not empty, so any range up to today can be applied. */
+function RangePicker({ range, runs, rowId, today, columns }: { range: RangeValue; runs?: RunListItem[]; rowId: string; today: string; columns?: TrendsResponse['columns'] }) {
+  const days = runs && new Set(runs.map((r) => r.runDay));
   const perDay = new Map<string, number>();
-  for (const r of runs) perDay.set(r.runDay, (perDay.get(r.runDay) ?? 0) + 1);
+  for (const r of runs ?? []) perDay.set(r.runDay, (perDay.get(r.runDay) ?? 0) + 1);
   const custom = 'from' in range;
   const preset = custom ? undefined : RANGE_PRESETS.find((p) => p.id === range.preset);
   const onChange = (change: DatePickerChange) => {
@@ -64,7 +65,7 @@ function RangePicker({ range, runs, rowId, today, columns }: { range: RangeValue
       value={custom ? range : preset?.id === 'last30d' ? last30(today) : null}
       onChange={onChange}
       presets={RANGE_PRESETS}
-      isSelectable={(day) => days.has(day)}
+      selectableDays={days}
       marks={(day) => perDay.get(day) ?? 0}
       max={today}
       label={chipLabel(columns, custom ? formatRange(range.from, range.to) : (preset?.label ?? ''), today)}
@@ -102,7 +103,7 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
     );
   }
 
-  const header = (line?: string, runs: RunListItem[] = [], columns?: TrendsResponse['columns']) => (
+  const header = (line?: string, runs?: RunListItem[], columns?: TrendsResponse['columns']) => (
     <RepoHeader row={row} active="trends" line={line} picker={<RangePicker range={effective} runs={runs} rowId={rowId} today={today} columns={columns} />} />
   );
 
