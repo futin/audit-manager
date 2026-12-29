@@ -68,6 +68,7 @@ export function validateLoop(loop) {
  * Deletes an ending loop's step, keeping the PRs it had recorded as `lastStep` (with its repair PR's, when it had one): they are in no `rounds` entry until
  * they land, and the board links them. For readers only: a resume and the driver never read it. Every writer that ends a loop goes through here, once
  * `loop.reason` is set: a step that ended while opening a PR (`opening`) may have left one on GitHub whose number nobody saved, so the reason gets its branch.
+ * Only the ending step is looked at. An earlier round's repair PR is in no `rounds` entry and is not mentioned here either: that round ended, so it had merged.
  */
 export function closeStep(loop) {
   const { prs, repair } = loop.step ?? {};

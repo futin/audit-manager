@@ -156,6 +156,11 @@ describe('toBox: the §6 table', () => {
       expect(b.state).toBe(liveness.state === 'lost' ? 'lost' : 'failed');
       expect(b.prs).toEqual(numbers.map((n) => pr(n)));
     });
+
+    it('a PR number only the reason names (a file ended before lastStep existed): the reason is shown, no PR is linked', () => {
+      const reason = 'measure pr-audit (PR #41): check red on the audits PR (ci); its files are never edited, so nothing to fix; PR left open';
+      expect(box(launch(), loop({ ...measure, ...failed, reason }), ended)).toMatchObject({ state: 'failed', reason, prs: [] });
+    });
   });
 
   it('a typed audit trace', () => {

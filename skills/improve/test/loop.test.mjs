@@ -3445,6 +3445,21 @@ test("after an audits-PR merge a stale stored state at the tip opens a reconcile
   assert.equal(fs.existsSync(RECON_WT(s)), false);
 });
 
+test("a loop that ends in round 2 before any PR: round 1's merged repair PR is neither in its rounds entry nor in a lastStep, by decision", async () => {
+  const s = setup();
+  const w = world(s, { script: [...stale(), reconciled(), staged(`audits/${REACHED}`)], sessions: [writes(roundJson(1, { run: REACHED })), writesRaw(2)] });
+  const loop = await drive(s, w, { watch: true });
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /^round 2 session: the session left no valid round\.json/);
+  const repairs = snapshots(w).map((l) => l.step?.repair?.prs.audit).filter(Boolean);
+  assert.equal(repairs.at(-1)?.number, 11);
+  assert.equal(typeof repairs.at(-1).pulled, "boolean", "it merged before round 1 ended");
+  assert.deepEqual([loop.rounds[0].prs.audit.number, loop.rounds[0].prs.fix.number], [10, 12]);
+  assert.equal("lastStep" in loop, false);
+  assert.doesNotMatch(JSON.stringify(loop), /pull\/11\b/);
+  assert.doesNotMatch(loop.reason, /may have been opened/);
+});
+
 test("the post-merge check fails on an audits/coverage.json at the tip that is not JSON; the PR is already merged, nothing repaired", async () => {
   const s = setup();
   const script = [

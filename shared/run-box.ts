@@ -75,8 +75,9 @@ const noWord = (min: number | undefined) => `no word from the run for ${min ?? 0
 const prList = (...prs: (Pr | undefined)[]) => prs.filter((p): p is NonNullable<Pr> => !!p && typeof p.number === 'number').map((p) => ({ number: p.number, url: p.url }));
 
 /**
- * Every PR of a loop that no longer runs, each once: its rounds' in order, then those its last step had in flight. A repair PR counts until it merged, which
- * `pulled` (true or false) says.
+ * The PRs a box links for a loop that no longer runs, each once: the audit and fix PRs of its rounds in order, then those of `step`, else `lastStep`. Two
+ * recorded PRs are left out on purpose. A repair PR counts only until it merged, which `pulled` (true or false) says: a merged one needs nobody. A number that
+ * only `reason` names, as in a file ended before `lastStep` existed, is not read out of that text: the box shows the reason, without a link.
  */
 const loopPrs = (loop: LoopRec | null | undefined) => {
   const last = loop?.step ?? loop?.lastStep;
