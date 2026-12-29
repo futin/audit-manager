@@ -31,7 +31,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `mode` | `{ [dim]: { mode, reason? } }` | Per dimension that ran: `delta` or `full`, and for `full` why — `requested`, `no coverage ledger`, `coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier`, `script-filed` (`dependencies` on a deep run: a script checked all of it), `census unavailable for <dim>`. |
 | `dims.run` | string[] | *checked:* an array of strings. Dimensions that ran, in the fixed dimension order. |
 | `dims.skipped` | `[{ dim, reason }]` | *checked:* an array, each entry an object with a string `dim` and a string `reason`. Dimensions recon skipped, with the census reason, and dimensions the user did not request (reason `not requested`, the `NOT_REQUESTED` constant in `run-schema.mjs`) (`report-extras.json` `skippedDims`). `not checked: <cause>` (`NOT_CHECKED_PREFIX` there) is a `dependencies` check that could not run, or `runtime` in a frontend-only repo on the quick tier, which leaves it to a deep run: it measured nothing. `runjson.mjs` normalises it: a reason that reads `not requested` (case and surrounding whitespace ignored) is written as the constant, and every dimension that is neither in `dims.run` nor named in `skippedDims` is added with that reason. Any other wording is a census reason. |
-| `priorReport` | string \| null | Path of the prior markdown report, null on a first audit. |
+| `priorReport` | string \| null | Path of the prior markdown report, null on a first audit. It names a run by its file name, so when a merge of two machines' audits moved that run's report, `merge-ledger.mjs` on the merge commit rewrites the file name here (the folder part stays) and in the report's link. |
 | `reportPath` | string | Path of this run's markdown report. |
 | `overall` | `{ grade, bump, score, heldBy? }` | *checked:* an object or null (a null `overall` reads as unscored and is regraded), `score` an integer 0–100 or null, `heldBy` a string when present. Overall grade (`A`–`F`, null when nothing ran) and score (integer 0–100, null when nothing ran); `heldBy` names the dimension whose cap held the score down, only when the cap applied. `bump` is kept for old records and is always `false` now (`grades.json`). |
 | `census.files` | number | `inventory.fileCount`. |
@@ -123,6 +123,10 @@ Which state a reader uses (`stateOf`, through `storedState`): records are ordere
 (`distinctRecords`). The state is the stored block of any record whose `basis` is exactly the set of run ids present; when several qualify, the newest of
 them by run id. A reconciled record need not be the newest, because a run that started earlier can land after a later one. When none qualifies, every
 record is regraded and folded from nothing, with `changedSince` null for every dimension the newest record did not measure, since a fold cannot run git.
+The newest record is the one with the highest run id for every reader, never the one with the highest number in its file name: a merge of two machines'
+audits can give an older run the higher number. `compareRunAge` in `state.mjs` is that one rule; the board, `merge-ledger.mjs`, `/improve` and tests-sync
+(`listRunRecords`) and the audit's choice of its prior (`prior-report.mjs`, step 3b) all use it. A record without a run id is older than every one with one,
+and the file name (date, then number) decides only between two without or two with the same id.
 `stateAfter(records, runId)` is the same over the
 records up to and including `runId`; Trends reads one per column.
 
@@ -137,9 +141,9 @@ files change; another run's record or report is never rewritten. In order:
    sides must carry the same `scope`, else it refuses (`scope differs (<a> vs <b>)`).
 2. **Report name.** When the landing run's report name is taken on the default branch by another run, the landing run's `.md` and `.json` move to the next free
    `<date>-audit-N` and its `reportPath` follows; the default branch's files never move. When the default branch holds that name with the landing run's own run
-   id, the two must be the same run, which means equal outside `state` and `reportPath` (`sameRun` in `merge-rules.mjs`): the landing run then keeps the name,
-   and any other difference is a refusal (`duplicate run id <id>`). A run id already on the default branch under another file name is the same refusal,
-   never a silent drop.
+   id, the two must be the same run, which means equal outside `state`, `reportPath` and `priorReport` (`sameRun` in `merge-rules.mjs`): the landing run
+   then keeps the name, and any other difference is a refusal (`duplicate run id <id>`). A run id already on the default branch under another file name is the
+   same refusal, never a silent drop.
 3. **State.** The landing record's `state` is rebuilt as a full fold of every record now in `audits/`, in run-id order, from nothing (the fold `stateOf` falls
    back to), so the latest measurement per dimension is the highest run id that measured it, whatever the landing order. `basis` lists every other run id in
    run-id order and then the record's own id last, so the basis rule above still holds and an install without this reader still accepts the record.

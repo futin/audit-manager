@@ -94,6 +94,7 @@ test("SKILL.md runs each script of the incremental run as a command, in the step
   for (const [step, command] of [
     ["2.", 'scope.mjs" <manifest repo> --state "$STATE" --tier '],
     ["3.", 'census-findings.mjs" file --state "$STATE"'],
+    ["3.", 'prior-report.mjs" --repo <repo-path> '],
     ["3.", 'reconcile.mjs" --state "$STATE" --prior '],
     ["4.", 'census-findings.mjs" merge --state "$STATE" --prior '],
     ["5.", 'grade.mjs" --state "$STATE"'],

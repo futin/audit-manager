@@ -3,8 +3,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseReportName } from "../audit/report-name.mjs";
 import { GRADED_STATUSES, PRIOR_OPEN_STATUSES } from "../audit/run-schema.mjs";
+import { compareRunAge } from "../audit/state.mjs";
 
-/** Every parseable run record in `auditsDir`, newest first by (date, n); unreadable or misnamed files are skipped. */
+/**
+ * Every parseable run record in `auditsDir`, duplicates included, newest first by run id (`compareRunAge`, the rule the board and the state code use), never
+ * by the number in the file name; unreadable or misnamed files are skipped.
+ */
 export function listRunRecords(auditsDir) {
   let names;
   try {
@@ -17,13 +21,12 @@ export function listRunRecords(auditsDir) {
     const parsed = parseReportName(file);
     if (!parsed || parsed.ext !== "json") continue;
     try {
-      out.push({ file, run: JSON.parse(fs.readFileSync(path.join(auditsDir, file), "utf8")), date: parsed.date, n: parsed.n });
+      out.push({ file, run: JSON.parse(fs.readFileSync(path.join(auditsDir, file), "utf8")) });
     } catch {
       /* unreadable or not JSON: skipped */
     }
   }
-  out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.n - a.n));
-  return out.map(({ file, run }) => ({ file, run }));
+  return out.sort((a, b) => compareRunAge(b, a));
 }
 
 const inDim = (run, dim) => (Array.isArray(run?.findings) ? run.findings : []).filter((f) => Array.isArray(f.dimensions) && f.dimensions.includes(dim));

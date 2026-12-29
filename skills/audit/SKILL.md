@@ -516,10 +516,12 @@ skips an unnamed one — and dispatches with "the census found no signals" in pl
 `git ls-files "*/audits/*-audit.md" "*/audits/*-audit-*.md"` (and a `find` for untracked ones). A run scoped to one workspace package writes its
 report under that package (`apps/web/audits/`), and a whole-repo re-run that misses it grades as a first audit. Add any such
 report to the candidates and name its scope in the report header. **No candidate at all means a first audit** — go straight to
-*Route every prior finding* below and omit `--prior` from both commands. Otherwise pick the newest **yourself, never
-`meta.priorAudits[0]`**: that array is sorted as a string, so `…-audit.md` sorts ahead of
-`…-audit-3.md` and index 0 is the day's *first* report, not its latest. Parse each entry's
-`YYYY-MM-DD` and its `-N` suffix (absent = 1); take the highest date, then the highest suffix.
+*Route every prior finding* below and omit `--prior` from both commands. Otherwise pass **every** candidate, never
+only `meta.priorAudits[0]` or the highest number (a merge can give an older run the higher one):
+
+    node "$CLAUDE_SKILL_DIR/prior-report.mjs" --repo <repo-path> <candidate .md> …
+
+It prints `{"report","record"}`: the prior is `record` when not null, else `report`; both null is a first audit. On exit 1 stop and report its line.
 
 **A `run.json` beside it is the source.** When the chosen `<date>-audit[-N].md` has a sibling `<date>-audit[-N].json`, that file is the prior: read
 nothing from the markdown, and pass the `.json` to `reconcile.mjs` below as it is. Its findings carry ids, severities, dimensions and the content

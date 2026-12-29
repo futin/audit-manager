@@ -6,7 +6,7 @@ import path from "node:path";
 import "../../audit/test/tmp-cleanup.mjs";
 import { listRunRecords, compareRecords, dimScore } from "../records.mjs";
 
-test("listRunRecords: newest first by (date, n) numerically; junk skipped", () => {
+test("listRunRecords: without run ids, newest first by (date, n) numerically; junk skipped", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "improve-records-"));
   for (const f of ["2026-12-04-audit-4.json", "2026-12-04-audit-10.json", "2026-12-03-audit.json"]) fs.writeFileSync(path.join(dir, f), JSON.stringify({ f }));
   fs.writeFileSync(path.join(dir, "notes.json"), "{}");
@@ -14,6 +14,17 @@ test("listRunRecords: newest first by (date, n) numerically; junk skipped", () =
   const got = listRunRecords(dir);
   assert.deepEqual(got.map((r) => r.file), ["2026-12-04-audit-10.json", "2026-12-04-audit-4.json", "2026-12-03-audit.json"]);
   assert.deepEqual(got[0].run, { f: "2026-12-04-audit-10.json" });
+});
+
+test("listRunRecords: the higher run id is the newest, whatever the numbers; a record without an id is older, a duplicate stays", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "improve-records-"));
+  const write = (file, run) => fs.writeFileSync(path.join(dir, file), JSON.stringify(run));
+  write("2026-12-09-audit.json", { runId: "20261209T150000Z-aaaa" });
+  write("2026-12-09-audit-2.json", { runId: "20261209T080000Z-aaaa" });
+  write("2026-12-09-audit-3.json", { runId: "20261209T080000Z-aaaa" });
+  write("2026-12-10-audit.json", {});
+  const newestFirst = ["2026-12-09-audit.json", "2026-12-09-audit-3.json", "2026-12-09-audit-2.json", "2026-12-10-audit.json"];
+  assert.deepEqual(listRunRecords(dir).map((r) => r.file), newestFirst);
 });
 
 test("listRunRecords: missing dir is []", () => assert.deepEqual(listRunRecords("/nonexistent/improve-audits"), []));
