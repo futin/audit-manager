@@ -135,6 +135,16 @@ test("not-applicable is read from the newest record only, by preflight and prefl
   assert.equal(preflightMeasure(mbase(measured, { dims: ["docs"] })).refusal, null);
 });
 
+test("the newest record is the one with the highest run id: an older run a merge gave a higher number refuses neither preflight", () => {
+  const s = setup({ record: null });
+  const write = (name, runId, status) =>
+    fs.writeFileSync(path.join(s.repoDir, "audits", name), JSON.stringify({ runId, state: { dims: { tests: { status } } } }));
+  write("2026-12-09-audit.json", "20261209T150000Z-aaaa", "measured");
+  write("2026-12-09-audit-2.json", "20261209T080000Z-aaaa", "not-applicable");
+  assert.equal(preflight(base(s, { dim: "tests" })).refusal, null);
+  assert.equal(preflightMeasure(mbase(s, { dims: ["tests"] })).refusal, null);
+});
+
 test("repo not in the registry", () => {
   assert.match(preflight(base(setup({ registered: false }))).refusal, /registry|register/i);
 });

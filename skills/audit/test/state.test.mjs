@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { DIMENSIONS } from "../dimensions.mjs";
 import { gradeDimension } from "../grade.mjs";
 import { isNotRequested, NOT_REQUESTED } from "../run-schema.mjs";
-import { applyRun, distinctRecords, foldState, measuredAll, regradeRun, stateAfter, stateOf, storedState, validateState } from "../state.mjs";
+import { applyRun, compareRunAge, distinctRecords, foldState, measuredAll, regradeRun, stateAfter, stateOf, storedState, validateState } from "../state.mjs";
 
 const SEVEN = { architecture: [80, "B"], "fe-be": [71, "C"], runtime: [97, "A"], tests: [84, "B"], docs: [92, "A"], bugs: [83, "B"], security: [100, "A"] };
 
@@ -443,4 +443,17 @@ test("a check that could not run keeps the previous dependencies entry; a repo i
   assert.ok(!("dependencies" in applyRun(null, skip(NOT_CHECKED)).dims));
   assert.deepEqual(applyRun(before, skip("no pnpm project at the audited root")).dims.dependencies,
     { status: "not-applicable", reason: "no pnpm project at the audited root", runId: "20261202T100000Z-bbbb" });
+});
+
+test("compareRunAge: oldest first by run id; a record without one is older than any with one; date and number only decide a tie", () => {
+  const rec = (file, runId) => ({ file, run: runId === undefined ? {} : { runId } });
+  const ordered = [
+    rec("2026-12-09-audit-2.json"),
+    rec("2026-12-09-audit-10.json", ""),
+    rec("2026-12-09-audit-2.json", "20261209T080000Z-aaaa"),
+    rec("2026-12-09-audit.json", "20261209T150000Z-aaaa"),
+    rec("2026-12-09-audit-3.json", "20261209T150000Z-aaaa"),
+  ];
+  assert.deepEqual([...ordered].reverse().sort(compareRunAge), ordered);
+  assert.ok(compareRunAge({ file: "2026-12-10-audit.json", run: null }, ordered[2]) < 0, "a file that holds null has no run id");
 });
