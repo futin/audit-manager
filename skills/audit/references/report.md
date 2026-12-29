@@ -153,6 +153,7 @@ The rendered report holds these sections in exactly this order, all nine `##` se
       - docs-sync: the docs-scope line and the layout notes `census-findings.mjs file` wrote, or why the plan was unusable
       - tests-sync: the coverage bullet `census-findings.mjs file` wrote, or why the plan or coverage file was unusable
       - files left out by path (`unrecordable`): the bullet `census-findings.mjs file` wrote
+      - folders left out by name (`skippedDirs`): the bullet `census-findings.mjs file` wrote
       - dependencies: the bullets `census-findings.mjs file` wrote, or `dependencies not checked: <cause>`
       - deep tier by directory: whatever the auditors' own Glob enumeration left out
 

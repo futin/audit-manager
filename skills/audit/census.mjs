@@ -31,6 +31,7 @@ import { findTool } from "./find-tool.mjs";
 import { countLines } from "./lines.mjs";
 import { relativeInside } from "./path-inside.mjs";
 import { parseManifest, stripBom } from "./repo-json.mjs";
+import { NEVER_SOURCE_DIRS, OUTPUT_DIRS, skippedDir } from "./skip-dirs.mjs";
 // Static, unlike the docs-sync checker loaded below: a missing docs-sync folder breaks the audit loudly, where a missing checker costs only the docs plan.
 import { linkTargets, resolveLinkTarget } from "../docs-sync/tools/md-links.mjs";
 import {
@@ -75,19 +76,6 @@ function docsSyncGit(repo, args) {
     return null;
   }
 }
-
-// Directory names the walker never enters, regardless of file source.
-const DIR_SKIP = new Set([
-  ".git",
-  "node_modules",
-  "dist",
-  "build",
-  "vendor",
-  "coverage",
-  ".next",
-  ".venv",
-  "target",
-]);
 
 // Lockfiles are noisy, machine-generated, and not source — skip by basename.
 const LOCKFILE_NAMES = new Set([
@@ -143,8 +131,9 @@ const SCHEMA_FILE_BASENAME_RE = /^(schema\.(sql|prisma|ts|js|mjs)|migrations?\.(
 const DATA_FILE_RE = /\.(sqlite3?|db)$/i;
 const DATA_FILE_MAX_DEPTH = 6;
 const DATA_FILE_CAP = 20;
-// Tool indexes and nested checkouts hold .db files that say nothing about app data.
-const DATA_DIR_SKIP = new Set([".codegraph", ".worktrees"]);
+// Folders the data-file search never enters, at any depth: large output trees (it looks for data, never for source, so their place does not matter), and
+// tool indexes and nested checkouts, whose .db files say nothing about app data.
+const DATA_DIR_SKIP = new Set([...NEVER_SOURCE_DIRS, ...OUTPUT_DIRS, ".codegraph", ".worktrees"]);
 // A SELECT looks for its FROM only up to the next SELECT: read to the end of the line from each one, a long line of them is quadratic.
 const QUERY_HIT_PATTERNS = [/\bSELECT\s(?:(?!\bSELECT\s).)+?\sFROM\s/gi, /\.aggregate\(/g, /\.find\(\{/g];
 
@@ -308,10 +297,13 @@ function isGitWorkTree(repoPath) {
   }
 }
 
-/** Shared skip predicate applied to both the git and fs-walk file sources. */
+/**
+ * The skip rules that need only the path, applied to both the git and fs-walk file sources: never-source folders, lockfiles and binary files. The folders
+ * that are build output only by their place are each source's own step.
+ */
 export function shouldSkipFile(relPosixPath) {
   const segments = relPosixPath.split("/");
-  if (segments.some((segment) => DIR_SKIP.has(segment))) return true;
+  if (segments.some((segment) => NEVER_SOURCE_DIRS.has(segment))) return true;
 
   const base = segments[segments.length - 1];
   if (LOCKFILE_NAMES.has(base)) return true;
@@ -336,19 +328,35 @@ function isRegularFile(abs) {
  * is no such file: one removed with plain `rm`, one a sparse checkout left out, a submodule's folder, a path that is now a directory. Staged additions
  * stay, untracked files stay out. A tracked symlink is not listed, as in the walk below: the checkout is untrusted, and its link could show a file
  * outside the repo, or an untracked one inside it, as repo content.
+ *
+ * Git lists only what somebody committed, so a tracked `src/coverage/` is source. Tracked build output or vendored code is left out by its place, beside a
+ * tracked manifest (skip-dirs.mjs); `skippedDirs` names each such folder that held a file this list would otherwise have.
+ * @returns {{ files: string[], skippedDirs: string[] }}
  */
 function listFilesGit(repoPath) {
-  return gitSafe(repoPath, ["ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
-    .split("\0")
-    .filter((p) => p.length > 0 && !shouldSkipFile(p) && isRegularFile(path.join(repoPath, ...p.split("/"))));
+  const tracked = gitSafe(repoPath, ["ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\0").filter((p) => p.length > 0);
+  const names = new Set(tracked);
+  const isTracked = (rel) => names.has(rel);
+  const skipped = new Set();
+  const files = tracked.filter((rel) => {
+    if (shouldSkipFile(rel)) return false;
+    const dir = skippedDir(rel, isTracked);
+    if (skipped.has(dir) || !isRegularFile(path.join(repoPath, ...rel.split("/")))) return false;
+    if (dir !== null) skipped.add(dir);
+    return dir === null;
+  });
+  return { files, skippedDirs: [...skipped].sort() };
 }
 
 /**
  * File source for a plain directory: recursive walk, dotfiles included. `outcome.status` (when given) ends as "complete", "partial" (an inner directory
  * could not be read) or "unavailable" (the root could not be read): only the private inventory reads it, the census itself never changes.
+ * Nothing here tells output from source, so a folder named like build output is not entered at any depth; `skippedDirs` names each one.
+ * @returns {{ files: string[], skippedDirs: string[] }}
  */
 function listFilesWalk(repoPath, outcome = {}) {
   const results = [];
+  const skippedDirs = [];
   outcome.status = "complete";
 
   function walk(dir) {
@@ -369,8 +377,9 @@ function listFilesWalk(repoPath, outcome = {}) {
       const abs = path.join(dir, entry.name);
 
       if (entry.isDirectory()) {
-        if (DIR_SKIP.has(entry.name)) continue;
-        walk(abs);
+        if (NEVER_SOURCE_DIRS.has(entry.name)) continue;
+        if (OUTPUT_DIRS.has(entry.name)) skippedDirs.push(toPosix(path.relative(repoPath, abs)));
+        else walk(abs);
       } else if (entry.isFile()) {
         const rel = toPosix(path.relative(repoPath, abs));
         if (shouldSkipFile(rel)) continue;
@@ -380,7 +389,7 @@ function listFilesWalk(repoPath, outcome = {}) {
   }
 
   walk(repoPath);
-  return results;
+  return { files: results, skippedDirs: skippedDirs.sort() };
 }
 
 function buildInventory(ctx) {
@@ -602,7 +611,7 @@ function findDataFiles(repoPath) {
       if (entry.isSymbolicLink()) continue;
       const abs = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (!DIR_SKIP.has(entry.name) && !DATA_DIR_SKIP.has(entry.name)) walk(abs, depth + 1);
+        if (!DATA_DIR_SKIP.has(entry.name)) walk(abs, depth + 1);
       } else if (entry.isFile() && DATA_FILE_RE.test(entry.name)) {
         let bytes;
         try {
@@ -1453,6 +1462,52 @@ const JS_TS_EXTENSIONS = new Set([".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", 
 const JSCPD_TEST_GLOBS = ["**/*.test.*", "**/*.spec.*", "**/test/**", "**/tests/**", "**/__tests__/**"];
 
 /**
+ * In git, the globs for build output that jscpd must not read. Its own `--gitignore` is not enough: it reads no .gitignore below the scanned directory and
+ * knows nothing of output that is untracked but not ignored. A name of OUTPUT_DIRS that no folder with source in it bears is left out at any depth, as
+ * outside git. A name that source does use is left out folder by folder, as found on disk: each one that holds no JS or TS file of the census, whether the
+ * census left it out, git does not track it, or it is a symlink, which jscpd follows and git does not.
+ */
+function outputGlobs(ctx, literal) {
+  const sourceDirs = new Set();
+  for (const file of ctx.files) {
+    if (!JS_TS_EXTENSIONS.has(path.posix.extname(file))) continue;
+    for (let dir = path.posix.dirname(file); dir !== "." && !sourceDirs.has(dir); dir = path.posix.dirname(dir)) sourceDirs.add(dir);
+  }
+  const usedNames = new Set([...sourceDirs].map((dir) => path.posix.basename(dir)).filter((name) => OUTPUT_DIRS.has(name)));
+  const globs = [...OUTPUT_DIRS].filter((name) => !usedNames.has(name)).map((name) => `**/${name}/**`);
+  if (usedNames.size === 0) return globs;
+
+  const walk = (rel) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(path.join(ctx.repoPath, rel), { withFileTypes: true });
+    } catch {
+      return; // Unreadable: jscpd cannot read it either.
+    }
+    for (const entry of entries) {
+      const dir = rel === "" ? entry.name : `${rel}/${entry.name}`;
+      if (usedNames.has(entry.name) && !sourceDirs.has(dir)) globs.push(`${literal(dir)}/**`);
+      else if (entry.isDirectory() && !NEVER_SOURCE_DIRS.has(entry.name) && (usedNames.has(entry.name) || !OUTPUT_DIRS.has(entry.name))) walk(dir);
+    }
+  };
+  walk("");
+  return globs;
+}
+
+/**
+ * jscpd's `--ignore` value: what the census itself leaves out, and the tests. Without git the build-output names are left out at any depth, as in the walk;
+ * in git `outputGlobs` decides. jscpd matches absolute paths, so every entry starts at `root`: a bare `**\/build/**` would also match a folder above the
+ * repo. It splits the value on commas and reads the rest as globs, so a comma or a glob character in a real path is written `?`, which matches any one
+ * character.
+ */
+function jscpdIgnore(ctx, root) {
+  const literal = (p) => p.replace(/[,*?[\]{}()|!+@\\]/g, "?");
+  const byName = (names) => [...names].map((name) => `**/${name}/**`);
+  const output = ctx.git ? outputGlobs(ctx, literal) : byName(OUTPUT_DIRS);
+  return [...byName(NEVER_SOURCE_DIRS), ...output, ...JSCPD_TEST_GLOBS].map((glob) => `${literal(root)}/${glob}`).join(",");
+}
+
+/**
  * Maps jscpd 4.x JSON (`{statistics: {total: {percentage}}, duplicates: [{lines, firstFile, secondFile}]}`) onto the deadCode fields. jscpd prints a
  * name relative to its own cwd (4.3.0) or absolute; one that resolves, against `cwd`, inside `root` becomes `root`-relative. Any other name is kept as
  * printed, less a leading `./`.
@@ -1490,10 +1545,9 @@ function runJscpd(bin, source, ctx, root) {
   let tmp = null;
   try {
     tmp = realpathOr(fs.mkdtempSync(path.join(os.tmpdir(), "audit-jscpd-")));
-    const ignore = [...[...DIR_SKIP].map((dir) => `**/${dir}/**`), ...JSCPD_TEST_GLOBS].join(",");
     const args = [
       "--reporters", "json", "--output", tmp, "--silent", "--gitignore", "--format", "javascript,jsx,typescript,tsx",
-      "--max-lines", "100000", "--max-size", "1mb", "--ignore", ignore, root,
+      "--max-lines", "100000", "--max-size", "1mb", "--ignore", jscpdIgnore(ctx, root), root,
     ];
     return runDeadCodeTool("jscpd", bin, source, args, tmp, () => {
       const report = path.join(tmp, "jscpd-report.json");
@@ -1766,9 +1820,10 @@ export function runCensus(repoPath, { trusted = false, docsSync, testsSync, test
 
   const errors = {};
   let files = [];
+  let skippedDirs = [];
   const walkOutcome = { status: "complete" };
   try {
-    files = git ? listFilesGit(absRepoPath) : listFilesWalk(absRepoPath, walkOutcome);
+    ({ files, skippedDirs } = git ? listFilesGit(absRepoPath) : listFilesWalk(absRepoPath, walkOutcome));
   } catch (err) {
     walkOutcome.status = "unavailable";
     // The walk itself is shared infrastructure, not a section — but it must
@@ -1798,6 +1853,7 @@ export function runCensus(repoPath, { trusted = false, docsSync, testsSync, test
     generatedAt: new Date().toISOString(),
     git,
     ...(unrecordable.length > 0 ? { unrecordable } : {}),
+    ...(skippedDirs.length > 0 ? { skippedDirs } : {}),
   };
 
   for (const [name, run] of Object.entries(SECTIONS)) {

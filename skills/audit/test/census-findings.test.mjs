@@ -794,6 +794,23 @@ test("file: paths the evidence cannot hold give one bullet, whatever dimensions 
   assert.deepEqual(bullet(undefined), []);
 });
 
+test("file 10: folders left out by their name give one bullet, whatever dimensions run, after the one for unrecordable paths", () => {
+  const bullets = (census, dims) => fileFindings({ census: { scope: {}, ...census }, scopePath: ".", dims }).notCovered;
+  const one = "1 folder not audited, taken for build output or vendored code by its name: `dist`";
+  for (const dims of [undefined, { bugs: {} }, { docs: {}, tests: {}, dependencies: {} }]) assert.deepEqual(bullets({ skippedDirs: ["dist"] }, dims), [one]);
+  assert.deepEqual(bullets({ skippedDirs: ["dist", "go/vendor"] }), [
+    "2 folders not audited, taken for build output or vendored code by their names: `dist`, `go/vendor`",
+  ]);
+  const many = Array.from({ length: 12 }, (_, i) => `p${String(i).padStart(2, "0")}/dist`);
+  assert.deepEqual(bullets({ skippedDirs: many }), [
+    `12 folders not audited, taken for build output or vendored code by their names: ${many.slice(0, 10).map((p) => `\`${p}\``).join(", ")} (+2 more)`,
+  ]);
+  assert.deepEqual(bullets({ skippedDirs: ["dist"], unrecordable: ["~n.md"] }), [
+    "1 file not audited: its path cannot be stored in the run's evidence: `~n.md`", one,
+  ]);
+  assert.deepEqual(bullets({}), []);
+});
+
 // The shell's file-size limit stands in for a full disk: the write fails part-way (EFBIG), after the first 20 KiB are out.
 // The limit would cut the child's own coverage file short too, and one unreadable file fails a whole `--experimental-test-coverage` run, so it writes none.
 test("a merge that dies mid-write leaves findings.json as it was", () => {

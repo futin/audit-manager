@@ -6,14 +6,18 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { isMain, parseCli } from "../../audit/cli.mjs";
+import { gitSafe } from "../../audit/git.mjs";
 import { relativeInside } from "../../audit/path-inside.mjs";
 import { parseManifest } from "../../audit/repo-json.mjs";
+import { skippedDir } from "../../audit/skip-dirs.mjs";
 import { importCandidates, isRelativeSpecifier } from "../../audit/source-paths.mjs";
 
 const SOURCE_EXTS = [".ts", ".tsx", ".js", ".jsx"];
 const EDGE_EXTS = new Set(["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
-// Build output, dependencies and tests; directories starting with "." (.next, .turbo, .git, …) are skipped too.
-const SKIP_DIRS = new Set(["node_modules", "dist", "build", "out", "coverage", "__tests__"]);
+// Dependencies and tests; directories starting with "." (.next, .turbo, .git, …) are skipped too.
+const NEVER_ENTERED = new Set(["node_modules", "__tests__"]);
+// Build output by name, unless git tracks a file in it and no manifest stands beside it: then it is a source folder that happens to have the name.
+const OUTPUT_NAMES = new Set(["dist", "build", "out", "coverage"]);
 const OUTSIDE = "(outside root)";
 const MAX_EXAMPLES = 3;
 const MAX_LARGEST = 15;
@@ -158,22 +162,55 @@ function findImports(text) {
   return found;
 }
 
-/** Sorted root-relative POSIX paths of the source files under `dir`, skipping symlinks, skipped dirs and test files. */
-function walk(root) {
+/**
+ * Whether the folder `rel` under `root`, named like build output, is source: git lists a file below it, and no manifest stands beside it on disk. Git is
+ * asked once, at the first folder that needs it; without git, or when it fails, no such folder is source.
+ * @param {string} root
+ * @param {(abs: string) => boolean} isFile
+ * @returns {(rel: string) => boolean}
+ */
+function outputDirCheck(root, isFile) {
+  let tracked;
+  return (rel) => {
+    if (skippedDir(`${rel}/`, (p) => isFile(path.join(root, p)), OUTPUT_NAMES) !== null) return false;
+    if (tracked === undefined) {
+      try {
+        tracked = gitSafe(root, ["ls-files", "-z"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 }).split("\0");
+      } catch {
+        tracked = [];
+      }
+    }
+    return tracked.some((p) => p.startsWith(`${rel}/`));
+  };
+}
+
+/**
+ * The source files under `root` and the folders skipped for a build-output name, both as sorted root-relative POSIX paths. Symlinks, NEVER_ENTERED and dot
+ * folders, and test files are left out unnamed.
+ * @param {string} root
+ * @param {(abs: string) => boolean} isFile
+ * @returns {{ files: string[], skippedDirs: string[] }}
+ */
+function walk(root, isFile) {
   const files = [];
+  const skippedDirs = [];
+  const isSource = outputDirCheck(root, isFile);
+  const relative = (abs) => path.relative(root, abs).split(path.sep).join("/");
   const visit = (dir) => {
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
       if (ent.isSymbolicLink()) continue;
       const abs = path.join(dir, ent.name);
       if (ent.isDirectory()) {
-        if (!SKIP_DIRS.has(ent.name) && !ent.name.startsWith(".")) visit(abs);
+        if (NEVER_ENTERED.has(ent.name) || ent.name.startsWith(".")) continue;
+        if (OUTPUT_NAMES.has(ent.name) && !isSource(relative(abs))) skippedDirs.push(relative(abs));
+        else visit(abs);
       } else if (ent.isFile() && SOURCE_EXTS.includes(path.extname(ent.name)) && !/\.(test|spec)\./.test(ent.name)) {
-        files.push(path.relative(root, abs).split(path.sep).join("/"));
+        files.push(relative(abs));
       }
     }
   };
   visit(root);
-  return files.sort();
+  return { files: files.sort(), skippedDirs: skippedDirs.sort() };
 }
 
 /**
@@ -275,7 +312,7 @@ export function scan(root, opts = {}) {
   };
 
   const aliases = loadAliases(absRoot, opts.stopAt);
-  const files = walk(absRoot);
+  const { files, skippedDirs } = walk(absRoot, isFile);
   const totals = { files: files.length, imports: 0, typeOnlyImports: 0, deepRelativeImports: 0, barrelFiles: 0 };
   const edgeMap = new Map();
   const importers = new Map(); // target root-relative path → Set of importer layers
@@ -323,7 +360,7 @@ export function scan(root, opts = {}) {
     if (layers.length === 1 && isFeatureLayer(layers[0])) singleFeature.push({ file: rel, feature: layers[0] });
   }
   const largest = sizes.sort((a, b) => b.lines - a.lines || cmp(a.file, b.file)).slice(0, MAX_LARGEST);
-  return { root: absRoot, aliasSource: aliases.source, totals, edges, upward, crossFeature, singleFeature, largest };
+  return { root: absRoot, aliasSource: aliases.source, skippedDirs, totals, edges, upward, crossFeature, singleFeature, largest };
 }
 
 /** One edge as a text line: `  <from> → <to> ×<count>[ (type-only)]  e.g. <file:line>, …`. */
@@ -333,7 +370,7 @@ function edgeLine(e) {
 }
 
 /**
- * The readable summary of a scan: a header, the totals and alias lines, then five sections; an empty section prints `  none`.
+ * The readable summary of a scan: a header, the totals, alias and skipped-folder lines, then five sections; an empty section prints `  none`.
  * @param {ReturnType<typeof scan>} m
  * @returns {string}
  */
@@ -344,6 +381,7 @@ export function renderText(m) {
     `Totals: files ${t.files}, imports ${t.imports}, type-only ${t.typeOnlyImports}, ` +
       `deep relative (../../..) ${t.deepRelativeImports}, barrels ${t.barrelFiles}`,
     `Aliases: ${m.aliasSource}`,
+    `Skipped by name: ${m.skippedDirs.join(", ") || "none"}`,
   ];
   const section = (title, lines) => out.push("", title, ...(lines.length ? lines : ["  none"]));
   section("Layer edges", m.edges.map(edgeLine));

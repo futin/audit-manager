@@ -139,6 +139,11 @@ test("docs-sync's provenance.mjs imports md-links.mjs and, from the audit, only 
   for (const f of ["atomic-write.mjs", "path-inside.mjs", "repo-file.mjs"]) assert.deepEqual(relativeImports(f), [], f);
 });
 
+test("skip-dirs.mjs, which the census and fe-metrics import, imports nothing", () => {
+  assert.deepEqual(specifiers(fs.readFileSync(path.join(SKILL_DIR, "skip-dirs.mjs"), "utf8")), []);
+  for (const f of ["census.mjs", "../fe-arch/tools/fe-metrics.mjs"]) assert.ok(relativeImports(f).includes("skip-dirs.mjs"), f);
+});
+
 test("source-paths.mjs imports only test-paths.mjs", () => {
   assert.deepEqual(relativeImports("source-paths.mjs"), ["test-paths.mjs"]);
 });
