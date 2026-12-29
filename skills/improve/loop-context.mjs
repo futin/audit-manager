@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Halt, Limited, describe, fail, isUsageLimit, lastLine, minutes, paths } from "./loop-errors.mjs";
-import { writeLoop } from "./loop-state.mjs";
+import { closeStep, writeLoop } from "./loop-state.mjs";
 import { TIMEOUTS } from "./process.mjs";
 
 /** How much of a session's last line a failure reason quotes. */
@@ -165,7 +165,7 @@ export function makeContext(o) {
     loop.reason = reason;
     if (extra.conflicts) loop.conflicts = extra.conflicts;
     loop.status = "done";
-    delete loop.step;
+    closeStep(loop);
     loop.endedAt = new Date(now()).toISOString();
     ctx.save();
   };

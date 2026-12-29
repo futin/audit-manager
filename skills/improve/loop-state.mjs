@@ -64,6 +64,18 @@ export function validateLoop(loop) {
   return errors;
 }
 
+/**
+ * Deletes an ending loop's step, keeping the PRs it had in flight as `lastStep` (with its repair PR's, when it had one): they are in no `rounds` entry until
+ * they land, and the board links them. For readers only: a resume and the driver never read it. Every writer that ends a loop goes through here.
+ */
+export function closeStep(loop) {
+  const { prs, repair } = loop.step ?? {};
+  if (prs?.audit || prs?.fix) {
+    loop.lastStep = { prs: { audit: prs.audit ?? null, fix: prs.fix ?? null }, ...(repair ? { repair: { prs: repair.prs } } : {}) };
+  }
+  delete loop.step;
+}
+
 /** Writes `<dir>/loop.json` whole or not at all. */
 export function writeLoop(dir, loop) {
   writeAtomic(path.join(dir, "loop.json"), `${JSON.stringify(loop, null, 2)}\n`);

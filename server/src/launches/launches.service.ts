@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import { ERROR_CODES } from '../../../shared/errors';
-import { composeCommand, launchClaim, launchContext, validateLaunchBody, type LaunchContext } from '../../../shared/launch';
+import { cannotStartText, composeCommand, launchClaim, launchContext, validateLaunchBody, type LaunchContext } from '../../../shared/launch';
 import { toBox, type LaunchRec, type LoopRec } from '../../../shared/run-box';
 import type { RegistryEntry, RunRecord, RunView } from '../../../shared/types';
 import { AgentsClient, MODES } from '../agents/agents.client';
@@ -141,12 +141,8 @@ export class LaunchesService {
         if (several) throw this.runLive(severalText(several.what));
       }
       const health = await this.agents.health();
-      if (!health.spawnAvailable) {
-        throw new ConflictException({
-          message: 'The dashboard on this machine did not answer, so nothing can be started from here. Copy the command and type it instead.',
-          code: ERROR_CODES.agentsDown
-        });
-      }
+      const cannotStart = cannotStartText(health);
+      if (cannotStart !== null) throw new ConflictException({ message: cannotStart, code: ERROR_CODES.agentsDown });
       if (body.surface === 'desktop' && !health.desktopAvailable) {
         throw new ConflictException({ message: 'The desktop app is not available to the dashboard: run on Dashboard', code: ERROR_CODES.desktopUnavailable });
       }

@@ -134,6 +134,30 @@ describe('toBox: the §6 table', () => {
     expect(lost.session?.id).toBe('S1');
   });
 
+  describe('the PRs of a loop that ended or was lost', () => {
+    const r1 = { n: 1, score: 70, prs: { audit: pr(10), fix: pr(11) } };
+    const failed = { outcome: 'failed', reason: 'x' };
+    const measure = { kind: 'measure', dimension: undefined, dims: ['tests'] };
+    const ended = { state: 'ended' as const };
+    const lost = { state: 'lost' as const, quietMin: 7 };
+    it.each<[string, LoopRec | null, Parameters<typeof toBox>[0]['liveness'], number[]]>([
+      ['failed Measure, lastStep audit 5', loop({ ...measure, ...failed, lastStep: { prs: { audit: pr(5), fix: null } } }), ended, [5]],
+      ['failed Improve, a round and lastStep', loop({ ...failed, rounds: [r1], lastStep: { prs: { audit: pr(12), fix: pr(13) } } }), ended, [10, 11, 12, 13]],
+      ['lastStep repeats the last round', loop({ ...failed, rounds: [r1], lastStep: { prs: { audit: pr(10), fix: pr(11) } } }), ended, [10, 11]],
+      ['lastStep with an open repair PR', loop({ ...failed, lastStep: { prs: { audit: pr(10), fix: pr(12) }, repair: { prs: { audit: pr(11), fix: null } } } }), ended, [10, 11, 12]],
+      ['lastStep with a merged repair PR', loop({ ...failed, lastStep: { prs: { audit: pr(10), fix: pr(12) }, repair: { prs: { audit: pr(11, { pulled: true }) } } } }), ended, [10, 12]],
+      ['a merged repair PR whose pull failed', loop({ ...failed, lastStep: { prs: { audit: pr(10), fix: pr(12) }, repair: { prs: { audit: pr(11, { pulled: false }) } } } }), ended, [10, 12]],
+      ['lost Improve, a round and its step', loop({ rounds: [r1], step: { round: 2, at: 'pr-audit', prs: { audit: pr(12) } } }), lost, [10, 11, 12]],
+      ['lost Measure, its step', loop({ ...measure, step: { round: 1, at: 'pr-audit', prs: { audit: pr(5) } } }), lost, [5]],
+      ['lost, no loop', null, lost, []],
+      ['failed before lastStep existed', loop(failed), ended, []]
+    ])('%s', (_name, l, liveness, numbers) => {
+      const b = box(launch({ kind: l?.kind ?? 'improve' }), l, liveness);
+      expect(b.state).toBe(liveness.state === 'lost' ? 'lost' : 'failed');
+      expect(b.prs).toEqual(numbers.map((n) => pr(n)));
+    });
+  });
+
   it('a typed audit trace', () => {
     const t = launch({ kind: 'audit', origin: 'typed', tier: 'deep', sessionId: 'S4', dims: undefined });
     expect(box(t, null)).toMatchObject({ head: 'Auditing · deep', sub: 'typed in a terminal', steps: null });

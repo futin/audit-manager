@@ -3,6 +3,9 @@
 import type { Box, BoxState, BoxTone, LaunchSurface } from './types';
 
 type Pr = { number: number; url: string; pulled?: boolean } | null;
+type Prs = { audit?: Pr; fix?: Pr };
+/** The PRs a step has in flight; `repair` is its post-merge repair PR. */
+type StepPrs = { prs?: Prs; repair?: { prs?: Prs } };
 
 /** `AM_HOME/launches/<id>.json` as far as the box reads it (`skills/audit/launch-record.mjs` owns the file). */
 export type LaunchRec = {
@@ -35,8 +38,10 @@ export type LoopRec = {
   dimension?: string;
   dims?: string[];
   maxRounds?: number;
-  rounds?: { n?: number; run?: string; evidenceId?: string; score?: number | null; final?: boolean; session?: string; prs?: { audit?: Pr; fix?: Pr } }[];
-  step?: { round?: number; at?: string; session?: string; merging?: boolean; final?: boolean; prs?: { audit?: Pr; fix?: Pr } };
+  rounds?: { n?: number; run?: string; evidenceId?: string; score?: number | null; final?: boolean; session?: string; prs?: Prs }[];
+  step?: { round?: number; at?: string; session?: string; merging?: boolean; final?: boolean } & StepPrs;
+  /** What an ended loop's step had in flight: ending a loop deletes `step`. */
+  lastStep?: StepPrs;
   outcome?: string;
   reason?: string;
   stopCommand?: string;
@@ -69,8 +74,16 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const noWord = (min: number | undefined) => `no word from the run for ${min ?? 0} min`;
 const prList = (...prs: (Pr | undefined)[]) => prs.filter((p): p is NonNullable<Pr> => !!p && typeof p.number === 'number').map((p) => ({ number: p.number, url: p.url }));
 
-/** Every PR the loop opened, in round order. */
-const loopPrs = (loop: LoopRec | null | undefined) => (loop?.rounds ?? []).flatMap((r) => prList(r.prs?.audit, r.prs?.fix));
+/**
+ * Every PR of a loop that no longer runs, each once: its rounds' in order, then those its last step had in flight. A repair PR counts until it merged, which
+ * `pulled` (true or false) says.
+ */
+const loopPrs = (loop: LoopRec | null | undefined) => {
+  const last = loop?.step ?? loop?.lastStep;
+  const repair = last?.repair?.prs?.audit;
+  const all = [...(loop?.rounds ?? []).flatMap((r) => prList(r.prs?.audit, r.prs?.fix)), ...prList(last?.prs?.audit, repair?.pulled === undefined ? repair : null, last?.prs?.fix)];
+  return all.filter((p, i) => all.findIndex((q) => q.number === p.number) === i);
+};
 
 const ENDED: Record<string, { state: BoxState; head: (score: number | null) => string; tone: BoxTone | null }> = {
   merged: { state: 'measured', head: () => 'Measured', tone: 'green' },
@@ -144,7 +157,7 @@ export function toBox({ launch, loop, liveness, agentsPublicUrl, summary }: BoxI
     return done(row.state, row.head(score), { tone: row.tone, reason, trail: improve ? scores : [], prs });
   }
 
-  if (liveness.state === 'lost') return done('lost', 'Lost', { tone: 'red', reason: noWord(liveness.quietMin), elapsedFrom: null, elapsedTo: null });
+  if (liveness.state === 'lost') return done('lost', 'Lost', { tone: 'red', reason: noWord(liveness.quietMin), elapsedFrom: null, elapsedTo: null, prs: loopPrs(loop) });
   if (liveness.state === 'ended') return done('stopped', 'Stopped', { tone: 'grey' });
 
   // A record still `starting` whose loop exists did start (its `started` write-back did not land): draw the loop.

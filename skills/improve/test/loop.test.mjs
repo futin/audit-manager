@@ -571,6 +571,11 @@ test("fix PR red twice: failed, the PR left open", async () => {
   assert.match(loop.reason, /one CI fix/);
   assert.equal(count(w, /gh pr (merge|close) 11/), 0);
   assert.equal(w.sessions.length, 2);
+  assert.equal(loop.step, undefined);
+  assert.equal(loop.lastStep.prs.audit.number, 10);
+  assert.equal(loop.lastStep.prs.audit.pulled, false);
+  assert.equal(loop.lastStep.prs.fix.number, 11);
+  assert.deepEqual(loop.rounds, []);
 });
 
 test("behind then red: the CI-fix session runs on the updated head", async () => {
@@ -607,6 +612,8 @@ test("audits PR red: failed, no CI-fix session, worktree kept and named", async 
   assert.ok(fs.existsSync(wt));
   assert.equal(loop.status, "done");
   assert.equal(loop.step, undefined);
+  assert.equal(loop.lastStep.prs.audit.number, 10);
+  assert.equal(loop.lastStep.prs.fix, null);
   assert.equal(typeof loop.endedAt, "string");
 });
 
@@ -635,6 +642,7 @@ test("PR closed by someone else: stopped", async () => {
   assert.equal(loop.outcome, "stopped");
   assert.match(loop.reason, /closed/);
   assert.ok(loop.reason.includes("worktree kept at"));
+  assert.equal(loop.lastStep.prs.audit.number, 10);
 });
 
 test("gh pr merge refused: failed", async () => {
@@ -2079,7 +2087,29 @@ test("CLI abandon: outcome stopped, the worktree named, no git or gh call", asyn
   assert.equal(loop.reason, `abandoned; worktree kept at ${path.join(h.dir, "wt-r2")}`);
   assert.equal(loop.status, "done");
   assert.equal(loop.step, undefined);
+  assert.equal("lastStep" in loop, false, "its step has no PR");
   assert.equal(typeof loop.endedAt, "string");
+});
+
+test("CLI abandon of a dead loop with PRs in flight: the step goes, its PRs stay in lastStep", async () => {
+  const prs = { audit: { number: 10, url: "https://gh/pull/10", pulled: true }, fix: { number: 11, url: "https://gh/pull/11" } };
+  const repair = { prs: { audit: { number: 12, url: "https://gh/pull/12" }, fix: null }, reconciles: 1 };
+  const h = cliHome({ step: { round: 2, at: "pr-fix", base: "b0", prs, repair } });
+  const code = await cliMain(["abandon", "--loop", h.dir], { kill: dead, runner: noRunner, ...capture() });
+  assert.equal(code, 0);
+  const loop = readLoop(h.dir).loop;
+  assert.equal(loop.outcome, "stopped");
+  assert.equal(loop.step, undefined);
+  assert.deepEqual(loop.lastStep, { prs, repair: { prs: repair.prs } });
+});
+
+test("only loop-state.mjs deletes a loop's step: every other writer that ends a loop would lose the PRs in flight", () => {
+  const dir = path.dirname(LOOP_MJS);
+  const found = fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith(".mjs"))
+    .flatMap((f) => [...fs.readFileSync(path.join(dir, f), "utf8").matchAll(/delete loop\.step;/g)].map(() => f));
+  assert.deepEqual(found, ["loop-state.mjs"]);
 });
 
 /** Waits (real time, short polls) until `fn()` is truthy. */
@@ -2782,6 +2812,7 @@ test("Measure driver, a red check: failed, nothing to fix, no session, PR left o
   assert.match(loop.reason, /check red on the audits PR/);
   assert.equal(count(w, /gh pr merge/), 0);
   assert.equal(w.sessions.length, 0);
+  assert.equal(loop.lastStep.prs.audit.number, 10);
 });
 
 test("Measure driver, no checks on the PR: failed after 10 min with the no-checks reason, PR left open", async () => {
