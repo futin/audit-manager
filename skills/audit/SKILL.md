@@ -192,11 +192,8 @@ default Bash timeout.
 on a real repo: it goes to `$STATE` (step 0), never inside the audited repo. Pull fields from
 that file; never paste the whole census into a dispatch or into chat.
 
-Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the eight sections below, `errors` only when something failed, and `unrecordable`
-only when files were left out: the sorted paths the run's evidence cannot hold (such as a root name starting with `~`, or any path with a backslash).
-They are in no other list, the private inventory included. `skippedDirs` is there only when folders were left out as build output or vendored code: the
-sorted paths of those named `dist`, `build`, `coverage`, `target` or `vendor`. In git that is one beside a tracked manifest (`package.json`, `go.mod`, …)
-that holds a tracked file the census would otherwise list; anywhere else such a folder is source. Without git it is every folder with such a name.
+Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the eight sections below, `errors` only when something failed, and, only when
+something was left out, `unrecordable` (files) and `skippedDirs` (folders): `$CLAUDE_SKILL_DIR/references/edge-cases.md` says which.
 
 | Section | Fields |
 |---|---|
@@ -392,7 +389,6 @@ is not `covered` — `below`, `stale` or `unmeasured` — plus the tests coverag
 (`key` `deps-behind`) for the direct dependencies that are merely behind, and its *Not covered* bullets. Those findings are the script's: never append them
 to `findings-raw.md`, never hand them to an auditor or a skeptic, never re-word them. Step 4's
 merge command adds them to `findings.json`. Without a docs-sync or tests-sync plan the file holds no finding and nothing changes.
-Whatever runs, a census with `unrecordable` adds one *Not covered* bullet naming those files, and one with `skippedDirs` a bullet naming those folders.
 
 **Batch in waves of at most 20.** The harness enforces a hard concurrent-subagent cap — 20
 unless `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` says otherwise — and every call past it is
@@ -633,4 +629,4 @@ Still `$CLAUDE_SKILL_DIR/references/report.md`; read it again if a compaction ca
 Read `$CLAUDE_SKILL_DIR/references/edge-cases.md` in full when one of these comes up: the target is no git work tree · the repo is empty or near-empty · the
 user named a dimension the census found no signals for · a huge repo on the quick tier · a census section failed · the run was interrupted · a partial
 re-run after a full audit · an auditor returned `No findings.` · the coverage ledger is unusable · a `git merge` stopped on files under `audits/` · a first
-delta run that could seed its ledger from an earlier audit.
+delta run that could seed its ledger from an earlier audit · the census has `unrecordable` or `skippedDirs`.
