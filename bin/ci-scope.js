@@ -14,13 +14,15 @@
 // the rules below do not name. Drift in this file therefore costs CI time, never a false green.
 //
 // Local `pnpm test` is untouched. `--dry-run` prints the plan without running it, and `--files <paths…>` (ending at the next `--` flag) replaces the PR
-// diff, so a scope can be checked by hand: `node bin/ci-scope.js --dry-run --files docs/workflows/ci.md`.
+// diff, so a scope can be checked by hand: `node bin/ci-scope.js --dry-run --files docs/workflows/ci.md`. Any other argument exits 2 and runs nothing.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { isMain } from '../skills/audit/cli.mjs';
+import { isMain, parseCli } from '../skills/audit/cli.mjs';
+
+const USAGE = 'usage: ci-scope [--dry-run] [--files <path>...]';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -175,12 +177,26 @@ export function prFiles(git = (args) => execFileSync('git', args, { cwd: REPO_RO
   }
 }
 
-export function main(argv) {
-  const dryRun = argv.includes('--dry-run');
+// `{ dryRun, given }`, or null for a command line this script does not fully understand. `given` is the `--files` list, null without the flag. Node's parser
+// cannot read a list, so it is cut out first — it ends at the next `--` argument, and a path may start with a single dash — and the rest is parsed strictly.
+function readArgs(argv) {
   const at = argv.indexOf('--files');
-  // The list ends at the next `--` flag, so a flag may sit on either side of it; a path may still start with a single dash.
-  const end = argv.findIndex((a, i) => i > at && a.startsWith('--'));
-  const { files, why } = at >= 0 ? { files: argv.slice(at + 1, end < 0 ? argv.length : end), why: 'files given by hand' } : prFiles();
+  const next = argv.findIndex((a, i) => i > at && a.startsWith('--'));
+  const end = next < 0 ? argv.length : next;
+  const rest = at < 0 ? argv : [...argv.slice(0, at), ...argv.slice(end)];
+  const parsed = parseCli(rest, { 'dry-run': { type: 'boolean' } });
+  if (!parsed || parsed.positionals.length > 0) return null;
+  return { dryRun: parsed.values['dry-run'] === true, given: at < 0 ? null : argv.slice(at + 1, end) };
+}
+
+export function main(argv) {
+  const args = readArgs(argv);
+  if (!args) {
+    console.error(USAGE);
+    return 2;
+  }
+  const { dryRun, given } = args;
+  const { files, why } = given ? { files: given, why: 'files given by hand' } : prFiles();
   const { scope, steps } = makePlan(files, readSuites());
 
   const summary =

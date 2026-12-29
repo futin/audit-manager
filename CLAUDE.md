@@ -8,7 +8,7 @@
   `skills/improve/test/*.test.mjs` and `skills/recurring/test/*.test.mjs`, and
   Jest for `server/`, `client/` and `bin/`.
 - Every CLI (skill and `bin/`) guards its main with `isMain(import.meta.url)` from `skills/audit/cli.mjs`, which resolves `process.argv[1]` through
-  `fs.realpathSync`: the skill is reached through a symlink. Skill CLIs that take flags parse them with that file's strict `parseCli`, except
+  `fs.realpathSync`: the skill is reached through a symlink. CLIs that take flags, in `bin/` too, parse them with that file's strict `parseCli`, except
   `register.mjs` and `import-legacy.mjs`, which keep `node:util` `parseArgs` (they reject positionals; import-legacy prints the parse error), and
   `skills/docs-sync/tools/provenance.mjs`, the exception to both halves: it keeps its own entry guard (which compares real paths, as `isMain` does)
   and its own hand-rolled flag parsing.

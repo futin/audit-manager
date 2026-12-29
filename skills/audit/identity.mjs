@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { gitSafe } from "./git.mjs";
+import { relativeInside } from "./path-inside.mjs";
 
 const real = (p) => fs.realpathSync(p);
 const revParse = (dir, ...args) => gitSafe(dir, ["rev-parse", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n");
@@ -53,9 +54,9 @@ export function identityOf(p) {
     const ownGitDir = real(gitDir);
     if (ownGitDir === commonDir) return resolved;
     const top = real(topLevel);
-    const inside = path.relative(top, resolved);
+    const inside = relativeInside(top, resolved);
     // A copy of the worktree has the same git directory, so the checkout git names may be a real one and still not hold this path.
-    if (inside === ".." || inside.startsWith(`..${path.sep}`) || !isCheckoutOf(top, ownGitDir)) return resolved;
+    if (inside === null || !isCheckoutOf(top, ownGitDir)) return resolved;
     // Linked only when the common dir belongs to a main checkout with a work tree; a bare repo's worktrees have none.
     if (revParse(commonDir, "--is-bare-repository")[0] !== "false") return resolved;
     const main = mainCheckoutOf(commonDir);
