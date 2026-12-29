@@ -11,7 +11,10 @@ script's answer in *Not covered*.
 Otherwise repeat the script's line and ask **one** question, with two options:
 
 - **Stop, so I can update the checkout** (recommended).
-- **Audit this commit anyway.** Go on with the census; the report says what the commit lacks.
+- **Audit this commit anyway.** Run step 1's `freshness.mjs check` once more, then go on with the census: the user may have updated the checkout while the
+  question was open. This check's lines replace the first one's, *Not saved* included. Never ask a second time; the report says what the commit lacks.
+
+When HEAD moves after the last check, `runjson.mjs` reports that instead of an answer about the other commit.
 
 On stop, in this order, then end the run:
 

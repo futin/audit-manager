@@ -141,7 +141,8 @@ The rendered report holds these sections in exactly this order, all nine `##` se
       - each dimension skipped in step 2, with its census reason
       - quick tier: how many of `inventory.fileCount` files were in no sampling list
       - `runjson.mjs` appends deferred paths by dimension from `scope.json`. Do not duplicate them in `report-extras.json`.
-      - `runjson.mjs` also appends what `freshness.mjs check` found: the commits the audited one lacks, or why that was not checked. Do not repeat it there,
+      - `runjson.mjs` also appends what `freshness.mjs check` found: the commits the audited one lacks, or why that was not checked (HEAD moving
+        after the check included). Do not repeat it there,
         unless step 1 printed `freshness: not saved`: then add the bullet that line gives (`freshness.md`, *Not saved*).
       - deep delta: each dimension's *skipped* count — covered at their current version, not re-read this run (the Coverage table has the numbers)
       - dimensions whose auditor hit its 15-line cap (there may be more there)

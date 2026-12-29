@@ -169,12 +169,17 @@ const isCommitId = (value) => typeof value === "string" && COMMIT_ID.test(value)
 
 /**
  * The *Not covered* bullet for `<state>/freshness.json`; null for a current checkout and for anything that is no answer of `check`. One that says `behind`
- * or `not-checked` always gets a bullet: what it lacks is left out of the text, never the fact itself.
+ * or `not-checked` always gets a bullet: what it lacks is left out of the text, never the fact itself. `audited` is the commit the record audits: HEAD can
+ * move after the check, and then `behind` and `current` say nothing about that commit. The cause of a `not-checked` holds for either.
  */
-export function freshnessBullet(freshness) {
+export function freshnessBullet(freshness, audited) {
   if (freshness?.status === "not-checked") return `freshness not checked: ${isText(freshness.reason) ? freshness.reason : "no cause recorded"}`;
-  if (freshness?.status !== "behind") return null;
-  const { commit, trunk, missing } = freshness;
+  if (freshness?.status !== "behind" && freshness?.status !== "current") return null;
+  const { status, commit, trunk, missing } = freshness;
+  if (isCommitId(commit) && isCommitId(audited) && commit !== audited) {
+    return `freshness not checked: HEAD moved from ${short(commit)} to ${short(audited)} after the check`;
+  }
+  if (status === "current") return null;
   const named = isCommitId(commit) && isText(trunk?.remote) && isText(trunk.branch) && isCommitId(trunk.commit);
   const lacks = named
     ? `audited ${short(commit)}, which lacks ${missingCommits(Number.isInteger(missing) && missing > 0 ? missing : null, trunk)}`

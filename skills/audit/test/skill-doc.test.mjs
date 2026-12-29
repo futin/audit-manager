@@ -517,6 +517,12 @@ test("freshness.md: one question, a stop that ends the trace and drops the state
   assert.match(squash(before), /Never pull, merge, rebase or switch for the user/);
 });
 
+test("freshness.md: going on after the question runs the check again, because the checkout may have been updated meanwhile", () => {
+  const before = squash(sectionOf(stepFile("freshness.md"), "Before the census", "freshness.md"));
+  assert.match(before, /\*\*Audit this commit anyway\.\*\* Run step 1's `freshness\.mjs check` once more, then go on with the census/);
+  assert.match(before, /Never ask a second time/);
+});
+
 test("an answer check could not save reaches the report through report-extras.json", () => {
   assert.match(squash(section("1. Census")), /on `freshness: not saved`, follow its \*Not saved\*/);
   const s = squash(sectionOf(stepFile("freshness.md"), "Not saved", "freshness.md"));

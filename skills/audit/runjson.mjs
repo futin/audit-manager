@@ -103,7 +103,7 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
       },
     };
   }
-  const stale = freshnessBullet(freshness);
+  const stale = freshnessBullet(freshness, scope.commit);
   if (stale) notCovered.push(stale);
   // A reason that reads "not requested" is written as the constant; a dimension neither run nor named is one nobody asked for.
   // An empty or non-string reason would fail validateState (a not-applicable entry needs one), so it gets a placeholder instead of blocking the write.
