@@ -1465,7 +1465,7 @@ const JSCPD_TEST_GLOBS = ["**/*.test.*", "**/*.spec.*", "**/test/**", "**/tests/
  * In git, the globs for build output that jscpd must not read. Its own `--gitignore` is not enough: it reads no .gitignore below the scanned directory and
  * knows nothing of output that is untracked but not ignored. A name of OUTPUT_DIRS that no folder with source in it bears is left out at any depth, as
  * outside git. A name that source does use is left out folder by folder, as found on disk: each one that holds no JS or TS file of the census, whether the
- * census left it out, git does not track it, or it is a symlink, which jscpd follows and git does not.
+ * census left it out, git does not track it, or it is a symlink, which git does not follow and jscpd is told not to (`--noSymlinks`).
  */
 function outputGlobs(ctx, literal) {
   const sourceDirs = new Set();
