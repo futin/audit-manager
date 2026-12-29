@@ -54,5 +54,15 @@ describe('clientDistModules', () => {
       expect(res.status).toBe(404);
       expect(res.text).not.toContain('<title>board</title>');
     });
+
+    it.each([
+      ['a client route', '/runs/x', 'localhost', 200],
+      ['an unknown /api path', '/api/no-such-route', 'localhost', 404],
+      ['a refused Host', '/runs/x', 'evil.example', 403]
+    ])('forbids framing on %s', async (_case, url, host, status) => {
+      const res = await request(app.getHttpServer()).get(url).set('Host', host).expect(status);
+      expect(res.headers['x-frame-options']).toBe('DENY');
+      expect(res.headers['content-security-policy']).toBe("frame-ancestors 'none'");
+    });
   });
 });

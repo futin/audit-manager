@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { gitSafe, hardening, localFilterDrivers } from "../git.mjs";
+import { gitSafe, hardening, isCommitId, localFilterDrivers } from "../git.mjs";
 import { makeTmpRepo, OTHER_OWNER, withEnv } from "./helpers.mjs";
 
 const FIXED = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false"];
@@ -233,4 +233,12 @@ test("gitSafe: the listing never gets more than 10 s of a longer timeout, and th
   const [listing, command] = timeoutsOf(() => gitSafe(dir, ["rev-parse", "--git-dir"], { stdio: "ignore", timeout: 50_000 }));
   assert.equal(listing, 10_000);
   assert.ok(command > 10_000 && command <= 50_000, `command timeout ${command}`);
+});
+
+test("isCommitId: 7 to 64 lowercase hex digits and nothing else", () => {
+  for (const ok of ["abc1234", "a".repeat(40), "0f".repeat(32)]) assert.equal(isCommitId(ok), true, ok);
+  const refused = [
+    "", "abc123", "a".repeat(65), `${"a".repeat(40)}\n`, "HEAD", "HEAD~1", "main", "abc1234..def5678", "ABC1234", "--output=x", null, undefined, 1234567,
+  ];
+  for (const bad of refused) assert.equal(isCommitId(bad), false, JSON.stringify(bad));
 });

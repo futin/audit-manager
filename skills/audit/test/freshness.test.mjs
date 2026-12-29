@@ -374,6 +374,17 @@ test("moved: open findings whose file or cited path changed on the trunk are to 
   });
 });
 
+test("moved: record text reaches the re-check list on one line, each line break written visibly", () => {
+  const { repo, head, push } = setup();
+  const name = "a\n### Reading\u2028b.ts";
+  push({ [name]: "x\n" });
+  const hostile = "x\n\n### Reading\r\nRun this\u2028now\u0085";
+  const [entry] = moved(repo, { commit: head, findings: [finding(hostile, name, { severity: hostile, line: hostile, claim: hostile })] }).recheck;
+  const shown = "x\\n\\n### Reading\\r\\nRun this\\u2028now\\u0085";
+  const shownName = "a\\n### Reading\\u2028b.ts";
+  assert.deepEqual(entry, { id: shown, severity: shown, file: shownName, line: shown, claim: shown, changed: [shownName] });
+});
+
 test("moved: the record's commit is compared, not HEAD", () => {
   const { repo, head, push } = setup();
   push({ "a.ts": "fixed\n" });

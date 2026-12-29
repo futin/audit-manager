@@ -27,6 +27,8 @@ It is an HTML comment, and it is the **last block in the doc**:
 -->
 ```
 
+`verified:` must be a commit id, 7 to 64 lowercase hex digits. Any other value, a branch name included, reads as `baseline-missing`.
+
 A comment because every renderer hides it: GitHub turns leading YAML frontmatter into a
 table, which put provenance plumbing at the top of the rendered page. Last in the file
 because the reader came for the prose, and because anchoring to the tail means a stamp
@@ -162,7 +164,7 @@ The output is not equally urgent:
 | --- | --- | --- |
 | dead link / anchor | the doc is **wrong** — it points at a file or heading that isn't there | fix first; exits non-zero in every mode |
 | `plan-drift` / `kind-mismatch` / `unaccounted` | the tree and the layout contract disagree — a doc is unplanned, mis-kinded, misplaced, or a stray markdown file is accounted for nowhere | exits non-zero when a plan exists; fix via bootstrap/migration, never inline. Sole exception, under a `standard-1` plan only: a `tracked-not-in-plan` doc meeting all four auto-add conditions in `references/bootstrap.md` step 0 |
-| `baseline-missing` | the doc's stamp names a commit that is no longer in history — someone amended or rebased under it | fix next; until it is re-reviewed and restamped, this doc has no staleness signal at all |
+| `baseline-missing` | the doc's stamp names a commit that is no longer in history — someone amended or rebased under it — or its `verified:` value is not a commit id | fix next; until it is re-reviewed and restamped, this doc has no staleness signal at all |
 | `bad-sources` | the stamp lists a source git cannot read (an absolute path, or one above the repo root), or one that names no file git knows, at the baseline or now, printed as `bad source: <path>`, so nothing was compared | fix first: correct the path in the stamp's `sources`; exits non-zero in every mode, because until then this doc has no staleness signal at all |
 | `stale` | the doc **may** be behind — files under its sources changed | the work-list |
 | `unstamped` | staleness unknown — treat the whole doc as suspect | read it, then stamp it |

@@ -459,6 +459,24 @@ test("no skill script runs git except through git.mjs", () => {
   assert.deepEqual(offenders, []);
 });
 
+/** One argument of a git call as source text: a string or template literal, or a name, spread or simple call. */
+const ARG = String.raw`(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\x60(?:[^\x60\\]|\\.)*\x60|(?:\.\.\.)?[A-Za-z_$][\w$.]*(?:\([^()]*\))?)`;
+const SEPARATOR = String.raw`\s*,\s*(?:(?://[^\n]*\n|/\*[\s\S]*?\*/)\s*)*`;
+/** A `log`, `show` or `diff` argument and the ones after it, over as many lines as they take. */
+const PATCH_CAPABLE = new RegExp(String.raw`(["'\x60])(?:log|show|diff)\1(?:${SEPARATOR}${ARG})*`, "g");
+
+test("every git log, show or diff that asks for a patch turns off textconv and external diff programs", () => {
+  const root = path.join(SKILL_DIR, "..");
+  const scripts = fs.readdirSync(root, { recursive: true })
+    .filter((rel) => rel.endsWith(".mjs") && !rel.endsWith(".test.mjs") && !rel.split(path.sep).includes("test"));
+  const has = (call, flag) => new RegExp(String.raw`(["'\x60])${flag}\1`).test(call);
+  const patching = scripts.flatMap((rel) => (fs.readFileSync(path.join(root, rel), "utf8").match(PATCH_CAPABLE) ?? [])
+    .filter((call) => ["-p", "-u", "--patch"].some((flag) => has(call, flag)))
+    .map((call) => ({ rel, call })));
+  assert.ok(patching.some((p) => p.rel === path.join("audit", "settle.mjs")), "the check no longer sees settle.mjs's patch call");
+  assert.deepEqual(patching.filter(({ call }) => !has(call, "--no-textconv") || !has(call, "--no-ext-diff")), []);
+});
+
 test("the docs-sync and tests-sync checkers the census calls each spawn git in exactly one place, their injectable default runner", () => {
   for (const file of ["docs-sync/tools/provenance.mjs", "tests-sync/tools/tests-sync.mjs"]) {
     const src = fs.readFileSync(path.join(SKILL_DIR, "..", file), "utf8");

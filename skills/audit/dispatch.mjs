@@ -7,6 +7,8 @@ import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS, isScriptDim } from "./dimensions.mjs";
 import { dispatchEntry, dispatchStates, listIdentity, loadDispatch, saveDispatch } from "./dispatch-facts.mjs";
 import { PAIR_MAX_LINES, blockHeader, pairShards } from "./pairs.mjs";
+import { checkFindingIds } from "./reconcile.mjs";
+import { hasLineBreak, oneLine } from "./source-paths.mjs";
 import { isTestCodeFile } from "./test-paths.mjs";
 
 export const EXCERPT_FIELDS = {
@@ -38,14 +40,20 @@ export function censusExcerpt(census, dim) {
   return out;
 }
 
+// JSON.stringify leaves U+0085, U+2028 and U+2029 raw; written as escapes they end no line and parse to the same string.
+function json(value) {
+  const text = JSON.stringify(value);
+  return text && oneLine(text);
+}
+
 // Keep long tables readable without spending a line on each property of a row.
 function formatJson(value, indent = "") {
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (value === null || typeof value !== "object") return json(value);
   const next = indent + " ";
   const array = Array.isArray(value);
   const parts = array
-    ? value.map((item) => Array.isArray(item) ? formatJson(item, next) : JSON.stringify(item))
-    : Object.entries(value).map(([key, item]) => `${JSON.stringify(key)}: ${formatJson(item, next)}`);
+    ? value.map((item) => Array.isArray(item) ? formatJson(item, next) : json(item))
+    : Object.entries(value).map(([key, item]) => `${json(key)}: ${formatJson(item, next)}`);
   if (!parts.length) return array ? "[]" : "{}";
   const body = "\n" + next + parts.join(",\n" + next) + "\n" + indent;
   return array ? `[${body}]` : `{${body}}`;
@@ -99,7 +107,7 @@ export function knownFindingLines(findings) {
   return findings.map(({ severity, dimensions, file, line, claim, evidence }) => {
     const escaped = claim.replace(/`[^`]*`|\|/g, (match) => match === "|" ? "\\|" : match);
     const location = typeof line === "number" ? `${file}:${line}` : file; // a record finding with no line number has no `line` key
-    return `${severity} | ${dimensions.join("+")} | ${location} | ${escaped} | ${evidence || "-"}`;
+    return oneLine(`${severity} | ${dimensions.join("+")} | ${location} | ${escaped} | ${evidence || "-"}`); // every field is the committed record's
   }).join("\n") || "none";
 }
 
@@ -115,7 +123,7 @@ export function ledgerFileList(scope, k, tier) {
   lines.push(`#### Resolved file list (${paths.length} files)`);
   for (const rel of paths) {
     if (!tags.has(rel)) throw new Error(`no scope bucket for ${rel}`);
-    lines.push(`${rel}  [${tags.get(rel)}]`);
+    lines.push(`${oneLine(rel)}  [${tags.get(rel)}]`);
   }
   return [...lines, "", TAGS_PARAGRAPH(scope.skipped.length, scope.deferred?.length ?? 0)].join("\n");
 }
@@ -176,7 +184,7 @@ function oneListOnly(mine, paths) {
   return paths.length && [
     `### Only on the ${mine.dim} list`,
     `These files are on the ${mine.dim} list and not on the other one. Judge them for ${mine.dim} alone:\n`,
-    ...paths.map((rel) => `- ${rel}`),
+    ...paths.map((rel) => `- ${oneLine(rel)}`),
   ].join("\n");
 }
 
@@ -317,11 +325,14 @@ function main(argv) {
   try {
     const { repo, tier, dimensions, paired } = readJson(path.join(state, "manifest.json"));
     if (filed.some((dim) => !dimensions.includes(dim))) return usage();
+    if (typeof repo !== "string") throw new Error("manifest.json has no repo path");
+    if (hasLineBreak(repo)) throw new Error(`the repo path holds a line break: ${oneLine(repo)}`); // every dispatch file names it
     const census = readJson(path.join(state, "census.json"));
     const scope = readJson(path.join(state, "scope.json"));
     const routed = readJson(path.join(state, "priors-routed.json"));
     const conventions = readBody(path.join(state, "conventions.md"));
     const findings = prior === undefined ? [] : readJson(prior).findings ?? [];
+    checkFindingIds(routed, findings);
     const auditors = routed.filter((r) => r.route === "auditor");
     if (auditors.length && !prior) throw new Error(`--prior is required: ${auditors.length} findings routed to auditors`);
     for (const { id } of auditors) lookupFinding(findings, id);

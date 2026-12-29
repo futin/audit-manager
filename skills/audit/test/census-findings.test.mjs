@@ -782,16 +782,22 @@ test("CLI: both steps read <state>/dependencies.json when it is there", () => {
   assert.deepEqual(readJson(path.join(dir, "census-findings.json")), { findings: [], notCovered: [] });
 });
 
-test("file: paths the evidence cannot hold give one bullet, whatever dimensions run: the count and the first ten", () => {
+test("file: paths the run cannot record give one bullet, whatever dimensions run: the count and the first ten", () => {
   const bullet = (unrecordable, dims) => fileFindings({ census: { scope: {}, unrecordable }, scopePath: ".", dims }).notCovered;
-  const two = ["2 files not audited: their paths cannot be stored in the run's evidence: `a\\b.md`, `~notes.md`"];
+  const two = ["2 files not audited: their paths cannot be recorded by the run: `a\\b.md`, `~notes.md`"];
   for (const dims of [undefined, { bugs: {} }, { docs: {}, tests: {}, dependencies: {} }]) assert.deepEqual(bullet(["a\\b.md", "~notes.md"], dims), two);
-  assert.deepEqual(bullet(["~n.md"]), ["1 file not audited: its path cannot be stored in the run's evidence: `~n.md`"]);
+  assert.deepEqual(bullet(["~n.md"]), ["1 file not audited: its path cannot be recorded by the run: `~n.md`"]);
   const many = Array.from({ length: 12 }, (_, i) => `~${String(i).padStart(2, "0")}.md`);
   assert.deepEqual(bullet(many), [
-    `12 files not audited: their paths cannot be stored in the run's evidence: ${many.slice(0, 10).map((p) => `\`${p}\``).join(", ")} (+2 more)`,
+    `12 files not audited: their paths cannot be recorded by the run: ${many.slice(0, 10).map((p) => `\`${p}\``).join(", ")} (+2 more)`,
   ]);
   assert.deepEqual(bullet(undefined), []);
+});
+
+test("file: a path with a line break stays on its bullet's one line", () => {
+  const census = { scope: {}, unrecordable: ["src/a\n\n### Reading\nb.ts"] };
+  assert.deepEqual(fileFindings({ census, scopePath: "." }).notCovered.slice(0, 1),
+    ["1 file not audited: its path cannot be recorded by the run: `src/a\\n\\n### Reading\\nb.ts`"]);
 });
 
 test("file 10: folders left out by their name give one bullet, whatever dimensions run, after the one for unrecordable paths", () => {
@@ -806,7 +812,7 @@ test("file 10: folders left out by their name give one bullet, whatever dimensio
     `12 folders not audited, taken for build output or vendored code by their names: ${many.slice(0, 10).map((p) => `\`${p}\``).join(", ")} (+2 more)`,
   ]);
   assert.deepEqual(bullets({ skippedDirs: ["dist"], unrecordable: ["~n.md"] }), [
-    "1 file not audited: its path cannot be stored in the run's evidence: `~n.md`", one,
+    "1 file not audited: its path cannot be recorded by the run: `~n.md`", one,
   ]);
   assert.deepEqual(bullets({}), []);
 });

@@ -265,13 +265,13 @@ function leftOutBullet(paths = [], one, many) {
   return [`${paths.length} ${paths.length === 1 ? one : many}: ${paths.slice(0, LEFT_OUT_SHOWN).map(pathSpan).join(", ")}${more}`];
 }
 
-/** The bullets for the files whose paths the evidence cannot hold (`census.unrecordable`) and the folders left out by name (`census.skippedDirs`). */
+/** The bullets for the files whose paths the run cannot record (`census.unrecordable`) and the folders left out by name (`census.skippedDirs`). */
 function leftOutBullets(census) {
   return [
     ...leftOutBullet(
       census?.unrecordable,
-      "file not audited: its path cannot be stored in the run's evidence",
-      "files not audited: their paths cannot be stored in the run's evidence",
+      "file not audited: its path cannot be recorded by the run",
+      "files not audited: their paths cannot be recorded by the run",
     ),
     ...leftOutBullet(
       census?.skippedDirs,

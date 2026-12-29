@@ -35,7 +35,7 @@ import { NEVER_SOURCE_DIRS, OUTPUT_DIRS, skippedDir } from "./skip-dirs.mjs";
 // Static, unlike the docs-sync checker loaded below: a missing docs-sync folder breaks the audit loudly, where a missing checker costs only the docs plan.
 import { linkTargets, resolveLinkTarget } from "../docs-sync/tools/md-links.mjs";
 import {
-  IMPORT_RESOLUTION_EXTS, extractRelativeSpecifiers, isDocFile, isSourceFile, resolveRelativeImport, sourceStem, testStem,
+  IMPORT_RESOLUTION_EXTS, extractRelativeSpecifiers, hasLineBreak, isDocFile, isSourceFile, resolveRelativeImport, sourceStem, testStem,
 } from "./source-paths.mjs";
 import { CODE_EXTENSIONS, TEST_DIR_SEGMENTS, isFixturePath, isTestCodeFile, isTestFile } from "./test-paths.mjs";
 
@@ -1061,7 +1061,7 @@ function buildSecurity(ctx) {
  * The files the main/module/bin values of every package.json in the repo name. `bin` may be a string or an object mapping command names to paths; both
  * shapes are handled. A value resolves as an import written in that manifest would (an extension may be left out, a directory means its index file), and
  * only against `ctx.files`: the manifest of an audited repo is not trusted input, and this way a value outside the repo, a symlink, an ignored bundle or a
- * name the evidence cannot hold is no entry point, by the listing's own rules.
+ * name the listing leaves out is no entry point, by the listing's own rules.
  */
 function manifestEntryPoints(ctx) {
   const found = [];
@@ -1465,7 +1465,7 @@ const JSCPD_TEST_GLOBS = ["**/*.test.*", "**/*.spec.*", "**/test/**", "**/tests/
  * In git, the globs for build output that jscpd must not read. Its own `--gitignore` is not enough: it reads no .gitignore below the scanned directory and
  * knows nothing of output that is untracked but not ignored. A name of OUTPUT_DIRS that no folder with source in it bears is left out at any depth, as
  * outside git. A name that source does use is left out folder by folder, as found on disk: each one that holds no JS or TS file of the census, whether the
- * census left it out, git does not track it, or it is a symlink, which jscpd follows and git does not.
+ * census left it out, git does not track it, or it is a symlink, which git does not follow and jscpd is told not to (`--noSymlinks`).
  */
 function outputGlobs(ctx, literal) {
   const sourceDirs = new Set();
@@ -1539,14 +1539,14 @@ function parseJscpd(json, root, cwd) {
 /**
  * Runs jscpd on the censused dir (`root`, its real path) from a private temp dir that also takes the report and is removed on every path. The temp
  * cwd holds no `.jscpd.json` or `package.json`, so none of the checkout's jscpd config is read (#71); `--gitignore` still applies, as jscpd walks up
- * from the scan path, not the cwd.
+ * from the scan path, not the cwd. `--noSymlinks`: as with `listFilesGit`, a committed link must not show files outside the repo as its content.
  */
 function runJscpd(bin, source, ctx, root) {
   let tmp = null;
   try {
     tmp = realpathOr(fs.mkdtempSync(path.join(os.tmpdir(), "audit-jscpd-")));
     const args = [
-      "--reporters", "json", "--output", tmp, "--silent", "--gitignore", "--format", "javascript,jsx,typescript,tsx",
+      "--reporters", "json", "--output", tmp, "--silent", "--gitignore", "--noSymlinks", "--format", "javascript,jsx,typescript,tsx",
       "--max-lines", "100000", "--max-size", "1mb", "--ignore", jscpdIgnore(ctx, root), root,
     ];
     return runDeadCodeTool("jscpd", bin, source, args, tmp, () => {
@@ -1615,7 +1615,7 @@ function buildDeadCode(ctx) {
     jscpd: (found) => runJscpd(found.bin, found.source, ctx, censused),
   };
   for (const name of Object.keys(DEAD_CODE_TOOLS)) {
-    const found = findTool(name, DEAD_CODE_TOOLS[name]);
+    const found = findTool(name, DEAD_CODE_TOOLS[name], ctx.repoPath);
     if (!found) {
       result.tools[name] = { status: "not-installed" };
       continue;
@@ -1831,9 +1831,11 @@ export function runCensus(repoPath, { trusted = false, docsSync, testsSync, test
     errors.walk = err && err.message ? err.message : String(err);
   }
 
-  // One path the evidence schema refuses would cost a deep run its whole package, so such files leave the census here, before anything lists them.
-  const unrecordable = files.filter((rel) => !isRecordablePath(rel)).sort();
-  if (unrecordable.length > 0) files = files.filter(isRecordablePath);
+  // One path the evidence schema refuses would cost a deep run its whole package, and a name with a line break would write lines of its own into the
+  // auditors' prompts, so such files leave the census here, before anything lists them.
+  const listable = (rel) => isRecordablePath(rel) && !hasLineBreak(rel);
+  const unrecordable = files.filter((rel) => !listable(rel)).sort();
+  if (unrecordable.length > 0) files = files.filter(listable);
 
   // The private inventory: the same sorted paths the census works from, with how completely the walk saw them. Never part of the census itself.
   if (onInventory) onInventory({ paths: [...files].sort(), status: walkOutcome.status });

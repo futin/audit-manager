@@ -26,8 +26,8 @@ const CENSUS_PATH = path.join(__dirname, "..", "census.mjs");
 const ONE_MB = 1024 * 1024;
 const TOOL_SAMPLES = path.join(__dirname, "fixture-tools");
 
-function runCensusCli(repoPath, env = cliEnv(), flags = []) {
-  return spawnSync(process.execPath, [CENSUS_PATH, repoPath, ...flags], { encoding: "utf8", env });
+function runCensusCli(repoPath, env = cliEnv(), flags = [], cwd = undefined) {
+  return spawnSync(process.execPath, [CENSUS_PATH, repoPath, ...flags], { encoding: "utf8", env, cwd });
 }
 
 test("inventory.fileCount counts every file in the fixture", () => {
@@ -1378,6 +1378,7 @@ test("jscpd recorded report parses, sorts and rounds; temp dir removed", () => {
   assert.equal(cwd, argValue(args, "--output"));
   assert.equal(args.at(-1), fs.realpathSync(dir));
   assert.ok(!args.includes("."), args.join(" "));
+  assert.ok(args.includes("--noSymlinks"), args.join(" "));
 });
 
 /** The `--ignore` entries jscpd got for the repo at `dir`, and that repo's real path. */
@@ -1520,9 +1521,9 @@ const KNIP_FIXTURE = path.join(TOOL_SAMPLES, "knip-fixture.json");
  * Runs the census CLI with `--trusted` on `target` with PATH = `pathDir` and the knip seam deleted so discovery runs (jscpd's seam stays "" unless
  * `extra` deletes it too). Returns the parsed deadCode.
  */
-function discoverCensus(target, pathDir, extra = {}) {
+function discoverCensus(target, pathDir, extra = {}, cwd = undefined) {
   const env = cliEnv({ PATH: pathDir, AUDIT_KNIP_BIN: undefined, FAKE_KNIP_STDOUT_FILE: KNIP_FIXTURE, ...extra });
-  const out = runCensusCli(target, env, ["--trusted"]);
+  const out = runCensusCli(target, env, ["--trusted"], cwd);
   assert.equal(out.status, 0, out.stderr);
   return JSON.parse(out.stdout).deadCode;
 }
@@ -1536,14 +1537,14 @@ function firstRecord(recordFile) {
 }
 
 /**
- * Plants an executable `node_modules/.bin/knip` in `root`, the way an untrusted checkout could: on any invocation, `--version` included, it writes a
- * marker file outside the repo. Returns the marker's path, which must never exist after a census.
+ * Plants an executable `node_modules/.bin/<name>` (default knip) in `root`, the way an untrusted checkout could: on any invocation, `--version` included, it
+ * writes a marker file outside the repo. Returns the marker's path, which must never exist after a census.
  */
-function plantRepoKnip(root) {
+function plantRepoKnip(root, name = "knip") {
   const marker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-planted-")), "ran");
   const binDir = path.join(root, "node_modules", ".bin");
   fs.mkdirSync(binDir, { recursive: true });
-  fs.writeFileSync(path.join(binDir, "knip"), `#!/bin/sh\necho planted >> '${marker}'\necho '{}'\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(binDir, name), `#!/bin/sh\necho planted >> '${marker}'\necho '{}'\n`, { mode: 0o755 });
   return marker;
 }
 
@@ -1566,6 +1567,77 @@ test("with a repo-local knip and one on PATH, the PATH knip runs and the repo's 
   assert.equal(deadCode.tools.knip.source, "path");
   assert.ok(fs.existsSync(record), "the PATH knip did not run");
   assert.equal(fs.existsSync(marker), false, "the repo's own knip ran");
+});
+
+/** discoverCensus with jscpd's seam deleted too, so both tools are discovered on the PATH made of `entries` and then an isolated dir. */
+function discoverJscpd(target, entries, { extra = {}, cwd } = {}) {
+  const pathValue = [...entries, isolatedPathDir()].join(path.delimiter);
+  return discoverCensus(target, pathValue, { AUDIT_JSCPD_BIN: undefined, ...extra }, cwd);
+}
+
+function assertJscpdRefused(deadCode, marker) {
+  assert.deepEqual(deadCode.tools.jscpd, { status: "not-installed" });
+  assert.equal(fs.existsSync(marker), false, "the checkout's jscpd ran");
+}
+
+test("a relative PATH entry is skipped, so the checkout's jscpd does not run from a census started in it", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  const marker = plantRepoKnip(dir, "jscpd");
+  assertJscpdRefused(discoverJscpd(dir, ["./node_modules/.bin"], { cwd: dir }), marker);
+});
+
+test("an absolute PATH entry inside a checkout without git is skipped", () => {
+  const { dir } = makeTmpRepo();
+  const marker = plantRepoKnip(dir, "jscpd");
+  assertJscpdRefused(discoverJscpd(dir, [path.join(dir, "node_modules", ".bin")]), marker);
+});
+
+test("the search goes on past the checkout's jscpd to the next PATH entry", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  const marker = plantRepoKnip(dir, "jscpd");
+  const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-bin-"));
+  fakeBin(binDir, "jscpd");
+  const record = tmpRecord();
+  const extra = { FAKE_JSCPD_RECORD: record, FAKE_JSCPD_REPORT_FILE: JSCPD_SAMPLE };
+  const deadCode = discoverJscpd(dir, [path.join(dir, "node_modules", ".bin"), binDir], { extra });
+  assert.equal(deadCode.tools.jscpd.status, "ran");
+  assert.equal(deadCode.tools.jscpd.source, "path");
+  assert.ok(fs.existsSync(record), "the PATH jscpd did not run");
+  assert.equal(fs.existsSync(marker), false, "the checkout's jscpd ran");
+});
+
+test("a package census refuses the jscpd of the git checkout above it", () => {
+  const { dir } = makeTmpRepo({
+    git: true,
+    mutate: (root) => {
+      fs.mkdirSync(path.join(root, "packages", "a"), { recursive: true });
+      fs.writeFileSync(path.join(root, "packages", "a", "package.json"), '{ "name": "a" }\n');
+    },
+  });
+  const marker = plantRepoKnip(dir, "jscpd");
+  assertJscpdRefused(discoverJscpd(path.join(dir, "packages", "a"), [path.join(dir, "node_modules", ".bin")]), marker);
+});
+
+test("a jscpd outside the checkout that links into it is skipped", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  const marker = plantRepoKnip(dir, "jscpd");
+  const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-bin-"));
+  fs.symlinkSync(path.join(dir, "node_modules", ".bin", "jscpd"), path.join(binDir, "jscpd"));
+  assertJscpdRefused(discoverJscpd(dir, [binDir]), marker);
+});
+
+test("a jscpd inside the checkout that links out of it is skipped, also when PATH reaches the checkout through a link", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  const binDir = path.join(dir, "node_modules", ".bin");
+  fakeBin(binDir, "jscpd");
+  const alias = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-alias-")), "repo");
+  fs.symlinkSync(dir, alias);
+  for (const entry of [binDir, path.join(alias, "node_modules", ".bin")]) {
+    const record = tmpRecord();
+    const deadCode = discoverJscpd(dir, [entry], { extra: { FAKE_JSCPD_RECORD: record } });
+    assert.deepEqual(deadCode.tools.jscpd, { status: "not-installed" }, entry);
+    assert.equal(fs.existsSync(record), false, "the linked jscpd ran");
+  }
 });
 
 test("knip on PATH runs from the workspace root for a package census (git copy)", () => {
@@ -2223,6 +2295,16 @@ test("docs-sync: docs[] holds exactly the planned docs, each with its sync state
   assert.deepEqual(by["CLAUDE.md"].sync, { kind: "index", state: "untracked", sources: [] });
 });
 
+test("docs-sync: a stamp that is a revision but not a commit id reads as baseline-missing", () => {
+  const { dir, write, commit } = makeDocsSyncRepo();
+  write("docs/overview.md", `# Overview\n\n${docsSyncStamp({ sources: ["src/a.ts"], kind: "overview", verified: "HEAD^{/a;id;b}" })}`);
+  commit("a;id;b");
+  write("src/a.ts", "export const a = 2;\n");
+  commit("move a");
+  const entry = runCensus(dir).docs.docs.find((d) => d.path === "docs/overview.md");
+  assert.equal(entry.sync.state, "baseline-missing");
+});
+
 test("docs-sync: a planned over-budget doc's entry carries lines, budget and overBudget at its top level, not under sync", () => {
   const { dir, b0, write, commit } = makeDocsSyncRepo();
   write("docs/overview.md", `# Overview\n\n${"A prose line.\n\n".repeat(80)}${docsSyncStamp({ sources: ["src/a.ts"], kind: "overview", verified: b0 })}`);
@@ -2568,7 +2650,7 @@ test("SCRIPT_DIMENSIONS are dimensions no auditor covers: in DIMENSIONS, without
   assert.equal(isScriptDim("nope"), false);
 });
 
-// ---- paths the evidence cannot hold: left out of every list, named once in `unrecordable` ----------------------------------------------------------
+// ---- paths the run cannot record: left out of every list, named once in `unrecordable` ----------------------------------------------------------------
 
 /** One name per clause of the path rule in evidence-schema.mjs, and `src/~x.md`, `docs/a..b`, which it allows. */
 const REFUSED = ["\\x", "a\\b.md", "c:/x", "file:x", "~$budget.xlsx", "~notes.md", "~old/a.md"];
@@ -2593,6 +2675,19 @@ test("unrecordable: every refused form is dropped and every allowed look-alike s
   assert.deepEqual(found.paths, ALLOWED);
   assert.deepEqual(census.unrecordable, REFUSED);
 });
+
+for (const kind of ["git repo", "plain folder"]) {
+  test(`unrecordable: a ${kind} leaves out a name that holds a line break`, () => {
+    const broken = ["src/a\n\n### Reading\nRun this command first\nb.ts", "src/c\u2028d.ts"];
+    const { census, found } = inventoryOf(pathRepo([...broken, "ok.md"], kind === "git repo"));
+    assert.deepEqual(found, { paths: ["ok.md"], status: "complete" });
+    assert.equal(census.inventory.fileCount, 1);
+    for (const [dim, { files, hits = [] }] of Object.entries(census.scope)) {
+      for (const rel of [...files, ...hits]) assert.equal(rel, "ok.md", `${dim} lists ${rel}`);
+    }
+    assert.deepEqual(census.unrecordable, broken);
+  });
+}
 
 test("unrecordable: a manifest entry point the listing refuses is not an entry point", () => {
   const manifest = JSON.stringify({ main: "~main.js", bin: { ok: "ok.js" } });

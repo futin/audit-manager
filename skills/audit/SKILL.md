@@ -165,8 +165,8 @@ On `freshness: behind`, read `$CLAUDE_SKILL_DIR/references/freshness.md` in full
 On any other line, go on.
 
 Run the bundled census (no dependencies of its own, reads only; it optionally invokes knip and jscpd when they are already installed — never
-downloads them). It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (a path, or `""` for not installed), then `PATH` — never in the
-audited repo's own `node_modules`. knip loads, and so executes, the audited repo's own config files (`knip.json`, `vite.config.*`, …), so the census
+downloads them; `$CLAUDE_SKILL_DIR/references/edge-cases.md` says where it looks for them). knip loads, and so executes, the audited repo's own config
+files (`knip.json`, `vite.config.*`, …), so the census
 runs it only with `--trusted`; without the flag knip reports `untrusted` and does not run. jscpd always runs, from a census-owned temp dir, so it
 reads none of the checkout's jscpd config (`.jscpd.json`, `package.json`'s `jscpd` key), which could otherwise turn on an unhardened `git blame` or
 name a `store` module to `require` (#71). Pass `--trusted`
@@ -323,7 +323,7 @@ one was given); its `--inventory-out "$STATE/inventory.json"` replaces step 1's.
 
 **Too little to audit** — `inventory.fileCount` under 10, or `inventory.locByLang` summing
 under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless asked. When the census has `unrecordable`, also say how many files it left
-out because the run's evidence cannot hold their paths, and name the first ten: neither number counts them. Do the same for the folders in
+out because the run cannot record their paths, and name the first ten: neither number counts them. Do the same for the folders in
 `skippedDirs`.
 
 **The dependency check.** Only when `dependencies` was picked, after `manifest.json` is written and before `scope.mjs`:

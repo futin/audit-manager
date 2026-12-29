@@ -15,8 +15,10 @@
 // A sweep (fix loop 2 of backlog #54) set every config key `git help --config` lists as naming a program, every hook name, local trace2 targets and
 // a promisor remote, and ran each argv this skill uses: nothing else fired. The keys that stayed silent (core.pager, pager.*, diff.<d>.textconv and
 // .command, diff.external, merge.<d>.driver, core.editor, core.askPass, credential.helper, core.alternateRefsCommand, …) are only read by output
-// to a terminal, patch output, merges, editors or network commands, none of which these calls make, with one exception.
-// The exception is freshness.mjs, whose `ls-remote` and `fetch` (through spawnGitSafe) contact the remote. Nothing here closes what those read:
+// to a terminal, patch output, merges, editors or network commands, none of which these calls make, with two exceptions.
+// One is settle.mjs's `deletion`, which makes patch output: it passes `--no-textconv` and `--no-ext-diff`, so neither diff.<d>.textconv nor an external diff
+// program runs, and any new call that prints a patch must pass both too.
+// The other is freshness.mjs, whose `ls-remote` and `fetch` (through spawnGitSafe) contact the remote. Nothing here closes what those read:
 // `core.sshCommand`, `remote.<name>.uploadpack` and an `ext::` URL once `protocol.ext.allow` is set all had git run a program the repo's config names. They
 // cannot be overridden either, because the user's own remote may need them. So that script is safe only on a trusted checkout, and contacts no remote
 // without `--trusted`.
@@ -55,6 +57,9 @@
 // only there gets no override. So no caller may let git look inside a submodule's work tree: scope-plan.mjs passes `--ignore-submodules=dirty` to its
 // status and diff, and merge-ledger.mjs only ever `add`s a path it has just written a regular file to. ls-files, log, show, hash-object, rev-parse
 // and cat-file never recurse.
+//
+// Revisions: a value read from the checkout (a record, a ledger) is never passed to git as a revision unless `isCommitId` accepts it, because gitSafe
+// checks only the options before the subcommand, and git reads some text after it as an option.
 import { isUtf8 } from "node:buffer";
 import { execFileSync, spawn } from "node:child_process";
 import path from "node:path";
@@ -69,6 +74,11 @@ const LISTING_TIMEOUT_MS = 10_000;
 const LISTING_MAX_BUFFER = 256 * 1024 * 1024;
 const LISTED_KEYS = "^(filter\\.|core\\.repositoryformatversion$)";
 const driverCache = new Map();
+
+/** Whether `value` is a commit id, full or abbreviated: a string of 7 to 64 lowercase hex digits and nothing else. */
+export function isCommitId(value) {
+  return typeof value === "string" && /^[0-9a-f]{7,64}$/.test(value);
+}
 
 /** The one environment both the listing and the command get: `env`, or the process's own, with gitSafe's variables and without `GIT_CONFIG`. */
 function gitEnv(env) {

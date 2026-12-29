@@ -40,6 +40,17 @@ export function hostGuard(req: Request, res: Response, next: NextFunction): void
 }
 
 /**
+ * Express middleware: every response forbids being shown inside another page. A click inside a hidden frame of the board is a same-origin write, which
+ * `originGuard` accepts. `vite.config.ts` sends the same two headers on port 5179: change both together. The policy has this one directive, so it restricts
+ * nothing else.
+ */
+export function frameGuard(_req: Request, res: Response, next: NextFunction): void {
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+  next();
+}
+
+/**
  * Methods that only read. Every other method changes something — a launch, a dismiss, settings, a registry removal — and is refused over the tailnet,
  * `isOwnerWrite` aside.
  */
