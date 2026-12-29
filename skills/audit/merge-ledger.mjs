@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Resolves the audit files of a merge between two machines' branches (spec D2 "two machines", parallel-runs spec 4.2), in one of two entry states:
 // - a merge stopped on conflicts (MERGE_HEAD): the ledger and theirs' clashing report below; it prints that the merge is to be committed and this run again;
-// - a merge commit (HEAD^2, nothing unmerged): the ledger again, every prior link that no longer opens the run it named repaired (`movedPriors`), and the
-//   newest record's `state` rebuilt with `asOf` = HEAD (reconcile-land.mjs).
+// - a merge commit (HEAD^2, nothing unmerged): the ledger again, the prior links that no longer open the run they named repaired where the two
+//   sides show which run that was (`movedPriors`), and the newest record's `state` rebuilt with `asOf` = HEAD (reconcile-land.mjs).
 // Anywhere else it exits 2. Both entry states refuse (exit 1, nothing written) on a scope mismatch or a run id carried by two records.
 // - audits/coverage.json: a per-(file, dimension) merge of the two sides' ledgers (HEAD and MERGE_HEAD / HEAD^1 and HEAD^2), staged with `git add`;
 // - an add/add conflict on audits/<date>-audit[-N].md/.json: ours keeps the name, theirs moves to the next free canonical <date>-audit-N (both files),
@@ -217,26 +217,52 @@ function ownPrior(run) {
   return own.includes(path.posix.dirname(run.priorReport)) && parseReportName(name)?.ext === "md" ? name : null;
 }
 
+const jsonOf = (md) => md.replace(/\.md$/, ".json");
+
 /**
- * The prior links of a merge commit's tree that open another report than the run they named, because this merge or an earlier one moved that run's report
- * or dropped its copy. A name means a run only on the side that wrote it, so each record is taken as it stands on the side holding its run id (HEAD^1
- * first), its prior's name is read as a run id there, and that run is looked up in the merged tree (`skip`: the copies about to be dropped). A prior in
- * another folder, without a record on its side, or whose run is not in the tree, is left alone. Nothing is written; every path that will be is checked for
- * symlinks. Going by run id in one pass, not by renaming names, a second run finds nothing to change.
+ * The run id that `run.priorReport` named when it was written, as far as the two sides show it, or null. A file name means a run only on the side that wrote
+ * it, so each side holding the record reads its own copy's name there. When they differ (one holds a link from before a rename or its repair), the side whose
+ * copy has the name the merge commit holds wrote that link and is believed; the commit is asked, not the working tree, so a run of this CLI never goes by what
+ * the run before it wrote. Two readings of one name are told apart by the runs themselves: a record is written on a branch that holds its prior, so a run
+ * missing from a side that holds the record was not the prior. Still undecided, or a side that decides has no record under that name: null.
+ */
+function priorRunId(repo, bySide, { file, run }) {
+  const copyOf = (records) => {
+    const copies = records.filter((r) => r.run.runId === run.runId);
+    return copies.find((r) => r.file === file) ?? copies[0];
+  };
+  let readings = bySide.filter(copyOf).map((records) => {
+    const name = ownPrior(copyOf(records).run);
+    return { records, name, id: name && records.find((r) => r.file === jsonOf(name))?.run.runId };
+  });
+  const holding = readings.map((r) => r.records);
+  const ids = () => [...new Set(readings.map((r) => r.id))];
+  if (ids().length > 1) {
+    const committed = recordsAt(repo, "HEAD").find((r) => path.posix.basename(r.rel) === file && r.run.runId === run.runId);
+    const wrote = committed ? readings.filter((r) => r.name === ownPrior(committed.run)) : [];
+    if (wrote.length > 0) readings = wrote;
+  }
+  if (readings.some((r) => !r.id)) return null;
+  const possible = ids().length > 1 ? ids().filter((id) => holding.every((records) => records.some((r) => r.run.runId === id))) : ids();
+  return possible.length === 1 ? possible[0] : null;
+}
+
+/**
+ * The prior links of a merge commit's tree that open another report than the run they named, where the two sides still show which run that was
+ * (`priorRunId`): this merge moved that run's report or dropped its copy, or an earlier merge did and a side still reads the link as it was written. The run
+ * is looked up in the merged tree (`skip`: the copies about to be dropped). Left alone: a prior in another folder, without a record on its side, or whose run
+ * is not in the tree; a link the sides read as two runs with nothing to decide between them; and a link already broken on every side that holds its record, or
+ * whose broken copy the merge kept over a repaired one, since it reads there as naming whatever run has that name now. Nothing is written; every path that
+ * will be is checked for symlinks. Going by run id in one pass, not by renaming names, a second run finds nothing to change.
  * @returns {Map<string, { from: string, to: string, run: object }>} record file -> the two .md names and the record with its new `priorReport`
  */
 function movedPriors(repo, sides, skip) {
   const bySide = sides.map((ref) => recordsAt(repo, ref).map(({ rel, run }) => ({ file: path.posix.basename(rel), run })));
   const tree = treeRecords(repo, skip);
-  const jsonOf = (md) => md.replace(/\.md$/, ".json");
   const moved = new Map();
   for (const { file, run } of tree) {
     const from = ownPrior(run);
-    const side = bySide.find((records) => records.some((r) => r.run.runId === run.runId));
-    if (from === null || !side) continue;
-    const copies = side.filter((r) => r.run.runId === run.runId);
-    const named = ownPrior((copies.find((r) => r.file === file) ?? copies[0]).run);
-    const priorId = named && side.find((r) => r.file === jsonOf(named))?.run.runId;
+    const priorId = from && priorRunId(repo, bySide, { file, run });
     const holders = priorId ? tree.filter((r) => r.run.runId === priorId).sort(compareRunAge) : [];
     if (holders.length === 0 || holders.some((r) => r.file === jsonOf(from))) continue;
     const to = holders.at(-1).file.replace(/\.json$/, ".md");
