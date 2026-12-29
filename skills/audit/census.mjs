@@ -1465,7 +1465,7 @@ const JSCPD_TEST_GLOBS = ["**/*.test.*", "**/*.spec.*", "**/test/**", "**/tests/
  * In git, the globs for build output that jscpd must not read. Its own `--gitignore` is not enough: it reads no .gitignore below the scanned directory and
  * knows nothing of output that is untracked but not ignored. A name of OUTPUT_DIRS that no folder with source in it bears is left out at any depth, as
  * outside git. A name that source does use is left out folder by folder, as found on disk: each one that holds no JS or TS file of the census, whether the
- * census left it out, git does not track it, or it is a symlink, which jscpd follows and git does not.
+ * census left it out, git does not track it, or it is a symlink, which git does not follow and jscpd is told not to (`--noSymlinks`).
  */
 function outputGlobs(ctx, literal) {
   const sourceDirs = new Set();
@@ -1539,14 +1539,14 @@ function parseJscpd(json, root, cwd) {
 /**
  * Runs jscpd on the censused dir (`root`, its real path) from a private temp dir that also takes the report and is removed on every path. The temp
  * cwd holds no `.jscpd.json` or `package.json`, so none of the checkout's jscpd config is read (#71); `--gitignore` still applies, as jscpd walks up
- * from the scan path, not the cwd.
+ * from the scan path, not the cwd. `--noSymlinks`: as with `listFilesGit`, a committed link must not show files outside the repo as its content.
  */
 function runJscpd(bin, source, ctx, root) {
   let tmp = null;
   try {
     tmp = realpathOr(fs.mkdtempSync(path.join(os.tmpdir(), "audit-jscpd-")));
     const args = [
-      "--reporters", "json", "--output", tmp, "--silent", "--gitignore", "--format", "javascript,jsx,typescript,tsx",
+      "--reporters", "json", "--output", tmp, "--silent", "--gitignore", "--noSymlinks", "--format", "javascript,jsx,typescript,tsx",
       "--max-lines", "100000", "--max-size", "1mb", "--ignore", jscpdIgnore(ctx, root), root,
     ];
     return runDeadCodeTool("jscpd", bin, source, args, tmp, () => {
@@ -1615,7 +1615,7 @@ function buildDeadCode(ctx) {
     jscpd: (found) => runJscpd(found.bin, found.source, ctx, censused),
   };
   for (const name of Object.keys(DEAD_CODE_TOOLS)) {
-    const found = findTool(name, DEAD_CODE_TOOLS[name]);
+    const found = findTool(name, DEAD_CODE_TOOLS[name], ctx.repoPath);
     if (!found) {
       result.tools[name] = { status: "not-installed" };
       continue;

@@ -215,3 +215,58 @@ test("a submodule's worktree still maps to its checkout after core.worktree move
   file("config", "--unset", "core.worktree");
   assert.equal(identityOf(path.join(wt, "sub")), path.join(main, "sub"));
 });
+
+// A checkout writes its own git files, so they must not give it another repo's identity: a linked worktree's git directory sits directly in
+// `<commonDir>/worktrees/`, and the `gitdir` file there names that worktree's `.git`.
+for (const [name, spell] of [["an absolute", (gitDir, victimGit) => victimGit], ["a relative", (gitDir, victimGit) => path.relative(gitDir, victimGit)]]) {
+  test(`a plain checkout whose commondir holds ${name} path of another repo's .git keeps its own path, and so does a sub-directory`, () => {
+    const victim = fs.realpathSync(makeTmpRepo({ git: true }).dir);
+    const own = fs.realpathSync(makeTmpRepo({ git: true }).dir);
+    const gitDir = path.join(own, ".git");
+    fs.writeFileSync(path.join(gitDir, "commondir"), `${spell(gitDir, path.join(victim, ".git"))}\n`);
+    // Its `gitdir` file is in order, so only the git directory's place gives it away.
+    fs.writeFileSync(path.join(gitDir, "gitdir"), `${gitDir}\n`);
+    fs.mkdirSync(path.join(own, "sub"));
+    assert.equal(topOf(own), own);
+    assert.equal(identityOf(own), own);
+    assert.equal(identityOf(path.join(own, "sub")), path.join(own, "sub"));
+  });
+}
+
+for (const [how, place] of [["is a copy of", fs.copyFileSync], ["is a symlink to", fs.symlinkSync]]) {
+  test(`a folder whose .git file ${how} the one in another repo's linked worktree keeps its own path`, () => {
+    const { wt } = linked();
+    const own = tmp("identity-claim-");
+    place(path.join(wt, ".git"), path.join(own, ".git"));
+    assert.equal(topOf(own), own);
+    assert.equal(identityOf(own), own);
+  });
+}
+
+/** The `gitdir` file of the linked worktree `wt`, and the git directory that holds it. */
+function gitdirFile(wt) {
+  const gitDir = execFileSync("git", ["rev-parse", "--absolute-git-dir"], { cwd: wt, encoding: "utf8" }).trim();
+  return { gitDir, file: path.join(gitDir, "gitdir") };
+}
+
+test("a linked worktree whose gitdir file holds a path relative to its git directory still maps to the main checkout", () => {
+  const { main, wt } = linked();
+  const { gitDir, file } = gitdirFile(wt);
+  fs.writeFileSync(file, `${path.relative(gitDir, path.join(wt, ".git"))}\n`);
+  assert.equal(identityOf(wt), main);
+});
+
+test("a linked worktree with no gitdir file keeps its own path", () => {
+  const { wt } = linked();
+  fs.rmSync(gitdirFile(wt).file);
+  assert.equal(identityOf(wt), wt);
+});
+
+test("a worktree moved by hand keeps its own path until git worktree repair", () => {
+  const { main, wt } = linked();
+  const moved = path.join(path.dirname(wt), "moved");
+  fs.renameSync(wt, moved);
+  assert.equal(identityOf(moved), moved);
+  git(main, "worktree", "repair", moved);
+  assert.equal(identityOf(moved), main);
+});

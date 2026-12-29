@@ -128,6 +128,17 @@ test("the plan changes nothing else", async () => {
   assert.deepEqual(Object.keys(rest).sort(), KEYS);
 });
 
+test("a plan whose globs pass the step budget: planError, and the census still finishes", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  for (let i = 0; i < 60; i++) fs.writeFileSync(path.join(dir, `${String(i).padStart(150, "a")}.js`), "x\n");
+  const plan = { schema: 1, suites: [{ name: "a", command: "x {lcov}" }], sources: ["*".repeat(19990)] };
+  commit(dir, ".tests-sync/plan.json", JSON.stringify(plan));
+  const census = runCensus(dir);
+  assert.equal(census.tests.planError, "the globs take too many steps to match");
+  assert.equal("coverage" in census.tests, false);
+  assert.equal(census.tests.sourceFileCount, runCensus(dir, { testsSync: null }).tests.sourceFileCount);
+});
+
 test("unusable plan: planError, no plan or coverage", async () => {
   const { repo } = await makeTestsSyncRepo();
   const threw = runCensus(repo, {
