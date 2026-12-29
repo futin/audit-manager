@@ -1428,6 +1428,27 @@ describe('selection', () => {
       await selects(15, 20);
     });
 
+    it('is not the start of a cleared selection when the address names one that ends there', async () => {
+      await oneUnread();
+      goTo('10-20');
+      fireEvent.keyDown(scroller(), { key: 'Escape' });
+      await waitFor(() => expect(hashParams().lo).toBeUndefined());
+      act(() => void (window.location.hash = `${window.location.hash}&lo=5&hi=10`));
+      await waitFor(() => expect(selected()).toEqual([5, 6, 7, 8, 9, 10]));
+      shiftClick(30);
+      await selects(5, 30);
+    });
+
+    it('stays a drag’s own when Escape clears the selection before it', async () => {
+      await oneUnread();
+      goTo('3-4');
+      fireEvent.mouseDown(gutter(10));
+      fireEvent.keyDown(scroller(), { key: 'Escape' });
+      fireEvent.mouseOver(gutter(14));
+      fireEvent.mouseUp(window);
+      await selects(10, 14);
+    });
+
     it('is the start of a selection the address was given from outside', async () => {
       await oneUnread('&line=3');
       act(() => void (window.location.hash = `${window.location.hash.replace('line=3', 'line=20')}&lo=18&hi=20`));

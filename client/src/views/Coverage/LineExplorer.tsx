@@ -279,6 +279,8 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, l
   const clear = () => {
     write(on, null);
     cleared.current = true;
+    // Or an address that names a selection ending on that line would take the old start for its own. A drag under way keeps its own.
+    if (!drag) anchor.current = null;
   };
   const goTo = (line: number) => {
     scrollTo(line);
