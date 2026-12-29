@@ -227,7 +227,14 @@ describe('launch routes', () => {
 
     it('agents-down, desktop-unavailable, project-unknown and permission-ceiling', async () => {
       const post = (b: object = measure) => http().post(`/api/rows/${id}/launches`).send(b);
-      routes['GET /api/health'] = { body: { spawnAvailable: false } };
+      for (const body of [{ spawnAvailable: false }, {}]) {
+        routes['GET /api/health'] = { body };
+        expect((await post().expect(409)).body).toEqual({
+          message: 'The dashboard on this machine answered, but it cannot start sessions, so nothing can be started from here. Copy the command and type it instead.',
+          code: 'agents-down'
+        });
+      }
+      routes['GET /api/health'] = { drop: true };
       expect((await post().expect(409)).body).toEqual({
         message: 'The dashboard on this machine did not answer, so nothing can be started from here. Copy the command and type it instead.',
         code: 'agents-down'
@@ -592,7 +599,10 @@ describe('launch routes', () => {
       ['loop round session', 'loop', { dimension: 'docs', rounds: [{ n: 1, score: 70, session: 5 }] }],
       ['loop round prs', 'loop', { dimension: 'docs', rounds: [{ n: 1, score: 70, prs: 3 }] }],
       ['loop round score', 'loop', { dimension: 'docs', rounds: [{ n: 1, score: '70' }] }],
-      ['loop step round', 'loop', { dimension: 'docs', step: { round: '2' } }]
+      ['loop step round', 'loop', { dimension: 'docs', step: { round: '2' } }],
+      ['loop step repair', 'loop', { dimension: 'docs', step: { repair: 'x' } }],
+      ['loop lastStep', 'loop', { dimension: 'docs', lastStep: 'x', outcome: 'failed' }],
+      ['loop lastStep prs', 'loop', { dimension: 'docs', lastStep: { prs: 3 }, outcome: 'failed' }]
     ])('a record or loop.json failing only its %s guard is skipped', async (_n, which, extra) => {
       writeLoop('good', { dimension: 'tests', rounds: [{ n: 1, score: 80 }] });
       if (which === 'record') writeRecord('bad-one', extra);
