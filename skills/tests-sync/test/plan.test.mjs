@@ -365,8 +365,8 @@ test("this repo's plan stays inside the step budget over 100000 paths", () => {
     (n) => `client/src/features/run/RunFindingList${n}.tsx`,
     (n) => `shared/plans-${n}.ts`,
     (n) => `test/client/features/coverage/CoverageFile${n}.test.tsx`,
-    (n) => `docs/design/mockups/html/Board${n}.html`,
-    (n) => `audits/2026-12-28-run-${n}/report.md`,
+    (n) => `site/design/mockups/html/Board${n}.html`,
+    (n) => `report/2026-01-01-run-${n}/report.md`,
   ];
   const paths = Array.from({ length: 100_000 }, (_, i) => shapes[i % shapes.length](i));
   assert.ok(inScopeSources(paths, plan).length > 0);
