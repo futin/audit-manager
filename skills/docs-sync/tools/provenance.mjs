@@ -303,7 +303,7 @@ export function statusOf(repo, doc, run = git) {
   const { sources, verified } = doc.meta
   const diff = (pathspecs) => run(repo, ['diff', '--name-only', '-z', `${verified}..HEAD`, '--', ...pathspecs])
   // Whether each pathspec names a file of the baseline commit or of the index: a source deleted since the baseline is known, a typo is not.
-  const known = (pathspecs) => run(repo, ['ls-files', '--error-unmatch', `--with-tree=${verified}`, '--', ...pathspecs]) !== null
+  const known = (pathspecs) => run(repo, ['ls-files', '-z', '--error-unmatch', `--with-tree=${verified}`, '--', ...pathspecs]) !== null
   const out = diff(sources)
   // One source git refuses (a path outside the repo) fails the whole diff, and one that names no file gives the same empty diff as one that did not change.
   // Either way that source was never compared, and no answer is never `current`. `bad` names those sources; it is empty when each source passes alone.
