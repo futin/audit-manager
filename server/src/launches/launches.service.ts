@@ -2,9 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import { ERROR_CODES } from '../../../shared/errors';
-import { composeCommand, launchClaim, launchContext, validateLaunchBody, type LaunchContext } from '../../../shared/launch';
+import { cannotStartText, composeCommand, launchClaim, launchContext, validateLaunchBody, type LaunchContext } from '../../../shared/launch';
 import { toBox, type LaunchRec, type LoopRec } from '../../../shared/run-box';
-import type { RegistryEntry, RunRecord, RunView } from '../../../shared/types';
+import type { RunRecord, RunView } from '../../../shared/types';
 import { AgentsClient, MODES } from '../agents/agents.client';
 import { amHome } from '../paths';
 import { readRow, type RowData } from '../records/reader';
@@ -64,12 +64,6 @@ export class LaunchesService {
     return { launches, loops };
   }
 
-  private entry(id: string): RegistryEntry {
-    const entry = this.registry.read().entries.find((e) => e.id === id);
-    if (!entry) throw new NotFoundException({ message: 'No such repo.', code: ERROR_CODES.noSuchRepo });
-    return entry;
-  }
-
   /** The row's dimension vocabulary as its state says it (`launchContext`, which the Run modal calls too): names, those applicable, and each score. */
   private context({ entry, runs }: RowData): LaunchContext {
     const held = this.contexts.get(entry.path);
@@ -82,8 +76,8 @@ export class LaunchesService {
   /**
    * A post-spawn write of the board's own field (`sessionId`, or `failed` after a refusal). It never throws and never fails the request: a session may
    * already be running, and an error would invite a second launch. A busy lock (or a throw) gets a second try the request does not await, waiting past the
-   * lock's stale limit; if that fails too, a warning names the launch and the field. Not awaited because the calls before it can already take 21 s of the
-   * client's 30 s launch timeout.
+   * lock's stale limit; if that fails too, a warning names the launch and the field. Not awaited because the calls before it, behind one other launch of the
+   * repo, and the first try can already take 29 s of the client's 30 s launch timeout.
    */
   private async writeAfterSpawn(file: string, launchId: string, field: string, patch: Record<string, unknown>): Promise<void> {
     const attempt = async (opts: { waitMs?: number }): Promise<string | null> => {
@@ -121,7 +115,7 @@ export class LaunchesService {
   }
 
   async create(id: string, raw: unknown): Promise<{ launchId: string }> {
-    const entry = this.entry(id);
+    const entry = this.registry.entry(id);
     // Records that could not be read are a 500 here: scored dimensions would else be refused as never scored.
     const checked = validateLaunchBody(raw, this.context(readable(readRow(entry, this.skill))));
     if ('error' in checked) throw new BadRequestException({ message: checked.error });
@@ -141,12 +135,8 @@ export class LaunchesService {
         if (several) throw this.runLive(severalText(several.what));
       }
       const health = await this.agents.health();
-      if (!health.spawnAvailable) {
-        throw new ConflictException({
-          message: 'The dashboard on this machine did not answer, so nothing can be started from here. Copy the command and type it instead.',
-          code: ERROR_CODES.agentsDown
-        });
-      }
+      const cannotStart = cannotStartText(health);
+      if (cannotStart !== null) throw new ConflictException({ message: cannotStart, code: ERROR_CODES.agentsDown });
       if (body.surface === 'desktop' && !health.desktopAvailable) {
         throw new ConflictException({ message: 'The desktop app is not available to the dashboard: run on Dashboard', code: ERROR_CODES.desktopUnavailable });
       }
@@ -211,7 +201,7 @@ export class LaunchesService {
   }
 
   live(id: string): RunView {
-    const entry = this.entry(id);
+    const entry = this.registry.entry(id);
     // The boxes and the busy gate come from the launch records, so an unreadable row still has them; only `applicable` is then every dimension.
     const ctx = this.context(readRow(entry, this.skill));
     const home = amHome();
@@ -239,7 +229,7 @@ export class LaunchesService {
   }
 
   async dismiss(id: string, raw: unknown): Promise<void> {
-    const entry = this.entry(id);
+    const entry = this.registry.entry(id);
     if (!isObject(raw)) throw new BadRequestException({ message: 'the body must be an object' });
     const { launchId, loopId } = raw;
     if ((launchId === undefined) === (loopId === undefined)) throw new BadRequestException({ message: 'name one run: launchId or loopId' });

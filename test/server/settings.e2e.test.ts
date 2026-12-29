@@ -7,7 +7,8 @@ import request from 'supertest';
 
 import { BOARD_SETTING_VALUES, DEFAULT_BOARD_SETTINGS } from '../../shared/settings';
 import { DbService, defaultSql } from '../../server/src/db/db.service';
-import { pgliteSql, type Sql } from '../../server/src/db/sql';
+import { pgliteSql, type Row, type Sql } from '../../server/src/db/sql';
+import { SAVE_LIMIT_MS, SettingsService } from '../../server/src/settings/settings.service';
 import { resetDb } from '../db';
 import v1 from '../evidence-v1/v1.json';
 import { bootApp, makeHome } from '../fixtures';
@@ -73,6 +74,47 @@ function switchable() {
     tx: (fn) => (state.down ? Promise.reject(new Error('connection refused')) : sql.tx(fn))
   };
   return { state, sql: wrapped };
+}
+
+/**
+ * The database with one step of the next transaction held: the first statement `hold` matches is not sent, and a held COMMIT not made, until `release`,
+ * which can fail it instead. `statements` is every statement on the settings row; `reached` settles once the step is waiting.
+ */
+function holdable() {
+  const statements: string[] = [];
+  let next: { step: RegExp | 'COMMIT'; reach: () => void; gate: Promise<void> } | undefined;
+  const pass = async (is: (step: RegExp | 'COMMIT') => boolean) => {
+    if (!next || !is(next.step)) return;
+    const { reach, gate } = next;
+    next = undefined;
+    reach();
+    await gate;
+  };
+  const wrapped: Sql = {
+    query: (text, params) => sql.query(text, params),
+    tx: (fn) =>
+      sql.tx(async (t) => {
+        const out = await fn({
+          tx: t.tx,
+          query: async <T extends Row>(text: string, params?: unknown[]) => {
+            if (text.includes('board.settings')) statements.push(text);
+            await pass((step) => step !== 'COMMIT' && step.test(text));
+            return t.query<T>(text, params);
+          }
+        });
+        await pass((step) => step === 'COMMIT');
+        return out;
+      })
+  };
+  const hold = (step: RegExp | 'COMMIT') => {
+    let reach!: () => void;
+    let release!: (failure?: Error) => void;
+    const reached = new Promise<void>((resolve) => (reach = resolve));
+    const gate = new Promise<void>((resolve, reject) => (release = (failure) => (failure ? reject(failure) : resolve())));
+    next = { step, reach, gate };
+    return { reached, release };
+  };
+  return { sql: wrapped, statements, hold };
 }
 
 describe('settings API', () => {
@@ -424,5 +466,124 @@ describe('without a loaded database', () => {
     expect(service().status('evidence')).toBe('unsupported-schema');
     expect((await put({ staleDays: 7 }).expect(200)).body.staleDays).toBe(7);
     expect((await get()).body.staleDays).toBe(7);
+  });
+});
+
+describe('a save the database does not finish in time', () => {
+  const LIMIT = 200;
+  const NOTHING_STORED = { message: "Settings can't be saved: the database did not answer in time. Nothing was stored. Try again shortly.", code: 'busy' };
+  const MAY_BE_STORED = { message: 'The database did not confirm the save in time. It may still be stored: reload the board to see.', code: 'busy' };
+  const UPDATE = /^UPDATE board\.settings/;
+  const LAST_SELECT = /^SELECT stale_days/;
+
+  let held: ReturnType<typeof holdable>;
+  let release: (failure?: Error) => void = () => undefined;
+  beforeEach(async () => {
+    held = holdable();
+    await boot({ db: held.sql });
+    held.statements.length = 0;
+    app!.get(SettingsService).saveLimitMs = LIMIT;
+  });
+  // A failed case must not leave the shared database inside the held transaction.
+  afterEach(() => release());
+
+  /** Holds `step`, sends a save of `staleDays: 30` and waits until it is stuck there; `answer` is its response. */
+  async function stick(step: RegExp | 'COMMIT') {
+    const h = held.hold(step);
+    release = h.release;
+    const from = Date.now();
+    const answer = put({ staleDays: 30 }).then((res) => ({ status: res.status, body: res.body as unknown, ms: Date.now() - from }));
+    await h.reached;
+    return { answer };
+  }
+  /** Once the stuck transaction has ended: the stored value and the one the server answers from, then a save that must go through. */
+  async function settlesAt(staleDays: number) {
+    expect(await row()).toEqual({ ...DEFAULTS, staleDays });
+    expect((await get()).body).toEqual({ ...DEFAULTS, staleDays });
+    app!.get(SettingsService).saveLimitMs = SAVE_LIMIT_MS;
+    expect((await put({ staleDays: 60 }).expect(200)).body.staleDays).toBe(60);
+    expect(await row()).toEqual({ ...DEFAULTS, staleDays: 60 });
+    expect((await get()).body).toEqual({ ...DEFAULTS, staleDays: 60 });
+  }
+
+  it('the limit is 10 s', async () => {
+    expect(SAVE_LIMIT_MS).toBe(10_000);
+    await boot();
+    expect(app!.get(SettingsService).saveLimitMs).toBe(SAVE_LIMIT_MS);
+  });
+
+  it.each([
+    ['UPDATE', UPDATE],
+    ['last SELECT', LAST_SELECT]
+  ])('%s held: nothing is stored, no further statement runs and nothing is logged', async (_name, step) => {
+    const { answer } = await stick(step);
+    const { status, body, ms } = await answer;
+    expect({ status, body }).toEqual({ status: 503, body: NOTHING_STORED });
+    expect(ms).toBeGreaterThanOrEqual(LIMIT - 10);
+    expect(ms).toBeLessThan(LIMIT * 10);
+
+    const sent = [...held.statements];
+    expect(sent.at(-1)).toMatch(step);
+    release();
+    expect(await row()).toEqual(DEFAULTS);
+    expect(held.statements).toEqual(sent);
+    expect(warn).not.toHaveBeenCalled();
+    await settlesAt(14);
+  });
+
+  it('UPDATE held and then failed by the database: nothing is stored or logged', async () => {
+    const { answer } = await stick(UPDATE);
+    expect(await answer).toMatchObject({ status: 503, body: NOTHING_STORED });
+    release(new Error('canceling statement due to statement timeout'));
+    await settlesAt(14);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('COMMIT held: the save may still be stored, and the copy follows when it is', async () => {
+    const { answer } = await stick('COMMIT');
+    expect(await answer).toMatchObject({ status: 503, body: MAY_BE_STORED });
+    expect((await get()).body.staleDays).toBe(14);
+    release();
+    await settlesAt(30);
+  });
+
+  it('COMMIT held and then failed: the log says the save was lost', async () => {
+    const { answer } = await stick('COMMIT');
+    expect(await answer).toMatchObject({ status: 503, body: MAY_BE_STORED });
+    release(new Error('connection lost'));
+    await settlesAt(14);
+    expect(warn.mock.calls).toEqual([['could not save the board settings: connection lost']]);
+  });
+
+  it.each([
+    ['UPDATE', UPDATE, NOTHING_STORED, 14],
+    ['COMMIT', 'COMMIT', MAY_BE_STORED, 30]
+  ] as const)('%s held: a second save waits its limit out in the queue and never reaches the database', async (_name, step, first, stored) => {
+    const { answer } = await stick(step);
+    const sent = [...held.statements];
+    const asked = jest.spyOn(service(), 'sql');
+    const second = await put({ staleDays: 60 }).expect(503);
+    expect(second.body).toEqual(NOTHING_STORED);
+    expect(await answer).toMatchObject({ status: 503, body: first });
+    release();
+    expect(await row()).toEqual({ ...DEFAULTS, staleDays: stored });
+    expect(held.statements).toEqual(sent);
+    expect(asked).not.toHaveBeenCalledWith('board');
+    await settlesAt(stored);
+  });
+
+  it('a wrong value is a 400 at once while a save is stuck', async () => {
+    app!.get(SettingsService).saveLimitMs = SAVE_LIMIT_MS;
+    const { answer } = await stick(UPDATE);
+    expect((await put({ staleDays: 15 }).expect(400)).body.message).toBe('Unknown value for staleDays: 15');
+    release();
+    expect((await answer).status).toBe(200);
+  });
+
+  it('a database that fails before the limit is unavailable, as ever', async () => {
+    const { answer } = await stick(UPDATE);
+    release(new Error('connection refused'));
+    expect(await answer).toMatchObject({ status: 503, body: { message: MESSAGES.unavailable, code: 'unavailable' } });
+    await settlesAt(14);
   });
 });

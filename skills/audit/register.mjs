@@ -14,6 +14,7 @@ import { writeAtomic } from "./atomic-write.mjs";
 import { isMain } from "./cli.mjs";
 import { withFileLock, withFileLockAsync } from "./file-lock.mjs";
 import { identityOf } from "./identity.mjs";
+import { relativeInside } from "./path-inside.mjs";
 
 // Types: the JSDoc below is the board's type for this module. After changing an exported signature, run `pnpm types:skill` to regenerate the committed
 // register.d.mts beside it (never hand-edit that file); a Jest test fails while the two differ.
@@ -183,7 +184,7 @@ export async function updateRegistryAsync(file, change, { waitMs, mkdir = true }
   return out.busy ? { locked: true } : out.value;
 }
 
-/** Whether `p` (a realpath) is inside the OS temp dir. */
+/** Whether `p` (a realpath) is inside the OS temp dir; the temp dir itself is not. */
 function isUnderTmp(p) {
   let tmp;
   try {
@@ -191,8 +192,8 @@ function isUnderTmp(p) {
   } catch {
     return false;
   }
-  const rel = path.relative(tmp, p);
-  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+  const rel = relativeInside(tmp, p);
+  return rel !== null && rel !== "";
 }
 
 const warn = (msg) => process.stderr.write(`register.mjs: ${msg}\n`);

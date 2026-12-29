@@ -43,7 +43,7 @@ import { fileURLToPath } from 'node:url';
 
 import { amHome } from '../skills/audit/am-home.mjs';
 import { writeAtomic } from '../skills/audit/atomic-write.mjs';
-import { isMain } from '../skills/audit/cli.mjs';
+import { isMain, parseCli } from '../skills/audit/cli.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -359,14 +359,20 @@ async function status(port, cli, dryRun) {
 }
 
 const COMMANDS = { up, down, status };
+const USAGE = 'usage: tailnet [up|down|status] [--dry-run]\n';
 
 async function main(argv) {
-  const args = argv.filter((arg) => arg !== '--dry-run');
-  const dryRun = argv.includes('--dry-run');
-  const command = args[0] ?? 'up';
+  // Strict, so that a mistyped --dry-run does not change the serve.
+  const parsed = parseCli(argv, { 'dry-run': { type: 'boolean' } });
+  if (!parsed || parsed.positionals.length > 1) {
+    process.stderr.write(USAGE);
+    return 2;
+  }
+  const dryRun = parsed.values['dry-run'] === true;
+  const command = parsed.positionals[0] ?? 'up';
 
   if (!Object.hasOwn(COMMANDS, command)) {
-    process.stderr.write(`unknown command: ${command}\nusage: tailnet [up|down|status] [--dry-run]\n`);
+    process.stderr.write(`unknown command: ${command}\n${USAGE}`);
     return 2;
   }
 

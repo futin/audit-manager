@@ -29,6 +29,7 @@ import { DIMENSIONS } from "./dimensions.mjs";
 import { isRecordablePath } from "./evidence-schema.mjs";
 import { findTool } from "./find-tool.mjs";
 import { countLines } from "./lines.mjs";
+import { relativeInside } from "./path-inside.mjs";
 import { parseManifest, stripBom } from "./repo-json.mjs";
 import { NEVER_SOURCE_DIRS, OUTPUT_DIRS, skippedDir } from "./skip-dirs.mjs";
 // Static, unlike the docs-sync checker loaded below: a missing docs-sync folder breaks the audit loudly, where a missing checker costs only the docs plan.
@@ -1488,8 +1489,8 @@ function parseJscpd(json, root, cwd) {
   if (!json.duplicates.every((d) => d && typeof d.lines === "number" && isSpan(d.firstFile) && isSpan(d.secondFile))) throw new ToolShapeError();
 
   const rebase = (name) => {
-    const rel = path.relative(root, path.resolve(cwd, name));
-    return rel && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : name.replace(/^\.\//, "");
+    const rel = relativeInside(root, path.resolve(cwd, name));
+    return rel ? rel.split(path.sep).join("/") : name.replace(/^\.\//, "");
   };
   const span = (file) => ({ path: rebase(file.name), start: file.start, end: file.end });
   const dupes = json.duplicates

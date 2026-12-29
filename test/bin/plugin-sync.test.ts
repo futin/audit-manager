@@ -178,6 +178,17 @@ describe('bin/plugin-sync.js', () => {
     ]);
   });
 
+  it.each([[['--dryrun']], [['--dry-run=false']], [['now']], [['--', '--dry-run']]])('refuses the arguments %j with the usage line and calls nothing', (args) => {
+    const stub = stubClaude();
+
+    const { status, stdout, stderr } = run(args, { ...staleFixture(), PATH: stub.PATH });
+
+    expect(status).toBe(2);
+    expect(stdout).toBe('');
+    expect(stderr).toBe('usage: plugin-sync [--dry-run | --published-paths]\n');
+    expect(calls(stub.log)).toEqual([]);
+  });
+
   // publishBlocker is the guard that stops a dirty, unpushed or behind tree from being reinstalled. It is reached through the CLI because Jest cannot import
   // bin/ (ESM); each refusal must exit 1 before any `claude` command is printed, so a dropped check fails here rather than reinstalling stale work.
   it('refuses to sync a tree with uncommitted changes under a published path', () => {

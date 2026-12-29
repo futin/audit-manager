@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { AgentsHealth, Box, LaunchBody, LaunchSurface, Meta, RunView } from '../../../../shared/types';
 import { missingPlan, type PlanDim, PLANS } from '../../../../shared/plans';
-import { composeCommand, EFFORTS, launchClaim, launchContext, MAX_ROUNDS, MODELS, validateLaunchBody } from '../../../../shared/launch';
+import { cannotStartText, composeCommand, EFFORTS, launchClaim, launchContext, MAX_ROUNDS, MODELS, validateLaunchBody } from '../../../../shared/launch';
 import { useCopy } from '../../components/copy';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { GradeChip } from '../../components/GradeChip';
@@ -204,12 +204,12 @@ export function RunModal({ rowId, repoName, state, dims, scriptDims, bands, from
   const noPick = emptySel || (!isMeasure && idim === null);
   // A launch of several dimensions waits while one live run claims several: the red note, only for a Measure of more than one.
   const severalNote = isMeasure && sel !== null && sel.length > 1 ? several : null;
-  const agentsDown = health !== null && !health.spawnAvailable;
+  const cannotStart = health === null ? null : cannotStartText(health);
   const autoMergeOff = view?.allowAutoMerge === false;
   const pickBusy = isMeasure ? sel !== null && sel.some((d) => d in busyDims) : idim !== null && idim in busyDims;
   const allBusy = isMeasure && sel === null && view?.live === true;
   const blocked =
-    view === undefined || agentsDown || 'error' in checked || (!isMeasure && idim === null) || emptySel || pickBusy || allBusy || severalNote !== null || busy;
+    view === undefined || cannotStart !== null || 'error' in checked || (!isMeasure && idim === null) || emptySel || pickBusy || allBusy || severalNote !== null || busy;
 
   // "One dimension" is a single pick, measured or not, as the mock takes it; only the card (score, run day, grade) needs a measured entry (#246).
   const one = isMeasure ? (sel !== null && sel.length === 1 ? sel[0] : null) : idim;
@@ -345,9 +345,7 @@ export function RunModal({ rowId, repoName, state, dims, scriptDims, bands, from
           </Note>
         )}
         {severalNote && <Note red>{severalNote}</Note>}
-        {agentsDown && (
-          <Note red>The dashboard on this machine did not answer, so nothing can be started from here. Copy the command and type it instead.</Note>
-        )}
+        {cannotStart && <Note red>{cannotStart}</Note>}
         {autoMergeOff && isMeasure && <Note>Auto-merge is off for this repo: the audit PR stays open for you to merge.</Note>}
         {autoMergeOff && !isMeasure && (
           <Note red>

@@ -55,6 +55,7 @@ This file is the program; the parts a run needs late, or only on a branch, live 
 | File | Holds | Read it when |
 |---|---|---|
 | `resume.md` | step 0: what a resume reuses, and how a half-published run is finished or given up | the manifest matches this invocation, or `publication.json` exists and is not `settled` |
+| `freshness.md` | steps 1 and 7 on a checkout that lacks commits of the default branch | step 1 prints `freshness: behind` or `not saved`, or before filing |
 | `census-fallback.md` | step 1 without a census, and step 3's directory shards | `census.mjs` fails, or a deep dimension's `shards` is null |
 | `scope-buckets.md` | step 2: how `scope.mjs` picks, caps and defers files | only to explain a pick or a deferral |
 | `conventions-brief.md` | step 3: what goes into `conventions.md` | before writing that file |
@@ -90,13 +91,13 @@ session on the same one would corrupt it:
 
 When it exits non-zero, **stop**: it printed who holds the state and the `release-claim` command the user runs only after confirming that session is gone. Never
 run `release-claim` yourself and never work around the block. The token is the run's credential: it is never written into `$STATE`, where every session on this
-path could read it. Shell variables do not survive between Bash calls, so every Bash call that uses `"$TOKEN"` (steps 0, 3, 6 and 7 below, and `evidence.mjs abandon`) starts with that same claim line, as its
-**first command**: the owner is found from the process that runs it, and the owning session gets its own token back at any time (another session cannot). The claim is
+path could read it. Shell variables do not survive between Bash calls, so every Bash call that uses `"$TOKEN"` (steps 0, 1, 3, 6 and 7 below, and `evidence.mjs abandon`) starts with that same claim line,
+as its **first command**: the owner is found from the process that runs it, and the owning session gets its own token back at any time (another session cannot). The claim is
 kept outside `$STATE` and keyed by its physical path; a crashed session's claim is taken over automatically, and a state path another checkout flattened onto is
 refused.
 
-It holds `manifest.json`, `census.json`, `dependencies.json` and `scope.json` (step 2), `prior.json` (step 3b, a markdown prior only), `priors-routed.json`
-(step 3b), `census-findings.json`, `conventions.md`, `lists/` and `dispatch-<dim>.md` (or `dispatch-<dim>-<k>of<m>.md` per shard) in step 3,
+It holds `manifest.json`, `freshness.json`, `census.json`, `dependencies.json` and `scope.json` (step 2), `prior.json` (step 3b, a markdown prior only),
+`priors-routed.json` (step 3b), `census-findings.json`, `conventions.md`, `lists/` and `dispatch-<dim>.md` (or `dispatch-<dim>-<k>of<m>.md` per shard) in step 3,
 `findings-raw.md`, `spans/` and `agents.json` (step 3c),
 `settle.json`, `settle-answers.json`, `skeptics/`, `findings-verified.md`, `scenarios.json`, `findings.json` (step 4), `grades.json` (step 5),
 `report-path.txt`, `report-extras.json` and `coverage-stats.json` (step 6).
@@ -156,6 +157,13 @@ audit stops on an error you report (a failed section that halts it, a usage limi
 
 ## 1. Census — get the facts
 
+Once you know whether the checkout is trusted (below), and before the census, see whether it lacks commits of the remote's default branch:
+
+    node "$CLAUDE_SKILL_DIR/freshness.mjs" check <repo-path> --state "$STATE" [--trusted]
+
+On `freshness: behind`, read `$CLAUDE_SKILL_DIR/references/freshness.md` in full and follow it; on `freshness: not saved`, follow its *Not saved*.
+On any other line, go on.
+
 Run the bundled census (no dependencies of its own, reads only; it optionally invokes knip and jscpd when they are already installed — never
 downloads them). It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (a path, or `""` for not installed), then `PATH` — never in the
 audited repo's own `node_modules`. knip loads, and so executes, the audited repo's own config files (`knip.json`, `vite.config.*`, …), so the census
@@ -165,8 +173,8 @@ name a `store` module to `require` (#71). Pass `--trusted`
 only when the checkout is the user's own working repo: the user started the audit from it, or it is already in `~/.audit-manager/registry.json` (a linked git
 worktree of a registered checkout counts as registered). For
 any other checkout, or when unsure, ask the user in one line whether to trust it. `dependencies.mjs` (step 2) follows the same rule, with the same answer:
-pnpm can execute the checkout's `.pnpmfile.cjs` and switches to the pnpm version its `packageManager` names. git needs no such care: every git call the scripts
-make turns off the repo's own `core.fsmonitor`, hooks, filter drivers, `log.showSignature` and partial-clone lazy fetch, always, and never looks inside a
+pnpm can execute the checkout's `.pnpmfile.cjs` and switches to the pnpm version its `packageManager` names. git needs no such care (`freshness.mjs`
+aside): every git call the scripts make turns off the repo's own `core.fsmonitor`, hooks, filter drivers, `log.showSignature` and partial-clone lazy fetch, always, and never looks inside a
 submodule's work tree, whose own config it cannot override. The census lives next to this skill; use the skill's own base
 directory:
 
@@ -511,10 +519,12 @@ skips an unnamed one — and dispatches with "the census found no signals" in pl
 `git ls-files "*/audits/*-audit.md" "*/audits/*-audit-*.md"` (and a `find` for untracked ones). A run scoped to one workspace package writes its
 report under that package (`apps/web/audits/`), and a whole-repo re-run that misses it grades as a first audit. Add any such
 report to the candidates and name its scope in the report header. **No candidate at all means a first audit** — go straight to
-*Route every prior finding* below and omit `--prior` from both commands. Otherwise pick the newest **yourself, never
-`meta.priorAudits[0]`**: that array is sorted as a string, so `…-audit.md` sorts ahead of
-`…-audit-3.md` and index 0 is the day's *first* report, not its latest. Parse each entry's
-`YYYY-MM-DD` and its `-N` suffix (absent = 1); take the highest date, then the highest suffix.
+*Route every prior finding* below and omit `--prior` from both commands. Otherwise pass **every** candidate, never
+only `meta.priorAudits[0]` or the highest number (a merge can give an older run the higher one):
+
+    node "$CLAUDE_SKILL_DIR/prior-report.mjs" --repo <repo-path> <candidate .md> …
+
+It prints `{"report","record"}`: the prior is `record` when not null, else `report`; both null is a first audit. On exit 1 stop and report its line.
 
 **A `run.json` beside it is the source.** When the chosen `<date>-audit[-N].md` has a sibling `<date>-audit[-N].json`, that file is the prior: read
 nothing from the markdown, and pass the `.json` to `reconcile.mjs` below as it is. Its findings carry ids, severities, dimensions and the content

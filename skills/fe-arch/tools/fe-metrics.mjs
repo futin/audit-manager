@@ -7,6 +7,7 @@ import path from "node:path";
 
 import { isMain, parseCli } from "../../audit/cli.mjs";
 import { gitSafe } from "../../audit/git.mjs";
+import { relativeInside } from "../../audit/path-inside.mjs";
 import { parseManifest } from "../../audit/repo-json.mjs";
 import { skippedDir } from "../../audit/skip-dirs.mjs";
 import { importCandidates, isRelativeSpecifier } from "../../audit/source-paths.mjs";
@@ -332,8 +333,8 @@ export function scan(root, opts = {}) {
       const target = resolveFile(hit.base, imp.spec, isFile);
       if (hit.fallback && !target.found) continue;
       if (!EDGE_EXTS.has(path.extname(target.abs))) continue;
-      const targetRel = path.relative(absRoot, target.abs).split(path.sep).join("/");
-      const toLayer = targetRel.startsWith("../") || targetRel === ".." || path.isAbsolute(targetRel) ? OUTSIDE : layerOf(targetRel);
+      const targetRel = relativeInside(absRoot, target.abs)?.split(path.sep).join("/") ?? null;
+      const toLayer = targetRel === null ? OUTSIDE : layerOf(targetRel);
       if (toLayer !== OUTSIDE) {
         if (!importers.has(targetRel)) importers.set(targetRel, new Set());
         importers.get(targetRel).add(fromLayer);

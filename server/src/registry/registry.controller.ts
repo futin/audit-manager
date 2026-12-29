@@ -1,6 +1,7 @@
 import { Controller, Delete, Get, HttpCode, Param } from '@nestjs/common';
 
 import type { RegistryView } from '../../../shared/types';
+import { folderState } from '../records/reader';
 import { RegistryService } from './registry.service';
 
 @Controller('registry')
@@ -10,8 +11,8 @@ export class RegistryController {
   @Get()
   list(): RegistryView {
     const read = this.registry.read();
-    const entries = read.entries.map((e) => ({ ...e, folderFound: this.registry.folderFound(e) }));
-    return read.readable ? { readable: true, entries } : { readable: false, cause: read.cause, entries };
+    if (!read.readable) return { readable: false, cause: read.cause, entries: [] };
+    return { readable: true, entries: read.entries.map((e) => ({ ...e, folder: folderState(e.path) })) };
   }
 
   @Delete(':id')

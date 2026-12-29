@@ -6,7 +6,7 @@ import { Logger } from '@nestjs/common';
 import { BOARD_SETTING_VALUES, DEFAULT_BOARD_SETTINGS } from '../../../shared/settings';
 import type { BoardSettings } from '../../../shared/types';
 import { reason } from '../db/errors';
-import type { Sql } from '../db/sql';
+import type { Row, Sql } from '../db/sql';
 import type { Columns, Subsystem } from '../db/subsystem';
 import { amHome } from '../paths';
 
@@ -94,15 +94,31 @@ async function readRow(t: Sql): Promise<BoardSettings> {
   return validSettings(rows[0]);
 }
 
-/** Writes the patched columns only, in one transaction, and reads the row back; `seeded` when the row had to be put back first. */
-export function saveRow(sql: Sql, patch: Partial<BoardSettings>): Promise<{ settings: BoardSettings; seeded: boolean }> {
-  return sql.tx(async (t) => {
+/**
+ * Writes the patched columns only, in one transaction, and reads the row back; `seeded` when the row had to be put back first. `before` is called ahead of
+ * each statement and, last of all, of the commit: what it throws ends the save there and rolls it back.
+ */
+export function saveRow(
+  sql: Sql,
+  patch: Partial<BoardSettings>,
+  before: (step: 'statement' | 'commit') => void = () => undefined
+): Promise<{ settings: BoardSettings; seeded: boolean }> {
+  return sql.tx(async (tx) => {
+    const t: Sql = {
+      tx: tx.tx,
+      query: async <T extends Row>(text: string, params?: unknown[]) => {
+        before('statement');
+        return tx.query<T>(text, params);
+      }
+    };
     const seeded = await seedMissing(t);
     const keys = KEYS.filter((k) => Object.hasOwn(patch, k));
     if (keys.length) {
       await t.query(`UPDATE board.settings SET ${keys.map((k, i) => `${COLUMN[k]} = $${i + 1}`).join(', ')} WHERE id = 1`, keys.map((k) => patch[k]));
     }
-    return { settings: await readRow(t), seeded };
+    const settings = await readRow(t);
+    before('commit');
+    return { settings, seeded };
   });
 }
 

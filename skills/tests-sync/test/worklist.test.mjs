@@ -154,6 +154,15 @@ test("the newest record wins", () => {
   assert.deepEqual(paths(buildWorklist(f.repo, {})), ["b.mjs", "a.mjs"]);
 });
 
+test("the newest record is the one with the highest run id, not the highest number", () => {
+  const withId = (runId, findings) => JSON.stringify({ schema: 1, runId, findings });
+  const f = fixture(["a.mjs", "b.mjs"], {
+    "audits/2026-12-09-audit.json": withId("20261209T150000Z-aaaa", [finding("B", "b.mjs")]),
+    "audits/2026-12-09-audit-2.json": withId("20261209T080000Z-aaaa", [finding("A", "a.mjs")]),
+  });
+  assert.deepEqual(paths(buildWorklist(f.repo, {})), ["b.mjs", "a.mjs"]);
+});
+
 const capture = async (argv) => {
   let out = "";
   let err = "";
