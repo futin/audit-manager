@@ -23,7 +23,9 @@ import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { isMain } from '../skills/audit/cli.mjs';
+import { isMain, parseCli } from '../skills/audit/cli.mjs';
+
+const USAGE = 'usage: plugin-sync [--dry-run | --published-paths]';
 
 export const PLUGIN_ID = 'audit-manager@audit-manager-marketplace';
 export const MARKETPLACE = 'audit-manager-marketplace';
@@ -199,15 +201,21 @@ export function pruneOldVersions(installPath, keptVersion) {
 }
 
 function main(argv) {
+  // Checked before anything is read: a mistyped --dry-run must not reinstall the plugin.
+  const parsed = parseCli(argv, { 'dry-run': { type: 'boolean' }, 'published-paths': { type: 'boolean' } });
+  if (!parsed || parsed.positionals.length > 0) {
+    console.error(USAGE);
+    process.exit(2);
+  }
   // Printed rather than hard-coded anywhere else: test/bin/plugin-sync.test.ts
   // asks the script itself for this list and then checks every
   // ${CLAUDE_PLUGIN_ROOT}/… reference in skills/ against it, so the sparse
   // paths and the skills cannot drift apart.
-  if (argv.includes('--published-paths')) {
+  if (parsed.values['published-paths']) {
     console.log(PUBLISHED_PATHS.join('\n'));
     return;
   }
-  const dryRun = argv.includes('--dry-run');
+  const dryRun = parsed.values['dry-run'] === true;
 
   const install = readInstall();
   if (!install) {

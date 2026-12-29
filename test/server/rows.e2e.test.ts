@@ -821,6 +821,10 @@ describe('rows API', () => {
     });
   });
 
+  it('no registry.json: an empty registry, so any id is a repo that is not there', async () => {
+    await get(`/api/rows/${rowId('/x/a')}/state`).expect(404, { message: 'No such repo.', code: 'no-such-repo' });
+  });
+
   it('unreadable registry', async () => {
     writeRegistry(home, '{nope');
     const res = await get('/api/rows').expect(200);

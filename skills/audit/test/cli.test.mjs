@@ -16,10 +16,11 @@ const REPO = path.join(SKILL_DIR, "..", "..");
 const CLI_URL = pathToFileURL(path.join(SKILL_DIR, "cli.mjs")).href;
 
 const SKILL_CLIS = [
-  "attempt", "census", "census-findings", "checkpoint", "collect", "dependencies", "dispatch", "evidence", "grade", "import-legacy", "merge-ledger", "reconcile", "reconcile-land", "record", "register", "render-report", "report-path",
+  "attempt", "census", "census-findings", "checkpoint", "collect", "dependencies", "dispatch", "evidence", "freshness", "grade", "import-legacy",
+  "merge-ledger", "prior-report", "reconcile", "reconcile-land", "record", "register", "render-report", "report-path",
   "runjson", "scope", "seed-ledger", "settle", "state-owner", "sweep", "trace", "verify-preview",
 ].map((n) => `${n}.mjs`);
-const BIN_CLIS = ["plugin-sync.js", "tailnet.js"];
+const BIN_CLIS = ["ci-scope.js", "plugin-sync.js", "tailnet.js"];
 
 /** A tmpdir holding `real/s.mjs` (prints isMain for itself), `real/importer.mjs` (imports it) and `link -> real`. */
 function guardFixture() {
@@ -88,6 +89,16 @@ test("the realpath entry guard lives in cli.mjs only, and every CLI uses isMain(
 test("SKILL_CLIS is exactly the skills/audit/ scripts that guard a main with isMain(import.meta.url), so the two tests above miss no CLI", () => {
   const guarded = fs.readdirSync(SKILL_DIR).filter((f) => f.endsWith(".mjs") && /isMain\(import\.meta\.url\)/.test(fs.readFileSync(path.join(SKILL_DIR, f), "utf8")));
   assert.deepEqual([...SKILL_CLIS].sort(), guarded.sort());
+});
+
+test("BIN_CLIS is exactly the scripts of bin/, and each parses its flags with parseCli, so a mistyped one is refused", () => {
+  const bin = path.join(REPO, "bin");
+  assert.deepEqual(BIN_CLIS, fs.readdirSync(bin).filter((f) => f.endsWith(".js")).sort());
+  for (const f of BIN_CLIS) {
+    const text = fs.readFileSync(path.join(bin, f), "utf8");
+    assert.match(text, /\bparseCli\(/, `${f} does not use the strict parser`);
+    assert.ok(!text.includes("argv.includes("), `${f} looks for a flag by hand`);
+  }
 });
 
 test("through a symlink to skills/audit/, every skill CLI run with no arguments still runs its main", () => {

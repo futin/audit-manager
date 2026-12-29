@@ -2,6 +2,7 @@
 
 export const ERROR_CODES = {
   noSuchRepo: 'no-such-repo',
+  registryUnreadable: 'registry-unreadable',
   noSuchRun: 'no-such-run',
   recordsUnreadable: 'records-unreadable',
   reportMissing: 'report-missing',
@@ -16,8 +17,8 @@ export const ERROR_CODES = {
   dbNotConfigured: 'not-configured',
   dbUnavailable: 'unavailable',
   dbUnsupportedSchema: 'unsupported-schema',
-  // The coverage routes.
   dbBusy: 'busy',
+  // The coverage routes.
   rangeTooLarge: 'range-too-large',
   noSuchFile: 'no-such-file',
   badFilter: 'invalid-filter'

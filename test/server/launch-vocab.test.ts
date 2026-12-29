@@ -1,5 +1,5 @@
 import { ERROR_CODES } from '../../shared/errors';
-import { composeCommand, EFFORTS, launchClaim, launchContext, MODELS, validateLaunchBody } from '../../shared/launch';
+import { cannotStartText, composeCommand, EFFORTS, launchClaim, launchContext, MODELS, validateLaunchBody } from '../../shared/launch';
 import type { LaunchBody } from '../../shared/types';
 
 import { join } from 'node:path';
@@ -162,6 +162,18 @@ describe('validateLaunchBody', () => {
 
   it('drops unknown fields', () => {
     expect(validateLaunchBody(measure({ evil: 1 }), ctx)).toEqual({ ok: measure() });
+  });
+
+  it.each([
+    [{ reachable: true, spawnAvailable: true }, null],
+    [{ reachable: false, spawnAvailable: true }, null],
+    [
+      { reachable: true, spawnAvailable: false },
+      'The dashboard on this machine answered, but it cannot start sessions, so nothing can be started from here. Copy the command and type it instead.'
+    ],
+    [{ reachable: false, spawnAvailable: false }, 'The dashboard on this machine did not answer, so nothing can be started from here. Copy the command and type it instead.']
+  ])('cannotStartText(%j)', (health, text) => {
+    expect(cannotStartText(health)).toBe(text);
   });
 
   it('lists the dashboard vocabulary', () => {

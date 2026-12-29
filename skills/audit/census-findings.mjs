@@ -6,7 +6,7 @@
 // Script-filed dependency findings, the third keyed source: dependencies.mjs has already built them in <state>/dependencies.json, with their severities;
 // this script files that list as it is. No file, or one whose status is not `ran`, means the source is unavailable.
 //
-//   file   step 3, before the fan-out, for each source whose dimension runs, and for a census that left paths out (`unrecordable`):
+//   file   step 3, before the fan-out, for each source whose dimension runs, and for a census that left files out (`unrecordable`, `skippedDirs`):
 //          reads <state>/census.json, scope.json and dependencies.json, writes <state>/census-findings.json —
 //          { findings: [{ key, severity, file, line, claim, evidence }], notCovered: [string] }. Its entries never reach an auditor or a skeptic.
 //   merge  step 4, after the orchestrator writes findings.json: the script owns every keyed object and every prior reconcile routed `census` or
@@ -35,7 +35,7 @@ const SEVERITY_ORDER = ["Critical", "Important", "Minor"];
 const CHANGED_SHOWN = 5;
 const DEAD_SHOWN = 3;
 const LAYOUT_SHOWN = 10;
-const UNRECORDABLE_SHOWN = 10;
+const LEFT_OUT_SHOWN = 10;
 const LAYOUT_BULLET = "docs layout (info, not graded): ";
 
 const byFile = (a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0);
@@ -258,25 +258,39 @@ const SOURCES = [
 ];
 const sourceOf = (key) => SOURCES.find((s) => s.dim === dimOfKey(key));
 
-/** The *Not covered* bullet for the files the census left out because the run cannot record their paths (`census.unrecordable`), or none. */
-function unrecordableBullets(paths = []) {
+/** One *Not covered* bullet for paths the census left out: the count, `one` or `many` as what they are and why, and the first ten; none for no path. */
+function leftOutBullet(paths = [], one, many) {
   if (paths.length === 0) return [];
-  const [files, their] = paths.length === 1 ? ["file", "its path"] : ["files", "their paths"];
-  const more = paths.length > UNRECORDABLE_SHOWN ? ` (+${paths.length - UNRECORDABLE_SHOWN} more)` : "";
-  const shown = paths.slice(0, UNRECORDABLE_SHOWN).map(pathSpan).join(", ");
-  return [`${paths.length} ${files} not audited: ${their} cannot be recorded by the run: ${shown}${more}`];
+  const more = paths.length > LEFT_OUT_SHOWN ? ` (+${paths.length - LEFT_OUT_SHOWN} more)` : "";
+  return [`${paths.length} ${paths.length === 1 ? one : many}: ${paths.slice(0, LEFT_OUT_SHOWN).map(pathSpan).join(", ")}${more}`];
+}
+
+/** The bullets for the files whose paths the run cannot record (`census.unrecordable`) and the folders left out by name (`census.skippedDirs`). */
+function leftOutBullets(census) {
+  return [
+    ...leftOutBullet(
+      census?.unrecordable,
+      "file not audited: its path cannot be recorded by the run",
+      "files not audited: their paths cannot be recorded by the run",
+    ),
+    ...leftOutBullet(
+      census?.skippedDirs,
+      "folder not audited, taken for build output or vendored code by its name",
+      "folders not audited, taken for build output or vendored code by their names",
+    ),
+  ];
 }
 
 /**
  * The *file* step: keyed findings and the report's *Not covered* bullets from each source whose dimension runs — docs, tests, dependencies — after the
- * census's own bullet for the paths it left out, whatever runs. Pure.
+ * census's own bullets for the files and folders it left out, whatever runs. Pure.
  * @param {{ census: object, scopePath?: string, dims?: object, deps?: object | null }} input  `scopePath` is scope.json's: the audited directory relative
  *   to the git root, "." at the top; `dims` is scope.json's `dims`, and when omitted every source runs; `deps` is dependencies.json, when there is one
  * @returns {{ findings: object[], notCovered: string[] }}
  */
 export function fileFindings({ census, scopePath = ".", dims, deps }) {
   const findings = [];
-  const notCovered = unrecordableBullets(census?.unrecordable);
+  const notCovered = leftOutBullets(census);
   for (const source of SOURCES) {
     if (dims && !dims[source.dim]) continue;
     const out = source.file(census, scopePath, deps);

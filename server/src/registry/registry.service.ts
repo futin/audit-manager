@@ -1,4 +1,3 @@
-import { statSync } from 'node:fs';
 import { basename } from 'node:path';
 import { ConflictException, Inject, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 
@@ -8,9 +7,13 @@ import { amHome } from '../paths';
 import { SKILL, type Skill } from '../skill/skill';
 import { rowId } from './row-id';
 
-export type RegistryRead = { readable: true; entries: RegistryEntry[] } | { readable: false; cause: string; entries: [] };
+/** An unreadable registry has no `entries`, not an empty list: a caller must look at `readable` before it can say anything about a repo. */
+export type RegistryRead = { readable: true; entries: RegistryEntry[] } | { readable: false; cause: string };
 
 type RawEntry = { path: string; scope: string; name: string; registeredAt: string; updatedAt: string };
+
+const unreadableText = (cause: string): string => `registry.json could not be read — ${cause}`;
+const noSuchRepo = () => new NotFoundException({ message: 'No such repo.', code: ERROR_CODES.noSuchRepo });
 
 @Injectable()
 export class RegistryService {
@@ -23,7 +26,7 @@ export class RegistryService {
   /** Entries in file order; a later entry for a path already seen is dropped (first wins). */
   read(): RegistryRead {
     const out = this.skill.register.readRegistry(this.file());
-    if ('unreadable' in out) return { readable: false, cause: out.unreadable, entries: [] };
+    if ('unreadable' in out) return { readable: false, cause: out.unreadable };
     const repos = (out.registry as { repos: RawEntry[] }).repos;
     const seen = new Set<string>();
     const entries: RegistryEntry[] = [];
@@ -35,12 +38,16 @@ export class RegistryService {
     return { readable: true, entries };
   }
 
-  folderFound(entry: RegistryEntry): boolean {
-    try {
-      return statSync(entry.path).isDirectory();
-    } catch {
-      return false;
-    }
+  /**
+   * The entry with this row id, and the only lookup by id. A registry that could not be read is a 500 that names the cause, never the 404 of an unknown id:
+   * the client takes a 4xx for "what was shown is gone" and drops the page (`isRefusal` in `client/src/lib/api.ts`).
+   */
+  entry(id: string): RegistryEntry {
+    const read = this.read();
+    if (!read.readable) throw new InternalServerErrorException({ message: unreadableText(read.cause), code: ERROR_CODES.registryUnreadable });
+    const entry = read.entries.find((e) => e.id === id);
+    if (!entry) throw noSuchRepo();
+    return entry;
   }
 
   /**
@@ -64,8 +71,8 @@ export class RegistryService {
     } catch (err) {
       throw new InternalServerErrorException({ message: `Could not save registry.json — ${(err as Error).message}` });
     }
-    if ('unreadable' in out) throw new ConflictException({ message: `registry.json could not be read — ${out.unreadable}` });
+    if ('unreadable' in out) throw new ConflictException({ message: unreadableText(out.unreadable) });
     if ('locked' in out) throw new ConflictException({ message: 'The registry is being written by another process: try again.' });
-    if (!found) throw new NotFoundException({ message: 'No such repo.', code: ERROR_CODES.noSuchRepo });
+    if (!found) throw noSuchRepo();
   }
 }

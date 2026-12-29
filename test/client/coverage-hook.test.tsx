@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { act, fireEvent, renderHook } from '@testing-library/react';
-import { COVERAGE_REASK_MS, useCoverage, type CoverageKind } from '../../client/src/hooks/useCoverage';
+import { COVERAGE_REASK_MAX_MS, COVERAGE_REASK_MS, useCoverage, type CoverageKind } from '../../client/src/hooks/useCoverage';
 import type { CoverageStatus } from '../../shared/coverage';
 
 const BASE = '/api/rows/cad/coverage/current';
@@ -12,6 +12,8 @@ const files = (offset: number, ...paths: string[]): Reply => ({
   status: 200,
   body: { status: 'ok', code: null, sort: 'coverage', items: paths.map((path) => ({ path })), total: 3, offset, limit: 2 }
 });
+/** The same page, naming the evidence it is of. */
+const of = (snapshot: string, reply: Reply): Reply => ({ ...reply, body: { ...(reply.body as object), snapshot } });
 
 type Call = ReturnType<typeof requests>[number];
 
@@ -59,7 +61,7 @@ describe('useCoverage asks again by itself', () => {
     expect(calls).toHaveLength(2);
   });
 
-  it('5 s after each 503, keeping its error on screen meanwhile', async () => {
+  it('5 s after a 503 and 10 s after the next, keeping its error on screen meanwhile', async () => {
     const calls = requests();
     const load = use();
     await calls[0].reply(busy);
@@ -67,12 +69,95 @@ describe('useCoverage asks again by itself', () => {
     expect(calls).toHaveLength(2);
     expect(load.current.error?.message).toBe('The database is busy.');
     await calls[1].reply(busy);
-    await pass(COVERAGE_REASK_MS);
+    await pass(COVERAGE_REASK_MS * 2 - 1);
+    expect(calls).toHaveLength(2);
+    await pass(1);
     expect(calls).toHaveLength(3);
     await calls[2].reply(answer('ok'));
     expect(load.current).toMatchObject({ data: { status: 'ok' }, error: null });
     await pass(60_000);
     expect(calls).toHaveLength(3);
+  });
+
+  /** Waits for the next automatic request: none a millisecond before `ms`, one at it. */
+  const nextAfter = async (calls: Call[], ms: number) => {
+    const made = calls.length;
+    await pass(ms - 1);
+    expect(calls).toHaveLength(made);
+    await pass(1);
+    expect(calls).toHaveLength(made + 1);
+  };
+
+  it.each([['503s', busy], ['“pending” answers', answer('pending')]])('ever later after %s in a row, and never later than a minute', async (_, waiting) => {
+    const calls = requests();
+    use();
+    expect(COVERAGE_REASK_MAX_MS).toBe(60_000);
+    for (const seconds of [5, 10, 20, 40, 60, 60, 60]) {
+      await calls.at(-1)!.reply(waiting);
+      await nextAfter(calls, seconds * 1000);
+    }
+  });
+
+  /** The first request and two by the clock have met a 503, so the next wait would be 20 s. */
+  const slowed = async (kind: CoverageKind = 'summary') => {
+    const calls = requests();
+    const hook = renderHook(({ refresh }) => useCoverage(kind as 'files', 'cad', null, {}, { refresh }), { initialProps: { refresh: '1' } });
+    await calls[0].reply(busy);
+    await nextAfter(calls, 5000);
+    await calls[1].reply(busy);
+    await nextAfter(calls, 10_000);
+    await calls[2].reply(busy);
+    return { calls, ...hook };
+  };
+
+  it.each<[string, (hook: Awaited<ReturnType<typeof slowed>>) => void]>([
+    ['Retry', ({ result }) => act(() => result.current.retry())],
+    ['the tab becoming visible', () => setTab('visible')],
+    ['a refresh', ({ rerender }) => rerender({ refresh: '2' })]
+  ])('from 5 s again after %s', async (_, start) => {
+    const hook = await slowed();
+    const { calls } = hook;
+    start(hook);
+    expect(calls).toHaveLength(4);
+    await calls[3].reply(busy);
+    await nextAfter(calls, 5000);
+    await calls[4].reply(busy);
+    await nextAfter(calls, 10_000);
+  });
+
+  it('from 5 s again for a new request', async () => {
+    const calls = requests();
+    const { rerender } = renderHook(({ dim }: { dim?: string }) => useCoverage('summary', 'cad', null, { dim }), { initialProps: {} });
+    await calls[0].reply(busy);
+    await nextAfter(calls, 5000);
+    await calls[1].reply(busy);
+    rerender({ dim: 'bugs' });
+    await calls[2].reply(busy);
+    await nextAfter(calls, 5000);
+  });
+
+  it('from 5 s again after an answer that is not waiting, and after “Show more”', async () => {
+    const { calls, result: load } = await slowed('files');
+    await nextAfter(calls, 20_000);
+    await calls[3].reply(files(0, 'a', 'b'));
+    act(() => load.current.loadMore());
+    await calls[4].reply(busy);
+    await nextAfter(calls, 5000);
+    await calls[5].reply(busy);
+    act(() => load.current.loadMore());
+    await calls[6].reply(busy);
+    await nextAfter(calls, 5000);
+  });
+
+  it('not by the clock while the server has no database, but when the tab is shown', async () => {
+    const calls = requests();
+    const load = use();
+    await calls[0].reply({ status: 503, body: { message: 'No database is configured.', code: 'not-configured' } });
+    await pass(120_000);
+    expect(calls).toHaveLength(1);
+    setTab('visible');
+    expect(calls).toHaveLength(2);
+    expect(load.current.error?.message).toBe('No database is configured.');
   });
 
   it('for a further page that met a 503: the same page, its error on screen until it lands', async () => {
@@ -132,18 +217,16 @@ describe('useCoverage asks again by itself', () => {
   it.each([
     ['is rejected', (call: Call) => call.drop(), 'The board API is not reachable.'],
     ['answers a JSON 500', (call: Call) => call.reply({ status: 500, body: { message: 'It broke.' } }), 'It broke.']
-  ])('5 s after a re-ask that %s, while the answer it holds is still waiting to be ingested', async (_, fail, message) => {
+  ])('ever later after a re-ask that %s, while the answer it holds is still waiting to be ingested', async (_, fail, message) => {
     const calls = requests();
     const load = use();
     await calls[0].reply(answer('pending'));
-    for (const asked of [2, 3]) {
-      await pass(COVERAGE_REASK_MS);
-      expect(calls).toHaveLength(asked);
-      await fail(calls[asked - 1]);
+    for (const seconds of [5, 10]) {
+      await nextAfter(calls, seconds * 1000);
+      await fail(calls.at(-1)!);
       expect(load.current).toMatchObject({ data: { status: 'pending' }, error: { message } });
     }
-    await pass(COVERAGE_REASK_MS);
-    expect(calls).toHaveLength(4);
+    await nextAfter(calls, 20_000);
     await calls[3].reply(answer('ok'));
     expect(load.current).toMatchObject({ data: { status: 'ok' }, error: null });
     await pass(60_000);
@@ -356,5 +439,75 @@ describe('useCoverage under the reader’s hand', () => {
     expect(result.current.data).toBeNull();
     await calls[2].reply(answer('ok'));
     expect(result.current.data).toMatchObject({ status: 'ok' });
+  });
+});
+
+describe('useCoverage joins only pages of the same evidence', () => {
+  const FIRST = `${BASE}/files`;
+  const FURTHER = `${BASE}/files?offset=2`;
+  const paths = (load: { current: { data: { items: { path: string }[] } | null } }) => load.current.data!.items.map((f) => f.path);
+  /** The first page of evidence `s1` is held and the next one is in flight. */
+  const paging = async () => {
+    const calls = requests();
+    const onRestart = jest.fn();
+    const { result: load } = renderHook(() => useCoverage('files', 'cad', null, {}, { onRestart }));
+    await calls[0].reply(of('s1', files(0, 'a', 'b')));
+    act(() => load.current.loadMore());
+    return { calls, load, onRestart };
+  };
+
+  it('starts the list again when a page is of another snapshot, keeping its rows until then', async () => {
+    const { calls, load, onRestart } = await paging();
+    await calls[1].reply(of('s2', files(2, 'b')));
+    expect(calls.map((c) => c.url)).toEqual([FIRST, FURTHER, FIRST]);
+    expect(paths(load)).toEqual(['a', 'b']);
+    expect(load.current).toMatchObject({ error: null, loadingMore: true });
+    expect(onRestart).toHaveBeenCalledTimes(1);
+    act(() => load.current.loadMore());
+    expect(calls).toHaveLength(3);
+    await calls[2].reply(of('s2', files(0, 'c', 'a')));
+    expect(paths(load)).toEqual(['c', 'a']);
+    expect(load.current).toMatchObject({ error: null, loadingMore: false });
+    act(() => load.current.loadMore());
+    await calls[3].reply(of('s2', files(2, 'b')));
+    expect(paths(load)).toEqual(['c', 'a', 'b']);
+    expect(onRestart).toHaveBeenCalledTimes(1);
+  });
+
+  it('joins a page of the same snapshot', async () => {
+    const { calls, load, onRestart } = await paging();
+    await calls[1].reply(of('s1', files(2, 'c')));
+    expect(paths(load)).toEqual(['a', 'b', 'c']);
+    expect(load.current.loadingMore).toBe(false);
+    expect(calls).toHaveLength(2);
+    expect(onRestart).not.toHaveBeenCalled();
+  });
+
+  it('keeps the rows and the error when starting again fails, and “Show more” asks for the list', async () => {
+    const { calls, load } = await paging();
+    await calls[1].reply(of('s2', files(2, 'b')));
+    await calls[2].reply({ status: 500, body: { message: 'It broke.' } });
+    expect(paths(load)).toEqual(['a', 'b']);
+    expect(load.current).toMatchObject({ error: { message: 'It broke.' }, loadingMore: false });
+    act(() => load.current.loadMore());
+    expect(calls.map((c) => c.url)).toEqual([FIRST, FURTHER, FIRST, FIRST]);
+  });
+
+  it('starts again too when the page was asked for by the clock', async () => {
+    const { calls, load, onRestart } = await paging();
+    await calls[1].reply(busy);
+    await pass(COVERAGE_REASK_MS);
+    await calls[2].reply(of('s2', files(2, 'b')));
+    expect(calls.map((c) => c.url)).toEqual([FIRST, FURTHER, FURTHER, FIRST]);
+    expect(load.current).toMatchObject({ error: null, loadingMore: true });
+    expect(onRestart).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the state of a page that could not be read, whatever its snapshot', async () => {
+    const { calls, load, onRestart } = await paging();
+    await calls[1].reply(answer('range-too-large'));
+    expect(load.current.data).toMatchObject({ status: 'range-too-large' });
+    expect(calls).toHaveLength(2);
+    expect(onRestart).not.toHaveBeenCalled();
   });
 });

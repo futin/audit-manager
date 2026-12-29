@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Resolves the audit files of a merge between two machines' branches (spec D2 "two machines", parallel-runs spec 4.2), in one of two entry states:
 // - a merge stopped on conflicts (MERGE_HEAD): the ledger and theirs' clashing report below; it prints that the merge is to be committed and this run again;
-// - a merge commit (HEAD^2, nothing unmerged): the ledger again, and the newest record's `state` rebuilt with `asOf` = HEAD (reconcile-land.mjs).
+// - a merge commit (HEAD^2, nothing unmerged): the ledger again, the prior links that no longer open the run they named repaired where the two
+//   sides show which run that was (`movedPriors`), and the newest record's `state` rebuilt with `asOf` = HEAD (reconcile-land.mjs).
 // Anywhere else it exits 2. Both entry states refuse (exit 1, nothing written) on a scope mismatch or a run id carried by two records.
 // - audits/coverage.json: a per-(file, dimension) merge of the two sides' ledgers (HEAD and MERGE_HEAD / HEAD^1 and HEAD^2), staged with `git add`;
 // - an add/add conflict on audits/<date>-audit[-N].md/.json: ours keeps the name, theirs moves to the next free canonical <date>-audit-N (both files),
@@ -12,6 +13,7 @@
 //   both-changed report is a hand edit: exit 1, nothing written;
 // - a report one side changed and the other deleted is left conflicted for the user.
 // CLI: node merge-ledger.mjs <repo>   (run from a merge stopped on conflicts, or on a merge commit)
+import fs from "node:fs";
 import path from "node:path";
 
 import { assertWritable, writeAuditsFile } from "./audits-write.mjs";
@@ -23,7 +25,7 @@ import { renderReport } from "./render-report.mjs";
 import { parseReportName } from "./report-name.mjs";
 import { validateRun } from "./run-schema.mjs";
 import { siblingRecords } from "./runjson.mjs";
-import { validateState } from "./state.mjs";
+import { compareRunAge, validateState } from "./state.mjs";
 
 /** Unmerged paths (relative to `repo`) → the set of stages present. */
 function unmerged(repo) {
@@ -48,7 +50,7 @@ const isBothChanged = (stages) => stages.size === 3;
 /**
  * The conflicted reports that both sides still hold, one group per report: a pair's .md and .json together. Keyed by spelling too: a legacy -2-audit pair
  * and a canonical -audit-2 pair are two reports, each moved to its own free number.
- * @returns {{ date: string, files: { rel: string, ext: string, stages: Set<number> }[] }[]}
+ * @returns {{ date: string, n: number, files: { rel: string, ext: string, stages: Set<number> }[] }[]}
  */
 function conflictedReports(conflicts) {
   const groups = new Map();
@@ -56,7 +58,7 @@ function conflictedReports(conflicts) {
     const report = reportOf(rel);
     if (!report || !(isAddAdd(stages) || isBothChanged(stages))) continue;
     const key = `${report.date}#${report.n}#${report.spelling}`;
-    if (!groups.has(key)) groups.set(key, { date: report.date, files: [] });
+    if (!groups.has(key)) groups.set(key, { date: report.date, n: report.n, files: [] });
     groups.get(key).files.push({ rel, ext: report.ext, stages });
   }
   return [...groups.values()];
@@ -95,6 +97,21 @@ const hasRef = (repo, ref) => {
   }
 };
 
+/** The report records directly in audits/ at `ref`, as `{ rel, run }`; a file that is not JSON or carries no run id is not a record. */
+function recordsAt(repo, ref) {
+  const out = [];
+  for (const rel of git(repo, ["ls-tree", "-r", "--name-only", "-z", ref, "--", "audits"]).split("\0")) {
+    if (reportOf(rel)?.ext !== "json") continue;
+    try {
+      const run = JSON.parse(git(repo, ["show", `${ref}:./${rel}`]));
+      if (run !== null && typeof run === "object" && typeof run.runId === "string") out.push({ rel, run });
+    } catch {
+      // not JSON: not a record
+    }
+  }
+  return out;
+}
+
 /**
  * The records a merge brings together, judged for run ids. Records are read from the two sides' commits (a stopped merge's tree may hold conflict
  * markers): every report `.json` directly in audits/ of either side and of the merge base, a name both sides hold being one record, except that
@@ -119,14 +136,7 @@ function judgeRunIds(repo, [oursRef, theirsRef], clashing) {
   for (const [side, ref] of [["ours", oursRef], ["theirs", theirsRef], ["base", base]]) {
     if (ref === null) continue;
     const addedHere = new Set(side === "base" ? [] : jsonNames(git(repo, ["diff", "--name-only", "-z", "--relative", "--diff-filter=A", from, ref, "--", "audits"])));
-    for (const rel of jsonNames(git(repo, ["ls-tree", "-r", "--name-only", "-z", ref, "--", "audits"]))) {
-      let run;
-      try {
-        run = JSON.parse(git(repo, ["show", `${ref}:./${rel}`]));
-      } catch {
-        continue;
-      }
-      if (run === null || typeof run !== "object" || typeof run.runId !== "string") continue;
+    for (const { rel, run } of recordsAt(repo, ref)) {
       const key = side === "theirs" && clashing.has(rel) ? `theirs:${rel}` : rel;
       if (!entries.has(key)) entries.set(key, { key, rel, side, id: run.runId, run });
       if (addedHere.has(rel)) added.add(key);
@@ -142,7 +152,7 @@ function judgeRunIds(repo, [oursRef, theirsRef], clashing) {
   return { dup: null, drop };
 }
 
-/** The record the index holds at `rel` (`stage` 0: a merged entry, 2: ours of a conflict), or null: absent at that stage, or not JSON. */
+/** The record the index holds at `rel` (`stage` 0: a merged entry, 2: ours of a conflict, 3: theirs), or null: absent at that stage, or not JSON. */
 function indexed(repo, stage, rel) {
   try {
     return JSON.parse(git(repo, ["show", `:${stage}:./${rel}`], { stdio: ["ignore", "pipe", "ignore"] }));
@@ -183,15 +193,102 @@ function mergedLedger(repo, [oursRef, theirsRef]) {
   }
 }
 
+/** The records of the checked-out tree's audits/ as `{ file, run }`, leaving out the `skip` files: regular files only, each a JSON object with a run id. */
+function treeRecords(repo, skip) {
+  const dir = path.join(repo, "audits");
+  const out = [];
+  for (const file of fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []) {
+    if (parseReportName(file)?.ext !== "json" || skip.has(`audits/${file}`) || !fs.lstatSync(path.join(dir, file)).isFile()) continue;
+    try {
+      const run = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
+      if (typeof run?.runId === "string" && run.runId !== "") out.push({ file, run });
+    } catch {
+      // not JSON: not a record
+    }
+  }
+  return out;
+}
+
+/** The report file name `run.priorReport` holds when it lies in the record's own audits/ folder, or null: another package's report is never followed. */
+function ownPrior(run) {
+  if (typeof run.priorReport !== "string") return null;
+  const own = [".", "audits", ...(typeof run.reportPath === "string" ? [path.posix.dirname(run.reportPath)] : [])];
+  const name = path.posix.basename(run.priorReport);
+  return own.includes(path.posix.dirname(run.priorReport)) && parseReportName(name)?.ext === "md" ? name : null;
+}
+
+const jsonOf = (md) => md.replace(/\.md$/, ".json");
+
 /**
- * The newest record (by run id) of the checked-out tree, leaving out the `skip` files (theirs' copies about to be dropped), with its `state` rebuilt
- * against HEAD, validated and rendered. Nothing is written, so a refusal here leaves the tree as it was. Returns null when there is no record.
+ * The run id that the prior name in the record `{ file, run }` of the merge commit stood for when it was written, as far as the two sides show it, or null. A
+ * file name means a run only on the side that wrote it, so only the sides whose own copy of the record has that same name are asked, each for the record it
+ * holds under the name; a side without one says nothing. The answer is the one run read there that every side asked holds, under any name: a record is written
+ * on a branch that holds its prior, so a run missing from such a side was not the prior. So, for the two sides' copies of the record:
+ * - only one has the name: what that side reads, whatever the other's copy names. It reads nothing: null;
+ * - both have it and read one run, or one of them reads nothing: that run, if both hold it, else null;
+ * - both have it and read two runs: the one that both hold; null when that is neither or each of them;
+ * - neither has it (a name put in by hand), or neither reads anything: null.
  */
-function prepareNewest(repo, skip) {
+function priorRunId(bySide, { file, run }) {
+  const name = ownPrior(run);
+  const copyOf = (records) => {
+    const copies = records.filter((r) => r.run.runId === run.runId);
+    return copies.find((r) => r.file === file) ?? copies[0];
+  };
+  const asked = name === null ? [] : bySide.filter((records) => copyOf(records) && ownPrior(copyOf(records).run) === name);
+  const read = new Set(asked.map((records) => records.find((r) => r.file === jsonOf(name))?.run.runId).filter(Boolean));
+  const held = [...read].filter((id) => asked.every((records) => records.some((r) => r.run.runId === id)));
+  return held.length === 1 ? held[0] : null;
+}
+
+/**
+ * The prior links of a merge commit's tree that open another report than the run they named, or none, where the two sides still show which run that was
+ * (`priorRunId`): this merge moved that run's report or dropped its copy, or an earlier merge did and a side still reads the link as it was written. The run
+ * is looked up in the merged tree (`skip`: the copies about to be dropped). Left alone: a prior in another folder; one for which `priorRunId` gives null; one
+ * whose run is not in the tree; and a link already broken on every side whose copy has the name the merge commit holds, a broken copy kept over a repaired one
+ * included, where that name reads as whatever run has it now. The merge commit's name is asked about, not the working tree's, so a run of this CLI never goes
+ * by what the run before it wrote, and a second run finds nothing to change. Nothing is written; every path that will be is checked for symlinks.
+ * @returns {Map<string, { from: string, to: string, run: object }>} record file -> the two .md names and the record with its new `priorReport`
+ */
+function movedPriors(repo, sides, skip) {
+  const [committed, ...bySide] = ["HEAD", ...sides].map((ref) => recordsAt(repo, ref).map(({ rel, run }) => ({ file: path.posix.basename(rel), run })));
+  const tree = treeRecords(repo, skip);
+  const moved = new Map();
+  for (const { file, run } of tree) {
+    const from = ownPrior(run);
+    const atHead = committed.find((r) => r.file === file && r.run.runId === run.runId);
+    const priorId = from && atHead ? priorRunId(bySide, atHead) : null;
+    const holders = priorId ? tree.filter((r) => r.run.runId === priorId).sort(compareRunAge) : [];
+    if (holders.length === 0 || holders.some((r) => r.file === jsonOf(from))) continue;
+    const to = holders.at(-1).file.replace(/\.json$/, ".md");
+    moved.set(file, { from, to, run: { ...run, priorReport: run.priorReport.slice(0, -from.length) + to } });
+    for (const p of [file, file.replace(/\.json$/, ".md")]) assertWritable(path.join(repo, "audits", p));
+  }
+  return moved;
+}
+
+/** Writes and stages one repaired prior link: the record, and in its report (when it has one) the link itself, the first in the file. */
+function writePrior(repo, file, { from, to, run }) {
+  const rels = [`audits/${file}`];
+  writeAuditsFile(path.join(repo, rels[0]), `${JSON.stringify(run, null, 2)}\n`);
+  const md = rels[0].replace(/\.json$/, ".md");
+  if (fs.existsSync(path.join(repo, md))) {
+    writeAuditsFile(path.join(repo, md), fs.readFileSync(path.join(repo, md), "utf8").replace(`[${from}](${from})`, `[${to}](${to})`));
+    rels.push(md);
+  }
+  git(repo, ["add", "--", ...rels]);
+}
+
+/**
+ * The newest record (by run id) of the checked-out tree, leaving out the `skip` files (theirs' copies about to be dropped), with its prior link repaired
+ * (`priors`, from `movedPriors`), its `state` rebuilt against HEAD, validated and rendered. Nothing is written, so a refusal here leaves the tree as it
+ * was. Returns null when there is no record.
+ */
+function prepareNewest(repo, skip, priors) {
   const records = siblingRecords(path.join(repo, "audits", "-")).filter((r) => !skip.has(`audits/${r.file}`));
-  const newest = [...records].sort((x, y) => (x.run.runId < y.run.runId ? -1 : 1)).pop();
+  const newest = [...records].sort(compareRunAge).pop();
   if (!newest) return null;
-  const run = { ...newest.run };
+  const run = { ...(priors.get(newest.file)?.run ?? newest.run) };
   run.state = rebuildState(repo, run, git(repo, ["rev-parse", "HEAD"]).trim(), { records });
   const errors = [...validateRun(run), ...validateState(run)];
   if (errors.length > 0) throw new Refusal(`audits/${newest.file}: ${errors.join("; ")}`);
@@ -239,9 +336,11 @@ function main(argv) {
   }
   const drop = droppable(repo, judged, conflicts, clashing);
   let rebuilt = null;
+  let priors = new Map();
   if (commit) {
     try {
-      rebuilt = prepareNewest(repo, new Set(drop));
+      priors = movedPriors(repo, sides, drop);
+      rebuilt = prepareNewest(repo, drop, priors);
     } catch (err) {
       process.stderr.write(`${err.message}\n`);
       return err instanceof Refusal ? 1 : 2;
@@ -266,6 +365,10 @@ function main(argv) {
   }
 
   if (commit) {
+    for (const [file, prior] of priors) {
+      if (file !== rebuilt?.file) writePrior(repo, file, prior); // the newest record is written once, below
+      process.stdout.write(`prior report of audits/${file}: ${prior.from} → ${prior.to}\n`);
+    }
     if (rebuilt) {
       writeAuditsFile(path.join(repo, rebuilt.rel), rebuilt.json);
       writeAuditsFile(path.join(repo, rebuilt.md), rebuilt.mdText);
@@ -284,9 +387,13 @@ function main(argv) {
   };
   for (const { files } of bothChanged) process.stdout.write(`kept ours: ${keepOurs(files)} (one record, both sides rebuilt its state)\n`);
 
-  // The rest are name clashes: the .md and .json of theirs move to the same free number.
-  const clashes = reports.filter((report) => !bothChanged.includes(report));
-  for (const { date, files } of clashes.sort((x, y) => (x.date < y.date ? -1 : 1))) {
+  // The rest are name clashes: the .md and .json of theirs move to the same free number. The groups move by date, then oldest run first (one without a
+  // readable record before those with one). The order only keeps the names readable: every reader finds the newest run by run id, never by its number.
+  const clashes = reports.filter((report) => !bothChanged.includes(report)).map((report) => {
+    const json = report.files.find((f) => f.ext === "json");
+    return { ...report, file: path.posix.basename(report.files[0].rel), run: json ? indexed(repo, 3, json.rel) : null };
+  });
+  for (const { date, files } of clashes.sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : compareRunAge(x, y)))) {
     if (files.some((f) => f.ext === "json" && drop.has(f.rel))) {
       process.stdout.write(`dropped theirs' copy of a run already held: ${keepOurs(files)}\n`);
       continue;

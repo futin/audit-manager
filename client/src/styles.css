@@ -135,7 +135,8 @@ svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-widt
 }
 .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; background: var(--ink3) }
 .dot.g { background: var(--green-solid) }
-.rail-registry { margin-left: auto; font-size: 11px; color: var(--ink3); white-space: nowrap }
+/* Wraps rather than runs out of the card: `registry · not readable` beside a version chip is wider than the rail. */
+.rail-registry { margin-left: auto; font-size: 11px; line-height: 1.3; text-align: right; color: var(--ink3) }
 
 /* Pills and grade letters, as the mock draws them. */
 .pill {

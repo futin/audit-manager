@@ -15,9 +15,13 @@
 // A sweep (fix loop 2 of backlog #54) set every config key `git help --config` lists as naming a program, every hook name, local trace2 targets and
 // a promisor remote, and ran each argv this skill uses: nothing else fired. The keys that stayed silent (core.pager, pager.*, diff.<d>.textconv and
 // .command, diff.external, merge.<d>.driver, core.editor, core.askPass, credential.helper, core.alternateRefsCommand, …) are only read by output
-// to a terminal, patch output, merges, editors or network commands. One call makes patch output, settle.mjs's `deletion`: it passes `--no-textconv`
-// and `--no-ext-diff`, so neither diff.<d>.textconv nor an external diff program runs, and any new call that prints a patch must pass both too. None of
-// these calls does the rest.
+// to a terminal, patch output, merges, editors or network commands, none of which these calls make, with two exceptions.
+// One is settle.mjs's `deletion`, which makes patch output: it passes `--no-textconv` and `--no-ext-diff`, so neither diff.<d>.textconv nor an external diff
+// program runs, and any new call that prints a patch must pass both too.
+// The other is freshness.mjs, whose `ls-remote` and `fetch` (through spawnGitSafe) contact the remote. Nothing here closes what those read:
+// `core.sshCommand`, `remote.<name>.uploadpack` and an `ext::` URL once `protocol.ext.allow` is set all had git run a program the repo's config names. They
+// cannot be overridden either, because the user's own remote may need them. So that script is safe only on a trusted checkout, and contacts no remote
+// without `--trusted`.
 // A new git call, or new flags on an old one, must be checked against every key and hook named above before it ships: the tests catch a direct spawn,
 // not a new argv.
 //
@@ -54,7 +58,7 @@
 // status and diff, and merge-ledger.mjs only ever `add`s a path it has just written a regular file to. ls-files, log, show, hash-object, rev-parse
 // and cat-file never recurse.
 import { isUtf8 } from "node:buffer";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import path from "node:path";
 
 const EMPTY_VAR = "AUDIT_GIT_EMPTY";
@@ -168,4 +172,19 @@ export function gitSafe(repoRoot, args, opts = {}) {
   // At least 1: 0 means "no limit" to Node.
   const timeout = Math.max(1, Math.floor(total - (performance.now() - started)));
   return execFileSync("git", ["-C", root, ...globals, ...args], { killSignal: "SIGKILL", ...opts, cwd: undefined, env, timeout });
+}
+
+/**
+ * gitSafe's asynchronous sibling, for a git command the caller must be able to end together with what git started: starts the same hardened command and
+ * returns its ChildProcess. `opts` are spawn's; `cwd` is ignored and `args` follows the same rule as in gitSafe. Throws when the driver listing fails. The
+ * caller owns the time limit.
+ * @param {string} repoRoot
+ * @param {string[]} args
+ * @param {import("node:child_process").SpawnOptions} [opts]
+ */
+export function spawnGitSafe(repoRoot, args, opts = {}) {
+  const config = leadingConfig(args);
+  const root = path.resolve(repoRoot);
+  const env = gitEnv(opts.env);
+  return spawn("git", ["-C", root, ...hardening(root, { env, config }), ...args], { ...opts, cwd: undefined, env });
 }

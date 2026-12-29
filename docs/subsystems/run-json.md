@@ -4,8 +4,9 @@ One file per /audit run, written beside its markdown report as `audits/<date>-au
 `$STATE`; `skills/audit/render-report.mjs` renders the markdown report from it alone. Every writer of a record or report — `runjson.mjs`,
 `render-report.mjs --out`, `import-legacy.mjs` — goes through `skills/audit/audits-write.mjs`, which refuses a symlinked `audits` folder or target.
 The board reads this file, the registry (`~/.audit-manager/registry.json`) and, from the same `audits/` folder, the `.md` report beside each record
-(served as is, never parsed) and the count of markdown reports that have no record beside them. It treats a record whose `schema` is not 1, or that
-fails `validateRun`, as unreadable.
+(served as is, never parsed) and the count of markdown reports that have no record beside them. Outside `audits/` it looks whether the repo's git root has
+the two sync plans, `.tests-sync/plan.json` and `docs/.docs-sync.yml` (`shared/plans.ts`), and a file's coverage page reads that file from git at the audited
+commit. It treats a record whose `schema` is not 1, or that fails `validateRun`, as unreadable.
 `validateRun` in `skills/audit/run-schema.mjs` checks the fields marked *checked*; `validateState` in `skills/audit/state.mjs` checks the `state` block when a
 record has one, and the
 board's reader treats a record that fails either as unreadable.
@@ -30,7 +31,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `mode` | `{ [dim]: { mode, reason? } }` | Per dimension that ran: `delta` or `full`, and for `full` why — `requested`, `no coverage ledger`, `coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier`, `script-filed` (`dependencies` on a deep run: a script checked all of it), `census unavailable for <dim>`. |
 | `dims.run` | string[] | *checked:* an array of strings. Dimensions that ran, in the fixed dimension order. |
 | `dims.skipped` | `[{ dim, reason }]` | *checked:* an array, each entry an object with a string `dim` and a string `reason`. Dimensions recon skipped, with the census reason, and dimensions the user did not request (reason `not requested`, the `NOT_REQUESTED` constant in `run-schema.mjs`) (`report-extras.json` `skippedDims`). `not checked: <cause>` (`NOT_CHECKED_PREFIX` there) is a `dependencies` check that could not run, or `runtime` in a frontend-only repo on the quick tier, which leaves it to a deep run: it measured nothing. `runjson.mjs` normalises it: a reason that reads `not requested` (case and surrounding whitespace ignored) is written as the constant, and every dimension that is neither in `dims.run` nor named in `skippedDims` is added with that reason. Any other wording is a census reason. |
-| `priorReport` | string \| null | Path of the prior markdown report, null on a first audit. |
+| `priorReport` | string \| null | Path of the prior markdown report, null on a first audit. It names a run by its file name, so when a merge of two machines' audits moved that run's report, `merge-ledger.mjs` on the merge commit rewrites the file name here (the folder part stays) and in the report's link. |
 | `reportPath` | string | Path of this run's markdown report. |
 | `overall` | `{ grade, bump, score, heldBy? }` | *checked:* an object or null (a null `overall` reads as unscored and is regraded), `score` an integer 0–100 or null, `heldBy` a string when present. Overall grade (`A`–`F`, null when nothing ran) and score (integer 0–100, null when nothing ran); `heldBy` names the dimension whose cap held the score down, only when the cap applied. `bump` is kept for old records and is always `false` now (`grades.json`). |
 | `census.files` | number | `inventory.fileCount`. |
@@ -38,7 +39,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `census.topLanguages` | `[[lang, loc]]` | The five largest entries of `inventory.locByLang`, largest first. |
 | `census.deadCode` | object \| null | `{ applicable: true, tools: { knip, jscpd } }` with each tool's status (`ran`, `failed`, `timed-out`, `not-installed`, `untrusted`); `{ applicable: false, reason }` without a `package.json`; `{ error }` when the section failed. |
 | `census.stamps` | string[] | Header stamps the orchestrator set on `census.json`, e.g. `census unavailable — figures approximated`. |
-| `notCovered` | string[] | The *Not covered* bullets of SKILL.md §6, markdown, without the leading `- `. `runjson.mjs` appends one bullet listing deferred paths for each affected dimension. |
+| `notCovered` | string[] | The *Not covered* bullets of SKILL.md §6, markdown, without the leading `- `. `runjson.mjs` appends one bullet listing deferred paths for each affected dimension, and one from `freshness.json`: the commits of the remote's default branch the audited one lacks, or `freshness not checked: <cause>`. A `behind` or `current` answer about another commit than `commit` becomes `freshness not checked: HEAD moved from <a> to <b> after the check`. A current checkout adds none; when the check could not save that file, the orchestrator adds the bullet through `report-extras.json`. |
 | `unparsed` | string[] | Auditor lines step 4 could not parse, verbatim. Rendered under *Refuted*, marked `unparsed`. |
 | `cost` | object \| null | *checked:* absent, null, or an object whose `agents` and every `auditors` / `skeptics` field below is a number ≥ 0; the optional `toolCalls` / `peakContext` / `compacted`, `auditorAgent` and `orchestrator` are checked when present. See *Cost*. |
 | `state` | object | Optional. The repo's state as of this run; see *`state`*. Absent on records from before it existed and on imported records. |
@@ -122,6 +123,10 @@ Which state a reader uses (`stateOf`, through `storedState`): records are ordere
 (`distinctRecords`). The state is the stored block of any record whose `basis` is exactly the set of run ids present; when several qualify, the newest of
 them by run id. A reconciled record need not be the newest, because a run that started earlier can land after a later one. When none qualifies, every
 record is regraded and folded from nothing, with `changedSince` null for every dimension the newest record did not measure, since a fold cannot run git.
+The newest record is the one with the highest run id for every reader, never the one with the highest number in its file name: a merge of two machines'
+audits can give an older run the higher number. `compareRunAge` in `state.mjs` is that one rule; the board, `merge-ledger.mjs`, `/improve` and tests-sync
+(`listRunRecords`) and the audit's choice of its prior (`prior-report.mjs`, step 3b) all use it. A record without a run id is older than every one with one,
+and the file name (date, then number) decides only between two without or two with the same id.
 `stateAfter(records, runId)` is the same over the
 records up to and including `runId`; Trends reads one per column.
 
@@ -136,9 +141,9 @@ files change; another run's record or report is never rewritten. In order:
    sides must carry the same `scope`, else it refuses (`scope differs (<a> vs <b>)`).
 2. **Report name.** When the landing run's report name is taken on the default branch by another run, the landing run's `.md` and `.json` move to the next free
    `<date>-audit-N` and its `reportPath` follows; the default branch's files never move. When the default branch holds that name with the landing run's own run
-   id, the two must be the same run, which means equal outside `state` and `reportPath` (`sameRun` in `merge-rules.mjs`): the landing run then keeps the name,
-   and any other difference is a refusal (`duplicate run id <id>`). A run id already on the default branch under another file name is the same refusal,
-   never a silent drop.
+   id, the two must be the same run, which means equal outside `state`, `reportPath` and `priorReport` (`sameRun` in `merge-rules.mjs`): the landing run
+   then keeps the name, and any other difference is a refusal (`duplicate run id <id>`). A run id already on the default branch under another file name is the
+   same refusal, never a silent drop.
 3. **State.** The landing record's `state` is rebuilt as a full fold of every record now in `audits/`, in run-id order, from nothing (the fold `stateOf` falls
    back to), so the latest measurement per dimension is the highest run id that measured it, whatever the landing order. `basis` lists every other run id in
    run-id order and then the record's own id last, so the basis rule above still holds and an install without this reader still accepts the record.
@@ -208,6 +213,7 @@ Five optional fields, absent on records written before them:
 | `findings.json` | `settle.mjs write`, then `census-findings.mjs merge` (§4) | `findings`, counts |
 | `grades.json` | `grade.mjs` (§5) | `score`, `grade`, `note`, `overall`, `overallScore`, `heldBy` |
 | `census.json` | `census.mjs` (§1) plus the orchestrator's `stamps` | `census`, and each dimension's `scope` file list for `state.dims[dim].changedSince` |
+| `freshness.json` | `freshness.mjs check` (§1) | one `notCovered` bullet for `behind` and `not-checked`, in general words when the file lacks a part, and for a `behind` or `current` answer whose `commit` is not the one in `scope.json`; a missing file, or one that is no answer of the check, adds none |
 | `manifest.json` | orchestrator (§2) | `repo`, `tier`, `serial` |
 | `report-extras.json` | orchestrator (§6) | `{ reportPath, priorReport, notCovered, unparsed, skippedDims: { [dim]: reason }, cardNotes: { [dim]: string } }` |
 | the other records in `audits/` | earlier runs | `state`: `runjson.mjs` folds them under the board reader's rules (a report name `parseReportName` accepts, a regular file, schema 1, passing `validateRun` and `validateState`) |
@@ -226,6 +232,7 @@ Five optional fields, absent on records written before them:
     - server/src/records/
     - server/src/rows/
     - shared/types.ts
+    - shared/plans.ts
   kind: subsystem
-  verified: 9ef15792e8d8e933bf7b5e4eb7e275033d7a979d
+  verified: 79f0384384f6d2a3c42e2d50fae4b740f3d02f1d
 -->

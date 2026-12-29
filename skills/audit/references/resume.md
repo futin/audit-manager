@@ -5,7 +5,8 @@ names is step 6's, in `references/report.md`.
 
 **Resuming is per-agent, not per-stage** — reuse everything already bought:
 
-- `census.json` present and parses → skip step 1's census. `scope.json` present → keep it: `scope.mjs` itself exits at once when it finds one.
+- `census.json` present and parses → skip step 1's census, and its freshness check: `freshness.json` stays as that run wrote it.
+  `scope.json` present → keep it: `scope.mjs` itself exits at once when it finds one.
 - `dependencies.json` present → keep it, whichever `status` it holds, and do not ask the registry again: findings must not change halfway through a run.
 - `findings-raw.md` present → only the manifest dimensions with **no** `### <dimension>` block
   in it still need running (`dependencies` never does): dispatch the auditor, or re-file the census-derived finding. Each

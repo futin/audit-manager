@@ -32,10 +32,10 @@ const PICKED_WORDS: Record<Refused, string> = {
   unreadable: 'That could not be read in this browser.'
 };
 
-/** The picker for the reader's own copy, or what came of the last one. */
+/** The picker for the reader's own copy, what is being done with the one just picked, or what came of the last one. */
 function OwnCopy({ local, openHref }: { local: LocalSource; openHref(fileKey: string): string }) {
   const input = useRef<HTMLInputElement>(null);
-  const { picked, hasFolderPicker, pickFolder } = local;
+  const { picked, checking, hasFolderPicker, pickFolder } = local;
   // A result replaces the button that was pressed; the focus goes on to what stands there now.
   const action = useRef<HTMLElement | null>(null);
   const holds = (element: HTMLElement | null) => void (action.current = element);
@@ -45,7 +45,8 @@ function OwnCopy({ local, openHref }: { local: LocalSource; openHref(fileKey: st
   if (!window.isSecureContext) return <span>Source preview needs localhost or HTTPS.</span>;
   const pickFile = () => input.current!.click();
   let body: ReactNode;
-  if (picked?.kind === 'other')
+  if (checking) body = <span>Your copy differs from this version. Looking for it among the other versions that were read…</span>;
+  else if (picked?.kind === 'other')
     body = (
       <>
         <span>Your copy is another version of this file that was also read.</span>

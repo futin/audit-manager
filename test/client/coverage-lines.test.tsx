@@ -784,6 +784,68 @@ describe('the reader’s own copy', () => {
     jest.restoreAllMocks();
   });
 
+  describe('while the other versions are looked through', () => {
+    const LOOKING = 'Your copy differs from this version. Looking for it among the other versions that were read…';
+    /** The page with the lookup's answers in the test's hands. */
+    const lookedUp = async (query = '') => {
+      const answers: ((reply: Reply) => void)[] = [];
+      const answer = (url: string) => (url.split('?')[0].endsWith('/files') ? new Promise<Reply>((resolve) => answers.push(resolve)) : undefined);
+      const api = fromReads(copyFrame(), query, { answer });
+      await pickOther();
+      await says(LOOKING);
+      /** Answers the plain list, then the one of reads outside every assignment. */
+      const finish = async () => {
+        for (let n = 0; n < 2; n++) {
+          await waitFor(() => expect(answers.length).toBeGreaterThan(0));
+          await act(async () => answers.shift()!(answerOf([])));
+        }
+      };
+      return { api, answers, finish };
+    };
+
+    it('says so in the pickers’ place, then what came of it', async () => {
+      const { finish } = await lookedUp();
+      expect(picker()).toBeNull();
+      expect(panel()).not.toContain(DIFFERS);
+      await finish();
+      await says(DIFFERS);
+      expect(panel()).not.toContain(LOOKING);
+      expect(screen.getByRole('button', { name: 'Choose another file' })).toHaveFocus();
+    });
+
+    it('says so ahead of what came of the last pick', async () => {
+      const { answers, finish } = await lookedUp();
+      await finish();
+      await says(DIFFERS);
+      give(fileOf('older still\n'));
+      await says(LOOKING);
+      expect(panel()).not.toContain(DIFFERS);
+      expect(answers).toHaveLength(1);
+    });
+
+    it('stops saying so for a copy picked meanwhile', async () => {
+      await lookedUp();
+      give(fileOf(MINE));
+      await withSource();
+      expect(panel()).toBeNull();
+      expect(page()).toContain('code from your copy');
+    });
+
+    it('stops saying so on another version of the file', async () => {
+      const { answers } = await lookedUp();
+      const next = copyFrame('const a = 2;\n');
+      const served = global.fetch as unknown as jest.Mock;
+      const before = served.getMockImplementation()!;
+      served.mockImplementation((url: string, init: unknown) =>
+        url.split('?')[0].endsWith('/file') ? respond(ok(next.responses.file)) : before(url, init));
+      await act(async () => void (window.location.hash = `${window.location.hash}&attempts=1`));
+      await waitFor(() => expect(picker()).not.toBeNull());
+      expect(panel()).not.toContain(LOOKING);
+      await act(async () => answers.shift()!(answerOf([])));
+      expect(panel()).not.toContain('Your copy');
+    });
+  });
+
   it('asks for the path’s versions only after a mismatch, by the server’s path alone', async () => {
     const api = fromReads(copyFrame(), '', { answer: listing([]) });
     await offered();
@@ -1224,7 +1286,8 @@ describe('selection', () => {
     expect(countCell(2679)).toHaveTextContent('1×');
     press('Clear selection');
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Reads of the selected lines' })).not.toBeInTheDocument());
-    expect(hashParams().lo).toBeUndefined();
+    // The panel closes ahead of the address, which is written a few times a second at most.
+    await waitFor(() => expect(hashParams().lo).toBeUndefined());
   });
 
   it('counts one read in the singular, and says an auditor was not assigned the file', async () => {
@@ -1280,6 +1343,119 @@ describe('selection', () => {
     await waitFor(() => expect(hashParams().lo).toBeUndefined());
     fireEvent.keyDown(scroller(), { key: 'ArrowDown', shiftKey: true });
     await waitFor(() => expect(hashParams()).toMatchObject({ lo: '20', hi: '21' }));
+  });
+
+  describe('where Shift starts from', () => {
+    const shiftDown = () => fireEvent.keyDown(scroller(), { key: 'ArrowDown', shiftKey: true });
+    const shiftClick = (n: number) => {
+      fireEvent.mouseDown(gutter(n), { shiftKey: true });
+      fireEvent.mouseUp(window);
+    };
+    const selects = (lo: number, hi: number) => waitFor(() => expect(hashParams()).toMatchObject({ lo: `${lo}`, hi: `${hi}` }));
+    /** 200 lines, all read but line 100. */
+    const oneUnread = async (query = '') => {
+      fromReads(fileFrame([band(1, 99, 1), band(100, 100, 0), band(101, 200, 1)], 200), query);
+      await drawn();
+    };
+
+    it.each<[string, () => void, number]>([['Shift+ArrowDown', shiftDown, 101], ['a Shift-click', () => shiftClick(105), 105]])(
+      'is the line a jump went to, for %s',
+      async (_, extend, hi) => {
+        await oneUnread();
+        fireEvent.keyDown(scroller(), { key: 'ArrowDown' });
+        press('↓ unread');
+        expect(activeLine()).toBe('100');
+        extend();
+        await selects(100, hi);
+      }
+    );
+
+    it('is the first line shown when the active one was scrolled away', async () => {
+      await oneUnread();
+      fireEvent.keyDown(scroller(), { key: 'ArrowDown' });
+      scroller().scrollTop = 2000;
+      fireEvent.scroll(scroller());
+      shiftDown();
+      await selects(101, 101);
+      shiftDown();
+      await selects(101, 102);
+    });
+
+    it('is still the selection’s own after a jump, a plain arrow and a scroll', async () => {
+      await oneUnread();
+      goTo('10-12');
+      press('↓ unread');
+      expect(selected()).toEqual([]);
+      shiftDown();
+      await selects(10, 101);
+      fireEvent.keyDown(scroller(), { key: 'ArrowDown' });
+      shiftClick(110);
+      await selects(10, 110);
+    });
+
+    it('is the clicked line itself after Escape, and the active one after a key', async () => {
+      await oneUnread();
+      goTo('10-12');
+      fireEvent.keyDown(scroller(), { key: 'Escape' });
+      shiftClick(20);
+      await selects(20, 20);
+      fireEvent.keyDown(scroller(), { key: 'Escape' });
+      fireEvent.keyDown(scroller(), { key: 'ArrowDown' });
+      shiftClick(25);
+      await selects(21, 25);
+    });
+
+    it('is still the clicked line itself when a filter changes after Escape', async () => {
+      await oneUnread();
+      goTo('10-12');
+      fireEvent.keyDown(scroller(), { key: 'Escape' });
+      await waitFor(() => expect(hashParams().lo).toBeUndefined());
+      fireEvent.click(screen.getByRole('checkbox', { name: '+ retries' }));
+      await waitFor(() => expect(hashParams()).toMatchObject({ attempts: '1', line: '10' }));
+      await waitFor(() => expect(screen.getByRole('checkbox', { name: '+ retries' })).toBeChecked());
+      shiftClick(20);
+      await selects(20, 20);
+    });
+
+    it('is the active line again once the address moved it after Escape', async () => {
+      await oneUnread();
+      goTo('10-12');
+      fireEvent.keyDown(scroller(), { key: 'Escape' });
+      await waitFor(() => expect(hashParams().lo).toBeUndefined());
+      act(() => void (window.location.hash = window.location.hash.replace('line=10', 'line=15')));
+      await waitFor(() => expect(activeLine()).toBe('15'));
+      shiftClick(20);
+      await selects(15, 20);
+    });
+
+    it('is not the start of a cleared selection when the address names one that ends there', async () => {
+      await oneUnread();
+      goTo('10-20');
+      fireEvent.keyDown(scroller(), { key: 'Escape' });
+      await waitFor(() => expect(hashParams().lo).toBeUndefined());
+      act(() => void (window.location.hash = `${window.location.hash}&lo=5&hi=10`));
+      await waitFor(() => expect(selected()).toEqual([5, 6, 7, 8, 9, 10]));
+      shiftClick(30);
+      await selects(5, 30);
+    });
+
+    it('stays a drag’s own when Escape clears the selection before it', async () => {
+      await oneUnread();
+      goTo('3-4');
+      fireEvent.mouseDown(gutter(10));
+      fireEvent.keyDown(scroller(), { key: 'Escape' });
+      fireEvent.mouseOver(gutter(14));
+      fireEvent.mouseUp(window);
+      await selects(10, 14);
+    });
+
+    it('is the start of a selection the address was given from outside', async () => {
+      await oneUnread('&line=3');
+      act(() => void (window.location.hash = `${window.location.hash.replace('line=3', 'line=20')}&lo=18&hi=20`));
+      await waitFor(() => expect(selected()).toEqual([18, 19, 20]));
+      shiftDown();
+      await selects(18, 21);
+    });
   });
 
   it('opens on the address’s selection, scrolled to it', async () => {
@@ -1379,13 +1555,44 @@ describe('a held arrow key', () => {
     expect(box()).toBe('1-3');
   });
 
-  it('asks for the selection’s reads as often as the address moves, ending on the final selection', async () => {
+  const readsAsked = (api: { asked(suffix: string): string[] }) => api.asked('/file').filter((u) => u.includes('&lo='));
+  const readsPane = () => screen.queryByRole('region', { name: 'Reads of the selected lines' });
+
+  it('asks for the selection’s reads once it has stopped moving, keeping the panel of the first until then', async () => {
     const api = await onLineOne();
     await hold(60, { key: 'ArrowDown', shiftKey: true });
-    await pass(200);
-    const asked = api.asked('/file').filter((u) => u.includes('&lo='));
-    expect(asked.length).toBeLessThanOrEqual(12);
+    expect(readsPane()).toHaveTextContent('Reads of lines 1–2');
+    // In small steps: the page hears of a write only at the end of one.
+    for (let ms = 0; ms < 200; ms += REPEAT_MS) await pass(REPEAT_MS);
+    expect(hashParams().hi).toBe('61');
+    expect(readsPane()).toHaveTextContent('Reads of lines 1–2');
+    await pass(400);
+    expect(readsPane()).toHaveTextContent('Reads of lines 1–61');
+    const asked = readsAsked(api);
+    expect(asked.length).toBeLessThanOrEqual(3);
     expect(asked.at(-1)).toContain('&lo=1&hi=61');
+  });
+
+  it('asks for the reads of a selection made in one step without a wait', async () => {
+    const api = await onLineOne();
+    fireEvent.keyDown(scroller(), { key: 'ArrowDown', shiftKey: true });
+    await pass(0);
+    expect(readsAsked(api).map((u) => u.split('&lo=')[1])).toEqual(['1&hi=2']);
+    await pass(1000);
+    fireEvent.keyDown(scroller(), { key: 'ArrowDown', shiftKey: true });
+    await pass(0);
+    expect(readsAsked(api).map((u) => u.split('&lo=')[1])).toEqual(['1&hi=2', '1&hi=3']);
+  });
+
+  it('closes the reads at once on Escape, and asks for none after it', async () => {
+    const api = await onLineOne();
+    await hold(20, { key: 'ArrowDown', shiftKey: true });
+    const asked = readsAsked(api).length;
+    fireEvent.keyDown(scroller(), { key: 'Escape' });
+    expect(readsPane()).toBeNull();
+    await pass(1000);
+    expect(readsPane()).toBeNull();
+    expect(readsAsked(api)).toHaveLength(asked);
   });
 
   it('goes to the line and selection of an address set from outside', async () => {
@@ -1558,6 +1765,63 @@ describe('“‹ Files” returns to the list as it was', () => {
     expect(window.location.hash).toBe(`${base}?${query}`);
     expect(main().scrollTop).toBe(640);
     expect(api.asked('/files')).toHaveLength(asked);
+  });
+});
+
+describe('a files list whose next page is of newer evidence', () => {
+  it.each([
+    ['Coverage', 'coverage-files-search', `#/r/${ID}/coverage`, ['/current']],
+    // Under a dimension the cards have a summary of their own.
+    ['Reads', 'reads-files-paged', `#/r/${ID}/run/${RUN}/reads?dim=bugs`, [`/${RUN}?dim=bugs`, `/${RUN}`]]
+  ])('starts again on %s, and the numbers above it are asked for again', async (_name, id, hash, summaries) => {
+    const frame = loadFrame(id);
+    const first = frame.responses.files![0];
+    const total = first.items.length + 1;
+    const page = (snapshot: string, offset: number, path: string) =>
+      ok({ ...first, snapshot, offset, total, items: [{ ...first.items[0], path }, ...(offset ? [] : first.items.slice(1))] });
+    let lists = 0;
+    const api = at(hash, frame, {
+      answer: (url) => {
+        if (!url.split('?')[0].endsWith('/files')) return undefined;
+        if (url.includes('offset=')) return page('s2', first.items.length, 'server/mixed.ts');
+        return lists++ === 0 ? page('s1', 0, 'server/old.ts') : page('s2', 0, 'server/new.ts');
+      }
+    });
+    const of = (end: string) => api.urls().filter((u) => u.endsWith(`/coverage${end}`)).length;
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 1 more' }));
+    expect(summaries.map(of)).toEqual(summaries.map(() => 1));
+    await screen.findByRole('link', { name: 'server/new.ts' });
+    expect(screen.queryByRole('link', { name: 'server/mixed.ts' })).toBeNull();
+    expect(summaries.map(of)).toEqual(summaries.map(() => 2));
+    expect(api.asked('/files')).toHaveLength(3);
+  });
+});
+
+describe('the files list behind an open file', () => {
+  it('is not asked for again by a filter, only on the way back to it', async () => {
+    const list = loadFrame('reads-files-paged');
+    const { file, source } = loadFrame('file-read').responses;
+    const api = at(`#/r/${ID}/run/${RUN}/reads?sort=lines`, { ...list, responses: { ...list.responses, file, source } });
+    fireEvent.click((await screen.findAllByRole('link', { name: /\.[a-z]+$/ }))[0]);
+    await screen.findByRole('region', { name: 'File' });
+    const asked = api.asked('/files').length;
+    fireEvent.click(screen.getByRole('checkbox', { name: '+ retries' }));
+    await waitFor(() => expect(api.asked('/file').at(-1)).toContain('attempts=1'));
+    await act(async () => {});
+    expect(api.asked('/files')).toHaveLength(asked);
+    fireEvent.click(screen.getByRole('link', { name: '‹ Files' }));
+    await screen.findAllByRole('link', { name: /\.[a-z]+$/ });
+    expect(api.asked('/files')).toHaveLength(asked + 1);
+    expect(api.asked('/files').at(-1)).toContain('attempts=1');
+    expect(api.asked('/files').at(-1)).toContain('sort=lines');
+  });
+
+  it('is not asked for by a link straight to the file, nor by a filter there', async () => {
+    const api = fromReads(loadFrame('file-read'));
+    await drawn();
+    fireEvent.click(screen.getByRole('checkbox', { name: '+ retries' }));
+    await waitFor(() => expect(api.asked('/file').at(-1)).toContain('attempts=1'));
+    expect(api.asked('/files')).toEqual([]);
   });
 });
 
