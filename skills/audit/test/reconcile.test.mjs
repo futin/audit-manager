@@ -354,7 +354,7 @@ test("CLI: a prior finding id with whitespace or a control character, empty or n
 });
 
 test("CLI: the ids the records use are accepted", () => {
-  for (const id of ["F-20261228T161123-d1ce1a4-1", "F-20261228T161123-nogit-1"]) {
+  for (const id of ["F-20260101T090000-abc1234-1", "F-20260101T090000-nogit-1"]) {
     const r = reconciled(id);
     assert.deepEqual([r.status, r.stderr, r.routed], [0, "", true], id);
   }
