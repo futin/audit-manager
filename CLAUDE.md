@@ -24,7 +24,8 @@
   `server/src/db/`. The server is its only client and nothing under `skills/` opens it; deep runs stage packages under `AM_HOME/coverage/pending/`. Server
   tests use PGlite; `test/coverage-ingest-smoke.mjs` is the by-hand Docker check.
 - The board never writes into an audited repo: it reads the registry (`~/.audit-manager`, `AM_HOME`) and each repo's `audits/` folder, looks whether the git
-  root has `.tests-sync/plan.json` and `docs/.docs-sync.yml` (`shared/plans.ts`), and compose mounts the projects tree read-only.
+  root has `.tests-sync/plan.json` and `docs/.docs-sync.yml` (`shared/plans.ts`), reads a covered file from git at the audited commit, and
+  compose mounts the projects tree read-only.
 - CI and releases are release-kit callers (`.github/workflows/`, `docs/workflows/ci.md`): PR titles are Conventional Commits, and `feat`/`fix`/`perf`
   PRs need a `## What's new` section. release-kit's `main-pr-only` ruleset makes `main` PR-only and requires the three `ci / …` checks
   (`docs/workflows/ci.md` §Enforced); `tests-sync / check` is not required, so read it before merging.
@@ -46,5 +47,5 @@
     - docker-compose.yml
     - .github/
   kind: index
-  verified: 9ef15792e8d8e933bf7b5e4eb7e275033d7a979d
+  verified: 79f0384384f6d2a3c42e2d50fae4b740f3d02f1d
 -->
