@@ -1405,6 +1405,29 @@ describe('selection', () => {
       await selects(21, 25);
     });
 
+    it('is still the clicked line itself when a filter changes after Escape', async () => {
+      await oneUnread();
+      goTo('10-12');
+      fireEvent.keyDown(scroller(), { key: 'Escape' });
+      await waitFor(() => expect(hashParams().lo).toBeUndefined());
+      fireEvent.click(screen.getByRole('checkbox', { name: '+ retries' }));
+      await waitFor(() => expect(hashParams()).toMatchObject({ attempts: '1', line: '10' }));
+      await waitFor(() => expect(screen.getByRole('checkbox', { name: '+ retries' })).toBeChecked());
+      shiftClick(20);
+      await selects(20, 20);
+    });
+
+    it('is the active line again once the address moved it after Escape', async () => {
+      await oneUnread();
+      goTo('10-12');
+      fireEvent.keyDown(scroller(), { key: 'Escape' });
+      await waitFor(() => expect(hashParams().lo).toBeUndefined());
+      act(() => void (window.location.hash = window.location.hash.replace('line=10', 'line=15')));
+      await waitFor(() => expect(activeLine()).toBe('15'));
+      shiftClick(20);
+      await selects(15, 20);
+    });
+
     it('is the start of a selection the address was given from outside', async () => {
       await oneUnread('&line=3');
       act(() => void (window.location.hash = `${window.location.hash.replace('line=3', 'line=20')}&lo=18&hi=20`));

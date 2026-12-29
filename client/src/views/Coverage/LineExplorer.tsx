@@ -194,7 +194,8 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, l
     setActive(at.line ?? null);
     const range = rangeOf(at);
     setChosen(range);
-    cleared.current = false;
+    // A filter names the same line as before: that is no move.
+    if (range !== null || (at.line ?? null) !== active) cleared.current = false;
     // The known start may belong to a selection the address never got to. A drag under way keeps its own.
     if (!drag && anchor.current !== range?.lo && anchor.current !== range?.hi) anchor.current = range?.lo ?? null;
     // `moves`: a filter changed while a write was held names the same line and selection as before, and the viewer is past them.
