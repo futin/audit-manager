@@ -1077,3 +1077,53 @@ test("CLI: a second run goes by the name the merge commit holds, not the one the
   assertPrior(dir, NEXT_DAY, `audits/${NAME_2}.md`); // a name theirs' copy holds too, for its 10:00 run
   assertSettled(dir);
 });
+
+const linkedTo = (name) => report(NEXT_DAY, AT("0900", "10"), { priorReport: `audits/${name}.md` });
+const removeReport = (dir, name) => ["json", "md"].forEach((ext) => fs.rmSync(path.join(dir, "audits", `${name}.${ext}`)));
+/** Commits the prepared merge and runs the CLI on the merge commit: the later record then names `prior`, and a second run changes nothing. */
+function assertLinkAfterRun(dir, prior) {
+  commitAll(dir, "merge");
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assertPrior(dir, NEXT_DAY, `audits/${prior}.md`);
+  assertSettled(dir);
+}
+
+for (const [where, renamer] of [["HEAD^2", "other"], ["HEAD^1", "main"]]) {
+  test(`CLI: a report renamed on ${where} without its link: the side that still has it under the old name says which run was meant`, () => {
+    const files = { main: {}, other: {}, [renamer]: report(NAME_2, AT("0800")) };
+    const dir = addedRecords({ ...report(NAME_1, AT("0800")), ...linkedTo(NAME_1) }, files.main, files.other, {
+      main: (d) => fs.writeFileSync(path.join(d, "main.ts"), "m\n"),
+      other: (d) => fs.writeFileSync(path.join(d, "other.ts"), "o\n"),
+      [renamer]: (d) => removeReport(d, NAME_1),
+    });
+    assert.equal(fs.existsSync(path.join(dir, "audits", `${NAME_1}.md`)), false, "fixture: the old name is gone from the merged tree");
+    assertLinkAfterRun(dir, NAME_2);
+  });
+}
+
+test("CLI: a run read on one side and missing from the other, whose link has the same name, is not taken for the prior", () => {
+  const dir = addedRecords({ ...report(NAME_1, AT("0800")), ...linkedTo(NAME_1) }, {}, {}, {
+    main: (d) => fs.writeFileSync(path.join(d, "main.ts"), "m\n"),
+    other: (d) => removeReport(d, NAME_1),
+  });
+  writeAudits(dir, report(NAME_2, AT("0800"))); // put back by hand under another name
+  assertLinkAfterRun(dir, NAME_1);
+});
+
+test("CLI: the name the merge commit holds has no record on its side: it stays, whatever the other side's other name reads as", () => {
+  const theirs = { "2026-12-08-audit.md": "# no record\n", ...linkedTo("2026-12-08-audit") };
+  const dir = addedRecords({ ...report(NAME_1, AT("0800")), ...linkedTo(NAME_1) }, {}, theirs, {
+    main: (d) => fs.writeFileSync(path.join(d, "main.ts"), "m\n"),
+  });
+  assertLinkAfterRun(dir, "2026-12-08-audit");
+});
+
+test("CLI: the name the merge commit holds is read on its side, whatever the other side's other name lacks", () => {
+  const dir = addedRecords(linkedTo(NAME_4), { ...report(NAME_1, AT("0800")), ...linkedTo(NAME_1) }, {}, {
+    other: (d) => fs.writeFileSync(path.join(d, "other.ts"), "o\n"),
+  });
+  removeReport(dir, NAME_1);
+  writeAudits(dir, report(NAME_2, AT("0800"))); // renamed by hand in the merge
+  assertLinkAfterRun(dir, NAME_2);
+});
