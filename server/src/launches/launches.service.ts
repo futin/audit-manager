@@ -4,7 +4,7 @@ import { BadGatewayException, BadRequestException, ConflictException, Inject, In
 import { ERROR_CODES } from '../../../shared/errors';
 import { cannotStartText, composeCommand, launchClaim, launchContext, validateLaunchBody, type LaunchContext } from '../../../shared/launch';
 import { toBox, type LaunchRec, type LoopRec } from '../../../shared/run-box';
-import type { RegistryEntry, RunRecord, RunView } from '../../../shared/types';
+import type { RunRecord, RunView } from '../../../shared/types';
 import { AgentsClient, MODES } from '../agents/agents.client';
 import { amHome } from '../paths';
 import { readRow, type RowData } from '../records/reader';
@@ -64,12 +64,6 @@ export class LaunchesService {
     return { launches, loops };
   }
 
-  private entry(id: string): RegistryEntry {
-    const entry = this.registry.read().entries.find((e) => e.id === id);
-    if (!entry) throw new NotFoundException({ message: 'No such repo.', code: ERROR_CODES.noSuchRepo });
-    return entry;
-  }
-
   /** The row's dimension vocabulary as its state says it (`launchContext`, which the Run modal calls too): names, those applicable, and each score. */
   private context({ entry, runs }: RowData): LaunchContext {
     const held = this.contexts.get(entry.path);
@@ -121,7 +115,7 @@ export class LaunchesService {
   }
 
   async create(id: string, raw: unknown): Promise<{ launchId: string }> {
-    const entry = this.entry(id);
+    const entry = this.registry.entry(id);
     // Records that could not be read are a 500 here: scored dimensions would else be refused as never scored.
     const checked = validateLaunchBody(raw, this.context(readable(readRow(entry, this.skill))));
     if ('error' in checked) throw new BadRequestException({ message: checked.error });
@@ -207,7 +201,7 @@ export class LaunchesService {
   }
 
   live(id: string): RunView {
-    const entry = this.entry(id);
+    const entry = this.registry.entry(id);
     // The boxes and the busy gate come from the launch records, so an unreadable row still has them; only `applicable` is then every dimension.
     const ctx = this.context(readRow(entry, this.skill));
     const home = amHome();
@@ -235,7 +229,7 @@ export class LaunchesService {
   }
 
   async dismiss(id: string, raw: unknown): Promise<void> {
-    const entry = this.entry(id);
+    const entry = this.registry.entry(id);
     if (!isObject(raw)) throw new BadRequestException({ message: 'the body must be an object' });
     const { launchId, loopId } = raw;
     if ((launchId === undefined) === (loopId === undefined)) throw new BadRequestException({ message: 'name one run: launchId or loopId' });

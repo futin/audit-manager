@@ -1,7 +1,7 @@
 import { lstatSync, readFileSync, readdirSync, statSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
 
-import type { RegistryEntry, RowState, Run, RunRecord } from '../../../shared/types';
+import type { FolderState, RegistryEntry, RowState, Run, RunRecord } from '../../../shared/types';
 import { errorCode, isAbsent } from '../fs-absent';
 import type { Skill } from '../skill/skill';
 import { regrade } from './regrade';
@@ -74,6 +74,15 @@ export function readRows(entries: RegistryEntry[], skill: Skill): RowData[] {
   return rows;
 }
 
+/** Whether a folder is at `path`: anything else there, such as a regular file, is not one. Settings' folder pill and the row's state both ask here. */
+export function folderState(path: string): FolderState {
+  try {
+    return { state: statSync(path).isDirectory() ? 'found' : 'not-found' };
+  } catch (e) {
+    return isAbsent(e) ? { state: 'not-found' } : { state: 'unreadable', cause: unreadFolder(errorCode(e)) };
+  }
+}
+
 /**
  * Reads `<entry.path>/audits/` and nothing else. The record's own `repo` is never compared with `entry.path` (a record merged from another machine carries that
  * machine's path), and the run day is the file name's date, never `run.date` (which is UTC). A folder or file that is there and cannot be read is named in
@@ -82,23 +91,20 @@ export function readRows(entries: RegistryEntry[], skill: Skill): RowData[] {
 export function readRow(entry: RegistryEntry, skill: Skill, seen?: Set<string>): RowData {
   const row: RowData = { entry, state: 'no-run-record', runs: [], unreadable: [], failedRead: null, mdOnly: 0 };
   /** The row when a whole folder could not be read. */
-  const unread = (file: string, e: unknown): RowData => {
-    const failure = { file, cause: unreadFolder(errorCode(e)) };
+  const unread = (file: string, cause: string): RowData => {
+    const failure = { file, cause };
     return { ...row, state: 'unreadable', unreadable: [failure], failedRead: failure };
   };
-  try {
-    if (!statSync(entry.path).isDirectory()) return { ...row, state: 'folder-not-found' };
-  } catch (e) {
-    if (isAbsent(e)) return { ...row, state: 'folder-not-found' };
-    return unread(entry.path, e);
-  }
+  const folder = folderState(entry.path);
+  if (folder.state === 'not-found') return { ...row, state: 'folder-not-found' };
+  if (folder.state === 'unreadable') return unread(entry.path, folder.cause);
   const audits = join(entry.path, 'audits');
   let names: string[];
   try {
     names = readdirSync(audits);
   } catch (e) {
     if (isAbsent(e)) return row;
-    return unread('audits/', e);
+    return unread('audits/', unreadFolder(errorCode(e)));
   }
   // By name: a regular file with its stat, or a record whose stat failed, with the cause.
   const found = new Map<string, { st: Stats; day: string; ext: string } | { cause: string; ext: 'json' }>();
