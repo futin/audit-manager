@@ -27,6 +27,7 @@ import { isScriptDim } from "./dimensions.mjs";
 import { UUID } from "./evidence-schema.mjs";
 import { gitSafe } from "./git.mjs";
 import { comparePlans, normalizePlan } from "./next-plan.mjs";
+import { relativeInside } from "./path-inside.mjs";
 import { readPlan } from "./plan-facts.mjs";
 
 const SKILL = path.dirname(fileURLToPath(import.meta.url));
@@ -218,8 +219,7 @@ export function verifyPreview({ repoRoot, evidenceId, home }) {
   // The temporary directory lives outside the project; refusing one inside it is cheaper than writing there.
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-verify-preview-")));
   try {
-    const rel = path.relative(repoRoot, tmp);
-    if (!rel.startsWith("..") && !path.isAbsolute(rel)) return result("invalid", { report, message: "the temporary directory would lie inside the project; set TMPDIR elsewhere" });
+    if (relativeInside(repoRoot, tmp) !== null) return result("invalid", { report, message: "the temporary directory would lie inside the project; set TMPDIR elsewhere" });
     const env = {
       ...process.env, GIT_OPTIONAL_LOCKS: "0", AUDIT_KNIP_BIN: "", AUDIT_JSCPD_BIN: "", AM_HOME: path.join(tmp, "am-home"),
     };

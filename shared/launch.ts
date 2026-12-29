@@ -1,7 +1,7 @@
 // The board's launch vocabulary: the closed lists a launch body is checked against, the command the session types, and the validator. Shared so the
 // modal, the server and the tests read one definition.
 
-import type { LaunchBody, LaunchSurface } from './types';
+import type { AgentsHealth, LaunchBody, LaunchSurface } from './types';
 
 /** Mirrored from the dashboard's launch form (`server/lib/spawn.ts`); a value outside them is a 400. */
 export const MODELS = ['opus', 'sonnet', 'haiku', 'fable'] as const;
@@ -21,6 +21,13 @@ export function composeCommand(body: LaunchBody, readPct: number, launchId?: str
     return [...words, ...tail].join(' ');
   }
   return ['/improve', body.dim, 'to', String(body.target), 'max', String(body.rounds), 'read', String(readPct), ...tail].join(' ');
+}
+
+/** Why the dashboard cannot start a session, or null when it can: one that did not answer and one that answered but cannot start sessions are told apart. */
+export function cannotStartText(health: Pick<AgentsHealth, 'reachable' | 'spawnAvailable'>): string | null {
+  if (health.spawnAvailable) return null;
+  const why = health.reachable ? 'answered, but it cannot start sessions' : 'did not answer';
+  return `The dashboard on this machine ${why}, so nothing can be started from here. Copy the command and type it instead.`;
 }
 
 /** The dimensions a launch would run on: an Improve's one, a Measure's list, or null for a whole-repo Measure, which names none. */

@@ -1,4 +1,4 @@
-// cli.mjs — the entry guard and flag parser every skill CLI (and bin/'s two CLIs) share. Built-ins only.
+// cli.mjs — the entry guard and flag parser every skill CLI (and bin/'s three CLIs) share. Built-ins only.
 // Library: import { isMain, parseCli } from "./cli.mjs"
 import fs from "node:fs";
 import path from "node:path";

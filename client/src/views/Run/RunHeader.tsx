@@ -115,7 +115,7 @@ function RunPicker({ open, runs, href, today, dimCount }: Props) {
       value={open.runDay}
       onChange={onChange}
       presets={presets}
-      isSelectable={(day) => onDay(day).length > 0}
+      selectableDays={new Set(runs.map((r) => r.runDay))}
       marks={(day) => onDay(day).length}
       dayItems={dayItems}
       note={NOTE}

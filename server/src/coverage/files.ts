@@ -4,6 +4,7 @@ import { type Ingested, measure, type Reads, scopeOf, select } from './selection
 import {
   type EvidenceRows, expectedEvidence, fileKey, type FileRow, groupBy, isConfirmed, type SelectedFacts, signals, suppressedDims, versionKey,
 } from './signals';
+import { snapshotOf } from './snapshot';
 
 /** The files list of audit-observability spec §6.4: one row per file version of the selection, with the summary's own selection and counts. */
 
@@ -195,5 +196,6 @@ export function filesPage(facts: SelectedFacts, filters: CoverageFilters, query:
   const listed = versions(selection.scope, ingested, filters, missing.length > 0);
   const found = query.signal && displayed(signals(facts), filters, anchor, listedBy(filters, anchor)).filter((s) => s.code === query.signal);
   const candidates = found ? namedBy(found, listed, selection, ingested, filters, missing.length > 0) : listed;
-  return { status, code, ...listOf(candidates, { ...query, sort: query.sort ?? 'repeats' }, planOf(anchor, filters), listed) };
+  const list = listOf(candidates, { ...query, sort: query.sort ?? 'repeats' }, planOf(anchor, filters), listed);
+  return { status, code, snapshot: snapshotOf(facts.runs), ...list };
 }

@@ -9,6 +9,8 @@ import { SIGNAL_CODES } from '../../../shared/coverage';
 
 export type RunRow = {
   e: string; run_id: string; commit_sha: string | null; parent_session: string | null; preview_status: string | null; ledger_status: string | null;
+  /** Rises when an upgrade package changes the stored run. */
+  revision: number;
 };
 export type FileRow = {
   file_id: number; path: string; version: string | null; byte_sha256: string | null; lines: number | null; inventory_state: string | null;

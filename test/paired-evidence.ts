@@ -24,7 +24,7 @@ export function readWhole(rows: EvidenceRows, agent_id: string, path: string): v
 export function pairedRun(edit: (rows: EvidenceRows) => void = () => {}): Paired {
   const auditor = { role: 'auditor', attempt: 1, accepted: true, status: 'captured', input_tokens: 10, cache_read: 20, cache_creation: 30, output_tokens: 40 };
   const rows: EvidenceRows = {
-    run: { e: 'e1', run_id: 'r1', commit_sha: 'abc123', parent_session: null, preview_status: null, ledger_status: 'written' },
+    run: { e: 'e1', run_id: 'r1', commit_sha: 'abc123', parent_session: null, preview_status: null, ledger_status: 'written', revision: 1 },
     files: Object.entries(LINES).map(([path, lines], i) => ({
       file_id: i + 1, path, version: `v-${path}`, byte_sha256: `sha-${path}`, lines, inventory_state: 'scoped', version_state: 'confirmed',
     })),

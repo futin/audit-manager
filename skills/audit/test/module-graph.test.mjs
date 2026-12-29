@@ -132,9 +132,16 @@ test("docs-sync's md-links.mjs, which census and scope import, imports no skill 
   assert.deepEqual(relativeImports("../docs-sync/tools/md-links.mjs"), []);
 });
 
-test("docs-sync's provenance.mjs imports md-links.mjs and, from the audit, only atomic-write.mjs, git.mjs and repo-file.mjs, which import no skill module", () => {
-  assert.deepEqual(relativeImports("../docs-sync/tools/provenance.mjs").sort(), ["../docs-sync/tools/md-links.mjs", "atomic-write.mjs", "git.mjs", "repo-file.mjs"]);
-  for (const f of ["atomic-write.mjs", "git.mjs", "repo-file.mjs"]) assert.deepEqual(relativeImports(f), [], f);
+test("docs-sync's provenance.mjs imports md-links.mjs and, from the audit, only atomic-write.mjs, git.mjs, path-inside.mjs and repo-file.mjs, which import no skill module", () => {
+  assert.deepEqual(relativeImports("../docs-sync/tools/provenance.mjs").sort(), [
+    "../docs-sync/tools/md-links.mjs", "atomic-write.mjs", "git.mjs", "path-inside.mjs", "repo-file.mjs",
+  ]);
+  for (const f of ["atomic-write.mjs", "git.mjs", "path-inside.mjs", "repo-file.mjs"]) assert.deepEqual(relativeImports(f), [], f);
+});
+
+test("skip-dirs.mjs, which the census and fe-metrics import, imports nothing", () => {
+  assert.deepEqual(specifiers(fs.readFileSync(path.join(SKILL_DIR, "skip-dirs.mjs"), "utf8")), []);
+  for (const f of ["census.mjs", "../fe-arch/tools/fe-metrics.mjs"]) assert.ok(relativeImports(f).includes("skip-dirs.mjs"), f);
 });
 
 test("source-paths.mjs imports only test-paths.mjs", () => {

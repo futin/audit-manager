@@ -3,6 +3,7 @@ import { gapsOf, pageOf } from './files';
 import { bands, frame, readerLabel, unknownBands } from './metrics';
 import { eligibleSlots, type Ingested, select } from './selection';
 import { type FileRow, groupBy, isAttemptOnly, isConfirmed, readCounts, type SelectedFacts, slot, versionKey } from './signals';
+import { snapshotOf } from './snapshot';
 
 /**
  * One file version of audit-observability spec §6.4: every band with its readers, unpaged, beside a page of the calls behind them. The facts may hold only the
@@ -95,7 +96,7 @@ export function fileDetail(facts: SelectedFacts, filters: CoverageFilters, query
     .filter((ev) => !ranged || (ev.lo !== null && ev.hi! >= (query.lo ?? 1) && ev.lo <= (query.hi ?? Infinity)));
 
   return {
-    status, code, fileKey: `${query.e}:${query.fileId}`, path: file.path, commit: own.evidence.run.commit_sha,
+    status, code, snapshot: snapshotOf(facts.runs), fileKey: `${query.e}:${query.fileId}`, path: file.path, commit: own.evidence.run.commit_sha,
     version: confirmed ? file.byte_sha256 : null, lines: file.lines,
     evidence: { state: !confirmed ? 'uncertain' : partial ? 'partial' : 'complete', missingShards, missingRuns: missing },
     bands: partial ? unknownBands(list) : list,

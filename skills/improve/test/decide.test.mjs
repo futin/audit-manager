@@ -43,6 +43,15 @@ test("score at or above target is reached with no open list", () => {
   assert.equal(r.run, N);
 });
 
+test("the newest record is the one with the highest run id, not the highest number", () => {
+  const f = fixture();
+  f.write("2026-12-09-audit.json", { runId: "20261209T150000Z-aaaa", ...record({ score: 92 }) });
+  f.write("2026-12-09-audit-2.json", { runId: "20261209T080000Z-aaaa", ...record({ dimensions: {} }) });
+  const r = decide({ ...base, repoDir: f.dir });
+  assert.equal(r.run, "2026-12-09-audit.json");
+  assert.equal(r.stop, "reached");
+});
+
 test("score exactly at the target is reached; one point under is not", () => {
   const f = fixture();
   f.write(N, record({ score: 90, findings: [finding("F1", "new")] }));

@@ -72,7 +72,7 @@ export function SideRail({ rows, meta, route, releases = null }: { rows: RowSumm
       <div className="rail-foot">
         {meta && <span className="dot g" aria-hidden="true" />}
         {releases && <VersionChip label={releases.label} dot={releases.dot} onClick={releases.onOpen} />}
-        {meta && <span className="rail-registry">registry · {meta.registryCount} repos</span>}
+        {meta && <span className="rail-registry">registry · {meta.registryCount === null ? 'not readable' : `${meta.registryCount} repos`}</span>}
       </div>
     </nav>
   );

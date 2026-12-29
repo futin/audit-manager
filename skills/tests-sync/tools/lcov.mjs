@@ -1,12 +1,12 @@
 // Parses lcov text into per-file line and branch hit counts, and unions several suites' results over the plan's source files. Zero dependencies.
 
 import path from "node:path";
+import { relativeInside } from "../../audit/path-inside.mjs";
 
-/** Repo-relative POSIX key for an lcov `SF:` path, or `null` when it lies outside `gitRoot`. */
+/** Repo-relative POSIX key for an lcov `SF:` path, or `null` when it lies outside `gitRoot` or is `gitRoot` itself. */
 function repoKey(sf, gitRoot) {
-  const rel = path.relative(gitRoot, path.resolve(gitRoot, sf));
-  if (rel === "" || rel.split(path.sep)[0] === ".." || path.isAbsolute(rel)) return null;
-  return rel.split(path.sep).join("/");
+  const rel = relativeInside(gitRoot, path.resolve(gitRoot, sf));
+  return rel ? rel.split(path.sep).join("/") : null;
 }
 
 /** Parses one lcov text. Records stay separate per `SF:`; a repeated `DA` line keeps the larger count; `BRDA` taken `-` counts as 0. */

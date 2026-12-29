@@ -47,7 +47,6 @@ function scan(file: string, text: string): Hit[] {
 
 /** What is allowed, counted: one more hit in a listed file fails too. */
 const EXCEPTIONS: { file: string; call: string; hits: number; why: string }[] = [
-  { file: 'registry/registry.service.ts', call: 'statSync', hits: 1, why: "feeds the folder pill in Settings only; the repo's own row names the cause" },
   { file: 'coverage/source.ts', call: 'statSync', hits: 1, why: 'answers not-mounted, whose next step, opening a local copy, is right for both' }
 ];
 

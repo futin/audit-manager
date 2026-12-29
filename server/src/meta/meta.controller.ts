@@ -16,10 +16,11 @@ export class MetaController {
 
   @Get()
   get(): Meta {
+    const registry = this.registry.read();
     return {
       projectsRoot: projectsRoot(),
       agentsUrl: this.agents.config().publicUrl,
-      registryCount: this.registry.read().entries.length,
+      registryCount: registry.readable ? registry.entries.length : null,
       dimensions: [...this.skill.DIMENSIONS],
       scriptDimensions: [...this.skill.SCRIPT_DIMENSIONS],
       bands: this.skill.grade.BANDS.map(([letter, min]) => ({ letter, min }))

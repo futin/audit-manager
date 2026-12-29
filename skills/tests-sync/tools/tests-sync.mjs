@@ -9,6 +9,7 @@ import path from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { writeAtomic, writeTarget, writeThrough } from "../../audit/atomic-write.mjs";
 import { isMain, parseCli } from "../../audit/cli.mjs";
+import { relativeInside } from "../../audit/path-inside.mjs";
 import { fmtPct, pct } from "../../audit/pct.mjs";
 import { endGroupsOnStop, processGroups } from "../../audit/process-group.mjs";
 import { readRepoFile } from "../../audit/repo-file.mjs";
@@ -375,8 +376,7 @@ function isInside(root, target) {
     tail.unshift(path.basename(probe));
     probe = path.dirname(probe);
   }
-  const rel = path.relative(fs.realpathSync(root), path.join(fs.realpathSync(probe), ...tail));
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)); // a name such as `..cov.json` is inside
+  return relativeInside(fs.realpathSync(root), path.join(fs.realpathSync(probe), ...tail)) !== null;
 }
 
 function stateOf(entry, threshold) {

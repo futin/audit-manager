@@ -125,6 +125,19 @@ describe('TrendsView range', () => {
     expect(novDay(19)).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('dialog')).toHaveTextContent('12 Nov – 20 Nov');
   });
+  it('opens the picker at once on a far-future route range, with Apply disabled', async () => {
+    mockApi(response(), ['2026-11-12', '2026-11-20', '2026-11-29']);
+    renderTrends(okRow(), { range: { from: '2027-01-01', to: '9999-12-31' } });
+    await loaded();
+    const chip = screen.getByRole('button', { name: '12 Nov – 29 Nov · 3 runs' });
+    // Timed here: Jest cannot interrupt a synchronous loop, so a frozen open would otherwise still pass.
+    const t0 = performance.now();
+    fireEvent.click(chip);
+    const ms = performance.now() - t0;
+    expect(screen.getByRole('heading', { name: 'January 2027' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    expect(ms).toBeLessThan(1000);
+  });
 });
 
 describe('TrendsView subtitle', () => {
@@ -187,6 +200,35 @@ describe('TrendsView states', () => {
     render(<TrendsView rows={[okRow()]} meta={meta} rowId="gone" defaultRange="last10" today={TODAY} />);
     expect(screen.getByText('No such repo.')).toBeInTheDocument();
     expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe('TrendsView range picker before the runs are known', () => {
+  const pickRange = (chip: HTMLElement) => {
+    fireEvent.click(chip);
+    fireEvent.click(novDay(12));
+    fireEvent.click(novDay(20));
+  };
+  it('a range can be applied while the runs load', () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(() => new Promise(() => {}));
+    renderTrends(okRow());
+    pickRange(screen.getByRole('button', { name: 'Last 10 runs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(window.location.hash).toBe('#/r/cad/trends?from=2026-11-12&to=2026-11-20');
+  });
+  it('a range can be applied after a failed load', async () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(() => json({ message: 'Trends exploded.' }, 500));
+    renderTrends(okRow());
+    await screen.findByRole('button', { name: 'Retry' });
+    pickRange(screen.getByRole('button', { name: 'Last 10 runs' }));
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled();
+  });
+  it('a range cannot be applied once the runs are known to be none', async () => {
+    mockApi(response());
+    renderTrends(okRow());
+    await loaded();
+    pickRange(screen.getByRole('button', { name: '12 Nov – 29 Nov · 3 runs' }));
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
   });
 });
 

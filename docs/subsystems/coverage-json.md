@@ -2,9 +2,9 @@
 
 The coverage ledger, one per audited repo (or package) at `audits/coverage.json`. It records, per file and dimension, the content version an auditor last
 read, at which tier, in which run and against which template, so the next deep run can prioritize its reads. `skills/audit/ledger.mjs` holds the shared
-pieces (`readLedger`, `isValid`, `templateHash`, `serializeLedger`); `record.mjs` writes it at the end of a run (SKILL.md §6), `scope.mjs` reads it at the
-start of the next (§2), `seed-ledger.mjs` can seed a first one and `merge-ledger.mjs` merges two after a git merge (stopped on conflicts, or already a merge
-commit; `reconcile-land.mjs` does the same for a landing run). The board never reads it.
+pieces (`readLedger`, `isValid`, `templateHash`, `serializeLedger`); `record.mjs` writes it at the end of a run (SKILL.md §6), through `evidence.mjs`
+on a deep run with evidence; `scope.mjs` reads it at the start of the next (§2), `seed-ledger.mjs` can seed a first one and `merge-ledger.mjs` merges two
+after a git merge (stopped on conflicts, or already a merge commit; `reconcile-land.mjs` does the same for a landing run). The board never reads it.
 
 A field the skill needs and this page lacks is added here first, then to the code — never improvised in one place.
 
@@ -68,11 +68,16 @@ markers`, `invalid JSON` (also any JSON that is not an object), `unknown schema 
 dimension that keeps one run full, with reason `no coverage ledger`, `coverage ledger unreadable: <cause>` or `coverage ledger scope differs` (run.json
 `mode`); the run then writes a fresh ledger over it. Never hand-repair a ledger.
 
-Every write goes through `writeLedgerFile` (`record.mjs`, `seed-ledger.mjs`), which refuses an `audits` folder or `coverage.json` that is a symlink: the
-audited checkout is untrusted, git stores symlinks, and following one would overwrite a file outside the repo. It is built on `writeAuditsFile`
-(`audits-write.mjs`), the rule every write under `audits/` shares; `merge-ledger.mjs` writes its merged ledger through that too, and only after both
-sides parse as JSON, share a `scope`, no run id is carried by two different records and no report was changed on both sides beyond a rebuilt `state` (each
-refuses with nothing written).
+Every write goes through `writeLedgerFile` (`record.mjs`, `evidence.mjs`, `seed-ledger.mjs`), which refuses an `audits` folder or `coverage.json` that is a
+symlink: the audited checkout is untrusted, git stores symlinks, and following one would overwrite a file outside the repo. It is built on
+`writeAuditsFile` (`audits-write.mjs`), the rule every write under `audits/` shares; `merge-ledger.mjs` writes its merged ledger through that too, and only
+after both sides parse as JSON, share a `scope`, no run id is carried by two different records and no report was changed on both sides beyond a rebuilt
+`state` (each refuses with nothing written).
+
+On a deep run with evidence, `evidence.mjs` writes the ledger in place of `record.mjs` (`finalizeRun`). It saves the serialized ledger in the run's journal
+first, and what it writes is always those saved bytes: in the run itself, in a re-run of `record.mjs` that resumes it, and after the run in
+`evidence.mjs recover-ledger`, which finishes a write that failed. The last two write only while `audits/coverage.json` still holds the ledger the run started
+from. So a change to the format or to `serializeLedger` does not reach a ledger that already waits in a journal.
 
 ## Writing
 
@@ -87,11 +92,12 @@ refuses with nothing written).
   sources:
     - skills/audit/ledger.mjs
     - skills/audit/record.mjs
+    - skills/audit/evidence.mjs
     - skills/audit/scope.mjs
     - skills/audit/scope-plan.mjs
     - skills/audit/seed-ledger.mjs
     - skills/audit/merge-ledger.mjs
     - skills/audit/merge-rules.mjs
   kind: subsystem
-  verified: 9ef15792e8d8e933bf7b5e4eb7e275033d7a979d
+  verified: 79f0384384f6d2a3c42e2d50fae4b740f3d02f1d
 -->

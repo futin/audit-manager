@@ -25,8 +25,8 @@ and end the run there, after `state-owner.mjs release --state "$STATE" --token "
 interruption does not shift the suffix on the retry (a retry reads that file, never re-runs the pick). Right after it, register the slot under the destination
 claim: the claim command above again, with `--slot "$P"`; when it refuses, stop as above. Its `run.json` takes the same name with `.json`
 for `.md` (`2026-11-30-audit-2.md` → `2026-11-30-audit-2.json`). The report, its `run.json` and `audits/coverage.json` are the only files you write in
-the audited repo, plus the board's registry entry in `~/.audit-manager/` (and, on a deep run, its evidence package and preview snapshot under
-`~/.audit-manager/coverage/`, written by the ledger command).
+the audited repo (step 7's freshness check can add git objects), plus the board's registry entry in `~/.audit-manager/` (and, on a deep run, its evidence
+package and preview snapshot under `~/.audit-manager/coverage/`, written by the ledger command).
 
 Then, in this order — each command run from any directory, `<repo>` the manifest's `repo`:
 
@@ -141,6 +141,9 @@ The rendered report holds these sections in exactly this order, all nine `##` se
       - each dimension skipped in step 2, with its census reason
       - quick tier: how many of `inventory.fileCount` files were in no sampling list
       - `runjson.mjs` appends deferred paths by dimension from `scope.json`. Do not duplicate them in `report-extras.json`.
+      - `runjson.mjs` also appends what `freshness.mjs check` found: the commits the audited one lacks, or why that was not checked (HEAD moving
+        after the check included). Do not repeat it there,
+        unless step 1 printed `freshness: not saved`: then add the bullet that line gives (`freshness.md`, *Not saved*).
       - deep delta: each dimension's *skipped* count — covered at their current version, not re-read this run (the Coverage table has the numbers)
       - dimensions whose auditor hit its 15-line cap (there may be more there)
       - how many prior findings were carried `not re-checked`, and why
@@ -150,6 +153,7 @@ The rendered report holds these sections in exactly this order, all nine `##` se
       - docs-sync: the docs-scope line and the layout notes `census-findings.mjs file` wrote, or why the plan was unusable
       - tests-sync: the coverage bullet `census-findings.mjs file` wrote, or why the plan or coverage file was unusable
       - files left out by path (`unrecordable`): the bullet `census-findings.mjs file` wrote
+      - folders left out by name (`skippedDirs`): the bullet `census-findings.mjs file` wrote
       - dependencies: the bullets `census-findings.mjs file` wrote, or `dependencies not checked: <cause>`
       - deep tier by directory: whatever the auditors' own Glob enumeration left out
 
@@ -166,9 +170,10 @@ Four things, then stop:
 4. **One offer, once:** "promote these to the backlog?" Its first option is **group and file
    all** — Importants stand alone, Minors grouped by the area of code or theme they share,
    every finding in exactly one item, findings an open item already covers added to it rather
-   than duplicated. The other options: pick findings yourself, or file nothing. On a pick, use
-   the `backlog-capture` skill per item. Never file anything unasked. Grouped-file-all leads
-   because all four 2026-10-24 deep runs ended with the user asking for exactly that.
+   than duplicated. The other options: pick findings yourself, or file nothing. On a pick, first
+   read `$CLAUDE_SKILL_DIR/references/freshness.md` and follow its *Before filing*: it leaves out
+   what the default branch has fixed since. Then use the `backlog-capture` skill per item.
+   Never file anything unasked. Grouped-file-all leads because all four 2026-10-24 deep runs ended with the user asking for exactly that.
 
 No census dump, no methodology recap, no per-dimension prose — the report is the long form.
 

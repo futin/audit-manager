@@ -109,6 +109,8 @@ Each rule's file is `references/<rule-id>.md`: why it matters, then incorrect vs
    imports, barrels), layer edges with examples, upward imports, cross-feature imports, `hooks/` and `components/ui/` files used by one feature only, and
    the 15 largest files by non-comment lines. When its `Aliases:` line says `none` but step 1 found aliases (Vite `resolve.alias`, or `paths`/`baseUrl` only in a
    tsconfig the tool does not follow, such as one reached through `extends` or `tsconfig.app.json`), the report says aliased imports were not counted.
+   Its `Skipped by name:` line names each folder called `dist`, `build`, `coverage` or `out` that was not measured: one beside a manifest, or one git tracks no
+   file in (without git, every one). When a named folder holds hand-written source, the report says it was not measured.
 3. **Apply the rules** to the candidates, reading `references/<rule>.md` for each category that has any. The metrics seed `struct-`, `import-` and
    `bound-`; `fquery-`, `fcomp-`, `fstate-`, `test-` and `name-` get candidates by reading code: the largest files, the files named in edges, and a grep per
    category (fetch / `useQuery` / `useEffect` data loading, `createContext` and stores, the test folder layout, file-name casing). Skip the rules whose

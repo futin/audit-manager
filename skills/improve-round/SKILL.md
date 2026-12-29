@@ -111,7 +111,8 @@ can raise on the way has its answer here; ask none of them:
 
 | `/audit` would ask | Your answer |
 |---|---|
-| Trust the checkout? (step 1, census; step 2, dependencies) | Yes: where the audit skill runs `census.mjs` or `dependencies.mjs`, add `--trusted` to that command (the audit skill's `node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> --trusted` and `node "$CLAUDE_SKILL_DIR/dependencies.mjs" <repo-path> --state "$STATE" --trusted`, its own skill directory there, not this one). The driver's preflight only starts a loop on a repo in the registry, and the audit skill's trust rule counts this linked worktree of it as registered. |
+| Trust the checkout? (step 1, freshness and census; step 2, dependencies) | Yes: where the audit skill runs `freshness.mjs`, `census.mjs` or `dependencies.mjs`, add `--trusted` to that command (the audit skill's `node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> --trusted` and `node "$CLAUDE_SKILL_DIR/dependencies.mjs" <repo-path> --state "$STATE" --trusted`, its own skill directory there, not this one). The driver's preflight only starts a loop on a repo in the registry, and the audit skill's trust rule counts this linked worktree of it as registered. |
+| Behind the remote: stop, or audit this commit anyway? (step 1) | Audit this commit anyway. The driver cut this worktree from a freshly fetched `origin/<default>`, so it is behind only by what merged in these minutes; the report's *Not covered* names it. |
 | Monorepo: which package, or all? (step 2, when `meta.workspaces.type` is not null) | `all`: keep the root census. The loop audits the whole repo, never one package. |
 | Resume, or a fresh run? (step 0, a `$STATE` left by a killed session) | Resume, exactly as its step 0 says; never ask for a fresh run. |
 | Seed the coverage ledger from an older session? (edge cases) | No: no seed; a run without a ledger runs full. |

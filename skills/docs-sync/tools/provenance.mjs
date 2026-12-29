@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 
 import { writeThrough } from '../../audit/atomic-write.mjs'
 import { isCommitId } from '../../audit/git.mjs'
+import { relativeInside } from '../../audit/path-inside.mjs'
 import { readRepoFile } from '../../audit/repo-file.mjs'
 import { blockLines, parseLinks, renderInline, resolveLinkTarget } from './md-links.mjs'
 
@@ -256,8 +257,7 @@ export function git(repo, args) {
 
 // True when the existing path `abs`, symlinks resolved, lies in `repo`.
 function isInside(repo, abs) {
-  const rel = path.relative(fs.realpathSync(repo), fs.realpathSync(abs))
-  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
+  return relativeInside(fs.realpathSync(repo), fs.realpathSync(abs)) !== null
 }
 
 // The git-tracked files matching pathspecs that are also on disk, as real paths. `-z` because ls-files otherwise C-quotes any non-ASCII name

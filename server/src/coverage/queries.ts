@@ -53,7 +53,7 @@ export async function loopLinks(t: Sql, c: EvidenceSchemaModule, ids: string[], 
 /** The stored runs among `ids` that belong to this project and scope. */
 export async function storedRuns(t: Sql, c: EvidenceSchemaModule, ids: string[], projectKey: string, scope: string): Promise<StoredRun[]> {
   const { rows } = await t.query(
-    `SELECT e, run_id, scope, commit_sha, project_key, parent_session, preview_status, ledger_status, observed_at FROM ${c.qualified('runs')} ` +
+    `SELECT e, run_id, scope, commit_sha, project_key, parent_session, preview_status, ledger_status, revision, observed_at FROM ${c.qualified('runs')} ` +
       'WHERE e = ANY($1) AND project_key = $2 AND scope = $3',
     [ids, projectKey, scope]
   );
@@ -68,7 +68,7 @@ export async function evidenceRows(t: Sql, c: EvidenceSchemaModule, runs: Stored
       {
         run: {
           e: r.e, run_id: r.run_id, commit_sha: r.commit_sha, parent_session: r.parent_session, preview_status: r.preview_status,
-          ledger_status: r.ledger_status
+          ledger_status: r.ledger_status, revision: r.revision
         },
         files: [], dimensions: [], decisions: [], shards: [], assignments: [], agents: [], events: [], event_files: [], spans: [], issues: []
       }
@@ -136,7 +136,7 @@ export async function runsPlannedFrom(
   t: Sql, c: EvidenceSchemaModule, ids: string[], projectKey: string, scope: string, digest: string
 ): Promise<StoredRun[]> {
   const { rows } = await t.query(
-    `SELECT e, run_id, scope, commit_sha, project_key, parent_session, preview_status, ledger_status, observed_at FROM ${c.qualified('runs')} ` +
+    `SELECT e, run_id, scope, commit_sha, project_key, parent_session, preview_status, ledger_status, revision, observed_at FROM ${c.qualified('runs')} ` +
       'WHERE e = ANY($1) AND project_key = $2 AND scope = $3 AND actual_inputs = $4',
     [ids, projectKey, scope, digest]
   );

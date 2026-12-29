@@ -487,6 +487,23 @@ describe('bin/tailnet.js', () => {
         expect(existsSync(recordFile(home))).toBe(false);
       });
 
+      it.each([[['down', '--dryrun']], [['--dryrun']], [['down', 'up']], [['status', '--dry-run=false']]])(
+        'refuses the arguments %j with the usage line, calls nothing and keeps the record',
+        (args) => {
+          const home = homeServing5179();
+          const before = readFileSync(recordFile(home), 'utf8');
+          const { cli, log } = stubCli();
+
+          const { status, stdout, stderr } = run(args, { AM_HOME: home, AM_WEB_PORT: '5179', AM_TAILSCALE_CLI: cli });
+
+          expect(status).toBe(2);
+          expect(stdout).toBe('');
+          expect(stderr).toBe('usage: tailnet [up|down|status] [--dry-run]\n');
+          expect(calls(log)).toEqual([]);
+          expect(readFileSync(recordFile(home), 'utf8')).toBe(before);
+        }
+      );
+
       it.each(['not json', 'null', '{"ports":5179}', '{"ports":["5179"]}'])('a tailnet.json holding %s warns and counts as empty', (body) => {
         const home = tempHome();
         writeFileSync(recordFile(home), body);

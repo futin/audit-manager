@@ -248,6 +248,15 @@ test("with AM_HOME unset, a folder outside a readable OS temp dir registers: bes
   assert.ok(!fs.existsSync(inside.file));
 });
 
+test("with AM_HOME unset, a temp-dir folder whose first name starts with two dots is refused too", () => {
+  const s = sandbox();
+  const TMPDIR = mk(s.root, "tmp");
+  const r = runNoAmHome(["--repo", mk(TMPDIR, path.join("..probe", "repo"))], s, { TMPDIR });
+  assert.equal(r.code, 0);
+  assert.match(r.stderr, /is under the OS temp dir/);
+  assert.ok(!fs.existsSync(r.file));
+});
+
 test("with AM_HOME unset, --remove of a temp-dir folder is still allowed", () => {
   const s = sandbox();
   const repo = mk(s.root, "repo-a");

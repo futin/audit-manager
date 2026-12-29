@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { runCensus, shouldSkipFile } from "../census.mjs";
+import { MANIFEST_NAMES } from "../skip-dirs.mjs";
 import { cliEnv, makeTmpRepo } from "./helpers.mjs";
 
 const CENSUS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "census.mjs");
@@ -30,13 +31,82 @@ for (const [name, rel, expected] of [
   ["a binary extension", "assets/logo.png", true],
   ["a binary extension in capitals", "assets/LOGO.PNG", true],
   ["a source file whose name only contains a binary extension", "src/png.ts", false],
-  ["a file under a skipped directory", "node_modules/pkg/index.js", true],
+  ["a file under a never-source directory", "node_modules/pkg/index.js", true],
+  ["1: source in a folder named coverage", "server/src/coverage/coverage.service.ts", false],
   ["an ordinary source file", "src/index.ts", false],
 ]) {
   test(`shouldSkipFile: ${name}`, () => {
     assert.equal(shouldSkipFile(rel), expected);
   });
 }
+
+// ---- folders named dist, build, coverage, target or vendor: the place decides in git, the name alone outside it ------------------------------------
+
+/** A repo of one-line files in a fresh tmpdir, every one tracked when `git` is true. */
+function treeOf(rels, { git }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-skip-"));
+  for (const rel of rels) writeAt(dir, rel, rel.endsWith("package.json") ? "{}\n" : "x = 1\n");
+  if (git) {
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    execFileSync("git", ["add", "-A"], { cwd: dir });
+  }
+  return dir;
+}
+
+const NAMED_DIRS = [
+  "package.json", "src/a.ts", "server/src/coverage/c.ts", "src/build/b.ts", "src/dist/dist/z.ts", "app/vendor/v.py", "packages/a/package.json",
+  "packages/a/src/target/t.ts", "packages/a/dist/x.js", "dist/index.js", "go/go.mod", "go/vendor/x/y.go", "src/node_modules/q.js", "coverage/logo.png",
+];
+
+test("skippedDirs 2: in git such a folder is left out only beside a tracked manifest, and named when it held a census file", () => {
+  const census = runCensus(treeOf(NAMED_DIRS, { git: true }));
+  assert.deepEqual(census.scope.bugs.files, [
+    "app/vendor/v.py", "packages/a/src/target/t.ts", "server/src/coverage/c.ts", "src/a.ts", "src/build/b.ts", "src/dist/dist/z.ts",
+  ]);
+  assert.deepEqual(census.skippedDirs, ["dist", "go/vendor", "packages/a/dist"]);
+});
+
+test("skippedDirs 2b: of two such folders on one path, the upper one is the folder left out", () => {
+  assert.deepEqual(runCensus(treeOf(["package.json", "build/package.json", "build/dist/z.js"], { git: true })).skippedDirs, ["build"]);
+});
+
+test("skippedDirs 3: without git such a folder is left out at any depth, and every one is named", () => {
+  const census = runCensus(treeOf(NAMED_DIRS, { git: false }));
+  assert.deepEqual(census.scope.bugs.files, ["src/a.ts"]);
+  assert.deepEqual(census.skippedDirs, [
+    "app/vendor", "coverage", "dist", "go/vendor", "packages/a/dist", "packages/a/src/target", "server/src/coverage", "src/build", "src/dist",
+  ]);
+});
+
+test("skippedDirs 4: a manifest on disk that git does not track does not count", () => {
+  const dir = treeOf(NAMED_DIRS, { git: true });
+  execFileSync("git", ["rm", "-q", "--cached", "package.json"], { cwd: dir });
+  const census = runCensus(dir);
+  assert.ok(census.scope.bugs.files.includes("dist/index.js"), JSON.stringify(census.scope.bugs.files));
+});
+
+test("skippedDirs 5: a repo with no such folder gives a census without the key", () => {
+  assert.equal("skippedDirs" in runCensus(treeOf(["src/a.ts"], { git: true })), false);
+});
+
+test("skippedDirs 6: the manifests are the ten the rule names", () => {
+  assert.deepEqual([...MANIFEST_NAMES].sort(), [
+    "Cargo.toml", "Gemfile", "build.gradle", "build.gradle.kts", "composer.json", "go.mod", "package.json", "pom.xml", "pyproject.toml", "setup.py",
+  ]);
+});
+
+for (const manifest of MANIFEST_NAMES) {
+  test(`skippedDirs 6: p/build beside a tracked p/${manifest} is left out`, () => {
+    assert.deepEqual(runCensus(treeOf([`p/${manifest}`, "p/build/x.ts"], { git: true })).skippedDirs, ["p/build"]);
+  });
+}
+
+test("a tracked file, not a folder, named like build output is listed, beside a manifest too", () => {
+  let listed;
+  const census = runCensus(treeOf(["package.json", "build", "src/a.ts"], { git: true }), { onInventory: ({ paths }) => (listed = paths) });
+  assert.deepEqual(listed, ["build", "package.json", "src/a.ts"]);
+  assert.equal("skippedDirs" in census, false);
+});
 
 for (const [name, files, runner, expected] of [
   ["pytest.ini", { "pytest.ini": "[pytest]\n" }, "pytest", true],

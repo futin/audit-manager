@@ -66,7 +66,12 @@ export function ReposPane({ onChanged }: { onChanged: () => void | Promise<void>
                       <span className="st-path-text" title={e.path}>
                         {e.path}
                       </span>
-                      {!e.folderFound && <span className="pill a">folder not found</span>}
+                      {e.folder.state === 'not-found' && <span className="pill a">folder not found</span>}
+                      {e.folder.state === 'unreadable' && (
+                        <span className="pill a" title={e.folder.cause}>
+                          folder not readable
+                        </span>
+                      )}
                     </span>
                   </td>
                   <td className="st-act">
