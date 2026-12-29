@@ -91,6 +91,14 @@ test('parseStamp ignores a trailing comment on verified', () => {
   assert.equal(parseStamp(text).verified, 'abc1234')
 })
 
+// `src/my file.ts` was once read as `src/my`: a path nothing changes under, so the doc stayed current for ever.
+test('parseStamp reads a source to the end of its line: spaces and an inner # stay, a # after whitespace starts a comment', () => {
+  const body = 'docs-sync:\n  sources:\n    - docs/my file.md\n    - src/c#/a.cs\n    - src/a.ts # note\n    - # nothing\n    -   src/b.ts \t\n'
+  for (const text of [`# A\n\n<!-- ${body}-->\n`, `---\n${body}---\n\n# A\n`]) {
+    assert.deepEqual(parseStamp(text).sources, ['docs/my file.md', 'src/c#/a.cs', 'src/a.ts', 'src/b.ts'], text)
+  }
+})
+
 // The tail anchoring exists for exactly this: docs about docs-sync quote the
 // stamp, and a quoted example must never become the quoting doc's own stamp.
 test('parseStamp ignores a stamp block that does not close the doc', () => {
@@ -215,6 +223,12 @@ test('migrateStamp refuses a doc it does not track', () => {
   assert.throws(() => migrateStamp('# A\n'), /not tracked/)
 })
 
+test('migrateStamp and writeVerified keep a source whose path holds a space', () => {
+  const legacy = '---\ndocs-sync:\n  sources:\n    - src/my file.ts\n  verified: 3f2a1bc\n---\n\n# A\n'
+  assert.deepEqual(parseStamp(migrateStamp(legacy)), { sources: ['src/my file.ts'], verified: '3f2a1bc' })
+  assert.deepEqual(parseStamp(writeVerified(legacy, 'abc1234')), { sources: ['src/my file.ts'], verified: 'abc1234' })
+})
+
 function repoFixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'provenance-'))
   const g = (...args) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
@@ -332,6 +346,47 @@ test('statusOf and snapshot name a changed non-ASCII source by its real path', (
   assert.deepEqual(provenance.snapshot(r.dir).docs[0].changed, ['src/café.ts'])
 })
 
+test('statusOf sees a change in a source whose path holds a space', () => {
+  const r = repoFixture()
+  r.write('src/my file.ts', 'export const a = 1\n')
+  const base = r.commit('init')
+  r.write('README.md', docWith(['src/my file.ts'], base))
+  r.write('src/my file.ts', 'export const a = 2\n')
+  r.commit('change it')
+
+  assert.deepEqual(statusOf(r.dir, trackedDocs(r.dir)[0]), { state: 'stale', changed: ['src/my file.ts'] })
+})
+
+// `git diff` answers a pathspec that names nothing the way it answers one where nothing changed, so a typo once read as current.
+test('statusOf reports a source that names no file git knows, at the baseline or now', () => {
+  const r = repoFixture()
+  for (const rel of ['src/a.ts', 'src/early.ts', 'src/dir/x.ts']) r.write(rel, `// ${rel}\n`)
+  r.commit('first')
+  fs.rmSync(path.join(r.dir, 'src/early.ts'))
+  const verified = r.commit('baseline')
+  r.write('src/new.ts', '// new\n')
+  fs.rmSync(path.join(r.dir, 'src/dir/x.ts'))
+  r.commit('after')
+  r.write('src/untracked.ts', '// on disk only\n')
+
+  const stale = (...changed) => ({ state: 'stale', changed })
+  const bad = (...sources) => ({ state: 'bad-sources', bad: sources })
+  for (const [sources, want] of [
+    [['src/a.ts'], { state: 'current' }],
+    [['src/a.ts', ':!src/none'], { state: 'current' }],
+    [['src/dir/'], stale('src/dir/x.ts')],
+    [['src/new.ts'], stale('src/new.ts')],
+    [['src/*.ts'], stale('src/dir/x.ts', 'src/new.ts')],
+    [['src/early.ts'], bad('src/early.ts')],
+    [['src/untracked.ts'], bad('src/untracked.ts')],
+    [['nope/*.ts'], bad('nope/*.ts')],
+    [['src/dir/', 'no/such.ts'], bad('no/such.ts')],
+    [['no/such.ts', '/etc/x'], bad('no/such.ts', '/etc/x')],
+  ]) {
+    assert.deepEqual(statusOf(r.dir, { meta: { sources, verified } }), want, sources.join(', '))
+  }
+})
+
 // A repo whose README lists `extra` beside src/a.ts, which changed after the stamp.
 function badSourceRepo(extra) {
   const r = repoFixture()
@@ -353,6 +408,8 @@ test('statusOf names the sources git refuses instead of reading the failed diff 
 
 test('statusOf is still not current when the whole diff fails but every source passes alone', () => {
   const r = badSourceRepo('src/b.ts')
+  r.write('src/b.ts', 'export const b = 1\n')
+  r.commit('add b, so git knows both sources')
   const runner = (repo, args) => (args[0] === 'diff' && args.includes('src/a.ts') && args.includes('src/b.ts') ? null : provenance.git(repo, args))
   assert.deepEqual(statusOf(r.dir, trackedDocs(r.dir)[0], runner), { state: 'bad-sources', bad: [] })
 })
@@ -361,6 +418,12 @@ test('CLI: a source git cannot read is printed under its doc and exits 1', () =>
   const out = run('--repo', badSourceRepo('/src/x').dir)
   assert.equal(out.status, 1, out.stderr)
   assert.match(out.stdout, /README\.md {2}bad-sources\n +bad source: \/src\/x\n/)
+})
+
+test('CLI: a source that names no file is printed under its doc and exits 1', () => {
+  const out = run('--repo', badSourceRepo('no/such.ts').dir)
+  assert.equal(out.status, 1, out.stderr)
+  assert.match(out.stdout, /README\.md {2}bad-sources\n +bad source: no\/such\.ts\n/)
 })
 
 // Node's spawnSync caps output at 1 MiB by default and reports an overflow as an error with status null; the runner once read that as a plain failure,
@@ -715,6 +778,25 @@ test('checkLinks agrees with md-links: a leading / is the repo root, <…> is un
   r.write('docs/x.md', text)
   r.commit('init')
   assert.deepEqual(checkLinks(r.dir, 'docs/x.md', text), [])
+})
+
+test('checkLinks reads a target as a URL: the query is cut, every escape decodes, and a line of the source view is no heading', () => {
+  const r = repoFixture()
+  r.write('README.md', '# T\n')
+  r.write('C#.md', '# C\n')
+  r.commit('init')
+  const live = '[a](C%23.md) [b](README.md?plain=1#L10) ![c](README.md?raw=true) [d](README.md?plain=1#t)\n'
+  assert.deepEqual(checkLinks(r.dir, 'README.md', live), [])
+
+  for (const [target, reason] of [
+    ['gone.md?raw=true', 'no such file'],
+    ['what%3F.md', 'no such file'],
+    ['README.md#L10', 'no such heading in the target doc'],
+    ['README.md?plain=1#nope', 'no such heading in the target doc'],
+    ['%2e%2e%2fx.md', 'outside the repo'],
+  ]) {
+    assert.deepEqual(checkLinks(r.dir, 'README.md', `[a](${target})\n`), [{ line: 1, target, reason }], target)
+  }
 })
 
 test('checkLinks skips links inside a fenced block, and a # line inside one is not a heading', () => {

@@ -21,15 +21,16 @@ const EXTERNAL_RE = /^(?:\/\/|[a-z][a-z0-9+.-]*:(?!\d+(?:#|$)))/i;
 
 /**
  * A raw link target or path-shaped span, cleaned to the path it names, or null when it names none: trimmed; null for a URL scheme (`https:`, `mailto:`,
- * `ftp:`, …), a leading `//` or an anchor-only `#…`; cut at the first `#`; one leading `<` and one trailing `>` stripped; a trailing `:<digits>` editor hint
- * dropped (`src/a.ts:12` → `src/a.ts`); percent-decoded (kept as is when the escape is malformed); null when nothing is left.
+ * `ftp:`, …), a leading `//` or an anchor-only `#…`; cut at the first `#` or `?`, so a query is no part of the path; one leading `<` and one trailing `>`
+ * stripped; a trailing `:<digits>` editor hint dropped (`src/a.ts:12` → `src/a.ts`); percent-decoded last, so an escaped `%23` or `%3F` is a character of the
+ * name and cuts nothing (kept as is when an escape is malformed); null when nothing is left.
  */
 export function cleanTarget(raw) {
   let target = raw.trim();
   if (EXTERNAL_RE.test(target) || target.startsWith("#")) return null;
-  target = target.split("#")[0].replace(/^</, "").replace(/>$/, "").replace(/:\d+$/, "");
+  target = target.split(/[#?]/, 1)[0].replace(/^</, "").replace(/>$/, "").replace(/:\d+$/, "");
   try {
-    target = decodeURI(target);
+    target = decodeURIComponent(target);
   } catch {
     // malformed escape: keep the undecoded text
   }
@@ -92,9 +93,13 @@ function readTarget(text, at) {
 /** A target written in Markdown, as the address it names. Entities go before escapes, as on GitHub, so `\&amp;` is `&`. */
 const unescapeTarget = (raw) => decodeEntities(raw).replace(ESCAPE_RE, "$1");
 
+// GitHub shows a Markdown file as source under `?plain=1`, and there an anchor of this shape names lines (`L10`, `L10-L20`, `L1C2-L3C4`), not a heading.
+const SOURCE_VIEW_RE = /^[^?#]*\?(?:[^#]*&)?plain=1(?:[&#]|$)/;
+const LINE_ANCHOR_RE = /^L\d+(?:C\d+)?(?:-L\d+(?:C\d+)?)?$/;
+
 /**
  * The entry of `parseLinks` for a target written as `raw` that names the address `address`; null when it names none, or one outside the repo. An entity can put
- * a space at the start of the address, which does not count.
+ * a space at the start of the address, which does not count. A line anchor of the source view gives a null anchor: there is no heading to look for.
  */
 function linkEntry(line, raw, address) {
   const target = address.trimStart();
@@ -107,6 +112,7 @@ function linkEntry(line, raw, address) {
     } catch {
       // malformed escape: keep the undecoded text, as cleanTarget does for the path
     }
+    if (LINE_ANCHOR_RE.test(anchor) && SOURCE_VIEW_RE.test(target)) anchor = null;
   }
   return { line, raw, path: cleanTarget(target), anchor };
 }
@@ -132,8 +138,8 @@ function tagTarget({ name, start, attributes }) {
  *
  * `raw` is the target as written — the bracket content of a `<…>` target, otherwise the bare target (a link title is dropped), or the attribute's value; `path`
  * is `cleanTarget` of it with its entities and backslash escapes resolved (null for an anchor-only link); `anchor` the text after the first `#`,
- * percent-decoded (kept as is when the escape is malformed), or null — so `#%C3%BCberblick` compares equal to the heading slug `überblick`. Links with a URL
- * scheme or a leading `//` are dropped entirely.
+ * percent-decoded (kept as is when the escape is malformed), or null — so `#%C3%BCberblick` compares equal to the heading slug `überblick`. It is null too
+ * for a line of the source view (`a.md?plain=1#L10`), which is no heading. Links with a URL scheme or a leading `//` are dropped entirely.
  *
  * `test/github-cases.mjs` holds what GitHub gives, and names the known differences.
  */
