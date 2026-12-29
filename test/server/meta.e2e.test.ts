@@ -43,8 +43,12 @@ describe('meta API', () => {
     expect((await request(app.getHttpServer()).get('/api/meta')).body.registryCount).toBe(2);
   });
 
-  it('counts 0 for an unreadable registry', async () => {
+  it('gives no count, null, for an unreadable registry', async () => {
     writeRegistry(home, '{nope');
+    expect((await request(app.getHttpServer()).get('/api/meta')).body.registryCount).toBeNull();
+  });
+
+  it('counts 0 when there is no registry.json', async () => {
     expect((await request(app.getHttpServer()).get('/api/meta')).body.registryCount).toBe(0);
   });
 });

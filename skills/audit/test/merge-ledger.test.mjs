@@ -230,6 +230,18 @@ test("CLI: a legacy -2-audit and a canonical -audit-2 conflict on the same day m
   assert.equal(git(dir, "diff", "--name-only", "--diff-filter=U").trim(), "");
 });
 
+test("CLI: several clashing reports of one day keep their order: theirs' newest run gets the highest number (#441)", () => {
+  const dir = addAddRepo({}, "2026-11-30-audit", "2026-11-30-audit-2", "2026-11-30-audit-10");
+  const r = spawnSync(process.execPath, [MERGE_CLI, dir], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const read = (name) => fs.readFileSync(path.join(dir, "audits", name), "utf8");
+  assert.deepEqual(
+    [3, 4, 5].map((n) => read(`2026-11-30-audit-${n}.md`)),
+    ["# theirs 2026-11-30-audit\n", "# theirs 2026-11-30-audit-2\n", "# theirs 2026-11-30-audit-10\n"],
+  );
+  assert.equal(git(dir, "diff", "--name-only", "--diff-filter=U").trim(), "");
+});
+
 test("CLI: a report committed as a symlink on both sides is never written through — exit 1, the outside file unchanged, conflict left (#120)", () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-merge-")));
   const outside = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-merge-out-"))), "outside.txt");
@@ -844,4 +856,274 @@ test("CLI: a shared record both sides rebuilt, with a second copy of its run add
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(fs.readdirSync(path.join(dir, "audits")).sort(), [`${SHARED}.json`, `${SHARED}.md`]);
   assert.equal(readJson(dir, SHARED_JSON).state.asOf, "b".repeat(40));
+});
+
+// ---- prior links follow the run they named (#446) ----
+
+const AT = (hhmm, day = "09") => `202612${day}T${hhmm}00Z-abcdef0`;
+/** One report pair in audits/: `name` holding the run of `id`, its report rendered from the record, so its prior link is the real one. */
+function report(name, id, over = {}) {
+  const rec = { ...mkRun(id, "docs", `audits/${name}.json`, null), date: name.slice(0, 10), notCovered: [`run ${id}`], ...over };
+  return { [`${name}.json`]: json(rec), [`${name}.md`]: renderReport(rec) };
+}
+/** Run on the stopped merge, commit the merge, run again on the merge commit; the second run's result. */
+function runTwice(dir) {
+  const first = run(dir);
+  assert.equal(first.status, 0, first.stderr);
+  git(dir, "commit", "-q", "-m", "merge");
+  return run(dir);
+}
+/** The record `name` names `prior`, and its report links that file's name and no other report. */
+function assertPrior(dir, name, prior) {
+  const base = path.posix.basename(prior);
+  assert.equal(readJson(dir, `audits/${name}.json`).priorReport, prior, `${name}.json`);
+  const links = fs.readFileSync(path.join(dir, "audits", `${name}.md`), "utf8").match(/\[[^\]]*-audit[^\]]*\.md\]\([^)]*\)/g);
+  assert.deepEqual(links, [`[${base}](${base})`], `${name}.md`);
+}
+const NEXT_DAY = "2026-12-10-audit";
+
+test("CLI: a later record's prior link follows the report the merge moved", () => {
+  const dir = addedRecords({}, report(NAME_1, AT("1500")), {
+    ...report(NAME_1, AT("0800")), ...report(NEXT_DAY, AT("0900", "10"), { priorReport: `audits/${NAME_1}.md` }),
+  });
+  const r = runTwice(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assertPrior(dir, NEXT_DAY, `audits/${NAME_2}.md`);
+  assert.match(r.stdout, /^prior report of audits\/2026-12-10-audit\.json: 2026-12-09-audit\.md → 2026-12-09-audit-2\.md$/m);
+  assert.equal(git(dir, "diff", "--name-only").trim(), "", "everything written is staged");
+});
+
+test("CLI: a prior link broken by a rename of an earlier merge is repaired on the next merge commit, and a second run there changes nothing", () => {
+  const dir = addedRecords(
+    {},
+    { ...report(NAME_1, AT("0900")), ...report(NAME_2, AT("1500"), { priorReport: `audits/${NAME_1}.md` }) },
+    { ...report(NAME_1, AT("0800")), ...report(NAME_2, AT("1000"), { priorReport: `audits/${NAME_1}.md` }) },
+  );
+  assert.equal(runTwice(dir).status, 0);
+  git(dir, "commit", "-q", "-m", "rebuilt");
+  git(dir, "checkout", "-q", "other");
+  writeAudits(dir, {
+    ...report(NEXT_DAY, AT("0900", "10"), { priorReport: `audits/${NAME_2}.md` }),
+    // Not the newest: its report is not rendered again, so the link in it is edited in place.
+    [`${NEXT_DAY}-2.json`]: json({ ...mkRun(AT("1100", "10"), "docs", `audits/${NEXT_DAY}-2.json`, null), date: "2026-12-10" }),
+    [`${NEXT_DAY}-2.md`]: "# later\n",
+  });
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "next day");
+  git(dir, "checkout", "-q", "main");
+  git(dir, "merge", "-q", "--no-edit", "other");
+  assert.equal(readJson(dir, `audits/${NAME_2}.json`).runId, AT("1500"), "fixture: the name the link holds is ours' 15:00 run here");
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assertPrior(dir, NEXT_DAY, "audits/2026-12-09-audit-4.md");
+  const { files } = snapshot(dir);
+  const again = run(dir);
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(snapshot(dir).files, files);
+  assert.doesNotMatch(again.stdout, /prior report of/);
+});
+
+test("CLI: a moved prior keeps its folder part, an absolute path of the machine that wrote it included", () => {
+  const dir = addedRecords({}, report(NAME_1, AT("1500")), {
+    ...report(NAME_1, AT("0800")),
+    ...report(NEXT_DAY, AT("0900", "10"), { priorReport: `/x/repo/audits/${NAME_1}.md`, reportPath: `/x/repo/audits/${NEXT_DAY}.md` }),
+  });
+  assert.equal(runTwice(dir).status, 0);
+  assertPrior(dir, NEXT_DAY, `/x/repo/audits/${NAME_2}.md`);
+});
+
+test("CLI: a prior in another package's audits/, or one whose report has no record, stays as it is", () => {
+  const other = `apps/web/audits/${NAME_1}.md`;
+  const dir = addedRecords({}, { ...report(NAME_1, AT("1500")), "2026-12-08-audit.md": "# ours\n" }, {
+    ...report(NAME_1, AT("0800")), "2026-12-08-audit.md": "# theirs, no record\n",
+    ...report(NEXT_DAY, AT("0900", "10"), { priorReport: other }), ...report(`${NEXT_DAY}-2`, AT("1000", "10"), { priorReport: "audits/2026-12-08-audit.md" }),
+  });
+  const r = runTwice(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assertPrior(dir, NEXT_DAY, other);
+  assertPrior(dir, `${NEXT_DAY}-2`, "audits/2026-12-08-audit.md");
+  assert.doesNotMatch(r.stdout, /prior report of/);
+});
+
+test("CLI: clashing reports of one day move in run-id order, whatever their numbers", () => {
+  const dir = addedRecords(
+    {},
+    { ...report(NAME_1, AT("0900")), ...report(NAME_2, AT("1000")) },
+    { ...report(NAME_1, AT("1600")), ...report(NAME_2, AT("0800")) },
+  );
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readJson(dir, "audits/2026-12-09-audit-3.json").runId, AT("0800"));
+  assert.equal(readJson(dir, "audits/2026-12-09-audit-4.json").runId, AT("1600"));
+});
+
+test("CLI: one run under two names whose copies differ only in priorReport is one run: theirs' copy is dropped, and a link to it follows", () => {
+  const dir = addedRecords({}, report(NAME_1, AT("1000"), { priorReport: "audits/2026-12-08-audit.md" }), {
+    ...report(NAME_2, AT("1000"), { priorReport: "audits/2026-12-08-audit-2.md" }),
+    ...report(NEXT_DAY, AT("0900", "10"), { priorReport: `audits/${NAME_2}.md` }),
+  });
+  const r = runTwice(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.existsSync(path.join(dir, "audits", `${NAME_2}.json`)), false);
+  assertPrior(dir, NEXT_DAY, `audits/${NAME_1}.md`);
+});
+
+test("CLI: a record whose prior link must change and whose report is a committed symlink exits 2 and writes nothing", () => {
+  const dir = addedRecords(
+    {},
+    report(NAME_1, AT("1200")),
+    { ...report(NAME_1, AT("0800")), ...report(NAME_2, AT("1000"), { priorReport: `audits/${NAME_1}.md` }) },
+    {
+      other: (d) => {
+        const md = path.join(d, "audits", `${NAME_2}.md`);
+        fs.rmSync(md);
+        fs.symlinkSync(path.join(d, "..", "outside-target.md"), md);
+      },
+    },
+  );
+  assert.equal(run(dir).status, 0);
+  git(dir, "commit", "-q", "-m", "merge");
+  const before = snapshot(dir);
+  const r = run(dir);
+  assert.equal(r.status, 2, r.stdout);
+  assert.match(r.stderr, /audits\/2026-12-09-audit-2\.md is a symlink — refusing to write through it\n$/);
+  assert.equal(r.stdout, "");
+  assert.deepEqual(snapshot(dir), before);
+});
+
+const NAME_4 = "2026-12-09-audit-4";
+const commitAll = (dir, message) => {
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", message);
+};
+/** Two machines' reports of one day, merged on `main` with the CLI run on the stopped merge only: theirs' 10:00 run is now -audit-4 and its link is stale. */
+function unrepairedMerge() {
+  const dir = addedRecords(
+    {},
+    { ...report(NAME_1, AT("0900")), ...report(NAME_2, AT("1500"), { priorReport: `audits/${NAME_1}.md` }) },
+    { ...report(NAME_1, AT("0800")), ...report(NAME_2, AT("1000"), { priorReport: `audits/${NAME_1}.md` }) },
+  );
+  assert.equal(run(dir).status, 0);
+  git(dir, "commit", "-q", "-m", "merge");
+  assertPrior(dir, NAME_4, `audits/${NAME_1}.md`);
+  return dir;
+}
+/** Merges `from` into `into`, which git does without a conflict, and leaves `into` checked out on the merge commit. */
+function cleanMerge(dir, into, from) {
+  git(dir, "checkout", "-q", into);
+  git(dir, "merge", "-q", "--no-ff", "--no-edit", from);
+}
+/** Runs the CLI again on the same merge commit: no file changes and no prior link is reported. */
+function assertSettled(dir) {
+  const { files } = snapshot(dir);
+  const again = run(dir);
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(snapshot(dir).files, files);
+  assert.doesNotMatch(again.stdout, /prior report of/);
+}
+
+for (const [where, into, from] of [["HEAD^2, the stale one on HEAD^1", "machine-b", "main"], ["HEAD^1, the stale one on HEAD^2", "main", "machine-b"]]) {
+  test(`CLI: a prior link already repaired on ${where}, is kept as git merged it`, () => {
+    const dir = unrepairedMerge();
+    git(dir, "branch", "machine-b");
+    assert.equal(run(dir).status, 0);
+    commitAll(dir, "repaired");
+    assertPrior(dir, NAME_4, `audits/${NAME_3}.md`);
+    git(dir, "checkout", "-q", "machine-b");
+    writeAudits(dir, report(NEXT_DAY, AT("0900", "10"), { priorReport: `audits/${NAME_2}.md` }));
+    commitAll(dir, "next day");
+    cleanMerge(dir, into, from);
+    assertPrior(dir, NAME_4, `audits/${NAME_3}.md`);
+    const r = run(dir);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout, /prior report of/);
+    assertPrior(dir, NAME_4, `audits/${NAME_3}.md`);
+    assertPrior(dir, NEXT_DAY, `audits/${NAME_2}.md`);
+    assertSettled(dir);
+  });
+}
+
+for (const [where, into, from] of [["HEAD^1", "other", "main"], ["HEAD^2", "main", "other"]]) {
+  test(`CLI: one name for two runs: the side that lacks the other's run says which was meant, here ${where}`, () => {
+    const dir = unrepairedMerge();
+    git(dir, "checkout", "-q", "other"); // never saw the 09:00 run: its -audit is the 08:00 one
+    writeAudits(dir, report(NEXT_DAY, AT("0900", "10"), { priorReport: `audits/${NAME_2}.md` }));
+    commitAll(dir, "next day");
+    cleanMerge(dir, into, from);
+    const r = run(dir);
+    assert.equal(r.status, 0, r.stderr);
+    assertPrior(dir, NAME_4, `audits/${NAME_3}.md`);
+    assertPrior(dir, NEXT_DAY, `audits/${NAME_4}.md`);
+    assertSettled(dir);
+  });
+}
+
+test("CLI: one name for two runs, each unknown to the other side: nothing decides, so the link stays as it is", () => {
+  const dir = addedRecords(report(NEXT_DAY, AT("0900", "10"), { priorReport: `audits/${NAME_1}.md` }), report(NAME_1, AT("1000")), report(NAME_1, AT("0800")));
+  const r = runTwice(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /prior report of/);
+  assertPrior(dir, NEXT_DAY, `audits/${NAME_1}.md`);
+});
+
+test("CLI: a second run goes by the name the merge commit holds, not the one the first run wrote", () => {
+  const link = (name) => report(NEXT_DAY, AT("0900", "10"), { priorReport: `audits/${name}.md` });
+  const dir = addedRecords(link(NAME_4), { ...report(NAME_1, AT("0800")), ...link(NAME_1) }, { ...report(NAME_2, AT("1000")), ...link(NAME_2) });
+  assert.equal(run(dir).status, 0); // keeps ours: the link names -audit, the 08:00 run
+  writeAudits(dir, { ...report(NAME_1, AT("1000")), ...report(NAME_2, AT("0800")) }); // the two reports swapped by hand
+  commitAll(dir, "merge");
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assertPrior(dir, NEXT_DAY, `audits/${NAME_2}.md`); // a name theirs' copy holds too, for its 10:00 run
+  assertSettled(dir);
+});
+
+const linkedTo = (name) => report(NEXT_DAY, AT("0900", "10"), { priorReport: `audits/${name}.md` });
+const removeReport = (dir, name) => ["json", "md"].forEach((ext) => fs.rmSync(path.join(dir, "audits", `${name}.${ext}`)));
+/** Commits the prepared merge and runs the CLI on the merge commit: the later record then names `prior`, and a second run changes nothing. */
+function assertLinkAfterRun(dir, prior) {
+  commitAll(dir, "merge");
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assertPrior(dir, NEXT_DAY, `audits/${prior}.md`);
+  assertSettled(dir);
+}
+
+for (const [where, renamer] of [["HEAD^2", "other"], ["HEAD^1", "main"]]) {
+  test(`CLI: a report renamed on ${where} without its link: the side that still has it under the old name says which run was meant`, () => {
+    const files = { main: {}, other: {}, [renamer]: report(NAME_2, AT("0800")) };
+    const dir = addedRecords({ ...report(NAME_1, AT("0800")), ...linkedTo(NAME_1) }, files.main, files.other, {
+      main: (d) => fs.writeFileSync(path.join(d, "main.ts"), "m\n"),
+      other: (d) => fs.writeFileSync(path.join(d, "other.ts"), "o\n"),
+      [renamer]: (d) => removeReport(d, NAME_1),
+    });
+    assert.equal(fs.existsSync(path.join(dir, "audits", `${NAME_1}.md`)), false, "fixture: the old name is gone from the merged tree");
+    assertLinkAfterRun(dir, NAME_2);
+  });
+}
+
+test("CLI: a run read on one side and missing from the other, whose link has the same name, is not taken for the prior", () => {
+  const dir = addedRecords({ ...report(NAME_1, AT("0800")), ...linkedTo(NAME_1) }, {}, {}, {
+    main: (d) => fs.writeFileSync(path.join(d, "main.ts"), "m\n"),
+    other: (d) => removeReport(d, NAME_1),
+  });
+  writeAudits(dir, report(NAME_2, AT("0800"))); // put back by hand under another name
+  assertLinkAfterRun(dir, NAME_1);
+});
+
+test("CLI: the name the merge commit holds has no record on its side: it stays, whatever the other side's other name reads as", () => {
+  const theirs = { "2026-12-08-audit.md": "# no record\n", ...linkedTo("2026-12-08-audit") };
+  const dir = addedRecords({ ...report(NAME_1, AT("0800")), ...linkedTo(NAME_1) }, {}, theirs, {
+    main: (d) => fs.writeFileSync(path.join(d, "main.ts"), "m\n"),
+  });
+  assertLinkAfterRun(dir, "2026-12-08-audit");
+});
+
+test("CLI: the name the merge commit holds is read on its side, whatever the other side's other name lacks", () => {
+  const dir = addedRecords(linkedTo(NAME_4), { ...report(NAME_1, AT("0800")), ...linkedTo(NAME_1) }, {}, {
+    other: (d) => fs.writeFileSync(path.join(d, "other.ts"), "o\n"),
+  });
+  removeReport(dir, NAME_1);
+  writeAudits(dir, report(NAME_2, AT("0800"))); // renamed by hand in the merge
+  assertLinkAfterRun(dir, NAME_2);
 });

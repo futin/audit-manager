@@ -38,7 +38,7 @@ function run(spec: RunSpec): SelectedFacts['runs'][number] {
   const shardEntries = Object.entries(spec.shards ?? {}).map(([key, paths]) => ({ dim: key.split(':')[0], k: Number(key.split(':')[1]), paths }));
   const dimNames = [...new Set([...shardEntries.map((s) => s.dim), ...(spec.decisions ?? []).map((d) => d.dim), ...(spec.dims ?? []).map((d) => d.dim)])];
   const rows: EvidenceRows = {
-    run: { e, run_id: spec.id, parent_session: `parent-${spec.id}`, commit_sha: 'abc123', preview_status: null, ledger_status: 'written' },
+    run: { e, run_id: spec.id, parent_session: `parent-${spec.id}`, commit_sha: 'abc123', preview_status: null, ledger_status: 'written', revision: 1 },
     files,
     dimensions: dimNames.map((dim) => ({
       phase: 'actual', dim, mode: 'delta', reason: null, dispatch_state: null, target_lines: 4000, census_only: false, ...spec.dims?.find((d) => d.dim === dim),

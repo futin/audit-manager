@@ -66,7 +66,14 @@ async function otherVersion(path: string, digest: string, { files, summary, audi
   return 'unchecked';
 }
 
-export type LocalSource = { picked: Picked | null; hasFolderPicker: boolean; pickFolder(): void; pickFile(file: File): void };
+export type LocalSource = {
+  picked: Picked | null;
+  /** The copy is not this version, and the other stored ones are being looked through for it. `picked` is still what came of the pick before. */
+  checking: boolean;
+  hasFolderPicker: boolean;
+  pickFolder(): void;
+  pickFile(file: File): void;
+};
 
 /**
  * The reader's own copy of one version. The stored versions of `path` are asked for only after a mismatch. What was picked is dropped
@@ -74,6 +81,8 @@ export type LocalSource = { picked: Picked | null; hasFolderPicker: boolean; pic
  */
 export function useLocalSource(path: string, sha: string | null, versions: Versions): LocalSource {
   const [held, setHeld] = useState<{ sha: string; picked: Picked } | null>(null);
+  /** The version another one is being looked for in place of. */
+  const [lookedFor, setLookedFor] = useState<string | null>(null);
   // The newest pick's number and its lookup: an older pick, or one of another version, is no longer wanted.
   const live = useRef({ pick: 0, abort: new AbortController() });
   // How many versions this has been left behind: a picker opened before the latest leaving is not read from.
@@ -83,6 +92,7 @@ export function useLocalSource(path: string, sha: string | null, versions: Versi
       left.current++;
       live.current.pick++;
       live.current.abort.abort();
+      setLookedFor(null);
     },
     [sha]
   );
@@ -95,6 +105,7 @@ export function useLocalSource(path: string, sha: string | null, versions: Versi
     const abort = new AbortController();
     const pick = live.current.pick + 1;
     live.current = { pick, abort };
+    setLookedFor(null);
     return { signal: abort.signal, current: () => live.current.pick === pick };
   };
 
@@ -110,12 +121,14 @@ export function useLocalSource(path: string, sha: string | null, versions: Versi
     if (!current()) return;
     if ('text' in found) return set({ kind: 'text', text: found.text });
     if (found.state !== 'mismatch') return set({ kind: found.state, by });
+    setLookedFor(sha);
     try {
       const other = await otherVersion(path, found.sha256, versions, signal);
       set(typeof other === 'string' ? { kind: other, by } : { kind: 'other', fileKey: other.fileKey, sha: found.sha256 });
     } catch {
       set({ kind: 'unchecked', by });
     }
+    if (current()) setLookedFor(null);
   };
 
   const pickFolder = async () => {
@@ -147,6 +160,7 @@ export function useLocalSource(path: string, sha: string | null, versions: Versi
 
   return {
     picked: held && held.sha === sha ? held.picked : null,
+    checking: lookedFor !== null && lookedFor === sha,
     hasFolderPicker: typeof directoryPicker() === 'function',
     pickFolder: () => void pickFolder(),
     pickFile: (file) => void take(file, 'file', start())

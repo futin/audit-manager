@@ -3,7 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { coverageGain, guard, runTests, scopedRuns, shellQuote } from "../tools/fix.mjs";
+import { relativeInside } from "../../audit/path-inside.mjs";
+import { coverageGain, guard, runTests, shellQuote } from "../tools/fix.mjs";
 import { main } from "../tools/tests-sync.mjs";
 import { commitAll, git, makeRepo } from "./helpers.mjs";
 
@@ -23,42 +24,53 @@ test("shellQuote single-quotes a path and escapes an embedded quote", () => {
   assert.equal(shellQuote("it's.mjs"), `'it'\\''s.mjs'`);
 });
 
-const unit = { name: "unit", command: "node --test --lcov {lcov}", tests: ["test/**/*.test.mjs"], scoped: "node --test {files}" };
-const app = { name: "app", command: "vitest --lcov {lcov}", tests: ["web/**/*.test.tsx"] };
-const misc = { name: "misc", command: "make test {lcov}" };
 const planOf = (...suites) => ({ suites, config: [], threshold: { lines: 80, branches: 70 } });
+const unitTests = ["test/**/*.test.mjs"];
 
-test("scopedRuns scopes a suite with `scoped`, runs the others in full, and drops what no suite runs", () => {
+/** Suite commands that write each argument on its own line to a file per suite, and `given(name)`, which reads that back. */
+function recorder() {
+  const dir = tmp();
+  const file = (name) => path.join(dir, name);
+  return {
+    writes: (name, args) => `printf '%s\\n' ${args} > ${shellQuote(file(name))}`,
+    given: (name) => fs.readFileSync(file(name), "utf8").trimEnd().split("\n"),
+  };
+}
+
+test("runTests gives a scoped suite each file it covers as one argument, and one file to every suite that matches", async () => {
+  const { writes, given } = recorder();
+  const scoped = (name, tests) => ({ name, command: "exit 1 # {lcov}", tests, scoped: writes(name, "{files}") });
+  const r = await runTests(makeRepo({ "a.txt": "x\n" }), planOf(scoped("unit", unitTests), scoped("unit2", ["test/a*.test.mjs"])), ["test/a.test.mjs", "test/b c.test.mjs"]);
+  assert.deepEqual(r, { exitCode: 0, runs: [{ suite: "unit", ok: true }, { suite: "unit2", ok: true }], dropped: [] });
+  assert.deepEqual(given("unit"), ["test/a.test.mjs", "test/b c.test.mjs"]);
+  assert.deepEqual(given("unit2"), ["test/a.test.mjs"]);
+});
+
+test("runTests runs a suite without `scoped` or `tests` in full, its {lcov} in a temp folder it removes, and drops what no suite runs", async () => {
+  const { writes, given } = recorder();
+  const unit = { name: "unit", command: "exit 1 # {lcov}", tests: unitTests, scoped: writes("unit", "{files}") };
+  const app = { name: "app", command: writes("app", "{lcov}"), tests: ["web/**/*.test.tsx"] };
+  const misc = { name: "misc", command: writes("misc", "{lcov}") };
   const files = ["test/a b.test.mjs", "web/x.test.tsx", "other/z.test.js"];
-  const r = scopedRuns(planOf(unit, app, misc), files);
-  assert.deepEqual(
-    r.runs.map(({ suite, full }) => ({ suite, full })),
-    [{ suite: "unit", full: false }, { suite: "app", full: true }, { suite: "misc", full: true }],
-  );
-  assert.equal(r.runs[0].command, "node --test 'test/a b.test.mjs'");
-  assert.deepEqual(r.dropped, []);
+  const repo = makeRepo({ "a.txt": "x\n" });
 
-  const without = scopedRuns(planOf(unit, app), files);
-  assert.deepEqual(without.dropped, ["no suite runs other/z.test.js"]);
-  assert.deepEqual(without.runs.map((x) => x.suite), ["unit", "app"]);
-});
+  const all = await runTests(repo, planOf(unit, app, misc), files);
+  assert.deepEqual(all, { exitCode: 0, runs: ["unit", "app", "misc"].map((suite) => ({ suite, ok: true })), dropped: [] });
+  assert.deepEqual(given("unit"), ["test/a b.test.mjs"]);
+  for (const name of ["app", "misc"]) {
+    const [lcov, ...more] = given(name);
+    assert.deepEqual(more, [], name);
+    assert.ok(path.isAbsolute(lcov), lcov);
+    assert.equal(path.basename(lcov), "lcov.info");
+    const folder = path.dirname(lcov);
+    assert.ok(!fs.existsSync(folder), `${folder} is left behind`);
+    // The folder is gone, so its parent is resolved instead.
+    const resolved = path.join(fs.realpathSync(path.dirname(folder)), path.basename(folder));
+    assert.equal(relativeInside(fs.realpathSync(repo), resolved), null, `${lcov} is inside the repo`);
+  }
 
-test("scopedRuns gives a full command an absolute {lcov} path outside the repo", () => {
-  const repo = makeRepo({ "web/x.test.tsx": "x\n" });
-  const r = scopedRuns(planOf(app), ["web/x.test.tsx"]);
-  const m = /--lcov '(.+)'$/.exec(r.runs[0].command);
-  assert.ok(m, r.runs[0].command);
-  assert.ok(path.isAbsolute(m[1]));
-  const outside = (base) => path.relative(fs.realpathSync(base), fs.realpathSync(path.dirname(m[1]))).startsWith("..");
-  assert.ok(outside(repo), `${m[1]} is inside the repo ${repo}`);
-  assert.ok(outside(process.cwd()), `${m[1]} is inside the cwd`);
-  fs.rmSync(path.dirname(m[1]), { recursive: true, force: true });
-});
-
-test("scopedRuns joins several files and fans one file out to every suite that matches", () => {
-  const unit2 = { name: "unit2", command: "x {lcov}", tests: ["test/a*.test.mjs"], scoped: "node --test --x {files}" };
-  const r = scopedRuns(planOf(unit, unit2), ["test/a.test.mjs", "test/b c.test.mjs"]);
-  assert.deepEqual(r.runs.map((x) => x.command), ["node --test 'test/a.test.mjs' 'test/b c.test.mjs'", "node --test --x 'test/a.test.mjs'"]);
+  const without = await runTests(repo, planOf(unit, app), files);
+  assert.deepEqual(without, { exitCode: 1, runs: [{ suite: "unit", ok: true }, { suite: "app", ok: true }], dropped: ["no suite runs other/z.test.js"] });
 });
 
 // Plain scripts, not node:test files: a nested `node --test` inside this suite's own run would be skipped as a recursive run().

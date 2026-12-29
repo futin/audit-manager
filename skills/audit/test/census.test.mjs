@@ -1381,6 +1381,56 @@ test("jscpd recorded report parses, sorts and rounds; temp dir removed", () => {
   assert.ok(args.includes("--noSymlinks"), args.join(" "));
 });
 
+/** The `--ignore` entries jscpd got for the repo at `dir`, and that repo's real path. */
+function jscpdIgnoreOf(dir) {
+  const record = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-rec-")), "rec.jsonl");
+  censusWithFakeJscpd({ REPORT_FILE: JSCPD_SAMPLE, RECORD: record }, dir);
+  return { entries: argValue(recordedArgs(record), "--ignore").split(","), root: fs.realpathSync(dir) };
+}
+/** The same for a repo of `files`, written at `options.dir` (default: a fresh tmpdir). */
+function jscpdIgnore(files, options) {
+  return jscpdIgnoreOf(writeRepo(Object.fromEntries(files.map((rel) => [rel, rel === "package.json" ? "{}\n" : "const x = 1;\n"])), options));
+}
+const NAMED_DIR_FILES = ["package.json", "dist/x.js", "src/coverage/c.ts"];
+
+test("jscpd ignore 7: in git, a build-output name no source uses and the never-source names, every entry anchored at the scanned dir", () => {
+  const { entries, root } = jscpdIgnore(NAMED_DIR_FILES);
+  assert.ok(entries.includes(`${root}/**/dist/**`), entries.join("\n"));
+  assert.ok(entries.includes(`${root}/**/node_modules/**`), entries.join("\n"));
+  assert.deepEqual(entries.filter((e) => e.includes("coverage") || !e.startsWith(`${root}/`)), []);
+});
+
+test("jscpd ignore 8: without git, the build-output names at any depth too", () => {
+  const { entries, root } = jscpdIgnore(NAMED_DIR_FILES, { git: false });
+  for (const name of ["dist", "coverage", "node_modules"]) assert.ok(entries.includes(`${root}/**/${name}/**`), entries.join("\n"));
+});
+
+test("jscpd ignore 9: a comma or a glob character in the scanned path is written as ?, so no entry is split or misread", () => {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-scope-")), "a,b (c) [d]");
+  const { entries, root } = jscpdIgnore(NAMED_DIR_FILES, { dir });
+  assert.ok(entries.includes(`${path.dirname(root)}/a?b ?c? ?d?/**/dist/**`), entries.join("\n"));
+  assert.equal(entries.length, jscpdIgnore(NAMED_DIR_FILES).entries.length);
+});
+
+test("jscpd ignore 10: in git, a name that source uses is left out folder by folder: each one on disk that holds no JS or TS file of the census", () => {
+  const dir = writeRepo({
+    "package.json": "{}\n", "packages/a/package.json": "{}\n", "packages/a/.gitignore": "dist\n", "packages/a/src/x.js": "x;\n",
+    "src/dist/s.ts": "s;\n", "web/dist/.gitignore": "*\n!.gitignore\n", "py/build/b.py": "b = 1\n",
+  });
+  for (const rel of ["packages/a/dist/x.js", "dist/y.js", "src/dist/dist/z.js", "web/dist/w.js", "new/pkg/dist/v.js", "node_modules/p/dist/i.js"]) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), "y;\n");
+  }
+  fs.mkdirSync(path.join(dir, "app"));
+  fs.symlinkSync("../new", path.join(dir, "app", "dist"));
+  const { entries, root } = jscpdIgnoreOf(dir);
+  const named = entries.filter((e) => /\/(dist|build|coverage|target|vendor)\//.test(e.slice(root.length))).map((e) => e.slice(root.length + 1));
+  assert.deepEqual(named.sort(), [
+    "**/build/**", "**/coverage/**", "**/target/**", "**/vendor/**",
+    "app/dist/**", "dist/**", "new/pkg/dist/**", "packages/a/dist/**", "src/dist/dist/**", "web/dist/**",
+  ]);
+});
+
 test("jscpd names are rebased to the censused dir", () => {
   const dir = makeTmpRepo().dir;
   const root = fs.realpathSync(dir);

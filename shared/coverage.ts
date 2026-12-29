@@ -299,6 +299,8 @@ export type FileRow = {
 export type CoverageFiles = Page<FileRow> & {
   status: CoverageStatus;
   code: string | null;
+  /** Names the evidence behind the answer: a page with another one than the list it would continue is of other evidence. On every readable answer. */
+  snapshot?: string;
   sort: FileSort;
   /** Only with status `range-too-large`, and then the page is empty. */
   tooLarge?: RangeTooLarge;
@@ -333,6 +335,8 @@ export type FileEvent = {
 export type CoverageFile = {
   status: CoverageStatus;
   code: string | null;
+  /** As `CoverageFiles.snapshot`. */
+  snapshot?: string;
   fileKey: string;
   path: string;
   /** The commit of the audit `fileKey` names; null when it saved none, or when nothing was read. */
@@ -370,6 +374,8 @@ export type Transition = {
 export type CoverageNext = {
   status: CoverageStatus;
   code: string | null;
+  /** As `CoverageFiles.snapshot`. */
+  snapshot?: string;
   assumptions: {
     previewStatus: string | null;
     reasons: { code: string; dim: string | null }[];

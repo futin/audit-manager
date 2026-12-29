@@ -49,19 +49,9 @@ run with paired auditors (it stays in `coverage/rejected/` under the audit-manag
 | `audits/<date>-audit[-N].json` | The machine-readable run record (`run.json`, contract in [docs/subsystems/run-json.md](docs/subsystems/run-json.md)) |
 | `audits/coverage.json` | The coverage ledger: per file × dimension, the content version audited, tier, run and template hash (contract in [docs/subsystems/coverage-json.md](docs/subsystems/coverage-json.md)) |
 
-## Layout
-
-- `agents/` — `auditor.md`, the agent `/audit` dispatches its auditors as
-- `skills/audit/` — `SKILL.md`, `references/` (auditor templates, and the step files `SKILL.md` points at), zero-dependency Node scripts, `test/`
-- `skills/docs-sync/` — `SKILL.md`, `references/`, `tools/provenance.mjs` (the zero-dependency checker), `tools/md-links.mjs` (the Markdown parser the
-  checker and `/audit` share: links, headings, code) and their tests
-- `skills/tests-sync/` — `SKILL.md`, `tools/` (the zero-dependency coverage checker: `measure`, `check`) and `test/`
-- `skills/fe-arch/` — `SKILL.md`, `references/` (42 upstream rules, verbatim), `UPSTREAM.md`, `tools/fe-metrics.mjs` (zero-dependency) and `test/`
-- `skills/improve/` — `SKILL.md`, `loop.mjs` (the driver, no model) and its zero-dependency helpers, `references/specialists.md` and `test/`;
-  `skills/improve-round/` — `SKILL.md`, the headless round session
-- `skills/recurring/` — `SKILL.md`, `tools/history.mjs` (the zero-dependency digest of issues and merged PRs; calls `gh`) and `test/`
-- `server/`, `client/`, `shared/` — the board (NestJS API, React/Vite UI, shared types and theme); `bin/` — its CLIs; `test/` — its Jest suites
-- `docs/` — the `run.json` / `improve.json` / `coverage.json` formats (`subsystems/`), CI and releases (`workflows/ci.md`) and the UI mocks (`design/`)
+Before findings are filed to the backlog, `/audit` checks the audited commit's freshness against the remote's default branch. When the checkout lacks commits
+of it, they are fetched, which adds objects under `.git/objects` and changes no branch, tag, remote-tracking ref, index or file. It contacts the remote only
+on a trusted checkout.
 
 ## Board
 
@@ -185,6 +175,8 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   stopped, the runs selected and `fit`: how many of the newest selected runs are within the limit. For a `?last=` range `?last=<fit>` answers; for a loop it
   is only a count, because `last` selects other runs than a loop's rounds. How many fit depends on each run's size. `/file` with a key that names no file
   version stays a 404, and `/file/source` is never refused for size.
+  `/files`, `/file` and `/next` also carry `snapshot`, a text that is the same exactly while the evidence behind the answer is. Two pages with different ones
+  are not of one list: start again from the first.
   `/coverage/current`, with `/files`, `/file` and `/file/source` below it, answers for the last 10 deep audits together and takes no run, `last` or `loop`
   (each is a 400). Past the 200,000 rows it does not refuse: it adds up the newest audits that fit and says in `leftOut` how many older ones it left out. A
   file version only those hold is a 404 there. Only when not even the newest audit with evidence fits does it answer `range-too-large`.
@@ -192,7 +184,7 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   `versions=all`, a range or a loop whose newest run is `missing`, `pending` or `rejected` still counts its other runs.
   - `not-configured`: the server has no `AM_PG_URL`. Set it and restart, or run the Compose stack.
   - `unavailable`: the database cannot be reached. Start it (`docker compose up -d db`); the server reconnects on its own.
-  - `busy`: the database was slow, or too many coverage requests ran at once. Retry shortly.
+  - `busy`: the database was slow, reading a file's source took too long, or too many coverage requests ran at once. Retry shortly.
   - `unsupported-schema`: the database was made by a newer version of the board, is damaged, could not be migrated, or `public` holds more than the guard;
     the server log says which (see **Troubleshooting** above). Nothing is changed. Update the board if it is newer; if it is damaged, restore a dump
     (**Backup**).
@@ -250,15 +242,18 @@ converted stops its repo's chain there (exit 1) and the error names the file. Re
 ## Develop
 
 Developing the board needs Node 24.9 or newer and pnpm (the version pinned in `package.json` `packageManager`). The skills themselves need only Node: their
-scripts are zero-dependency.
+scripts are zero-dependency. What each folder holds, and the rules for changing it, are in [CLAUDE.md](CLAUDE.md).
 
 `pnpm install`, then `pnpm test` — it runs the skill suite (`node --test` over `skills/audit/test/`, `skills/docs-sync/tools/`, `skills/tests-sync/test/`,
 `skills/fe-arch/test/`, `skills/improve/test/` and `skills/recurring/test/`) and the app suites (Jest over `test/`).
-Two checks of the coverage API are run by hand, never by CI:
+Three checks of the coverage API and the database behind it are run by hand, never by CI:
 
 - `node test/coverage-benchmark.mjs`: speed and memory on seeded data against real PostgreSQL. It needs Docker, with about 2 GB of memory free for its
   containers, and up to 1.6 GB more on the host for the server.
 - `pnpm run build:server && node test/coverage-worker-smoke.mjs`: the built worker threads answer every coverage route as the in-process code does.
+- `node test/coverage-ingest-smoke.mjs`: evidence packages go from the host through the real Docker mount into the database, and a server killed halfway
+  leaves no partial run. It also covers the move of a version 1 database into the `evidence` schema, the import of `settings.json`, and dump and restore. Run
+  it after changing any of those. It needs Docker, and uses its own Compose project and a temporary `AM_HOME`.
 
 One check of the Markdown reader is run by hand too: `node test/github-markdown-check.mjs` asks GitHub's renderer again for the links and anchors in
 `skills/docs-sync/tools/test/github-cases.mjs`. It needs the network and a logged-in `gh`.
@@ -291,5 +286,5 @@ check and the tests-sync coverage gate. Merged `feat` / `fix` /
     - server/src/db/
     - server/src/settings/
   kind: readme
-  verified: 57300626063802fdcf8cf16770e93ca938d45a0a
+  verified: 79f0384384f6d2a3c42e2d50fae4b740f3d02f1d
 -->

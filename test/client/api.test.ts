@@ -1,5 +1,5 @@
 import {
-  ApiDownError, ApiError, COVERAGE_TIMEOUT_MS, LAUNCH_TIMEOUT_MS, REQUEST_TIMEOUT_MS, SOURCE_TIMEOUT_MS, dismissLive, getCoverage, getJson, getSource, isAbort, postLaunch, sendJson
+  ApiDownError, ApiError, COVERAGE_TIMEOUT_MS, LAUNCH_TIMEOUT_MS, REQUEST_TIMEOUT_MS, SOURCE_TIMEOUT_MS, dismissLive, getCoverage, getJson, getSource, isAbort, postLaunch, sendJson, timeLimit
 } from '../../client/src/lib/api';
 import { SETTINGS_SOURCE_HEADER } from '../../shared/settings';
 
@@ -112,6 +112,21 @@ describe('api client request shape and unreadable bodies', () => {
     const err = await getJson('/api/x').catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err).toMatchObject({ status: 404, message: 'Request failed (404)', code: null });
+  });
+});
+
+describe('timeLimit', () => {
+  it.each([
+    ['GET', '/api/rows/a1/coverage/r1/file/source?file=x:1', 60_000],
+    ['GET', '/api/rows/a1/coverage/current/file/source', 60_000],
+    ['GET', '/api/rows/a1/coverage/current', 30_000],
+    ['GET', '/api/rows/a1/coverage/r1/files?limit=5', 30_000],
+    ['POST', '/api/rows/a1/launches', 30_000],
+    ['GET', '/api/rows/a1/live', 15_000],
+    ['PUT', '/api/settings', 15_000],
+    ['GET', '/api/rows/a1/state?x=/coverage/', 15_000]
+  ])('%s %s is %d ms', (method, path, ms) => {
+    expect(timeLimit(method, path)).toBe(ms);
   });
 });
 

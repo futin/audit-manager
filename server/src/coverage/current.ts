@@ -11,6 +11,7 @@ import {
   expectedEvidence, type FileRow, fileKey, isConfirmed, MISSING_REASON, readCounts, readsOf, reassignedUnchanged, type RunFacts, stuckSignals,
   suppressedDims, versionKey,
 } from './signals';
+import { snapshotOf } from './snapshot';
 
 /**
  * The current coverage of audit-observability spec §5: the window's audits added up. `currentFiles` is what every current-coverage answer lists and
@@ -246,7 +247,7 @@ export function currentFilesPage(facts: WindowFacts, query: CurrentFilesQuery & 
       ...(signal && namedAs(f.signals.filter((s) => s.code === signal && (dim === undefined || s.dim === dim)).at(-1)!)),
     }));
   const page = { ...query, offset: query.offset ?? 0, limit: query.limit ?? 100, sort: query.sort ?? 'coverage' };
-  return { status, code, ...listOf(listed, page, planOf(ingested[0] ?? null, { dim })) };
+  return { status, code, snapshot: snapshotOf(facts.runs), ...listOf(listed, page, planOf(ingested[0] ?? null, { dim })) };
 }
 
 /**

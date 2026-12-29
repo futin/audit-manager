@@ -370,6 +370,16 @@ describe("dependencies.mjs", { concurrency: 6 }, () => {
     }
   });
 
+  test("a workspace whose folder name starts with two dots is inside, and is cited at its own manifest", async () => {
+    const fx = fixture({ lock: LOCK.replace("apps/web:", "..web:") });
+    fs.mkdirSync(path.join(fx.repo, "..web"));
+    fs.copyFileSync(path.join(fx.repo, "apps", "web", "package.json"), path.join(fx.repo, "..web", "package.json"));
+    const r = await run(fx);
+    assert.equal(r.status, 0, r.stderr);
+    const vite = r.out.findings.find((f) => f.key === "deps:vite");
+    assert.deepEqual([vite?.file, vite?.line], ["..web/package.json", 3]);
+  });
+
   test("bad usage exits 2 with the usage line", async () => {
     const fx = fixture();
     for (const args of [[], [fx.repo], ["--state", fx.state], [fx.repo, "--state", fx.state, "--nope"], [fx.repo, "extra", "--state", fx.state]]) {

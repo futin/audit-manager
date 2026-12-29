@@ -328,6 +328,36 @@ describe('lists and one file', () => {
     expect(one).toMatchObject({ total: 1, limit: 1, items: [{ path: 'src/a.js', signalReason: 'unread_twice' }] });
   });
 
+  it('names the evidence a page was computed from, and another one once a second audit is ingested', async () => {
+    upTo(2);
+    stageRun(1);
+    await boot();
+    const snapshot = async (query = '') => ((await get(`/files${query}`).expect(200)).body as CoverageFiles).snapshot;
+    const before = await snapshot('?limit=1');
+    expect(before).toMatch(/^[0-9a-f]{16}$/);
+    expect(await snapshot('?limit=1&offset=1')).toBe(before);
+    stageRun(2);
+    await app!.get(IngestService).tick();
+    const after = await snapshot('?limit=1&offset=1');
+    expect(after).toMatch(/^[0-9a-f]{16}$/);
+    expect(after).not.toBe(before);
+  });
+
+  it.each<[string, (of: string) => string]>([['every audit', () => 'current'], ['one run', (id) => id]])(
+    'names other evidence for %s once a stored run is of another revision',
+    async (_, route) => {
+      upTo(1);
+      stageRun(1);
+      await boot();
+      const snapshot = async () =>
+        ((await request(app!.getHttpServer()).get(`/api/rows/${rowId(repo)}/coverage/${route(runId(1))}/files`).expect(200)).body as CoverageFiles).snapshot;
+      const before = await snapshot();
+      expect(await snapshot()).toBe(before);
+      await db.exec('UPDATE evidence.runs SET revision = revision + 1');
+      expect(await snapshot()).not.toBe(before);
+    }
+  );
+
   it('gives one version read in two audits both of their reads', async () => {
     upTo(2);
     stageRun(1);

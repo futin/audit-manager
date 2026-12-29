@@ -14,6 +14,7 @@ import path from "node:path";
 
 import { isMain, parseCli } from "../../audit/cli.mjs";
 import { gitSafe } from "../../audit/git.mjs";
+import { relativeInside } from "../../audit/path-inside.mjs";
 import { readRepoFile } from "../../audit/repo-file.mjs";
 import { repoSlug } from "../../improve/github.mjs";
 
@@ -426,8 +427,7 @@ function checkOut(out, root) {
   } catch (err) {
     throw cannotWrite(out, err);
   }
-  const rel = path.relative(fs.realpathSync.native(root), landing);
-  if (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)) throw new Refusal(`--out ${out} is inside the reviewed repo`);
+  if (relativeInside(fs.realpathSync.native(root), landing) !== null) throw new Refusal(`--out ${out} is inside the reviewed repo`);
 }
 
 function parseFlags(argv) {

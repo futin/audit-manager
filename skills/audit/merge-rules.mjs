@@ -116,10 +116,11 @@ export function firstFreeNumber(repo, date, defaultRef) {
 }
 
 const isRecord = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
-const runOnly = ({ state: _state, reportPath: _reportPath, ...rest }) => rest;
+const runOnly = ({ state: _state, reportPath: _reportPath, priorReport: _priorReport, ...rest }) => rest;
 
 /**
- * Whether two parsed records are the same run: both plain objects, deeply equal outside `state` (rebuilt on every merge) and `reportPath` (rewritten when
- * a copy moves to another name). Anything else — null, an array, a string — is no record, so it is never the same run.
+ * Whether two parsed records are the same run: both plain objects, deeply equal outside `state` (rebuilt on every merge), `reportPath` (rewritten when
+ * a copy moves to another name) and `priorReport` (rewritten when the prior it names moved). Anything else — null, an array, a string — is no record, so it
+ * is never the same run.
  */
 export const sameRun = (a, b) => isRecord(a) && isRecord(b) && isDeepStrictEqual(runOnly(a), runOnly(b));

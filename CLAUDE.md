@@ -8,7 +8,7 @@
   `skills/improve/test/*.test.mjs` and `skills/recurring/test/*.test.mjs`, and
   Jest for `server/`, `client/` and `bin/`.
 - Every CLI (skill and `bin/`) guards its main with `isMain(import.meta.url)` from `skills/audit/cli.mjs`, which resolves `process.argv[1]` through
-  `fs.realpathSync`: the skill is reached through a symlink. Skill CLIs that take flags parse them with that file's strict `parseCli`, except
+  `fs.realpathSync`: the skill is reached through a symlink. CLIs that take flags, in `bin/` too, parse them with that file's strict `parseCli`, except
   `register.mjs` and `import-legacy.mjs`, which keep `node:util` `parseArgs` (they reject positionals; import-legacy prints the parse error), and
   `skills/docs-sync/tools/provenance.mjs`, the exception to both halves: it keeps its own entry guard (which compares real paths, as `isMain` does)
   and its own hand-rolled flag parsing.
@@ -24,7 +24,8 @@
   `server/src/db/`. The server is its only client and nothing under `skills/` opens it; deep runs stage packages under `AM_HOME/coverage/pending/`. Server
   tests use PGlite; `test/coverage-ingest-smoke.mjs` is the by-hand Docker check.
 - The board never writes into an audited repo: it reads the registry (`~/.audit-manager`, `AM_HOME`) and each repo's `audits/` folder, looks whether the git
-  root has `.tests-sync/plan.json` and `docs/.docs-sync.yml` (`shared/plans.ts`), and compose mounts the projects tree read-only.
+  root has `.tests-sync/plan.json` and `docs/.docs-sync.yml` (`shared/plans.ts`), reads a covered file from git at the audited commit, and
+  compose mounts the projects tree read-only.
 - CI and releases are release-kit callers (`.github/workflows/`, `docs/workflows/ci.md`): PR titles are Conventional Commits, and `feat`/`fix`/`perf`
   PRs need a `## What's new` section. release-kit's `main-pr-only` ruleset makes `main` PR-only and requires the three `ci / …` checks
   (`docs/workflows/ci.md` §Enforced); `tests-sync / check` is not required, so read it before merging.
@@ -46,5 +47,5 @@
     - docker-compose.yml
     - .github/
   kind: index
-  verified: 9ef15792e8d8e933bf7b5e4eb7e275033d7a979d
+  verified: 79f0384384f6d2a3c42e2d50fae4b740f3d02f1d
 -->

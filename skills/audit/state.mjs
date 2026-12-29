@@ -104,19 +104,34 @@ export function measuredAll(state, run) {
   return DIMENSIONS.every((dim) => state.dims[dim]?.status === "not-applicable" || (graded.dims.run.includes(dim) && isNum(graded.dimensions?.[dim]?.score)));
 }
 
-/** The newer of two files carrying one run id: higher date, then higher n (numeric); a name that does not parse loses to one that does. */
-function newerFile(a, b) {
+/** Two report files by name, the older first: date, then n (numeric); a name that does not parse is older than one that does. */
+function compareReportFiles(a, b) {
   const base = (f) => parseReportName(String(f).split("/").pop());
   const pa = base(a);
   const pb = base(b);
-  if (!pa || !pb) return pb ? b : a;
-  if (pa.date !== pb.date) return pa.date > pb.date ? a : b;
-  return pb.n > pa.n ? b : a;
+  if (!pa || !pb) return (pa ? 1 : 0) - (pb ? 1 : 0);
+  if (pa.date !== pb.date) return pa.date < pb.date ? -1 : 1;
+  return pa.n - pb.n;
 }
 
 /**
- * The records a reader folds: one per run id (duplicates keep the newer file, `newerFile`), ordered by run id. Returns the same record objects, so a
- * caller holding richer records (the board's, with `runDay`) gets them back.
+ * The one rule for which of two run records is the newer (a sort comparator, oldest first): the higher run id. A run id is a UTC time that never changes,
+ * while a report's number only says in which order files got a free name, so a merge of two machines' audits can give an older run the higher one. A record
+ * without a run id is older than every record with one; the file name (`compareReportFiles`) decides between equal ids, and between two without.
+ * @param {{ file: string, run: object|null }} a
+ * @param {{ file: string, run: object|null }} b
+ */
+export function compareRunAge(a, b) {
+  const idOf = ({ run }) => (typeof run?.runId === "string" ? run.runId : "");
+  const ia = idOf(a);
+  const ib = idOf(b);
+  if (ia !== ib) return ia < ib ? -1 : 1;
+  return compareReportFiles(a.file, b.file);
+}
+
+/**
+ * The records a reader folds: one per run id (duplicates keep the newer file), ordered by run id, both by `compareRunAge`. Returns the same record
+ * objects, so a caller holding richer records (the board's, with `runDay`) gets them back.
  * @template {{ file: string, run: object }} R
  * @param {R[]} records
  * @returns {R[]}
@@ -125,9 +140,9 @@ export function distinctRecords(records) {
   const byId = new Map();
   for (const rec of records) {
     const held = byId.get(rec.run.runId);
-    byId.set(rec.run.runId, held ? (newerFile(held.file, rec.file) === held.file ? held : rec) : rec);
+    byId.set(rec.run.runId, held && compareRunAge(held, rec) >= 0 ? held : rec);
   }
-  return [...byId.values()].sort((a, b) => (a.run.runId < b.run.runId ? -1 : a.run.runId > b.run.runId ? 1 : 0));
+  return [...byId.values()].sort(compareRunAge);
 }
 
 /**

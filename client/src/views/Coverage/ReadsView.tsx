@@ -4,7 +4,7 @@ import type { AgentRow, CoverageSummary, DimensionRow, FileSort } from '../../..
 import type { Meta, RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
 import { LoadError } from '../../components/LoadError';
 import { RepoHeader } from '../../components/RepoHeader';
-import { isReadable, isUnavailable, useCoverage } from '../../hooks/useCoverage';
+import { isReadable, isUnavailable, useCoverage, type CoverageParams } from '../../hooks/useCoverage';
 import { useRowLoad } from '../../hooks/useRowLoad';
 import { ApiError, getJson } from '../../lib/api';
 import { todayLocal } from '../../lib/dates';
@@ -69,11 +69,20 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   const wide = useCoverage('summary', rowId, runId, base, { enabled: enabled && scoped, refresh: runSet });
   // What stays on screen while a new filter's answer is on its way. Two rows of one repository can hold the same run id.
   const audit = `${rowId}|${runId}`;
-  // The plan and a file ask for no files. A list already on screen stays asked for behind them, so the way back finds its loaded pages.
-  const listed = useRef('');
-  if (!next && !file && enabled) listed.current = audit;
-  const wanted = enabled && ((!next && !file) || listed.current === audit);
-  const files = useCoverage('files', rowId, runId, { ...filters, signal, sort, q }, { enabled: wanted, refresh: runSet });
+  // The list stays asked for behind the plan and behind a file, as it was left, so the way back finds its loaded pages and a filter changed on a file's page
+  // asks for no list nobody sees. A link straight to either asks for no list.
+  const left = useRef<{ audit: string; query: CoverageParams } | undefined>(undefined);
+  if (!next && !file && enabled) left.current = { audit, query: { ...filters, signal, sort, q } };
+  const listed = left.current?.audit === audit ? left.current.query : undefined;
+  const files = useCoverage('files', rowId, runId, listed ?? {}, {
+    enabled: enabled && listed !== undefined,
+    refresh: runSet,
+    // The numbers above the list are of the evidence it was counted from before.
+    onRestart: () => {
+      summary.retry();
+      wide.retry();
+    }
+  });
   const held = useRef<{ audit: string; counted: string; dimensions: DimensionRow[]; verificationAgents: AgentRow[]; parentSession: string | null } | undefined>(undefined);
   // The cards count under the confidence and the toggles alone, never under a picked dimension, shard or agent.
   const counted = JSON.stringify(base);
