@@ -22,9 +22,9 @@ test("digestInput is unmoved: a run's and a round's digest are what schema versi
   assert.equal(sha("round", round), "c08389e21a1250fa2f045a20c301f3b026c0655596c323ad0f3df3e810b74464");
 });
 
-test("versions: schema 6 with one migration per version, the second empty; package and batch shape stay 1", () => {
-  assert.equal(SCHEMA_VERSION, 6);
-  assert.equal(MIGRATIONS.length, 6);
+test("versions: schema 7 with one migration per version, the second empty; package and batch shape stay 1", () => {
+  assert.equal(SCHEMA_VERSION, 7);
+  assert.equal(MIGRATIONS.length, 7);
   assert.equal(PACKAGE_SCHEMA, 1);
   assert.equal(BATCH_SHAPE, 1);
   assert.deepEqual(MIGRATIONS[1], []);
@@ -43,7 +43,7 @@ test("migration 3 creates the event_files index and nothing else, and INDEXES li
   const dropped = MIGRATIONS.flat().filter((s) => s.startsWith("DROP INDEX")).flatMap((s) => [...s.matchAll(/evidence\.(\w+)/g)].map((m) => m[1]));
   const names = INDEXES.map(([name]) => name);
   assert.deepEqual(created.filter((name) => !dropped.includes(name)), names);
-  assert.deepEqual(names, ["assignments_by_file", "spans_by_file", "rounds_by_run", "event_files_by_file", "decisions_by_file"]);
+  assert.deepEqual(names, ["assignments_by_file", "spans_by_file", "rounds_by_run", "event_files_by_file", "decisions_by_file", "issues_by_file"]);
 });
 
 test("migration 4 adds the three pair columns to agents, last and in order, and nothing else", () => {
@@ -65,6 +65,26 @@ test("migration 6 creates the index a file's decisions are found by and adds the
     'ALTER TABLE evidence.runs ADD COLUMN "removed_at" timestamp with time zone, ADD COLUMN "unregistered_since" timestamp with time zone',
   ]);
   assert.deepEqual(tableOf("runs").columns.slice(-2).map((c) => c.name), ["removed_at", "unregistered_since"]);
+});
+
+test("migration 7 creates the index a file's issues are found by, and nothing else", () => {
+  assert.deepEqual(MIGRATIONS[6], ['CREATE INDEX issues_by_file ON evidence.issues ("e", "file_id")']);
+});
+
+/** The foreign keys that may go without an index, each with its reason. */
+const UNINDEXED = {
+  "issues (e, agent_id)": "checked once per deleted agent, and a run has at most a few hundred: too little time to pay for an index on every run",
+};
+
+test("every foreign key has a key or an index that starts with its columns, so deleting a parent row never scans the run's child rows", () => {
+  const missing = TABLES.flatMap((t) => {
+    const keys = [t.primaryKey, ...t.unique, ...INDEXES.filter(([, table]) => table === t.name).map(([, , columns]) => columns)];
+    return t.foreignKeys
+      .filter(([columns]) => !keys.some((key) => columns.every((column, i) => key[i] === column)))
+      .map(([columns]) => `${t.name} (${columns.join(", ")})`);
+  });
+  // Both ways: a key without an index that is not listed fails, and so does a listed one that no longer needs to be.
+  assert.deepEqual(missing.sort(), Object.keys(UNINDEXED).sort());
 });
 
 test("a Batch cannot carry the retention columns: each is refused as an unknown column", () => {

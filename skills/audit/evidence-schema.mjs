@@ -20,7 +20,7 @@
 /** The PostgreSQL schema that holds the tables. */
 export const EVIDENCE_SCHEMA = "evidence";
 /** The database schema version, stored in the schema's `schema_version` table. */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 /** The shape of a Batch's tables, hashed into a package's digest under `schema`. Independent of SCHEMA_VERSION: moving tables must not move digests. */
 export const BATCH_SHAPE = 1;
 /** The evidence package format version, stored as `package` in every manifest. */
@@ -276,12 +276,16 @@ const V1_INDEXES = Object.freeze([
 const EVENT_FILES_BY_FILE = Object.freeze(["event_files_by_file", "event_files", ["e", "file_id"]]);
 /** One file's decisions. Deleting a file checks for them by this key; without it PostgreSQL scans the run's decisions once per deleted file. */
 const DECISIONS_BY_FILE = Object.freeze(["decisions_by_file", "decisions", ["e", "file_id"]]);
+/** One file's issues. Deleting a file checks for them by this key; without it PostgreSQL walks all of the run's issues once per deleted file. */
+const ISSUES_BY_FILE = Object.freeze(["issues_by_file", "issues", ["e", "file_id"]]);
 
 /** The version 1 indexes migration 5 drops: a primary or unique key already serves every read they did, so they only cost disk and insert time. Frozen. */
 const V5_DROPPED_INDEXES = Object.freeze(["files_by_path", "decisions_by_bucket", "agents_by_shard", "runs_by_project"]);
 
 /** Every index of the current version. */
-export const INDEXES = Object.freeze([...V1_INDEXES, EVENT_FILES_BY_FILE, DECISIONS_BY_FILE].filter(([name]) => !V5_DROPPED_INDEXES.includes(name)));
+export const INDEXES = Object.freeze(
+  [...V1_INDEXES, EVENT_FILES_BY_FILE, DECISIONS_BY_FILE, ISSUES_BY_FILE].filter(([name]) => !V5_DROPPED_INDEXES.includes(name)),
+);
 
 /** The table's name with its schema, as every statement writes it. */
 export const qualified = (table) => `${EVIDENCE_SCHEMA}.${table}`;
@@ -516,7 +520,7 @@ const V1_TABLE_STATEMENTS = Object.freeze([
  * the last. 1: the version table, the tables parents first, the indexes and the guard. 2 is empty: version 2 marks the move of the same tables out of
  * `public`, which the server does itself for a database that holds them there. 3: the index one file's events are read by. 4: the pair columns of `agents`.
  * 5: drops the four indexes that only repeat a key, `IF EXISTS` because the server never checks indexes, so one may already have been dropped by hand.
- * 6: the index a file's decisions are found by and the retention columns of `runs`.
+ * 6: the index a file's decisions are found by and the retention columns of `runs`. 7: the index a file's issues are found by.
  *
  * Every entry is frozen: a new database runs them all, so an entry that followed the live TABLES would give it the new shape early and the migration
  * appended for that shape would fail.
@@ -536,6 +540,7 @@ export const MIGRATIONS = Object.freeze([
     indexSql(DECISIONS_BY_FILE),
     `ALTER TABLE ${qualified("runs")} ${RETENTION_COLUMNS.map((c) => `ADD COLUMN ${columnSql(c)}`).join(", ")}`,
   ]),
+  Object.freeze([indexSql(ISSUES_BY_FILE)]),
 ]);
 
 /**
