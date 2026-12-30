@@ -64,6 +64,7 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .st>span{font-size:10.5px;color:var(--ink3);white-space:nowrap}
 .st b i{font-style:normal;font-size:12px;font-weight:500;color:var(--ink3);letter-spacing:0}
 .lab{width:42px;flex:none;color:var(--ink3)}
+.opn{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0}
 .bL{background:var(--ink2)}
 .tw{position:relative;padding:3px 0}
 .tbar{display:flex;height:8px;border-radius:99px;background:var(--steel);overflow:hidden}
@@ -177,7 +178,7 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
         <div class="fact"><b>3 Dec</b><span>state as of · check · docs</span></div>
         <div class="fact"><b>4 runs</b><span>built from · 12 Nov → 3 Dec</span></div>
         <div class="fact"><b style="color:var(--amber-ink)">architecture · 21 days</b><span>oldest measurement</span></div>
-        <div class="fact"><b class="mono" style="font-size:14px">0 · 1 · 10</b><span>open C · I · M</span></div>
+        <div class="fact"><b class="mono" style="font-size:14px">0 · 1 · 9</b><span>open C · I · M</span></div>
       </div>
       <a class="run" href="StateRunModal.html" title="tests, docs are running on this repo: the whole-repo Run waits until nothing runs. Start another dimension from its card" style="flex:none;background:var(--steel);color:var(--ink3);pointer-events:none"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.8v8.4L12 8z"/></svg>Run</a>
       
@@ -200,7 +201,7 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
                   <div class="st warn"><b>21 days</b><span>since measured</span></div>
                   <div class="st" title="Files in this dimension's scope that changed since it was measured, of all files in its scope"><b>34<i> of 212</i></b><span>files changed</span></div>
                 </div>
-                                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv " title="Minor">3 M</span></span><span class="sp"></span><span class="muted">›</span></a>
+                                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="opn"><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv " title="Minor">3 M</span></span></span><span class="sp"></span><span class="muted">›</span></a>
                 <div style="margin-top:auto;display:flex;flex-direction:column;gap:11px">
                   
                   <div class="row" style="gap:6px"><a class="run" href="StateRunModal.html" title="Run an audit or an improve loop on architecture" style=""><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.8v8.4L12 8z"/></svg>Run</a><span class="sp"></span><button class="ib" type="button" aria-label="Copy the command" title="Copy /audit architecture"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg></button></div>
@@ -223,7 +224,7 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
                   <div class="st"><b>2 days</b><span>since measured</span></div>
                   <div class="st" title="Files in this dimension's scope that changed since it was measured, of all files in its scope"><b>2<i> of 64</i></b><span>files changed</span></div>
                 </div>
-                                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv i" title="Important">1 I</span><span class="sv " title="Minor">1 M</span></span><span class="sp"></span><span class="muted">›</span></a>
+                                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="opn"><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv i" title="Important">1 I</span><span class="sv " title="Minor">1 M</span></span></span><span class="sp"></span><span class="muted">›</span></a>
                 <div style="margin-top:auto;display:flex;flex-direction:column;gap:11px">
                   
                   <div class="row" style="gap:6px"><a class="run" href="StateRunModal.html" title="Run an audit or an improve loop on fe-be" style=""><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.8v8.4L12 8z"/></svg>Run</a><span class="sp"></span><button class="ib" type="button" aria-label="Copy the command" title="Copy /audit fe-be"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg></button></div>
@@ -255,7 +256,7 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
                   <div class="st"><b>4 days</b><span>since measured</span></div>
                   <div class="st" title="Files in this dimension's scope that changed since it was measured, of all files in its scope"><b>5<i> of 48</i></b><span>files changed</span></div>
                 </div>
-                                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv " title="Minor">1 M</span></span><span class="sp"></span><span class="muted">›</span></a>
+                                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="opn"><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv " title="Minor">1 M</span></span></span><span class="sp"></span><span class="muted">›</span></a>
                 <div style="margin-top:auto;display:flex;flex-direction:column;gap:11px">
                   
                   <div class="row" style="gap:6px"><a class="run" href="StateRunModal.html" title="Run an audit or an improve loop on runtime" style=""><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.8v8.4L12 8z"/></svg>Run</a><span class="sp"></span><button class="ib" type="button" aria-label="Copy the command" title="Copy /audit runtime"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg></button></div>
@@ -278,7 +279,7 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
                   <div class="st"><b>4 days</b><span>since measured</span></div>
                   <div class="st" title="Files in this dimension's scope that changed since it was measured, of all files in its scope"><b>9<i> of 96</i></b><span>files changed</span></div>
                 </div>
-                                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv " title="Minor">2 M</span></span><span class="sp"></span><span class="muted">›</span></a>
+                                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="opn"><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv " title="Minor">1 M</span></span><span class="muted" style="white-space:nowrap">weighs 212</span></span><span class="sp"></span><span class="muted">›</span></a>
                 <div style="margin-top:auto;display:flex;flex-direction:column;gap:11px">
                   
                     <div class="lv">
@@ -310,7 +311,7 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
                   <div class="st"><b>today</b><span>measured</span></div>
                   <div class="st" title="Files in this dimension's scope that changed since it was measured, of all files in its scope"><b>0<i> of 41</i></b><span>files changed</span></div>
                 </div>
-                                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv " title="Minor">1 M</span></span><span class="sp"></span><span class="muted">›</span></a>
+                                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="opn"><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv " title="Minor">1 M</span></span></span><span class="sp"></span><span class="muted">›</span></a>
                 <div style="margin-top:auto;display:flex;flex-direction:column;gap:11px">
                   
                     <div class="lv">
@@ -342,7 +343,7 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
                   <div class="st"><b>4 days</b><span>since measured</span></div>
                   <div class="st" title="Files in this dimension's scope that changed since it was measured, of all files in its scope"><b>9<i> of 212</i></b><span>files changed</span></div>
                 </div>
-                                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv " title="Minor">2 M</span></span><span class="sp"></span><span class="muted">›</span></a>
+                                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="opn"><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv " title="Minor">2 M</span></span></span><span class="sp"></span><span class="muted">›</span></a>
                 <div style="margin-top:auto;display:flex;flex-direction:column;gap:11px">
                   
                     <div class="lv need">
@@ -374,7 +375,7 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
                   <div class="st"><b>2 days</b><span>since measured</span></div>
                   <div class="st" title="Files in this dimension's scope that changed since it was measured, of all files in its scope"><b>2<i> of 58</i></b><span>files changed</span></div>
                 </div>
-                                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv z" title="Minor">0 M</span></span><span class="sp"></span><span class="muted">›</span></a>
+                                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="opn"><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv z" title="Minor">0 M</span></span></span><span class="sp"></span><span class="muted">›</span></a>
                 <div style="margin-top:auto;display:flex;flex-direction:column;gap:11px">
                   
                     <div class="lv ok">

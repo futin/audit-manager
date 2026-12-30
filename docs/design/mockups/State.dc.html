@@ -73,6 +73,7 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .st>span{font-size:10.5px;color:var(--ink3);white-space:nowrap}
 .st b i{font-style:normal;font-size:12px;font-weight:500;color:var(--ink3);letter-spacing:0}
 .lab{width:42px;flex:none;color:var(--ink3)}
+.opn{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0}
 .bL{background:var(--ink2)}
 .tw{position:relative;padding:3px 0}
 .tbar{display:flex;height:8px;border-radius:99px;background:var(--steel);overflow:hidden}
@@ -186,7 +187,7 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
         <div class="fact"><b>3 Dec</b><span>state as of · check · docs</span></div>
         <div class="fact"><b>4 runs</b><span>built from · 12 Nov → 3 Dec</span></div>
         <div class="fact"><b style="color:var(--amber-ink)">architecture · 21 days</b><span>oldest measurement</span></div>
-        <div class="fact"><b class="mono" style="font-size:14px">0 · 1 · 10</b><span>open C · I · M</span></div>
+        <div class="fact"><b class="mono" style="font-size:14px">0 · 1 · 9</b><span>open C · I · M</span></div>
       </div>
       <a class="run" href="StateRunModal.dc.html" title="{{repoRunTip}}" style="{{repoRunStyle}}"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.8v8.4L12 8z"/></svg>Run</a>
       <sc-if value="{{repoLive}}" hint-placeholder-val="{{false}}">
@@ -215,7 +216,7 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
                   <div class="{{d.ageSt}}"><b>{{d.ageBig}}</b><span>{{d.ageLbl}}</span></div>
                   <div class="st" title="Files in this dimension's scope that changed since it was measured, of all files in its scope"><b>{{d.files}}<i> of {{d.total}}</i></b><span>files changed</span></div>
                 </div>
-                                <a class="row xs" href="Run.dc.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="sev"><span class="{{d.cSv}}" title="Critical">{{d.C}} C</span><span class="{{d.iSv}}" title="Important">{{d.I}} I</span><span class="{{d.mSv}}" title="Minor">{{d.M}} M</span></span><span class="sp"></span><span class="muted">›</span></a>
+                                <a class="row xs" href="Run.dc.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="opn"><span class="sev"><span class="{{d.cSv}}" title="Critical">{{d.C}} C</span><span class="{{d.iSv}}" title="Important">{{d.I}} I</span><span class="{{d.mSv}}" title="Minor">{{d.M}} M</span></span><sc-if value="{{d.weighs}}" hint-placeholder-val="{{false}}"><span class="muted" style="white-space:nowrap">weighs {{d.weighs}}</span></sc-if></span><span class="sp"></span><span class="muted">›</span></a>
                 <div style="margin-top:auto;display:flex;flex-direction:column;gap:11px">
                   <sc-if value="{{d.live}}" hint-placeholder-val="{{false}}">
                     <div class="{{d.lvCls}}">
@@ -276,7 +277,7 @@ class Component extends DCLogic {
       { name: 'fe-be', score: 71, kind: 'audit', date: '1 Dec', age: 2, files: 2, total: 64, read: 100, C: 0, I: 1, M: 1 },
       { name: 'db', score: null, note: 'no datastore in scope' },
       { name: 'runtime', score: 97, kind: 'audit', date: '29 Nov', age: 4, files: 5, total: 48, read: 100, C: 0, I: 0, M: 1 },
-      { name: 'tests', score: 84, kind: 'audit', date: '29 Nov', age: 4, files: 9, total: 96, read: 92, C: 0, I: 0, M: 2 },
+      { name: 'tests', score: 84, kind: 'audit', date: '29 Nov', age: 4, files: 9, total: 96, read: 92, C: 0, I: 0, M: 1, weighs: 212 },
       { name: 'docs', score: 92, kind: 'check', date: '3 Dec', age: 0, files: 0, total: 41, read: 100, C: 0, I: 0, M: 1, audit: '29 Nov' },
       { name: 'bugs', score: 83, kind: 'audit', date: '29 Nov', age: 4, files: 9, total: 212, read: 46, C: 0, I: 0, M: 2 },
       { name: 'security', score: 100, kind: 'audit', date: '1 Dec', age: 2, files: 2, total: 58, read: 35, C: 0, I: 0, M: 0 }

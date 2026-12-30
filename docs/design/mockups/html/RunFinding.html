@@ -85,6 +85,7 @@ a.st:hover{background:var(--strip-hi)}
 .rl-w{display:flex;flex-direction:column;gap:2px;min-width:0}
 .led{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
 .flist{display:flex;flex-direction:column}
+.split{padding:2px 8px 4px;line-height:1.5}
 .frow{align-items:flex-start;gap:12px;padding:12px 8px;border-radius:0}
 .frow:hover{background:var(--strip-hi);border-radius:10px;border-bottom-color:transparent}
 .frow .cl{font-size:13.5px;line-height:1.45;font-weight:500;display:flex;flex-direction:column;gap:7px}
@@ -109,6 +110,8 @@ a.st:hover{background:var(--strip-hi)}
 code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:rgba(19,19,19,.07);padding:1px 5px;border-radius:5px;color:var(--ink);white-space:nowrap}
 kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--hairline2);border-bottom-width:2px;border-radius:5px;padding:0 5px;color:var(--ink2);background:var(--strip)}
 .app{height:860px;min-height:0;overflow:hidden}html,body{min-height:0}
+.rcell{display:flex;flex-direction:column;gap:12px}.rcap{font-size:15px;font-weight:600}.rcap span{font-weight:500;color:var(--ink2)}.rframe{display:flex;justify-content:center}
+.cited{display:flex;flex-wrap:wrap;gap:6px}.cited .loc{background:var(--strip)}.cited .more{align-self:center}
 
 .rsw{position:relative;display:flex;align-items:center;gap:6px}
 .rsw>.ib{width:32px;height:32px;border-radius:10px}
@@ -180,11 +183,11 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
       <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
         <span class="gr big gG" style="align-self:center">B</span>
         <div class="stats sum">
-          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 4 measured dimensions is 88."><b>78</b><span>overall · this run</span></div>
+          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 5 measured dimensions is 87."><b>78</b><span>overall · this run</span></div>
           <a class="st" href="State.html" data-tip="The repo's state once this run was applied: every dimension's latest measurement, whichever run made it."><b><span class="gr sm gG" style="font-size:11px;color:var(--green)">B</span>78</b><span>state after run ›</span></a>
           <div class="st" data-tip="Tier deep. Incremental: changed files, their importers and a ~15% re-check. security ran full — census unavailable."><b>deep</b><span>incremental</span></div>
           <div class="st" data-tip="66,683 lines of source · 189,949 lines in total"><b>66.7K</b><span>source LOC</span></div>
-          <div class="st"><b>4<i> of 8</i></b><span>dimensions</span></div>
+          <div class="st"><b>5<i> of 8</i></b><span>dimensions</span></div>
           <div class="st" data-tip="9 agents: auditors + skeptics"><b>17.3M</b><span>input tokens</span></div>
           <div class="st"><b>29 Nov<i> 11:26</i></b><span>prior run</span></div>
           <a class="st" href="Run.html" data-tip="Opens the run's markdown report in a new tab"><b style="font-size:14px;height:20px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>Report</b><span>markdown ›</span></a>
@@ -234,14 +237,14 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
           <div class=""><div class="led" title="The auditors have read 180 of the 200 files in this dimension’s scope so far (90%), counting every run"><div class="row xs" style="gap:6px"><b style="font-size:13px">180</b><span class="muted">of 200 files</span><span class="sp"></span><b class="ink2">90%</b></div><span class="bar"><i class="bL" style="width:90%"></i></span></div></div>
           <div class=""><button class="found" type="button" title="Show this dimension's findings below"><span class="sev"><span class="sv z">0 C</span><span class="sv z">0 I</span><span class="sv ">2 M</span></span><span class="sp"></span><span class="muted go">›</span></button></div>
         
-          <div class="dim"><div class="rl-w"><b style="font-weight:600">tests</b><span class="xs muted" style="line-height:1.35">on State · measured 27 Nov</span></div></div>
-          <div class="dim"><span class="gr gG">B</span><span class="rl-s">84</span><span class="bar" style="flex:1"><i class="bG" style="width:0%"></i></span></div>
-          <div class="dim"><span class="pill ">not in run</span></div>
-          <div class="n dim"><span class="z">–</span></div>
-          <div class="n dim"><span class="z">–</span></div>
-          <div class="n dim"><span class="z">–</span></div>
-          <div class="dim"></div>
-          <div class="dim"></div>
+          <div class=""><div class="rl-w"><b style="font-weight:600">tests</b><span class="xs muted" style="line-height:1.35">The tests plan changed, so no file has a current coverage measurement.</span></div></div>
+          <div class=""><span class="gr gG">B</span><span class="rl-s">84</span><span class="bar" style="flex:1"><i class="bG" style="width:84%"></i></span></div>
+          <div class=""><span class="pill ">incremental</span></div>
+          <div class="n "><span class="">9</span></div>
+          <div class="n "><span class="">4</span></div>
+          <div class="n "><span class="">11</span></div>
+          <div class=""><div class="led" title="The auditors have read 88 of the 96 files in this dimension’s scope so far (92%), counting every run"><div class="row xs" style="gap:6px"><b style="font-size:13px">88</b><span class="muted">of 96 files</span><span class="sp"></span><b class="ink2">92%</b></div><span class="bar"><i class="bL" style="width:92%"></i></span></div></div>
+          <div class=""><button class="found" type="button" title="1 Minor finding, weighed as 212"><span class="sev"><span class="sv z">0 C</span><span class="sv z">0 I</span><span class="sv ">1 M</span></span><span class="sp"></span><span class="muted go">›</span></button></div>
         
           <div class=""><div class="rl-w"><b style="font-weight:600">docs</b><span class="xs muted" style="line-height:1.35">Guide and deck excerpts drifted after #620.</span></div></div>
           <div class=""><span class="gr gG">A</span><span class="rl-s">92</span><span class="bar" style="flex:1"><i class="bG" style="width:92%"></i></span></div>
@@ -281,16 +284,17 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
         </div>
         <span class="sp"></span>
         <div class="seg" role="group" aria-label="Status">
-          <button class="on" type="button">New<span class="n">3</span></button><button class="" type="button">Still open<span class="n">3</span></button><button class="" type="button">Resolved<span class="n">2</span></button><button class="" type="button">Refuted<span class="n">1</span></button>
+          <button class="on" type="button">New<span class="n">4</span></button><button class="" type="button">Still open<span class="n">3</span></button><button class="" type="button">Resolved<span class="n">2</span></button><button class="" type="button">Refuted<span class="n">1</span></button>
         </div>
       </div>
+      <div class="sm muted split"><span class="ink2">1 introduced since the last audit</span> · 2 in older code · 1 filed by a script</div>
       
       <div class="flist">
         
           <button class="frow" type="button" title="Open the finding">
             <span class="sv lg i">Important</span>
             <span class="cl"><span><span>The server scrubs secrets from hook commands but sends the hook script file those commands point to unredacted.</span></span>
-              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/management.ts:1099</span><span class="tag">fe-be</span><span class="tag">new</span><span class="vf up">✓ upheld</span><span class="xs muted">first seen 29 Nov</span></span>
+              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/management.ts:1099</span><span class="tag">fe-be</span><span class="tag">new · introduced</span><span class="vf up">✓ upheld</span><span class="xs muted">first seen 29 Nov</span></span>
             </span>
             <span class="muted go" style="align-self:center">›</span>
           </button>
@@ -298,7 +302,7 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
           <button class="frow" type="button" title="Open the finding">
             <span class="sv lg ">Minor</span>
             <span class="cl"><span><span>The </span><code class="k">frozen</code><span> map, which pins each transcript’s compact-window snapshot, is never pruned or capped.</span></span>
-              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/compact-window.ts:52</span><span class="tag">runtime</span><span class="tag">new</span><span class="vf ">not verified</span><span class="xs muted">first seen 29 Nov</span></span>
+              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/compact-window.ts:52</span><span class="tag">runtime</span><span class="tag">new · older code</span><span class="vf ">not verified</span><span class="xs muted">first seen 29 Nov</span></span>
             </span>
             <span class="muted go" style="align-self:center">›</span>
           </button>
@@ -306,7 +310,15 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
           <button class="frow" type="button" title="Open the finding">
             <span class="sv lg ">Minor</span>
             <span class="cl"><span><span>The guide gives </span><code class="k">exit 0</code><span> counts that </span><code class="k">grep -c</code><span> no longer returns.</span></span>
-              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>docs/guides/learning/hooks/guide/fail-open.md:70</span><span class="tag">docs</span><span class="tag">new</span><span class="vf ">not verified</span><span class="xs muted">first seen 29 Nov</span></span>
+              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>docs/guides/learning/hooks/guide/fail-open.md:70</span><span class="tag">docs</span><span class="tag">new · older code</span><span class="vf ">not verified</span><span class="xs muted">first seen 29 Nov</span></span>
+            </span>
+            <span class="muted go" style="align-self:center">›</span>
+          </button>
+        
+          <button class="frow" type="button" title="Open the finding">
+            <span class="sv lg ">Minor</span>
+            <span class="cl"><span><span>212 source files have no current coverage: tests plan changed since 5d02b77 (212)</span></span>
+              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>.tests-sync/plan.json:1</span><span class="tag">tests</span><span class="tag">coverage</span><span class="tag">212 files</span><span class="tag">new</span><span class="vf ">census-verified</span><span class="xs muted">first seen 29 Nov</span></span>
             </span>
             <span class="muted go" style="align-self:center">›</span>
           </button>
@@ -328,9 +340,9 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
       <div class="row" style="flex-wrap:wrap;gap:6px">
         <span class="sv lg i">Important</span>
         <span class="tag">fe-be</span>
-        <span class="tag">new in this run</span>
+        <span class="tag">new in this run · introduced since the last audit</span>
         <span class="sp"></span>
-        <span class="sm muted" style="margin-right:4px"><b style="color:var(--ink)">1</b> of 3</span>
+        <span class="sm muted" style="margin-right:4px"><b style="color:var(--ink)">1</b> of 4</span>
         <button class="ib off" type="button" aria-label="Previous finding"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
         <button class="ib" type="button" aria-label="Next finding"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
         <button class="ib" type="button" aria-label="Close" style="margin-left:6px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
@@ -351,4 +363,31 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
   </div>
   
 </div>
+<section aria-label="The coverage stamp's dialog" style="padding:28px 24px 24px;background:var(--frame)">
+<div class="rcell"><div class="rcap">finding-tests-stamp <span>One finding for every file without a current coverage measurement: the first 20 cited files, then how many more.</span></div><div class="rframe" id="finding-tests-stamp">
+    <div class="modal" role="dialog" aria-label="Coverage finding">
+      <div class="row" style="flex-wrap:wrap;gap:6px">
+        <span class="sv lg">Minor</span><span class="tag">tests</span><span class="tag">coverage</span><span class="tag">212 files</span><span class="tag">new in this run</span>
+        <span class="sp"></span>
+        <span class="sm muted" style="margin-right:4px"><b style="color:var(--ink)">4</b> of 4</span>
+        <button class="ib" type="button" aria-label="Previous finding"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
+        <button class="ib off" type="button" aria-label="Next finding"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
+        <button class="ib" type="button" aria-label="Close"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="mtitle">212 source files have no current coverage: tests plan changed since 5d02b77 (212)</div>
+      <div class="row" style="flex-wrap:wrap"><span class="loc lg"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>.tests-sync/plan.json:1</span></div>
+      <div class="stats four">
+        <div class="st"><b style="font-size:15px">Minor</b><span>severity</span></div>
+        <div class="st"><b style="font-size:15px">Census-verified</b><span>skeptic verdict</span></div>
+        <div class="st"><b style="font-size:15px">29 Nov</b><span>first seen</span></div>
+        <div class="st"><b style="font-size:15px">new</b><span>in this run</span></div>
+      </div>
+      <div class="blk"><h4>Evidence</h4><p>tests-sync: stamp 5d02b77</p></div>
+      <div class="blk"><h4>Verification</h4><p>Measured by the census script, not an LLM claim.</p></div>
+      <div class="blk"><h4>Fix</h4><p>Run /tests-sync to measure and stamp again.</p></div>
+      <div class="blk"><h4>Cited files</h4><div class="cited"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>bin/ci-scope.js</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>bin/plugin-sync.js</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>bin/tailnet.js</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>client/src/App.tsx</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>client/src/lib/dates.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>client/src/lib/findings.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>client/src/lib/format.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>client/src/lib/score.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/api.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/ansi.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/auth.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/compact-window.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/config.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/events.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/hooks.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/management.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/scan-snapshot.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/sessions.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/spawn.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/transcript.ts</span><span class="sm muted more">and 192 more</span></div></div>
+      <div class="row xs muted" style="flex-wrap:wrap"><span class="mono">F-20261129T101500-f791402-4</span><span class="sp"></span><span><kbd>←</kbd> <kbd>→</kbd> step through the list as filtered · <kbd>Esc</kbd> close</span></div>
+    </div>
+</div></div>
+</section>
 </body></html>

@@ -150,7 +150,8 @@ code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;ba
 .mx8>.h i{font-style:normal;font-weight:500;letter-spacing:0}
 /* shared lower part */
 .chart{gap:0;height:200px}.lbl,.flow{gap:0}
-.col,.lbl>div,.flow>div{flex:1;width:auto}
+.col,.lbl>div,.flow>div{flex:1;width:auto;min-width:84px}
+.oth{color:var(--ink3);font-weight:600}
 .stack{width:44px}
 .lbl>div{line-height:1.3}.lbl>div b{display:block;font-weight:600;color:var(--ink2)}
 .agec{flex:none;width:74px;height:24px;border-radius:7px;background:var(--board);display:inline-flex;align-items:baseline;justify-content:center;gap:4px;font-size:11px;color:var(--ink3);line-height:24px}
@@ -249,7 +250,7 @@ code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;ba
     </section>
 
     <section class="pane" aria-label="Open findings per run">
-      <div class="row" style="margin-bottom:14px;flex-wrap:wrap"><span class="pt">Open findings after each run</span><span class="sm muted">under each bar: <span class="down">+new</span> <span class="up">−resolved</span> in that run</span><span class="sp"></span>
+      <div class="row" style="margin-bottom:14px;flex-wrap:wrap"><span class="pt">Open findings after each run</span><span class="sm muted">under each bar: <span class="down">+introduced</span> <span class="oth">+other new</span> <span class="up">−resolved</span> in that run</span><span class="sp"></span>
         <span class="lg"><i style="width:10px;height:10px;border-radius:3px;background:var(--red);display:inline-block"></i>Critical</span>
         <span class="lg"><i style="width:10px;height:10px;border-radius:3px;background:var(--amber);display:inline-block"></i>Important</span>
         <span class="lg"><i style="width:10px;height:10px;border-radius:3px;background:var(--minor);display:inline-block"></i>Minor</span></div>
@@ -263,7 +264,7 @@ code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;ba
       </div>
       <div class="lbl"><sc-for list="{{runs}}" as="u" hint-placeholder-count="8"><div><b>{{u.day}}</b>{{u.t}}</div></sc-for></div>
       <div class="flow xs" style="margin-top:4px">
-        <sc-for list="{{bars}}" as="b" hint-placeholder-count="8"><div><span class="down">+{{b.added}}</span> <span class="up">−{{b.resolved}}</span></div></sc-for>
+        <sc-for list="{{bars}}" as="b" hint-placeholder-count="8"><div><span class="down">+{{b.first}}</span><sc-if value="{{b.split}}" hint-placeholder-val="{{false}}"> <span class="oth">+{{b.other}}</span></sc-if> <span class="up">−{{b.resolved}}</span></div></sc-for>
       </div>
     </section>
 
@@ -304,7 +305,7 @@ class Component extends DCLogic {
       ['fe-be', '79 77 81 83 ~83 ~83 70 63'],
       ['db', '- - - - - - - -'],
       ['runtime', '80 78 74 66 ~66 ~66 78 97'],
-      ['tests', '68 66 71 76 84 ~84 ~84 ~84'],
+      ['tests', '68 66 71 76 84 ~84 ~84 84'],
       ['docs', '82 72 86 70 ~70 90 ~90 92'],
       ['bugs', '64 81 83 79 83 ~83 ~83 ~83'],
       ['security', '96 96 98 97 ~97 ~97 ~97 100']
@@ -329,10 +330,12 @@ class Component extends DCLogic {
         dots: cells.map((c, i) => ({ x: X(i), y: Y(c.n), c: c.carried ? 'carried' : '', v: c.n, cls: (c.carried ? 'carried' : cls(c.g)) + (i === N - 1 && !c.carried ? ' last' : '') + (c.tl ? ' tl' : ''), tip: c.tip })), cells };
     });
     const legend = [['A', '90+'], ['B', '75+'], ['C', '60+'], ['D', '45+'], ['E', '30+'], ['F', 'below 30']].map(([g, t]) => ({ g, t, cls: cls(g) }));
-    const max = 16;
-    const bars = [[0, 4, 12, 16, 0], [0, 3, 11, 2, 4], [0, 3, 10, 3, 4], [0, 2, 11, 4, 4], [0, 2, 10, 0, 1], [0, 2, 9, 0, 1], [0, 3, 9, 1, 0], [0, 1, 9, 2, 4]]
-      .map(([c, i, m, added, resolved], k) => ({ total: c + i + m, hi: Math.round(i / max * 150) + 'px', hm: Math.round(m / max * 150) + 'px', added, resolved,
-        tl: k >= 4 ? 'tl' : '', tip: R[k][0] + ' ' + R[k][1] + ' · ' + (c + i + m) + ' open: ' + c + ' Critical, ' + i + ' Important, ' + m + ' Minor · +' + added + ' new, −' + resolved + ' resolved' }));
+    const max = 43;
+    // parts = [introduced, in older code, filed by a script] of the new ones; none on a run from before findings carried an origin, or with no new finding.
+    const named = (p) => ' (' + [p[0] + ' introduced', p[1] && p[1] + ' in older code', p[2] && p[2] + ' filed by a script'].filter(Boolean).join(', ') + ')';
+    const bars = [[0, 4, 12, 16, 0], [0, 3, 36, 28, 5], [0, 3, 25, 3, 14], [0, 2, 18, 4, 12], [0, 2, 41, 28, 5, [1, 26, 1]], [0, 2, 20, 0, 21], [0, 3, 5, 1, 15, [1, 0, 0]], [0, 1, 9, 4, 2, [1, 2, 1]]]
+      .map(([c, i, m, added, resolved, parts], k) => ({ split: !!parts, first: parts ? parts[0] : added, other: parts ? added - parts[0] : 0, total: c + i + m, hi: Math.round(i / max * 150) + 'px', hm: Math.round(m / max * 150) + 'px', added, resolved,
+        tl: k >= 4 ? 'tl' : '', tip: R[k][0] + ' ' + R[k][1] + ' · ' + (c + i + m) + ' open: ' + c + ' Critical, ' + i + ' Important, ' + m + ' Minor · +' + added + ' new' + (parts ? named(parts) : '') + ', −' + resolved + ' resolved' }));
     const flow = { found: bars.reduce((x, b) => x + b.added, 0), resolved: bars.reduce((x, b) => x + b.resolved, 0), open: bars[bars.length - 1].total };
     flow.foundTxt = "+" + flow.found; flow.resolvedTxt = "−" + flow.resolved;
     const seg = (t) => t.split('`').map((x, i) => ({ t: x, code: i % 2 === 1, plain: i % 2 === 0 })).filter((x) => x.t !== '');
