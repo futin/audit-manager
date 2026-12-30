@@ -726,6 +726,28 @@ test("recover-ledger refusals keep the recovery journal and the ledger: conflict
   assert.equal(readText(w.ledgerFile), rec.intended);
 });
 
+test("recover-ledger while audits/ still cannot be written: refused with the cause, the journal kept, and a retry after the fix succeeds", (t) => {
+  const w = world(t);
+  lockAudits(w);
+  assert.equal(finalize(w).code, 1);
+  const rec = recoveryStateOf(w.amHome, w.e).journal;
+  const recover = () => recoverLedger({ home: w.amHome, e: w.e, repo: w.repo, ppid: 101, readProc, startedAt: STARTED });
+  const r = recover();
+  assert.equal(r.ok, false);
+  assert.match(r.message, /^the ledger was not written: .*EACCES.*; the journal is kept$/);
+  const cli = recoverCli(w, ["recover-ledger", w.e, "--repo", w.repo]);
+  assert.equal(cli.status, 1);
+  assert.match(cli.stderr, /^evidence: the ledger was not written: .*; the journal is kept\n$/, "one line, no stack trace");
+  assert.equal(fs.existsSync(w.ledgerFile), false);
+  assert.deepEqual(recoveryStateOf(w.amHome, w.e).journal, rec);
+  assert.deepEqual(pendingNames(w), [`run-${w.e}`], "no upgrade is staged");
+
+  unlockAudits(w);
+  const again = recover();
+  assert.equal(again.ok, true, again.message);
+  assert.equal(readText(w.ledgerFile), rec.intended);
+});
+
 test("recover-ledger: a recovery journal whose texts or facts no longer match its digests writes nothing, stages nothing and is kept", (t) => {
   const w = world(t);
   const old = otherLedger(w);

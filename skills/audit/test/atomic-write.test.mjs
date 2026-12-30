@@ -31,6 +31,22 @@ test("a new file in a missing directory and one that replaces a file both hold e
   assert.deepEqual(fs.readdirSync(dir), ["x.json"]);
 });
 
+test("fsync syncs the written file before the rename and its directory after it; without the option nothing is synced", (t) => {
+  const dir = tmp();
+  const file = path.join(dir, "x.json");
+  writeAtomic(file, "old");
+  const synced = [];
+  const real = fs.fsyncSync;
+  t.mock.method(fs, "fsyncSync", (fd) => {
+    synced.push({ ino: fs.fstatSync(fd).ino, content: fs.readFileSync(file, "utf8") });
+    real(fd);
+  });
+  writeAtomic(file, "plain");
+  assert.deepEqual(synced, []);
+  writeAtomic(file, "durable", { fsync: true });
+  assert.deepEqual(synced, [{ ino: fs.statSync(file).ino, content: "plain" }, { ino: fs.statSync(dir).ino, content: "durable" }]);
+});
+
 test("a rename that fails throws, leaves the target as it was and removes the temp file", () => {
   const dir = tmp();
   const file = path.join(dir, "x.json");

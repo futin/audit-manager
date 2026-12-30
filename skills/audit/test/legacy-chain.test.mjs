@@ -208,6 +208,20 @@ test("tier 3 needs exactly one: two predecessor findings in the file and dimensi
   assert.equal(one.unmatched, 0);
 });
 
+test("tier 3 matches by file and dimension when the row, the predecessor or both have no line (a symbol location)", () => {
+  for (const section of ["still-open", "resolved"]) {
+    for (const [mine, theirs] of [[undefined, undefined], [undefined, 14], [12, undefined]]) {
+      const { run, unmatched } = build(parsedOf({ rows: [row(section, "x.ts", mine)] }), pred([pf("F-p-1", "x.ts", theirs)]));
+      const at = `${section}: row line ${mine}, predecessor line ${theirs}`;
+      assert.deepEqual(run.findings.map((f) => [f.id, f.firstSeen, f.line]), [["F-p-1", FIRST_SEEN, mine]], at);
+      assert.equal(unmatched, 0, at);
+    }
+  }
+  // A pair with lines is nearer than one without: the row at :30 takes the finding, the symbol row is new.
+  const both = build(parsedOf({ rows: [row("still-open", "x.ts", undefined), row("still-open", "x.ts", 30)] }), pred([pf("F-p-1", "x.ts", 14)]));
+  assert.deepEqual(both.run.findings.map((f) => [f.id, f.line]), [[`F-${RUN_ID}-1`, undefined], ["F-p-1", 30]]);
+});
+
 test("tier 3 counts per dimension", () => {
   const rows = [row("still-open", "x.ts", 20, { dimensions: ["bugs"] }), row("still-open", "x.ts", 50, { dimensions: ["tests"] })];
   const p = pred([pf("F-p-1", "x.ts", 12, { dimensions: ["bugs"] }), pf("F-p-2", "x.ts", 30, { dimensions: ["tests"] })]);
