@@ -1,39 +1,40 @@
 {
   "schema": 1,
-  "measured": "fe9e3bf1e7968e3c78905a3108287b7a33f9c5d3",
+  "measured": "f39784d0e36e26f65ecd463ab60deff26027433d",
   "plan": "fd10dcaaa490333214c83d3848a4a2781cb3cae6",
   "inputs": {
     "jest.config.ts": "4b04230aeefa1c447d85ba92f3d85878ac68dfee",
-    "package.json": "f81e162ec58ca28081dd4067678a2ea3924900d6",
-    "pnpm-lock.yaml": "8d84f995f940417515cfbef9138d3c0e210e6e27",
+    "package.json": "3fab591b5c68edde4f65a7a1c103dd2fcca9ce6c",
+    "pnpm-lock.yaml": "4348333767bd4ac48595fbd0f2543c02f533e974",
     "skills/audit/test/am-home.test.mjs": "710908c2c90ebfc8bedea0f3d07366cb8b7d3d6c",
-    "skills/audit/test/atomic-write.test.mjs": "7f20b9a7c9831f749257859ad3b0e83d054664f9",
-    "skills/audit/test/attempt.test.mjs": "840a7d79b932218559ae79fd4ec125d2efb5b5bb",
-    "skills/audit/test/auditor-agent.test.mjs": "24df50cfa49b0c318e0f33775f9c80056655c6cd",
-    "skills/audit/test/audits-write.test.mjs": "8125c638d29071e0753d9338b54d54207d80fb1f",
-    "skills/audit/test/budget.test.mjs": "bda36ec3e351cc1988b7758243d76bb697dd22ce",
-    "skills/audit/test/census-findings.test.mjs": "54c03a079b842835abea72443d96312497b9b645",
+    "skills/audit/test/atomic-write.test.mjs": "8b05bd68c164fe7c0c93985e2a349434299645e5",
+    "skills/audit/test/attempt.test.mjs": "0300915e5201a722b37a8c0465ec258186c2b181",
+    "skills/audit/test/auditor-agent.test.mjs": "1433ca05e99b7fce7fda7435386f44efde826f4b",
+    "skills/audit/test/audits-write.test.mjs": "985541d73c4e81de2d8f07687fdda1071804c1ad",
+    "skills/audit/test/budget.test.mjs": "076da0f03b99062a29cb848ac28adb23d3f27cf7",
+    "skills/audit/test/census-findings.test.mjs": "73c75b1510fb2beec768e4ef39a115f64a70797f",
     "skills/audit/test/census-isolation.test.mjs": "ab7c5730a1d2dc2d04c8807dd8cbb3c436be6864",
-    "skills/audit/test/census-skip-runners.test.mjs": "8bc1bfb1a7bc4de68af4d432ba528d3e2bf9fc3f",
-    "skills/audit/test/census-tests-sync.test.mjs": "8b2599d6cb11e64f42b6e23e211dd1599312dccb",
-    "skills/audit/test/census.test.mjs": "35546a5d987b8b4b0f2af027cc6ace923f06f1d0",
-    "skills/audit/test/checkpoint.test.mjs": "d47ac4f48b7ef0a3a21a85eebaff66feb7eb81b3",
-    "skills/audit/test/cli.test.mjs": "2a581b425133f40b253ec7248100e840b2f1a1fe",
-    "skills/audit/test/contract-docs.test.mjs": "a932a9b5c692c4704a175e0b74dd1a97e97ae15e",
-    "skills/audit/test/dependencies.test.mjs": "8934a1e69e0e482204aeea8f83ae29369c9a0dc6",
+    "skills/audit/test/census-skip-runners.test.mjs": "a73ee90e2a263716bcae71920e5c5270bb7cd259",
+    "skills/audit/test/census-tests-sync.test.mjs": "091b3c9d779b91ab006f484f5a528606d02ce808",
+    "skills/audit/test/census.test.mjs": "5d6a63acea891c3c985fa04899a2edf446eb5119",
+    "skills/audit/test/checkpoint.test.mjs": "f1e7678d5d55abb0ffa3f5507c2d8f7517a8ce07",
+    "skills/audit/test/cli.test.mjs": "4d9b8fd2edb7b91e6a362dc6c83dd46d1703aa34",
+    "skills/audit/test/collect.test.mjs": "a60b99292b5466321021881a78f92b20190ffd2e",
+    "skills/audit/test/contract-docs.test.mjs": "e92d488afeda0ae3162b22a12470b880b1143ca6",
+    "skills/audit/test/dependencies.test.mjs": "b577a36b5a9404b2129c6e6fafc7be2ae856130f",
     "skills/audit/test/deps-findings.test.mjs": "636f1a3ecf7a88d1e23166aa8f953411727ac267",
-    "skills/audit/test/dispatch.test.mjs": "e71f1862bd2d65e7c2d62f1ce93e6a3daba74239",
-    "skills/audit/test/evidence-package.test.mjs": "ccde7a0ace809ecea8323e06c518258b6a81cda3",
-    "skills/audit/test/evidence-schema.test.mjs": "793aa426de5bebbe63e14b79ee51cc10d8afe5de",
-    "skills/audit/test/evidence.test.mjs": "91c0de26c8174724ba533c96d1e718ecf70e9214",
-    "skills/audit/test/file-lock.test.mjs": "f533fbaf3fdaa479f6a99d96f4ee52cebc6e6902",
+    "skills/audit/test/dispatch.test.mjs": "3dce158bb163e43d5bcb7b619ae083566d8a306c",
+    "skills/audit/test/evidence-package.test.mjs": "daa2513567f45884637d94c9b2242f0077351da8",
+    "skills/audit/test/evidence-schema.test.mjs": "3857d047cd447353fcf32de63808f235f0b75173",
+    "skills/audit/test/evidence.test.mjs": "355c62fe14534f9906fe842d917ef356289e9278",
+    "skills/audit/test/file-lock.test.mjs": "34d51b3cba9adb6f8582eb9ebea719c242baae77",
     "skills/audit/test/fixture-legacy/bold-lines.md": "df040b1d71252135049dbf5647ee68c5d550841b",
     "skills/audit/test/fixture-legacy/bullets-heading.md": "27544de9d6bd00bb45f8d8b581563984b91cb6f8",
     "skills/audit/test/fixture-legacy/bullets-still-open.md": "77838130b84c49b823c0327d2602325d06645406",
     "skills/audit/test/fixture-legacy/dot-paragraph.md": "e149eedb70054e8a559049594efccf6c7cc69c2f",
     "skills/audit/test/fixture-legacy/scoped-prior.md": "7ca6ac24e2367b154132c6e306b16a7a82a7561c",
     "skills/audit/test/fixture-observability/baseline.json": "0ace5650cf121776f5deb27c265bef8a0e930c87",
-    "skills/audit/test/fixture-observability/scenario.mjs": "436aa0aff1410ade519be741acf942e677003eda",
+    "skills/audit/test/fixture-observability/scenario.mjs": "3c478f4eb93408c1d3b7d23df400025eda093208",
     "skills/audit/test/fixture-report/report.md": "4975ddfa5e8cc0a0e5d33c042ca1b162e90d6c5c",
     "skills/audit/test/fixture-report/run.json": "2e5a503df536ecdc9f8ec6bf4ebb4c23b8e9fd66",
     "skills/audit/test/fixture-tools/README.md": "265d969dd270d39950ec7c3409607c5d75cbb81e",
@@ -44,7 +45,6 @@
     "skills/audit/test/fixture-tools/knip-fixture.json": "65b2e25e1186d6687f584bce9b876f40ac442891",
     "skills/audit/test/fixture-tools/knip-sample.json": "a009faf9e54f9cdb8e7c2d3ba476eac5ad39660e",
     "skills/audit/test/fixture-tools/knip-types-off.json": "8bdf0ac7e5ac53b3df9f87a5757cfd453ca31606",
-    "skills/audit/test/fixture/.env": "a327e3be5297d8997e50263a187c984f35346985",
     "skills/audit/test/fixture/README.md": "1288a9abbaa63cdae91fa961b698ed2f290cc59d",
     "skills/audit/test/fixture/client/package.json": "440d289a5f2edf8aec312e0d86474afbe73a9f52",
     "skills/audit/test/fixture/client/src/App.tsx": "aca2c74191e5515f9372406326939cdf750eae14",
@@ -56,102 +56,121 @@
     "skills/audit/test/fixture/server/package.json": "9781f1e159d78481322bd6773ad5fbc20ff0fd6e",
     "skills/audit/test/fixture/shared/types.ts": "a21975db1fc335794d88bba7a49ff15f4f71ce52",
     "skills/audit/test/fixture/vitest.config.ts": "ff8b4c56321a3362fc00224b01800f62466f9a1f",
-    "skills/audit/test/git-hardening.test.mjs": "e3b9822d859d7d93b57b3d29addd4e9ba5c74a14",
-    "skills/audit/test/git.test.mjs": "af775bc4eb9bb7d0c55ace42c9c6cd82df61f798",
-    "skills/audit/test/grade.test.mjs": "4089dfbbad6f5a94626e0d73ae93598398b61bbd",
-    "skills/audit/test/helpers.mjs": "6914013cce7cb4b92ae5356ec7e279d430ffd9af",
-    "skills/audit/test/identity.test.mjs": "8828155ee875c04d4c8a644d36fa049375f80bf1",
+    "skills/audit/test/freshness.test.mjs": "39e6d93c5b9d4339dea3291510b8ee0139fa2be4",
+    "skills/audit/test/git-hardening.test.mjs": "3619b2dc1faef0c07d14db4f3dd3765b7920e6f7",
+    "skills/audit/test/git-paths.test.mjs": "0a13f6fa8dc41b27419bc5494181fcbfce3d6507",
+    "skills/audit/test/git.test.mjs": "455d94ec8f547930b46c11c94e4a694063e85dc4",
+    "skills/audit/test/grade.test.mjs": "65bae3a8095277dd8498a21547794e0fbd8275c5",
+    "skills/audit/test/helpers.mjs": "218f7fd3dfde77b2f1aceb067aed2a28bf0439be",
+    "skills/audit/test/identity.test.mjs": "353284ba25501ad15319ce106eae2ee97a81404e",
     "skills/audit/test/import-legacy.test.mjs": "783d16e61ef49d11c54c83a1d7d92e4aac3f68d1",
-    "skills/audit/test/launch-record.test.mjs": "252f64cfe0f3d86b48f1b66b7db5cf09d1d2b599",
-    "skills/audit/test/ledger.test.mjs": "f47eaf936411d2d8d792bec468885ab5fb4cc682",
-    "skills/audit/test/legacy-chain.test.mjs": "6b50f6b35ad46d290b2b279d79be50564e77d375",
+    "skills/audit/test/launch-record.test.mjs": "ee97facf8c25821dc207ad83a78e4d840ffcff94",
+    "skills/audit/test/ledger.test.mjs": "6b743b17b8ce1779d652e0bf16f3680e63cc6a28",
+    "skills/audit/test/legacy-chain.test.mjs": "32089c7095ee8721510351da06c93e3ef6440532",
     "skills/audit/test/legacy-parse.test.mjs": "33aa16e786cc445ddaed41cc38a20b9b40637d2f",
-    "skills/audit/test/merge-ledger.test.mjs": "9f351858f7e7dd5e3124bcf6f2f03a82ae844eb1",
-    "skills/audit/test/merge-rules.test.mjs": "bd87db712ae5273a0cb2e87258ec5905a2e12925",
-    "skills/audit/test/module-graph.test.mjs": "6f02dc05e4b2a951bc2c36989b56979298ec0f24",
-    "skills/audit/test/next-plan.test.mjs": "c45f425d548a4d886d067a9e0297d43087e59d65",
-    "skills/audit/test/observability.test.mjs": "2da69eb26c900ff29cb9a7b4fe5c68221a79e35b",
-    "skills/audit/test/one-home.test.mjs": "bc734bf28e1c7741a1c8b4c01cc3ce82cba94d06",
-    "skills/audit/test/plan-facts.test.mjs": "622438f643926283e3c58c7b29e63285629b42e9",
+    "skills/audit/test/linear-scan.test.mjs": "e87e174333f4fa260f734b35b6185516e1385058",
+    "skills/audit/test/merge-ledger.test.mjs": "15a8060400f7dcd46c99db38708521de0579eb52",
+    "skills/audit/test/merge-rules.test.mjs": "1145b6f1f8526e8bf13072390bccedb1448e7661",
+    "skills/audit/test/module-graph.test.mjs": "70329e014d2f155341876e6e4ee936c8442636c4",
+    "skills/audit/test/next-plan.test.mjs": "cc22e9c4144aa4f49b2722763b1d2979d7c1c8b6",
+    "skills/audit/test/observability.test.mjs": "3f64c13cecbf4b86f0f0ea485562f9d0fc76a714",
+    "skills/audit/test/one-home.test.mjs": "7a086c51b438ac4b94aa9dfa58ac5ef0a54242f8",
+    "skills/audit/test/origin.test.mjs": "a7e1ea700f7e3c1117b7b4c3596939d81432c2fa",
+    "skills/audit/test/pairs-chain.test.mjs": "82af1f32de7d6ca28a750459efb335d3f6d23018",
+    "skills/audit/test/pairs.test.mjs": "6c3d4320f55a6a11406ac1c6d024e59f8e324819",
+    "skills/audit/test/path-inside.test.mjs": "82e5e674d63c4e1f7edcf02dcf3be84efa5d77fe",
+    "skills/audit/test/plan-facts.test.mjs": "65ea910618c735ed483952431edc21be3228a9c3",
     "skills/audit/test/pnpm-lock.test.mjs": "b1a34df43245db8e4ae892f5ab76eec0590b0440",
-    "skills/audit/test/process-group.test.mjs": "e565f09f6c4032e206787071f5e362a8b4b0583d",
-    "skills/audit/test/reads.test.mjs": "d3cbb557d3f82d9b8a8d454f6e0fdece2ede3d48",
-    "skills/audit/test/reconcile-land.test.mjs": "7fe91d1a50543b576f1de4a907ff9b2dfa8611c1",
-    "skills/audit/test/reconcile.test.mjs": "21764bd6a50ab067003b2d05c677b2ea61c95980",
-    "skills/audit/test/record.test.mjs": "338c16c350ebab27ebcdd36180e17d98eeedc0e8",
-    "skills/audit/test/register.test.mjs": "f2318b365fbfee7c14d2051b32a83ecc320df509",
-    "skills/audit/test/render-report.test.mjs": "03dc240f1f9936fb74751e5821260c1c1105ea89",
+    "skills/audit/test/prior-report.test.mjs": "b1a79bd6c4a8a6c3bd132db611648c1ef97c8550",
+    "skills/audit/test/process-group.test.mjs": "b8552d580d147309a7dffb36fc7295bbb2cdccd3",
+    "skills/audit/test/process-identity.test.mjs": "19f5ee826dc574958f4555f15919f1a8f6ada8ea",
+    "skills/audit/test/read-cache.test.mjs": "5b0f83a8e2b9d6f01cdee7e201de04e7dbc662e7",
+    "skills/audit/test/reads.test.mjs": "ab7559cce854e457a581c855a8ff8cbb2bb88f08",
+    "skills/audit/test/reconcile-land.test.mjs": "4b1893355792487a87194f695befd20c26ae7473",
+    "skills/audit/test/reconcile.test.mjs": "7b986dde41fe62ee87cd06bf952251d92f03b41b",
+    "skills/audit/test/record.test.mjs": "875ed43cc565b24a5e7418830c0086ed17c2b761",
+    "skills/audit/test/register.test.mjs": "d5019d41cef3253854c5014613bcb0c2c2e9e5d3",
+    "skills/audit/test/render-report.test.mjs": "c6c3ba7c93f075eb81a93158178ce752f68a7d0f",
     "skills/audit/test/report-name.test.mjs": "e4027148e7e3c25365ce837f009479a16e5184d5",
-    "skills/audit/test/run-schema.test.mjs": "54ec701816e9b1d9a0d89dc37cbdceea624e8316",
-    "skills/audit/test/runjson.test.mjs": "83f59dcf96ced4ca77a2164fc5cf7139bca9ed86",
-    "skills/audit/test/scope.test.mjs": "c83521c521a9f9fb1a98409155fd6a1aaea44a5a",
-    "skills/audit/test/seed-ledger.test.mjs": "7eb649975838f0c12ea0d3583908c94350092edf",
-    "skills/audit/test/skill-doc.test.mjs": "ce6237f34d2f8a00de3578f1caf8a38bb67667ef",
-    "skills/audit/test/source-paths.test.mjs": "ae081ba61ad0c7829c0a2419023c655d5bada690",
-    "skills/audit/test/state-owner.test.mjs": "b13f9befb2c564140e0e77ecf1e7b92dfc47c65a",
-    "skills/audit/test/state.test.mjs": "e26cbcac905ef18cfeb9626d6b5344b5619ea1b9",
-    "skills/audit/test/sweep.test.mjs": "9b931507bdac423564f8ab41d30f9038cd40463c",
-    "skills/audit/test/test-paths.test.mjs": "d4bb585a3a376990a03e1de84876ac245c80edcf",
-    "skills/audit/test/tmp-cleanup.mjs": "ba7e4884f0804e6478f8f3e3544f2aec18566996",
-    "skills/audit/test/tmp-cleanup.test.mjs": "889224939187b26eda9d17d56a675e83719c96e6",
-    "skills/audit/test/trace.test.mjs": "6208b37645f8b6cecc3da719cec8a68decbbed2a",
-    "skills/audit/test/verify-preview.test.mjs": "fd44ff7122a0a037f240f57c6510040cb210abfa",
-    "skills/docs-sync/tools/md-links.test.mjs": "98f9f1da1bbb27ed70b894531e70a2b34eb3b2b0",
-    "skills/docs-sync/tools/provenance.test.mjs": "ad27af49edaca77c6d151fc9b125c102c6f7ba1c",
-    "skills/fe-arch/test/fe-metrics.test.mjs": "732ae2183102ab68784ddcdad0d2a29bb4ac6b38",
+    "skills/audit/test/run-schema.test.mjs": "005eab710412712902d1f054c5ee68a5088bcf6d",
+    "skills/audit/test/runjson.test.mjs": "67427341d500612539c0b0172ceba73e04fb030b",
+    "skills/audit/test/scope.test.mjs": "57227c23bfa5df24fa58d0cc9fef25282b6f3c01",
+    "skills/audit/test/seed-ledger.test.mjs": "66f24a759767537b1457fd58f72d924c4e6b35c8",
+    "skills/audit/test/settle.test.mjs": "a44b6da3b5200327021629df9bb8e3f55ebee46e",
+    "skills/audit/test/shell-quote.test.mjs": "cb474de6eac8dcdebbf5bf9f30adc39332e07979",
+    "skills/audit/test/skill-doc.test.mjs": "04989e140b90b1b8218d72087d632dbc919097e3",
+    "skills/audit/test/source-paths.test.mjs": "b82002e0d21dff5af7fd243a8a7b68c599ee6ec3",
+    "skills/audit/test/state-owner.test.mjs": "34fe91dfb0921684965ddfb677def70114b4d1c0",
+    "skills/audit/test/state.test.mjs": "1076bd0d45a6713eac7b7c05ed181fbf619ca344",
+    "skills/audit/test/stream-text.test.mjs": "bb782cb6edce9ef93d14ddc16e30d9b3d785758b",
+    "skills/audit/test/sweep.test.mjs": "086bddc01d9244f107771400c9d3986cfa2bb156",
+    "skills/audit/test/test-paths.test.mjs": "b483751d1361d6f72f94492b5fd45f6d7306f2ab",
+    "skills/audit/test/tmp-cleanup.mjs": "bbe2d631a83b89b7d85b021b9c2150110c4d73e6",
+    "skills/audit/test/tmp-cleanup.test.mjs": "a13d77e2aadbbd75d331b55387f830bc8dd3c7c2",
+    "skills/audit/test/trace.test.mjs": "1a216030c4f0d6166f8f742948f50a418cb3d077",
+    "skills/audit/test/verify-preview.test.mjs": "9272899f437c6f3586d0cca760722c2c6f137784",
+    "skills/docs-sync/tools/md-links.test.mjs": "28ff6a2be5256c80b1e37bb49816f92ecf4f99b7",
+    "skills/docs-sync/tools/provenance.test.mjs": "c8a8a15a13a5a089de56c7495e572367053d122d",
+    "skills/docs-sync/tools/test/github-cases.mjs": "b3ea9cbcd79617976b7d7ed52917b9a0be5c4a4b",
+    "skills/fe-arch/test/fe-metrics.test.mjs": "9c660ecd013dc24e113eee32f5865ce25d636e1e",
     "skills/improve/test/contract-docs.test.mjs": "41329e85ee47d18ee531b45ef6f87e8d59a9b75e",
-    "skills/improve/test/decide.test.mjs": "d01f92e484a597481fd21b9ee9c52575dc9f4eb6",
+    "skills/improve/test/decide.test.mjs": "dc1df5be824a5a65a2233a476fd15453f753f2aa",
     "skills/improve/test/fake-driver.mjs": "f51fe919a46d540acb873f980eb7127d94e3f3f3",
     "skills/improve/test/github.test.mjs": "a78a0a673c3b18a8623474551f60c20556ef1374",
     "skills/improve/test/loop-edges.test.mjs": "c9becc16974154c8151e773c62ab1cfed07e5f48",
-    "skills/improve/test/loop-round.test.mjs": "9647e8a9a1818b110bc3aaa6f56e85c2a7bfb513",
-    "skills/improve/test/loop-state.test.mjs": "81fca8f65d1a6a52defdc013a8aefb173b9e6fc9",
-    "skills/improve/test/loop-steps.test.mjs": "6ba3c4c7f2423a0b65414988cdffa5a27e32138d",
-    "skills/improve/test/loop.test.mjs": "da4da873b4b032a1b9cbf65ba702bf0be446c37b",
-    "skills/improve/test/preflight.test.mjs": "74655bf93e6d7385aa22f96a42dbf84a52cef8d9",
-    "skills/improve/test/process.test.mjs": "17b9fd7441b5ed6e6449fcc781086e687d753946",
-    "skills/improve/test/prune.test.mjs": "bfcf3dfdf2d9988eb233ad31202f2291eb6a84e6",
+    "skills/improve/test/loop-round.test.mjs": "76a3b4c308c937f62b80869bc46f5562940001b0",
+    "skills/improve/test/loop-state.test.mjs": "73550ad366fa4244bfab523829efb63990aad087",
+    "skills/improve/test/loop-steps.test.mjs": "328fa00380304e2f8aeb4d849330414219a55ad8",
+    "skills/improve/test/loop.test.mjs": "2ac98fb02291a4c4c47acfcd1ecb46a2764588da",
+    "skills/improve/test/newest-run.test.mjs": "1a8b553c80ab49a070ba59a0d506f38542e95fc1",
+    "skills/improve/test/preflight.test.mjs": "7d2d84b9b0617969de4c7315e4a7fcf654b594cf",
+    "skills/improve/test/process.test.mjs": "53f1793d0a6ff1e184dddeeedd9d1065f1d8962c",
+    "skills/improve/test/prune.test.mjs": "8272a02dc0bbbbcecea97e285ef9141665f224a0",
     "skills/improve/test/read-share.test.mjs": "d25b1cf05990747749089aefaee2a41f8e09d3ef",
-    "skills/improve/test/records.test.mjs": "a91b062b974c3dd23cc033cff5f50537766916dc",
+    "skills/improve/test/records.test.mjs": "9468f161bfd67ffbc70f6b62332c36d75c03a00b",
     "skills/improve/test/request.test.mjs": "3614a8e0aadb1196ee19c10a13469095dc2e322c",
-    "skills/improve/test/round.test.mjs": "bbba44500dca1fcf4346b245662a1860f635a4fd",
-    "skills/improve/test/session-guard.test.mjs": "a4b17f965a0828af5841f0f8cde84c5e3db672c7",
+    "skills/improve/test/round.test.mjs": "7867497b52898fa8e374a8eccc15ead4f319ab27",
+    "skills/improve/test/session-guard.test.mjs": "f19e63119be08bc2d3106f9983bb996eb36b04e1",
     "skills/improve/test/short-limits.test.mjs": "1685221cda1354baf75c210c48d35888f9dfb898",
-    "skills/improve/test/skill-doc.test.mjs": "107fa5a2e077291fbcdd2e57294af412287d75ab",
-    "skills/improve/test/stop.test.mjs": "e9f36088f45016951893ddef35c4bea700ea164e",
-    "skills/recurring/test/history.test.mjs": "3aea141bef07a3d9cdecb81c5db8d79330f777df",
+    "skills/improve/test/skill-doc.test.mjs": "ab4050ae1900af6ad13c9d392cb5401ab2643dee",
+    "skills/improve/test/stop.test.mjs": "3fdab34fcf2f936e44ef704237ba31aefae8e7c3",
+    "skills/improve/test/waits.test.mjs": "02d7306be237f0dd6108cb1fb86176c850b3e3b9",
+    "skills/recurring/test/history.test.mjs": "91eb4700c067f43ab63de17ff13d99a3513201bb",
+    "skills/tests-sync/test/entry.test.mjs": "4d180970a1cb0648808bfe7da608174334b7d67a",
     "skills/tests-sync/test/fake-suite.mjs": "c5dd5f20074256b8f68a2bf825fdd7829de0070f",
-    "skills/tests-sync/test/fix.test.mjs": "7e637e231618b57b5573d5812cce369182ab617a",
+    "skills/tests-sync/test/fix.test.mjs": "a66afe484046f2973406ec4f6b9fb279003d1676",
     "skills/tests-sync/test/fresh.test.mjs": "d2b1016672f1c83afd0e8a5f90e9cdc49138719c",
-    "skills/tests-sync/test/gate.test.mjs": "297760d05ed61076a88b01a8420fc05adbd583e5",
+    "skills/tests-sync/test/gate.test.mjs": "c56f844c5023ddd4fda282886ebbf1dbac5011af",
     "skills/tests-sync/test/helpers.mjs": "8eb49e6cbe9861cbfd8f01dc03a30b7c841766b8",
     "skills/tests-sync/test/lcov.test.mjs": "dca952540b78e4f0930665d0d1085ede9650cd8b",
-    "skills/tests-sync/test/measure.test.mjs": "bffc63092001f99a7bd219eb0b94630cf53925ba",
-    "skills/tests-sync/test/plan.test.mjs": "bdae1095296e029377d1f99f330e45446654891f",
-    "skills/tests-sync/test/skill-doc.test.mjs": "b5a7c1bfa8d97f1ebc184d9d341950c60e84869e",
-    "skills/tests-sync/test/snapshot.test.mjs": "2c697edc35d038294813b52980e7ab52a85fe440",
-    "skills/tests-sync/test/worklist.test.mjs": "91600435911de8107924547769b75a05a1b28b59",
+    "skills/tests-sync/test/measure.test.mjs": "e24f0ff5a0e4dd8c38e4a221085901b1d33e39f7",
+    "skills/tests-sync/test/plan.test.mjs": "1d8f411016d7ae18e116c17e76eb0517e12d372f",
+    "skills/tests-sync/test/skill-doc.test.mjs": "99678b748a99e988cdca96494e00d22929684069",
+    "skills/tests-sync/test/snapshot.test.mjs": "de606db7301431075b079d1b9715843061e1343a",
+    "skills/tests-sync/test/worklist.test.mjs": "a587518c27a8cec550d3928197dacb15354ca643",
     "test/async-wait.ts": "e9a8be5485e715348623739d3ea754bae19a2ce2",
     "test/bands.ts": "1cdc73ee93cb84971147beab753e607b4db2e658",
-    "test/bin/ci-scope.test.ts": "6b6d6fbab08b8ee6c715795780025deec7d83a8a",
-    "test/bin/plugin-sync.test.ts": "0afffeff2740a54c599b982c6567614e1e6f8b26",
-    "test/bin/tailnet-script.test.ts": "db73e706ab92247fa66fb4cb1bc15613d6ceac63",
-    "test/client/api.test.ts": "df1ee3d00d712753bff4ca25b852df1895f35b68",
-    "test/client/app-shell.test.tsx": "40f1b43a90490f202123f9f9246a6126fe425e2a",
+    "test/bin/ci-scope.test.ts": "e0687313eeb5f1cb8b726a244b8158d4765d2086",
+    "test/bin/plugin-sync.test.ts": "c631280bfb5e71d4f0f70248a60bab4a718183c3",
+    "test/bin/tailnet-script.test.ts": "1efb16ac444a798903516180c22c9762b63681f3",
+    "test/client/api.test.ts": "6ebced049482e36c770ae60b12d3fbf77b34034b",
+    "test/client/app-shell.test.tsx": "3513349372cf80e3fa7c937def038d5e8e9ac298",
     "test/client/async-wait.test.tsx": "48f9482ad7709784bc932df5181c5e21f8e3738e",
     "test/client/board-settings-hook.test.tsx": "f591b620605b13d4f196e73071ffed03574f780b",
-    "test/client/components.test.tsx": "621049fd95fd04bfe0ebef1960a646fbe941923f",
-    "test/client/coverage-lines.test.tsx": "c270faea3ad5411402532f2eb1d992b20f6d7e0f",
+    "test/client/components.test.tsx": "068a55224cb3708604e1bdd44e121da1f7e210a3",
+    "test/client/coverage-hook.test.tsx": "3395a5190cb2a57adc3c11a3433c15662cfa55d7",
+    "test/client/coverage-lines.test.tsx": "8e6553e5cba245c5750653df2b12e82058a3ee76",
     "test/client/coverage-theme.test.ts": "d5b4e9806bb70bb6b1b9ec9ad64d6e22b9aa9ff2",
-    "test/client/coverage-view.test.tsx": "8054010f3eafc6e882911dac83db01e7af42c24d",
+    "test/client/coverage-view.test.tsx": "19fd5e4326afecf6a1e4a7682af20f66cc97db8e",
     "test/client/date-picker-imports.test.ts": "fdca3a4e6e7a8b46ff9ac6d9789c5b31335a0d86",
-    "test/client/date-picker.test.tsx": "c66bd7d6c808353cbfd598295d9ddfe816c572eb",
+    "test/client/date-picker.test.tsx": "ff9ed39b6e4108d4179cff0f4a61aa8378456077",
     "test/client/dates.test.ts": "bcfd5d79933cc148018c3c1811f90813f9bb2e1a",
+    "test/client/deep-runs.test.ts": "a7bc60aec74edc3e9a1dc12fb75669bb809e7d2b",
     "test/client/display-settings-hook.test.tsx": "1f4c96db957ade78d3b4945825eb5e1bd934787b",
     "test/client/display-settings.test.ts": "1923bad0922c10d0f00f32836ad1c7e6ff6eac1e",
-    "test/client/finding-modal.test.tsx": "1c3b8b83891a710b952b7f52d28e80091c7ffde9",
-    "test/client/findings.test.ts": "c7143557561db34923993532de6aab0cc92e1b84",
-    "test/client/fixtures/coverage-frames.ts": "93850b0c74725c2a11f02f93905419fdb37e410f",
+    "test/client/finding-modal.test.tsx": "f589545e3c7c10a102e20ebd9d10139c2e701fda",
+    "test/client/findings.test.ts": "024112ca2390141c02114f7e34d2dd3e64cf272f",
+    "test/client/fixtures/coverage-frames.ts": "0d9a65ac72268a48d0c04166cc8f89a80a6b12c2",
     "test/client/fixtures/coverage-frames/coverage-503-busy.json": "ee27500d84b7c062860f7e58614e15db876fabc3",
     "test/client/fixtures/coverage-frames/coverage-503-not-configured.json": "75d298b2391b28759fc50920b36f40ed7098409a",
     "test/client/fixtures/coverage-frames/coverage-503-unavailable.json": "ad8459d1b611ced992fd03213f7a9a15e211c7e5",
@@ -183,7 +202,7 @@
     "test/client/fixtures/coverage-frames/file-one-audit.json": "b9d3645310833605f87a430d857ed2065f0e459a",
     "test/client/fixtures/coverage-frames/file-other-version.json": "a2619de47a450bb53507c8b215e11c3efe7f5b3a",
     "test/client/fixtures/coverage-frames/file-picked-mismatch.json": "03f6f6f892ff72b673b23064b49fa9bdb740a8db",
-    "test/client/fixtures/coverage-frames/file-read.json": "f5fe06b3940405dcd763a6e0de6876219c542b67",
+    "test/client/fixtures/coverage-frames/file-read.json": "76fd7141c3b1bfd9d420e4c5d656759b5de5dc3e",
     "test/client/fixtures/coverage-frames/file-scrolled.json": "7fabda469669b9e8687dd341b1b5a413873cde49",
     "test/client/fixtures/coverage-frames/file-selection.json": "404371a125fa3a15fc42b0c5e284eb72142af0a4",
     "test/client/fixtures/coverage-frames/file-too-large.json": "2eb0bc8cea7b6a5beda406b694d8c0a8ee43e277",
@@ -191,17 +210,17 @@
     "test/client/fixtures/coverage-frames/file-tooltip-readers.json": "883a8fa19c661c0e3599d6ae11a1c05cc987f795",
     "test/client/fixtures/coverage-frames/file-uncertain.json": "fd277af38c46898d0b3190fdfdd66cd4ceb12836",
     "test/client/fixtures/coverage-frames/file-unknown-run.json": "9312c6b2eae852bbd528a5c37fbffaa30bc6f543",
-    "test/client/fixtures/coverage-frames/file-unknown-shard.json": "5d7c1a3520c3540ab60192f5f7ceba909cc8e6f8",
+    "test/client/fixtures/coverage-frames/file-unknown-shard.json": "d4e39fc64939e6e814f518fc67680cc1a884a59d",
     "test/client/fixtures/coverage-frames/next-available.json": "15cfbbed3aa1a45d3650086adc6a6446437925a7",
-    "test/client/fixtures/coverage-frames/next-differs.json": "27df63c52c154ec23a672ebec0ca9ad590b81aa2",
-    "test/client/fixtures/coverage-frames/next-match.json": "8c74726faa925530a8f1c03bdabf9b4b8ed2cb2f",
+    "test/client/fixtures/coverage-frames/next-differs.json": "7d56e52dcb8ca9879355f42ccaa205d04359925c",
+    "test/client/fixtures/coverage-frames/next-match.json": "ecb3c1f203a72d40b55c6c2964d5b0609e206a49",
     "test/client/fixtures/coverage-frames/next-unavailable.json": "681fc1df502569b19f287fa66302e829a619a0a1",
     "test/client/fixtures/coverage-frames/reads-assigned-no-read.json": "ffdef366245cde278f0f91bc2cb10cd54b981428",
-    "test/client/fixtures/coverage-frames/reads-complete.json": "970eb9961d7cb15532b2a82f55fa14ad9fe95a5a",
+    "test/client/fixtures/coverage-frames/reads-complete.json": "babdf43e37e7907ef5430e07bc2b34b4cec7f8af",
     "test/client/fixtures/coverage-frames/reads-dimension.json": "2123815d9731e074c66ab29c906a1a71baa9b3a3",
     "test/client/fixtures/coverage-frames/reads-files-paged.json": "da3e82d96b9c2586fb2e4c3da1f6cd16006ec0cf",
     "test/client/fixtures/coverage-frames/reads-files-reassigned.json": "c9be51119aa536051b21723cdee2f8fb279bfa4c",
-    "test/client/fixtures/coverage-frames/reads-incomplete.json": "ca074d7d1303186766db4e367e414a2591ebf986",
+    "test/client/fixtures/coverage-frames/reads-incomplete.json": "5fdcd56e1c87aeb3a1596ecb1c0c6e043bc157f1",
     "test/client/fixtures/coverage-frames/reads-metric-assigned.json": "ad1395959aef242f067bc5a98898a20a265d97f5",
     "test/client/fixtures/coverage-frames/reads-metric-touched.json": "6f56979944d3605aacee2c7f62b3d7c2d3378538",
     "test/client/fixtures/coverage-frames/reads-metric-unique.json": "066dfbf56f744b8136bae44ff20af6d05be8f424",
@@ -209,7 +228,7 @@
     "test/client/fixtures/coverage-frames/reads-missing-evidence.json": "26f75a639572b0178b320def3b15d08402061c8a",
     "test/client/fixtures/coverage-frames/reads-no-history.json": "8f7f8ef62cda5b2a8b12d8a95f9c441c8e25a0f2",
     "test/client/fixtures/coverage-frames/reads-pending.json": "b39c450c31a5239c55e5da51abaf3ae34fc3fa68",
-    "test/client/fixtures/coverage-frames/reads-plan-cards.json": "f777ff8d13287ccb694cd6b46d55d1b10c97d63d",
+    "test/client/fixtures/coverage-frames/reads-plan-cards.json": "821115c1b6fb05bb24d8eab1ad3af7092c149aec",
     "test/client/fixtures/coverage-frames/reads-rejected.json": "e7eeea59dbb8b7f805a5fa876f0d46374fb000a0",
     "test/client/fixtures/coverage-frames/reads-summary-only.json": "b09ef9c37ac94a831aa82002f971b80ad7c7ada2",
     "test/client/fixtures/coverage-frames/reads-too-large.json": "9ed751ea3a33f04434de415bcc4f32c49e959bf2",
@@ -226,25 +245,30 @@
     "test/client/format.test.ts": "943af7767e2a138fecfa5536bf0d8586eb8c45e5",
     "test/client/grades.test.ts": "0b4bd688f8a235e9e7af953cadf02eabdd874bc4",
     "test/client/inline-md.test.tsx": "ae2108899e5d676f9c66a860c63eb29ed27eca97",
-    "test/client/live-run.test.ts": "e2c8291a122b4102ca8ad1f294cc276b599f3069",
+    "test/client/live-run.test.ts": "473ba962bfa13fbf156884c46423b433a3b65853",
+    "test/client/load-error-guard.test.ts": "3ac4f2e189cadbabd6fe64f25ff09e14a67f5dab",
     "test/client/local-source.test.ts": "65f60d5894afe7172a6f2ee87741e7eb7e78d329",
-    "test/client/next-plan.test.tsx": "016a1cd8b3b536c741fa2e06c9a65b707a5d14b5",
-    "test/client/overview.test.tsx": "ca124005bf3c8d2f32e0b3f4c639ff8a8123f88e",
+    "test/client/navigation-guard.test.ts": "4eeb903b191a84e40049bb7dffb6ba21e7f2b1e5",
+    "test/client/next-plan.test.tsx": "35f42f5cf9f84dd207194c1c42e131650607d240",
+    "test/client/overview.test.tsx": "5b75ac0d341900cbe323a0f4f8e07a3a09b247d0",
     "test/client/provisional.test.ts": "7d1513a4f32da2110bc8b5f934cd4826d9b03517",
     "test/client/range.test.ts": "d1e8a4626ca2df2668d17fbc7b39819855fbe212",
-    "test/client/reads-view.test.tsx": "4ceb9d1cb59b798d35e56982e94daaf797c26fd1",
+    "test/client/reads-view.test.tsx": "c645108a98f6c785c7e69cc13d0cbe4d36293810",
+    "test/client/refresh-guard.test.tsx": "f9cb4ea3b9682df615a965f522801b1c680490c7",
+    "test/client/replace-hash-hook.test.tsx": "3b8ba884ea8f752c623422a03091a93b5c3fc647",
+    "test/client/retry-when-visible.test.tsx": "a67d51e40b59216cf298bb3cbff395b5803a43f6",
     "test/client/route.test.ts": "cfa1df270a14cfd28afae2d2c54bb0ab756fa2d1",
-    "test/client/row-load-hook.test.tsx": "025a51ffded49041ac21ec58e5af1b9c030fb313",
-    "test/client/run-view.test.tsx": "a7f63c90583d2ef036c36b62b561cb1f4cc85e9b",
-    "test/client/settings-view.test.tsx": "64676681d002f1013634cc000c8136c38197a99c",
-    "test/client/sort-rows.test.ts": "c42135243ee6a0a12fc762b1a116239e9c14d4eb",
-    "test/client/state-run-modal.test.tsx": "9557eb720ed098de5594ab9e8d4a8a2fd25dadfd",
-    "test/client/state-view.test.tsx": "5e29910fb219e7528e9e0ebe2b0fb137d818dccc",
-    "test/client/trends-view.test.tsx": "531571373ff85d56a92495fb84fd3d7ac4624a5c",
+    "test/client/row-load-hook.test.tsx": "f51fdf284c327da1df3f828864228e26bc26f2a0",
+    "test/client/run-view.test.tsx": "29e009757dc93e8dbcc6ffd0c0f8f734bdad8ad6",
+    "test/client/settings-view.test.tsx": "3721f280eb17f65b56dab4ca4628bdc3527ed9d3",
+    "test/client/sort-rows.test.ts": "e464984705aaf78147b8905f7392149d15eee8da",
+    "test/client/state-run-modal.test.tsx": "3add91c7ea4379825021efd4387b27ad9811dcf0",
+    "test/client/state-view.test.tsx": "c6e7a9d66587d7dd84e1649dfa0c1e02c6eabfe3",
+    "test/client/trends-view.test.tsx": "c68d025db045de021211ebff0db7fa991a539e00",
     "test/client/ui-kit-theme.test.ts": "480e6248bb3f3adee3d558ea6cde2444da05a865",
-    "test/compose.test.ts": "821f1792cab82b64fbf6b38da43d9fff7c5aca55",
-    "test/coverage-benchmark.mjs": "fd5119924abe05a5082be24158f85bf221e85bcf",
-    "test/coverage-ingest-smoke.mjs": "f0355f734b5d2ae89d76066850aa6616454fd991",
+    "test/compose.test.ts": "4f3261fc830048a3871db68e19247bb7b359f40f",
+    "test/coverage-benchmark.mjs": "33996097640f098961956f7984f73c1d249663da",
+    "test/coverage-ingest-smoke.mjs": "da352eb59dc527b3d3258cba6b13557d9de4316c",
     "test/coverage-plans.ts": "0c0e2bc730aa685377beda18fdbdc22a845d24c7",
     "test/coverage-seed.ts": "dd0b7979157aaea7e0c566df809bba5f9cadaf52",
     "test/coverage-worker-smoke.mjs": "0aa0dc3078356391fa49a60b126e62ad490037dc",
@@ -254,84 +278,90 @@
     "test/evidence-v1/ensure-schema.ts": "8463d058cdb206cf331eb25d025e818d8b6ae06b",
     "test/evidence-v1/v1.json": "98e4c2abaca100905cb03913a9679647e7b72714",
     "test/fixtures.ts": "ff15d8722fbbf6da7ab6a0883d32c51b88ebf5ca",
+    "test/github-markdown-check.mjs": "411e5b1f253519b4a1bb05e37e5b27fc2b97b0bb",
     "test/listen-loopback.ts": "73748563c1acc467a41fae4b490d3a9d9e79d0f0",
+    "test/paired-evidence.ts": "7a897b00ab27678b2be43963a5d1eed2e219edb8",
     "test/pg-stub.ts": "df76051cf0d0babff95d6d18539b35596df7ff8a",
-    "test/server/agents-client.test.ts": "b09690da4c672e3abd159109c585f08b4e99cf41",
-    "test/server/agents-stub.ts": "583bf4e775bd1055d359b1f92b337477cc2820f6",
+    "test/server/agents-client.test.ts": "92a32a20dac3b9ac261a554c66e2b0e1c50c60f5",
+    "test/server/agents-stub.ts": "28dbb9ba19273e6826e5323651de9e252710ea94",
     "test/server/agents.e2e.test.ts": "16b9ef7ea13325895e71a82a90397f33b60a477a",
+    "test/server/api-routes.ts": "bf9d7581897984c0f57265d5458768af629a5d1a",
     "test/server/box-rule.test.ts": "3cf0bfb6e488ca70f6dd1dac1198140306abf395",
     "test/server/coverage-cap.e2e.test.ts": "5dcc447322fe86acaa761bd0b74e059659c15e45",
-    "test/server/coverage-current.e2e.test.ts": "366fd7fc4c12e6436ac9d96f2fea12c505dafb67",
-    "test/server/coverage-current.test.ts": "50202a79bcc5f22ea9ef7c35223fbfbb286be295",
-    "test/server/coverage-gate.test.ts": "c2202e5978a64ec2474a7e93196adc76367dda9f",
-    "test/server/coverage-ingest.test.ts": "1bb5a3a203380d59dcbd9ab0f1237fbd6fba8ca2",
-    "test/server/coverage-metrics.test.ts": "cf5a8d6c0cf36f4ee0e51d70b65543202477a16b",
+    "test/server/coverage-current.e2e.test.ts": "f47b7a9977ff326c582da51940954658a4e462c3",
+    "test/server/coverage-current.test.ts": "786f122664d9378da1f1b889c2abe9a38ce993a5",
+    "test/server/coverage-gate.test.ts": "cbd36244ce55e5f534732b1a2eb727c0713ced76",
+    "test/server/coverage-ingest.test.ts": "ac2a078601a294b917ce86eece5626a8fb8b574f",
+    "test/server/coverage-metrics.test.ts": "8ef962a236769674baeec0912ce04243882bf582",
     "test/server/coverage-pool-worker.js": "d70fbcb3a031cbbf0d254933ba100b4252f86771",
     "test/server/coverage-pool.test.ts": "d485c43beb89d22b5e597256483db708176dd366",
     "test/server/coverage-reader.test.ts": "0fdb69e0aa54296a06f15b41a08451a3e3845ebc",
-    "test/server/coverage-release.e2e.test.ts": "e24dffe6edf7514e47a3d432c2b4ba68bebe8bb7",
-    "test/server/coverage-source.test.ts": "cae09c9603d376ed27989063e8161631606f4833",
+    "test/server/coverage-release.e2e.test.ts": "831abcb6286fb4257cc3a306d33d6b1e5600ffb8",
+    "test/server/coverage-source.test.ts": "d15afdf61de0b93f9c6f4a86f7885ad689fd0c75",
     "test/server/coverage-views.e2e.test.ts": "022b0810dd834716800c638d228678149af13ac4",
-    "test/server/coverage-views.test.ts": "3654fd22fbe443c07c6c552b9b535f0bcd094647",
+    "test/server/coverage-views.test.ts": "247c7ab51805a1d34559056cb8c050d015e5f285",
     "test/server/coverage-worker.test.ts": "f81cb859f74cda4e49f8df060e3067a3761b64e4",
     "test/server/coverage.e2e.test.ts": "86b095f971588b4f463a7cd0692ef1adf3c99a82",
     "test/server/db-service.test.ts": "6f9592382b85f3d22a6c0a70bc2bcc829be0feed",
     "test/server/db-subsystem.test.ts": "a444b56f245eccf58982f2527b021f11a5548088",
-    "test/server/derive.test.ts": "68e28425a68b64231bdb69e4c47b66887040fe5a",
-    "test/server/evidence-db.test.ts": "791e7adbfaa3e43e8660e1ae6d10072d310c0dc9",
-    "test/server/host-guard.e2e.test.ts": "656dda659086f5416156cd8aa1d225e6d57f491e",
-    "test/server/host-guard.test.ts": "f6ae81ceb0f5e9d73b4b341f699d7ca4edbcc0be",
-    "test/server/launch-vocab.test.ts": "c5325d0ec13638a6154874ba3831afddfef2fe6a",
-    "test/server/launches.e2e.test.ts": "1a81ea494733dcbb47a4a02334aa14c41d4f6d1f",
-    "test/server/meta.e2e.test.ts": "cc7c58ab21a106ef60a8c571c5287f822f4f5e02",
+    "test/server/derive.test.ts": "fae0b0d7be2d9c8fae2d87f55c4dec723872b756",
+    "test/server/evidence-db.test.ts": "2f3db4e5f18cf204a675444a68641b78c66f4c54",
+    "test/server/fs-absent.test.ts": "70d0500278ef18c36dc5cfd8103242b7768d3cf7",
+    "test/server/host-guard.e2e.test.ts": "dab8abf9e0527549c9dd19585064f5a546034e1a",
+    "test/server/host-guard.test.ts": "ec15bb83fb3515e9cb12a9554244e8399bba3dc3",
+    "test/server/launch-vocab.test.ts": "b5f4f390603ac085b25a9c16f7e81dee7ff5938b",
+    "test/server/launches.e2e.test.ts": "e21ad66a8ccf4d6a3bdaeb88f079ae964adc15bf",
+    "test/server/meta.e2e.test.ts": "3257a6ae934556affbb3479501b6c3ed69cb395d",
     "test/server/paths.test.ts": "d19fb504f9db25172864803c84a046462818c750",
-    "test/server/reader.test.ts": "3b13a31eadbe74258e5892cc42f124ac05b36b73",
-    "test/server/registry.e2e.test.ts": "c6948e2e2c7d7776e73189438ba94b315a0195e9",
+    "test/server/reader.test.ts": "21450c3791d3ba8c0cc32d33cdb6d483e760abfc",
+    "test/server/registry.e2e.test.ts": "cfe8e5a83b31a6537491e3566b042b0bc209f2b0",
     "test/server/regrade.test.ts": "a69ea53ef58ac591c9505f20759a9effca34f3ac",
     "test/server/releases.e2e.test.ts": "67c4585e401088adf7dbfefe4b14810dbf57a6be",
-    "test/server/rows.e2e.test.ts": "79d3d8bcda633a92130ad8c04520d4342b5ec347",
-    "test/server/run-box.test.ts": "9d4faae6df1a39a2a6365366c9ba0e64be31abbc",
+    "test/server/request-budgets.test.ts": "d4231408b1b75178af7c6f3723b0df4447918125",
+    "test/server/rows.e2e.test.ts": "9a74b5f0baa232e807e62c3b4244eb52fa1943c0",
+    "test/server/run-box.test.ts": "c3cebac4112a0233504d7366cb7607f46da53011",
     "test/server/run-busy.test.ts": "0e7b4b195720d90b5d3044445b5f809be665054c",
     "test/server/run-view.test.ts": "03731d5da2bd3a7d843e7a6c3791c4d03bc32150",
-    "test/server/settings.e2e.test.ts": "4bf7bcb35df2c4cbad95b2c19fc4cfdd1b488584",
-    "test/server/skill-bridge.test.ts": "c61ec0a25811f76adec973471b50343e75663d31",
-    "test/server/static.e2e.test.ts": "a9ebf434be4b9ac506cedcddbd9b34de40f777d1",
-    "test/server/trends.test.ts": "a0689b515d246e42f0f6c6b36738ef9ba1bbc021",
+    "test/server/settings.e2e.test.ts": "1efa02db22ac1be834a6e21b6eb8677e82240106",
+    "test/server/skill-bridge.test.ts": "b3b9db5e8b376c125b095d1f4ae650e038d0b49b",
+    "test/server/static.e2e.test.ts": "b13e38ebe3b92ab4c3e168a0e55bce74b8919501",
+    "test/server/trends.test.ts": "83ff6102f81e4973b76db9d7f73bd821006676b7",
+    "test/server/unreadable-registry.e2e.test.ts": "7056608624e7d4475c03005b24507d5d25d4e45b",
     "test/style-stub.cjs": "f053ebf7976e3726d11f3c03fade2170903889a5",
     "test/tmp-cleanup.test.ts": "6539c445dc6ccc18d03def0d806b451a6e9b765d",
     "test/tmp-setup.ts": "cf21f925ebbbc76b7b61b0c840fc2788fcbe159c",
     "test/tmp-teardown.ts": "952bfd223073d95c7864380ee3e9ebae9344f0c5",
     "test/vite-fs.test.ts": "1aa20344e085e06b0361458777b8d686b255b2e7",
-    "test/vite-proxy.test.ts": "cabff7b51ecf00f77bf8dc0bbc61d1627c138e42",
-    "tsconfig.json": "5681b694ce058573af98a029144ccbf1eb131c1b",
-    "vite.config.ts": "86ef9bb47a9a19de7fe3fbe084e85580c2dd4f8d"
+    "test/vite-proxy.test.ts": "f0bb4e2b0c2c694f4b0065ba3a3e6d8d7741b49b",
+    "tsconfig.json": "ee87fe75c584168d6ce0b68332870bf892549641",
+    "vite.config.ts": "88ed15154976f3bc157a115d708ad93e329a5542"
   },
   "files": {
     "bin/ci-scope.js": {
-      "blob": "7e8fa051989ca7ad6e168cb4e557773f1d731a66",
+      "blob": "45ee3fbb4dafc6ea04ed861d1b8410eb29f8c9f9",
       "loaded": true,
       "lines": [
-        83,
-        91
+        90,
+        100
       ],
       "branches": [
-        68,
-        78
+        74,
+        88
       ],
-      "uncovered": "138,160,184,194,196,200-205,208,211"
+      "uncovered": "140,162,186,188-189,194-196,199,209,211,215-220,223,226"
     },
     "client/src/App.tsx": {
-      "blob": "ead035652f08f84238ed1c446d776b638f61729d",
+      "blob": "b9f09c5af5ba2c86807932150e37ae4c9ef23d27",
       "loaded": true,
       "lines": [
-        76,
-        76
+        78,
+        78
       ],
       "branches": [
-        90,
-        96
+        105,
+        111
       ],
-      "uncovered": "68,134,136,138,149"
+      "uncovered": "70,141,143,145,156"
     },
     "client/src/components/ApiDown.tsx": {
       "blob": "82360267e39c359ea0cb507110a7ea2d34a837e7",
@@ -373,17 +403,17 @@
       "uncovered": ""
     },
     "client/src/components/DatePicker/DatePicker.tsx": {
-      "blob": "1fa4f4cfd94387b90a734226600cbd323e318d69",
+      "blob": "8bc90e710170abc163fb69d27ea7584fb3aa3708",
       "loaded": true,
       "lines": [
-        135,
-        135
+        134,
+        134
       ],
       "branches": [
-        172,
-        179
+        177,
+        184
       ],
-      "uncovered": "60,87,106,187,192,199,300"
+      "uncovered": "61,88,107,188,193,200,301"
     },
     "client/src/components/DatePicker/calendar.ts": {
       "blob": "75177c2d9739e23f5c67def28e529b4d59812a05",
@@ -412,7 +442,7 @@
       "uncovered": ""
     },
     "client/src/components/ErrorBoundary.tsx": {
-      "blob": "593f52bd4fa5e2ec1dc4729d91ef1efd63f5d3f4",
+      "blob": "5ba09a154fecc6ca82b672e9b769113d93d346d4",
       "loaded": true,
       "lines": [
         8,
@@ -425,28 +455,28 @@
       "uncovered": "14"
     },
     "client/src/components/FindingModal.tsx": {
-      "blob": "dbee50d340b785fe42d32e49dd399aa7822e6c58",
+      "blob": "66efd1185655911430372f1b4ed14ef7c9f8724c",
       "loaded": true,
       "lines": [
-        32,
-        32
+        35,
+        35
       ],
       "branches": [
-        52,
-        57
+        61,
+        66
       ],
-      "uncovered": "17,53,56,105,132"
+      "uncovered": "20,56,59,111,139"
     },
     "client/src/components/FindingRow.tsx": {
-      "blob": "c6426363c2ac8f841b6dea0c3e6d6ba12c68c0cc",
+      "blob": "a36473e30cfd06bcc287b5d6a13b5debceb75ebc",
       "loaded": true,
       "lines": [
         13,
         13
       ],
       "branches": [
-        16,
-        16
+        18,
+        18
       ],
       "uncovered": ""
     },
@@ -477,15 +507,15 @@
       "uncovered": "19"
     },
     "client/src/components/LoadError.tsx": {
-      "blob": "6da88d301a9acdff13320178515d04e3a90eaae8",
+      "blob": "898a7f2b11a155914024636b982beb5f80924c16",
       "loaded": true,
       "lines": [
-        5,
-        5
+        7,
+        7
       ],
       "branches": [
-        4,
-        4
+        8,
+        8
       ],
       "uncovered": ""
     },
@@ -581,15 +611,15 @@
       "uncovered": "22"
     },
     "client/src/components/SideRail.tsx": {
-      "blob": "cae7e03fbbeac08a4e9aa1732e1a99ba8f07d9f2",
+      "blob": "bb8bcfbdf8ca334af36831d844e66261d0d3a5ab",
       "loaded": true,
       "lines": [
         9,
         9
       ],
       "branches": [
-        21,
-        22
+        23,
+        24
       ],
       "uncovered": "19"
     },
@@ -633,7 +663,7 @@
       "uncovered": "10,59,73,81"
     },
     "client/src/components/copy.ts": {
-      "blob": "612d56fb36bd1ee656001d7a4fab8b051cf2ed3c",
+      "blob": "0b79eef3157fe682e40dab259a410872cc4aab4c",
       "loaded": true,
       "lines": [
         25,
@@ -659,20 +689,20 @@
       "uncovered": ""
     },
     "client/src/hooks/useCoverage.ts": {
-      "blob": "4c38e9f9060bce9cb30be84b00b02b5191fa604e",
+      "blob": "1a387bfdce4aabcf9b96ee12c3b330be436ff779",
       "loaded": true,
       "lines": [
-        44,
-        44
+        121,
+        121
       ],
       "branches": [
-        63,
-        67
+        142,
+        146
       ],
-      "uncovered": "54,88,96,98"
+      "uncovered": "80,189,212,251"
     },
     "client/src/hooks/useDialogFocus.ts": {
-      "blob": "151ea181c02df1352bc8b1d2f82fc3a8940d4f7f",
+      "blob": "d7c37450854783b69f20bbac8095e7762a761500",
       "loaded": true,
       "lines": [
         36,
@@ -698,7 +728,7 @@
       "uncovered": ""
     },
     "client/src/hooks/useLiveRun.ts": {
-      "blob": "efb43f451a53c3d4feaac697523f5c22f0ffd494",
+      "blob": "4081f21b213eadfad78a3a61ae41189053b2b09c",
       "loaded": true,
       "lines": [
         43,
@@ -710,31 +740,57 @@
       ],
       "uncovered": "33,73"
     },
-    "client/src/hooks/useRowLoad.ts": {
-      "blob": "85c135504b6eac43d3c5e6fceb15ade3ffc38e41",
+    "client/src/hooks/useReplaceHash.ts": {
+      "blob": "4d29d678346286837f9be7e843bfde10da62e08d",
       "loaded": true,
       "lines": [
-        29,
-        29
+        32,
+        32
       ],
       "branches": [
-        33,
-        33
+        8,
+        8
+      ],
+      "uncovered": ""
+    },
+    "client/src/hooks/useRetryWhenVisible.ts": {
+      "blob": "9018d602e077c56be54e904228a9f5e84e60ad5c",
+      "loaded": true,
+      "lines": [
+        10,
+        10
+      ],
+      "branches": [
+        4,
+        4
+      ],
+      "uncovered": ""
+    },
+    "client/src/hooks/useRowLoad.ts": {
+      "blob": "85505ccd1342d1ae97838842378b278c942b703c",
+      "loaded": true,
+      "lines": [
+        35,
+        35
+      ],
+      "branches": [
+        39,
+        39
       ],
       "uncovered": ""
     },
     "client/src/lib/api.ts": {
-      "blob": "9630b8bb2b7d489befb361ce42c8d2971d29ea39",
+      "blob": "8174891b0aa57d9ac2231231dcbb02df69e60e1a",
       "loaded": true,
       "lines": [
-        74,
-        74
+        81,
+        81
       ],
       "branches": [
-        54,
-        57
+        60,
+        63
       ],
-      "uncovered": "65,175,185"
+      "uncovered": "76,186,196"
     },
     "client/src/lib/dates.ts": {
       "blob": "1f0e3ae0b95bdb87bb88ec9985af2065ea9bf68b",
@@ -763,17 +819,17 @@
       "uncovered": ""
     },
     "client/src/lib/findings.ts": {
-      "blob": "722f236517a6406bd441e4cda2f66e4b8c761cf6",
+      "blob": "b633e0ce1dd5b8719177ce759e128f4224e47192",
       "loaded": true,
       "lines": [
-        60,
-        60
-      ],
-      "branches": [
-        72,
+        73,
         73
       ],
-      "uncovered": "57"
+      "branches": [
+        86,
+        87
+      ],
+      "uncovered": "76"
     },
     "client/src/lib/format.ts": {
       "blob": "a045b1d4dac9e9bcb6149f5d8a852cd048add0d0",
@@ -828,134 +884,160 @@
       "uncovered": ""
     },
     "client/src/lib/route.ts": {
-      "blob": "9be7d0f3fd9a7e56fe0f813b97d20ce453b88b9c",
+      "blob": "8ada326bf76aa685bfc18faa04577452c14599bd",
       "loaded": true,
       "lines": [
-        116,
-        116
+        122,
+        122
       ],
       "branches": [
-        140,
-        140
+        144,
+        144
+      ],
+      "uncovered": ""
+    },
+    "client/src/lib/rowOpens.ts": {
+      "blob": "db5e504f7c57e9ad958da2b3c843fed6fd2648f3",
+      "loaded": true,
+      "lines": [
+        4,
+        4
+      ],
+      "branches": [
+        11,
+        11
       ],
       "uncovered": ""
     },
     "client/src/lib/rows.ts": {
-      "blob": "dd3319cdf429a0d2bdeddb2dcebfe5797b7e83f2",
+      "blob": "a267685069af41f48aef7dbc2c49e9199410b1dc",
       "loaded": true,
       "lines": [
-        30,
-        30
+        33,
+        33
       ],
       "branches": [
-        43,
-        54
+        48,
+        60
       ],
-      "uncovered": "16,19,38-39,47,56"
+      "uncovered": "16,19,38-39,47,60,62"
+    },
+    "client/src/lib/scroll.ts": {
+      "blob": "2ba471176cc7d54c4b7d475c3f01fb02e706508c",
+      "loaded": true,
+      "lines": [
+        12,
+        12
+      ],
+      "branches": [
+        4,
+        4
+      ],
+      "uncovered": ""
     },
     "client/src/views/Coverage/CoverageView.tsx": {
-      "blob": "22a1e15597423a731664d64d368c723041260ac8",
+      "blob": "f8dbf5329e29158d3a2c5cbb11fa418b1cfc8ff5",
       "loaded": true,
       "lines": [
-        124,
-        125
+        129,
+        129
       ],
       "branches": [
-        169,
-        192
+        182,
+        204
       ],
-      "uncovered": "72-74,107,109,111-112,115,145,151,218,252,284,302,314-315,332,371,373,375,401,403"
+      "uncovered": "71-73,106,108,110-111,114,144,150,217,251,289,299,352,393,395,397,419,421"
     },
     "client/src/views/Coverage/Events.tsx": {
-      "blob": "ff5a4f1ef27b2affa40cf0a99454202eacb797d5",
+      "blob": "411a61ed01672ad2a34cf28b277eb878e670d75a",
       "loaded": true,
       "lines": [
-        16,
-        16
+        17,
+        17
       ],
       "branches": [
         38,
         44
       ],
-      "uncovered": "35,51,61,82-84"
+      "uncovered": "38,54,57,78-80"
     },
     "client/src/views/Coverage/FileList.tsx": {
-      "blob": "a4e8c3379abfb079f9eb11fa218f32a790e66637",
+      "blob": "590c90b1a09a73c9b96033cdc10334dd73e9e57a",
       "loaded": true,
       "lines": [
-        66,
-        66
+        69,
+        69
       ],
       "branches": [
-        94,
-        96
+        103,
+        105
       ],
-      "uncovered": "94,113"
+      "uncovered": "95,114"
     },
     "client/src/views/Coverage/LineExplorer.tsx": {
-      "blob": "98b7a4748dc8447a2ca9067ccd07f694fa16b495",
+      "blob": "089ae17dca0c912352215d5866bef20301fe410a",
       "loaded": true,
       "lines": [
-        226,
-        231
+        256,
+        261
       ],
       "branches": [
-        236,
-        269
+        270,
+        301
       ],
-      "uncovered": "44,60,62-65,79,82-83,118,138-139,144,149,174,223,246,248,273,280,299,315,336-340,401,408,433,453"
+      "uncovered": "48,64,67-68,82,85-86,106,152,172-173,178,227,278,308,310,335,342,361,377,395-399,455,462,487,507"
     },
     "client/src/views/Coverage/NextPlan.tsx": {
-      "blob": "fee1781a9921dae41ad008733eb12f4a92f5903f",
+      "blob": "7ea8e179d667dbb8c5a36dbdb53d60c79ec45bc4",
       "loaded": true,
       "lines": [
-        60,
-        60
+        59,
+        59
       ],
       "branches": [
-        109,
+        111,
         116
       ],
-      "uncovered": "56,78,83,124,166,195,217"
+      "uncovered": "57,79,84,167,196"
     },
     "client/src/views/Coverage/NoCode.tsx": {
-      "blob": "e54f1afee107c111040c89e2afab4c52683806df",
+      "blob": "9761924695cd110bc06e9d3bf802a2e80c3df617",
       "loaded": true,
       "lines": [
-        42,
+        43,
+        43
+      ],
+      "branches": [
+        39,
         42
       ],
-      "branches": [
-        37,
-        40
-      ],
-      "uncovered": "9,96,139"
+      "uncovered": "10,98,133"
     },
     "client/src/views/Coverage/Notice.tsx": {
-      "blob": "4f055592c0e62ee49c7703af92ac8b3466a9edf5",
+      "blob": "8984e6db3aa59cafbae2c49fd71a4558eb5fc275",
       "loaded": true,
       "lines": [
-        15,
-        15
+        20,
+        20
       ],
       "branches": [
-        24,
-        24
+        27,
+        28
       ],
-      "uncovered": ""
+      "uncovered": "35"
     },
     "client/src/views/Coverage/PlanCards.tsx": {
-      "blob": "dee98844194bb968a33081c0ba11feab9be05fc5",
+      "blob": "801243c115cf925ceab8ba3577da0ab46b08d19a",
       "loaded": true,
       "lines": [
-        30,
-        30
+        31,
+        31
       ],
       "branches": [
-        66,
-        70
+        70,
+        74
       ],
-      "uncovered": "16,31,57,62"
+      "uncovered": "16,31,63,68"
     },
     "client/src/views/Coverage/Rail.tsx": {
       "blob": "00c3cb76228841a2a5188bb45f1ee4d1df7730ae",
@@ -971,17 +1053,17 @@
       "uncovered": "43,46"
     },
     "client/src/views/Coverage/ReadsFilters.tsx": {
-      "blob": "30e08428c6fe6d08ccb3cbbc15585ebf2549ef1a",
+      "blob": "c6800aaabe8e4c4b7d1cd63e44050e817c91c4d3",
       "loaded": true,
       "lines": [
-        38,
-        38
+        37,
+        37
       ],
       "branches": [
         55,
-        58
+        56
       ],
-      "uncovered": "28,92,98"
+      "uncovered": "98"
     },
     "client/src/views/Coverage/ReadsSummary.tsx": {
       "blob": "8a9ae9f89bd72d3fd00000cbaa84e8c3c6048681",
@@ -997,17 +1079,17 @@
       "uncovered": "129,229"
     },
     "client/src/views/Coverage/ReadsView.tsx": {
-      "blob": "09493d0938a6beb9ea2f6fe33c8b6cc1520b7057",
+      "blob": "0522c50c74fba128786e730c44b4b11924379412",
       "loaded": true,
       "lines": [
-        114,
-        115
+        123,
+        124
       ],
       "branches": [
-        144,
-        153
+        158,
+        166
       ],
-      "uncovered": "92,104,112,166,284,286,295,299,301"
+      "uncovered": "116,124,160,298,315,317,326,328"
     },
     "client/src/views/Coverage/SessionLink.tsx": {
       "blob": "5668ce1d8a1b9f654f7b6ef4b8cd791cb02ad301",
@@ -1062,56 +1144,56 @@
       "uncovered": "6,28,32,34"
     },
     "client/src/views/Coverage/toggles.ts": {
-      "blob": "ae75fbee57d9cd155fe92f0856d8e799ea58881d",
-      "loaded": true,
-      "lines": [
-        4,
-        4
-      ],
-      "branches": [
-        6,
-        6
-      ],
-      "uncovered": ""
-    },
-    "client/src/views/Coverage/useListScroll.ts": {
-      "blob": "eec08cf9c2b740db0bedb46e89cf8ebd35ea0f00",
-      "loaded": true,
-      "lines": [
-        27,
-        27
-      ],
-      "branches": [
-        11,
-        12
-      ],
-      "uncovered": "8"
-    },
-    "client/src/views/Coverage/useLocalSource.ts": {
-      "blob": "a91dc4698dd31e31c212763f93ac33f8e221b61d",
-      "loaded": true,
-      "lines": [
-        82,
-        83
-      ],
-      "branches": [
-        60,
-        67
-      ],
-      "uncovered": "39,102,108,130,142,145"
-    },
-    "client/src/views/Coverage/useSource.ts": {
-      "blob": "a361829a4d10ddb234ed613705a1f8c11e260440",
+      "blob": "932f2eb95731de1d9b033e40f8026804ac7b11be",
       "loaded": true,
       "lines": [
         15,
         15
       ],
       "branches": [
-        16,
-        17
+        14,
+        14
       ],
-      "uncovered": "18"
+      "uncovered": ""
+    },
+    "client/src/views/Coverage/useListScroll.ts": {
+      "blob": "0f785713269b6f369d3c18ccab710098e1198910",
+      "loaded": true,
+      "lines": [
+        13,
+        13
+      ],
+      "branches": [
+        10,
+        10
+      ],
+      "uncovered": ""
+    },
+    "client/src/views/Coverage/useLocalSource.ts": {
+      "blob": "0ac7f031a66b65e9a688ed499704432d2c8c7035",
+      "loaded": true,
+      "lines": [
+        87,
+        88
+      ],
+      "branches": [
+        64,
+        71
+      ],
+      "uncovered": "39,113,119,143,155,158"
+    },
+    "client/src/views/Coverage/useSource.ts": {
+      "blob": "3af180c36a85fda002fbaff564eabb547afa6336",
+      "loaded": true,
+      "lines": [
+        6,
+        6
+      ],
+      "branches": [
+        8,
+        8
+      ],
+      "uncovered": ""
     },
     "client/src/views/Coverage/words.ts": {
       "blob": "05e3e6e61371897df1edd02bb3ec4f9818044340",
@@ -1127,28 +1209,28 @@
       "uncovered": "96,127"
     },
     "client/src/views/Overview/GradeGrid.tsx": {
-      "blob": "ec600a35ecab12ca81db17238c583797ce830dd0",
+      "blob": "4f74d6c5012f4725ae4fc0bec82c75ce71f3af74",
       "loaded": true,
       "lines": [
-        37,
-        38
+        39,
+        39
       ],
       "branches": [
-        37,
-        41
+        41,
+        43
       ],
-      "uncovered": "11,64"
+      "uncovered": "12"
     },
     "client/src/views/Overview/Kpis.tsx": {
-      "blob": "72c7757901fc52ea100023fd76e5a88cbc444eec",
+      "blob": "7611c1dc66cfa30098f6f215a187dc76e08c6cf5",
       "loaded": true,
       "lines": [
-        17,
-        17
+        19,
+        19
       ],
       "branches": [
-        18,
-        18
+        20,
+        20
       ],
       "uncovered": ""
     },
@@ -1166,41 +1248,41 @@
       "uncovered": ""
     },
     "client/src/views/Run/FindingsList.tsx": {
-      "blob": "6ccc83d1e2fd597664cfa245ab2e18a4843fcfea",
+      "blob": "a469762c7f36df582869a73568d05d1800952cb5",
       "loaded": true,
       "lines": [
-        60,
-        60
+        63,
+        63
       ],
       "branches": [
-        50,
-        50
+        54,
+        55
       ],
-      "uncovered": ""
+      "uncovered": "100"
     },
     "client/src/views/Run/ReportCard.tsx": {
-      "blob": "8301d3ab432c08f06d169d011a2c0db4a807340c",
+      "blob": "22560a7e675af5509ac3658fca3e696a97eb3083",
       "loaded": true,
       "lines": [
-        43,
-        43
+        46,
+        46
       ],
       "branches": [
-        81,
-        82
+        86,
+        88
       ],
-      "uncovered": "174"
+      "uncovered": "65,181"
     },
     "client/src/views/Run/RunHeader.tsx": {
-      "blob": "2972300b993d516a81642449d50e3271e54c08d2",
+      "blob": "c128ce3243229d080157d5e99268fb013c71232f",
       "loaded": true,
       "lines": [
         48,
         48
       ],
       "branches": [
-        42,
-        45
+        44,
+        47
       ],
       "uncovered": "103,106-107"
     },
@@ -1218,15 +1300,15 @@
       "uncovered": "22,34-35,97,170"
     },
     "client/src/views/Run/RunView.tsx": {
-      "blob": "af68df61c95314c3d9fa889483123edbc742816a",
+      "blob": "0d291a72d5e5bd82eaf156e7a51379fabe25bdce",
       "loaded": true,
       "lines": [
-        51,
-        51
+        53,
+        53
       ],
       "branches": [
-        34,
-        34
+        38,
+        38
       ],
       "uncovered": ""
     },
@@ -1257,17 +1339,17 @@
       "uncovered": ""
     },
     "client/src/views/Settings/ReposPane.tsx": {
-      "blob": "983bbbf4c47449e9e06bb3957475e796cd58a0ba",
+      "blob": "6a6560ed7958b0b16f506ea553f5e9a45c0d304f",
       "loaded": true,
       "lines": [
-        28,
-        28
+        31,
+        31
       ],
       "branches": [
-        14,
-        16
+        25,
+        26
       ],
-      "uncovered": "17,29"
+      "uncovered": "25"
     },
     "client/src/views/Settings/SettingsView.tsx": {
       "blob": "44ab255a2c65825ad31e767914565e8880c7fb74",
@@ -1283,17 +1365,17 @@
       "uncovered": ""
     },
     "client/src/views/State/DimensionCard.tsx": {
-      "blob": "6f03c05acd503f404b42baeb662e4623695e39b2",
+      "blob": "97d355d8dfed4266c50c4bbaa55c2fd8b3596c9f",
       "loaded": true,
       "lines": [
-        25,
-        26
+        31,
+        32
       ],
       "branches": [
-        44,
-        46
+        54,
+        56
       ],
-      "uncovered": "83"
+      "uncovered": "97"
     },
     "client/src/views/State/Measurements.tsx": {
       "blob": "c8a4c65c9c60e7be8da40d80678649dc4e0478a7",
@@ -1309,33 +1391,33 @@
       "uncovered": "14,16,76-77"
     },
     "client/src/views/State/RunBox.tsx": {
-      "blob": "4714b40e411461c3303dd899ec092d87088d0809",
+      "blob": "de6afc6d36f9a8491413e0e1df3188b4c6cdae54",
       "loaded": true,
       "lines": [
-        41,
-        41
+        45,
+        45
       ],
       "branches": [
-        82,
-        84
+        86,
+        90
       ],
-      "uncovered": "38,42"
+      "uncovered": "39,43,76"
     },
     "client/src/views/State/RunModal.tsx": {
-      "blob": "29c4636a263baf85ccaeb8cd011b6decd2e124f4",
+      "blob": "5341fd0b542698c607bcff2976041b9e1f610f85",
       "loaded": true,
       "lines": [
-        172,
-        174
+        179,
+        181
       ],
       "branches": [
-        285,
-        298
+        281,
+        294
       ],
-      "uncovered": "120,149,161,191,194,196,201,226,228,244,251,306,410,504"
+      "uncovered": "152,182,194,224,227,229,234,256,258,271,278,333,436,530"
     },
     "client/src/views/State/StateSummary.tsx": {
-      "blob": "60d9efc24e00b40f78e8a5fd91d2c242a97fe0ec",
+      "blob": "955570b25b84ed30a144a2590fd3fd12a1372a49",
       "loaded": true,
       "lines": [
         32,
@@ -1348,15 +1430,15 @@
       "uncovered": "53,113"
     },
     "client/src/views/State/StateView.tsx": {
-      "blob": "7ff90108ab328e50127f16135c419211a85553c9",
+      "blob": "38c1f50276d742d484de9b60503a973667e2a5b5",
       "loaded": true,
       "lines": [
-        46,
-        46
+        62,
+        62
       ],
       "branches": [
-        40,
-        40
+        51,
+        51
       ],
       "uncovered": ""
     },
@@ -1374,20 +1456,20 @@
       "uncovered": ""
     },
     "client/src/views/State/liveRun.ts": {
-      "blob": "9e8703ced342a8892f4d9ba6a6ed0cbdc6f57ea3",
+      "blob": "f526041c2d19d33033f08d8f45bfb76cb4253abe",
       "loaded": true,
       "lines": [
-        10,
-        10
+        14,
+        14
       ],
       "branches": [
-        16,
-        16
+        24,
+        24
       ],
       "uncovered": ""
     },
     "client/src/views/State/runEstimate.ts": {
-      "blob": "d8405cc2cec908d3f5ecf0e147b931c333ad3125",
+      "blob": "1b34a9247fdbe235b53be11e906bdb5c2f6a0117",
       "loaded": true,
       "lines": [
         17,
@@ -1426,17 +1508,17 @@
       "uncovered": ""
     },
     "client/src/views/Trends/OpenBars.tsx": {
-      "blob": "d5b3a48cbfa88e598a21488484b46c303bc80945",
+      "blob": "1fc761629a79bf617f0c38ecb57f2686a2205fde",
       "loaded": true,
       "lines": [
-        22,
-        22
+        27,
+        27
       ],
       "branches": [
-        13,
-        14
+        27,
+        28
       ],
-      "uncovered": "83"
+      "uncovered": "98"
     },
     "client/src/views/Trends/TrendTiles.tsx": {
       "blob": "8745620e678a27fee710eda00de6ffdc31c63e4a",
@@ -1452,30 +1534,30 @@
       "uncovered": "26,59"
     },
     "client/src/views/Trends/TrendsView.tsx": {
-      "blob": "6a3010aa25bfe6c56dcb843f3f9258ab445fcf12",
+      "blob": "5ce8a9d12587137093cd2be886898b8c54a60e1f",
       "loaded": true,
       "lines": [
-        58,
-        58
+        57,
+        57
       ],
       "branches": [
-        44,
-        46
+        49,
+        51
       ],
-      "uncovered": "59,70"
+      "uncovered": "60,71"
     },
     "server/src/agents/agents.client.ts": {
-      "blob": "42d346346936df04264d4e8ac50d7195ea3ce748",
+      "blob": "9905c90b0c303b0cd4c63850570b7305721ee840",
       "loaded": true,
       "lines": [
         52,
         52
       ],
       "branches": [
-        65,
-        68
+        63,
+        65
       ],
-      "uncovered": "74,84,128"
+      "uncovered": "77,131"
     },
     "server/src/agents/agents.controller.ts": {
       "blob": "b9ac33a789b6cabf9e6e628eebf4adc67e4faa73",
@@ -1517,11 +1599,11 @@
       "uncovered": ""
     },
     "server/src/app.setup.ts": {
-      "blob": "6f00e2fb71761eb17bdcaf43dd63f06360754214",
+      "blob": "bd0583f93c34dd087154dca8b41757180e9a11a0",
       "loaded": true,
       "lines": [
-        7,
-        7
+        9,
+        9
       ],
       "branches": [
         0,
@@ -1543,17 +1625,17 @@
       "uncovered": ""
     },
     "server/src/coverage/coverage.service.ts": {
-      "blob": "f2b451a60b4807166c3ad4b0f4594304f927b2eb",
+      "blob": "0b5f9d5cdc113a2a66405be10f02922d5de7efce",
       "loaded": true,
       "lines": [
-        180,
-        180
+        188,
+        188
       ],
       "branches": [
-        137,
-        141
+        144,
+        148
       ],
-      "uncovered": "232,266,320,349"
+      "uncovered": "233,246,281,335"
     },
     "server/src/coverage/coverage.worker.ts": {
       "blob": "7dec326f953a973e7651d6cb766ce35eab132e1b",
@@ -1569,17 +1651,17 @@
       "uncovered": ""
     },
     "server/src/coverage/current.ts": {
-      "blob": "cce177f5b538fb2abc832bc2311d0761529b4db0",
+      "blob": "b36ccc610e1754d562d3a7648d25a1287659195c",
       "loaded": true,
       "lines": [
-        128,
-        128
+        133,
+        133
       ],
       "branches": [
-        128,
-        132
+        131,
+        134
       ],
-      "uncovered": "118,132,150,174"
+      "uncovered": "139,157,181"
     },
     "server/src/coverage/evidence-db.ts": {
       "blob": "f824a28f3498cb3f8bc30b5de51eacf2ef2937d0",
@@ -1595,30 +1677,30 @@
       "uncovered": "73"
     },
     "server/src/coverage/file.ts": {
-      "blob": "e877363920facaa804b4ed5e9ae6eb6cf7531d71",
+      "blob": "b993b34d12ff724a4a76a905ff2ba0ef7003c9b0",
       "loaded": true,
       "lines": [
-        50,
-        50
+        54,
+        54
       ],
       "branches": [
-        71,
-        77
+        76,
+        81
       ],
-      "uncovered": "42,45,64,70,76,81"
+      "uncovered": "47,50,69,75,86"
     },
     "server/src/coverage/files.ts": {
-      "blob": "826fe7573027afd839950ad5dcca6e10efd5a7b4",
+      "blob": "6ccb65eed25da8c6871032342e60442bd8850ee1",
       "loaded": true,
       "lines": [
-        110,
-        110
+        112,
+        112
       ],
       "branches": [
         137,
         149
       ],
-      "uncovered": "34,57,103-104,106,130,132,135,138,151,181"
+      "uncovered": "35,58,104-105,107,131,133,136,139,152,182"
     },
     "server/src/coverage/filters.ts": {
       "blob": "072d4a4a0c772ef420534462c5fe0c22c64c2f56",
@@ -1686,30 +1768,30 @@
       "uncovered": ""
     },
     "server/src/coverage/metrics.ts": {
-      "blob": "02b26042d8983f0532cc185be53e8d9e44682b69",
+      "blob": "9cc9f588ff50b2cda86c1b0c7108321c71ab51dc",
       "loaded": true,
       "lines": [
-        235,
-        235
+        244,
+        244
       ],
       "branches": [
-        252,
-        270
+        254,
+        271
       ],
-      "uncovered": "22-23,48,67,134,223,234,237-238,244,252-253,264,296,319,326"
+      "uncovered": "25-26,51,70,137,243,254,258-259,265,273-274,318,341,349"
     },
     "server/src/coverage/next.ts": {
-      "blob": "79c944f186bee30a13e838fd7a553855608b235c",
+      "blob": "eb07e34e7753539d0f70ea2a8d5b9af8d7f03d91",
       "loaded": true,
       "lines": [
-        71,
-        71
+        74,
+        74
       ],
       "branches": [
-        85,
+        86,
         94
       ],
-      "uncovered": "28,32,86,104,124"
+      "uncovered": "29,33,90,108,128"
     },
     "server/src/coverage/pool.ts": {
       "blob": "db12e6dccd35d69b00590748498631e70e904a88",
@@ -1725,7 +1807,7 @@
       "uncovered": "71,92,102,108,139"
     },
     "server/src/coverage/queries.ts": {
-      "blob": "f0405956be25ef13b5579c1fc6bc9ce5507f7378",
+      "blob": "1728751406914a38204d6eeac35414122f53b269",
       "loaded": true,
       "lines": [
         46,
@@ -1738,7 +1820,7 @@
       "uncovered": ""
     },
     "server/src/coverage/reader.ts": {
-      "blob": "ddee39d2c3b226dd054496d9f5659eb92ec0220e",
+      "blob": "07086c13a20042faddb4383c6e99f7c31668f0d2",
       "loaded": true,
       "lines": [
         165,
@@ -1751,43 +1833,56 @@
       "uncovered": "40,64,95,148,151,170,186,321,326,332,337"
     },
     "server/src/coverage/selection.ts": {
-      "blob": "28f02545e482d5ec3f0cc2e8a49dc3f2fba6dd1c",
+      "blob": "4c08a37aba6eccd7c42c628072528181beb4efec",
       "loaded": true,
       "lines": [
-        114,
-        114
+        123,
+        124
       ],
       "branches": [
-        90,
-        90
+        85,
+        85
       ],
-      "uncovered": ""
+      "uncovered": "112"
     },
     "server/src/coverage/signals.ts": {
-      "blob": "b419507c42311cc09ef534bef62c55c4428078df",
+      "blob": "fd01e3e45f1f9d7b6fc6719e1166e05b0fe54c5c",
       "loaded": true,
       "lines": [
-        213,
-        213
-      ],
-      "branches": [
-        214,
+        232,
         232
       ],
-      "uncovered": "65,134,180,185,218,267,273,279,303,320,404-405,407"
+      "branches": [
+        231,
+        251
+      ],
+      "uncovered": "85,89,164,210,215,248,299,309,317,342,359,443-444,446"
     },
-    "server/src/coverage/source.ts": {
-      "blob": "fd7541f4caddc6981a8f92b7f7025ac90c6b49fc",
+    "server/src/coverage/snapshot.ts": {
+      "blob": "31a6031807152f2c40adc9ac5aa198b6afefddbe",
       "loaded": true,
       "lines": [
-        35,
-        37
+        5,
+        5
+      ],
+      "branches": [
+        6,
+        8
+      ],
+      "uncovered": "10"
+    },
+    "server/src/coverage/source.ts": {
+      "blob": "fbfcda4cfbf2bd1660eeebc092045444f3c0e7ae",
+      "loaded": true,
+      "lines": [
+        36,
+        38
       ],
       "branches": [
         35,
         40
       ],
-      "uncovered": "57,59,71,84-85"
+      "uncovered": "62,64,76,89-90"
     },
     "server/src/db/db.module.ts": {
       "blob": "2e6c4b0907dd176a85c5d566df4b8e9c0a350a7c",
@@ -1854,18 +1949,31 @@
       ],
       "uncovered": "110,114"
     },
-    "server/src/host-guard.ts": {
-      "blob": "bb9d17e6a627e4b1607931bfc0a3d1c0ff98ae0a",
+    "server/src/fs-absent.ts": {
+      "blob": "441558be57e8e2a3eebd7ec3de1ace5a1c8f02cb",
       "loaded": true,
       "lines": [
-        37,
-        37
+        2,
+        2
       ],
       "branches": [
-        35,
-        36
+        4,
+        4
       ],
-      "uncovered": "61"
+      "uncovered": ""
+    },
+    "server/src/host-guard.ts": {
+      "blob": "5f1343126cfa312add691b3530a438069228fa26",
+      "loaded": true,
+      "lines": [
+        48,
+        48
+      ],
+      "branches": [
+        40,
+        41
+      ],
+      "uncovered": "72"
     },
     "server/src/launches/launches.controller.ts": {
       "blob": "b788f4dc720aa22053d8d118699342c3c8b89bd7",
@@ -1894,17 +2002,17 @@
       "uncovered": ""
     },
     "server/src/launches/launches.service.ts": {
-      "blob": "a871e7f727d96081fd62249f4a59a99bed406bf7",
+      "blob": "ad3d62756bc10993bc017786143b8bc8e62af0a5",
       "loaded": true,
       "lines": [
-        146,
-        147
+        145,
+        146
       ],
       "branches": [
         103,
-        113
+        109
       ],
-      "uncovered": "77,94,99,139-140,258-259,277,280"
+      "uncovered": "88,256-257,275,278"
     },
     "server/src/launches/run-busy.ts": {
       "blob": "5c10055987fad1b3127e429bb89568d10138e6a8",
@@ -1920,28 +2028,28 @@
       "uncovered": ""
     },
     "server/src/launches/run-view.ts": {
-      "blob": "4d592c05a9ad6d7e15d28d2386be1fffe8055e36",
+      "blob": "c9480ec773d7667812e3e64b784d74a1320ec597",
       "loaded": true,
       "lines": [
-        52,
-        52
+        54,
+        54
       ],
       "branches": [
-        103,
-        112
+        112,
+        122
       ],
-      "uncovered": "23,33-37,100,112"
+      "uncovered": "23,33-37,97,101,113"
     },
     "server/src/meta/meta.controller.ts": {
-      "blob": "9dfd2891134fd3c1dc8731906c93c7cc2d79dad8",
+      "blob": "736af77715af255c9bb0c6bb9c80433de537c0e1",
       "loaded": true,
       "lines": [
-        12,
-        12
+        13,
+        13
       ],
       "branches": [
-        0,
-        0
+        2,
+        2
       ],
       "uncovered": ""
     },
@@ -1972,17 +2080,17 @@
       "uncovered": ""
     },
     "server/src/records/reader.ts": {
-      "blob": "295460dc92883e2d55abbaa36ac6b7bef8a0c1cf",
+      "blob": "94efa471384ad5a33aa50d9f205a20338d4385b4",
       "loaded": true,
       "lines": [
-        66,
-        66
+        75,
+        75
       ],
       "branches": [
-        49,
-        51
+        56,
+        57
       ],
-      "uncovered": "59,80"
+      "uncovered": "65"
     },
     "server/src/records/regrade.ts": {
       "blob": "584004064220c45a637bdd857934fdd73a7ba7c2",
@@ -1997,12 +2105,25 @@
       ],
       "uncovered": ""
     },
-    "server/src/registry/registry.controller.ts": {
-      "blob": "a59d5c33bb703ba8f26f374a84b176467089a400",
+    "server/src/records/unreadable.ts": {
+      "blob": "91082929c14f5faae3d9bc94a78886898766781c",
       "loaded": true,
       "lines": [
-        10,
-        10
+        7,
+        7
+      ],
+      "branches": [
+        2,
+        2
+      ],
+      "uncovered": ""
+    },
+    "server/src/registry/registry.controller.ts": {
+      "blob": "743125dad62cd8f3eb24333d7342fe498bbce6e8",
+      "loaded": true,
+      "lines": [
+        11,
+        11
       ],
       "branches": [
         2,
@@ -2024,15 +2145,15 @@
       "uncovered": ""
     },
     "server/src/registry/registry.service.ts": {
-      "blob": "10cd76c6c8f7235b8e80c13dc2989eb5148f01ba",
+      "blob": "dfebfeb80307ce8cf6bdf5a15b4cad9d07c63a2f",
       "loaded": true,
       "lines": [
-        34,
-        34
+        37,
+        37
       ],
       "branches": [
-        22,
-        22
+        26,
+        26
       ],
       "uncovered": ""
     },
@@ -2089,17 +2210,17 @@
       "uncovered": ""
     },
     "server/src/rows/repo-state.ts": {
-      "blob": "7619fb628c325aeff663468c7cdd98c54e9743e7",
+      "blob": "3ee58c75c1027c7b5522f5a7e804c0c87b8c5fdd",
       "loaded": true,
       "lines": [
         71,
         71
       ],
       "branches": [
-        67,
-        73
+        69,
+        75
       ],
-      "uncovered": "19,46,85,91,108,141"
+      "uncovered": "20,47,86,92,109,142"
     },
     "server/src/rows/rows.controller.ts": {
       "blob": "177e93d48cffaa8d7fd1f6004dbea7f01494655d",
@@ -2128,41 +2249,41 @@
       "uncovered": ""
     },
     "server/src/rows/rows.service.ts": {
-      "blob": "1d062a8c39c363852bb13894070452ccad32528d",
+      "blob": "2054e107564130b52d1b7a043871ac99fc3f992d",
       "loaded": true,
       "lines": [
-        75,
-        75
+        95,
+        95
       ],
       "branches": [
-        59,
-        64
+        76,
+        79
       ],
-      "uncovered": "82,90,97,118"
+      "uncovered": "107,129,176"
     },
     "server/src/rows/trends.ts": {
-      "blob": "4982959eb2a90fcc91a1f5b5992f33049a245df7",
+      "blob": "24ef3fb892862c4fa6325301f0d04401d4f8c197",
       "loaded": true,
       "lines": [
-        41,
-        41
+        42,
+        42
       ],
       "branches": [
-        47,
-        47
+        49,
+        49
       ],
       "uncovered": ""
     },
     "server/src/settings/board-db.ts": {
-      "blob": "736e7815fe2748b8c8514b79e58aa0a4d96da19e",
+      "blob": "3dcd0d2dc44a83c878a7847ce06234d4b9b0c5ce",
       "loaded": true,
       "lines": [
-        58,
-        58
+        64,
+        64
       ],
       "branches": [
-        24,
-        24
+        25,
+        25
       ],
       "uncovered": ""
     },
@@ -2193,24 +2314,24 @@
       "uncovered": ""
     },
     "server/src/settings/settings.service.ts": {
-      "blob": "6beaf2315b28cc14b1e131c7b0df5deb9e44778b",
+      "blob": "5cb9689c457e650b870847b2a6fc1928de09c3fa",
       "loaded": true,
       "lines": [
-        40,
-        40
+        57,
+        57
       ],
       "branches": [
-        18,
-        19
+        28,
+        29
       ],
-      "uncovered": "74"
+      "uncovered": "113"
     },
     "server/src/skill/skill.ts": {
-      "blob": "6f75f09f238a9495f4f1dacb59848dbd28655157",
+      "blob": "15500c45268abc9caaf47c26f8312b3f34b25f89",
       "loaded": true,
       "lines": [
-        30,
-        30
+        31,
+        31
       ],
       "branches": [
         5,
@@ -2219,7 +2340,7 @@
       "uncovered": ""
     },
     "server/src/static.ts": {
-      "blob": "3c66dd057c01882150dad025f22d586de5e0a006",
+      "blob": "b07b37e3beb5f64f5e3892f74d2954782e950147",
       "loaded": true,
       "lines": [
         10,
@@ -2232,7 +2353,7 @@
       "uncovered": ""
     },
     "shared/coverage.ts": {
-      "blob": "8140007a793a397f7e5f359d958678107558d56b",
+      "blob": "08d6c11be74c89477d1fdcb773f2b169ef8c2339",
       "loaded": true,
       "lines": [
         13,
@@ -2245,20 +2366,20 @@
       "uncovered": ""
     },
     "shared/derive.ts": {
-      "blob": "309338b49090482823ba71a2cd156a64651d9834",
+      "blob": "d7b33624dfc7a3b9369f895a4c4f7d948df90a76",
       "loaded": true,
       "lines": [
-        44,
-        44
+        52,
+        52
       ],
       "branches": [
-        38,
-        38
+        48,
+        48
       ],
       "uncovered": ""
     },
     "shared/errors.ts": {
-      "blob": "7edb4e8f7616db063cbeebf4c3d8b6b7199dc404",
+      "blob": "ad571435357d4478a0f312a0aa938496bea9afcb",
       "loaded": true,
       "lines": [
         1,
@@ -2271,15 +2392,28 @@
       "uncovered": ""
     },
     "shared/launch.ts": {
-      "blob": "13a5755488a908198a0bb213b3f559b810b30144",
+      "blob": "874621a3ceb03d48de9834b25fe8107472358e55",
       "loaded": true,
       "lines": [
-        57,
-        57
+        63,
+        63
       ],
       "branches": [
-        97,
-        97
+        103,
+        103
+      ],
+      "uncovered": ""
+    },
+    "shared/plans.ts": {
+      "blob": "0509e96c25d6e663846b8e48ae557549c9073d9d",
+      "loaded": true,
+      "lines": [
+        3,
+        3
+      ],
+      "branches": [
+        5,
+        5
       ],
       "uncovered": ""
     },
@@ -2297,17 +2431,17 @@
       "uncovered": ""
     },
     "shared/run-box.ts": {
-      "blob": "c68c134816edf076578b08609c8c1150f4fb8513",
+      "blob": "02db2089836b1ce2161225b066200fab40e80195",
       "loaded": true,
       "lines": [
-        68,
-        68
+        72,
+        72
       ],
       "branches": [
-        135,
-        146
+        140,
+        150
       ],
-      "uncovered": "69,91,114,126-127,130,135,160,182"
+      "uncovered": "74,105,128,140-141,144,149,174"
     },
     "shared/settings.ts": {
       "blob": "10466083514a52f2ac7c48f278a1f5330296fd50",
@@ -2336,30 +2470,30 @@
       "uncovered": ""
     },
     "skills/audit/atomic-write.mjs": {
-      "blob": "64a23df22836814fec5f797e620854b64713331a",
+      "blob": "9bce88ce2ed6e17f44a27e26128ddd9315261201",
       "loaded": true,
       "lines": [
-        49,
-        49
+        118,
+        118
       ],
       "branches": [
-        11,
-        11
+        41,
+        44
       ],
-      "uncovered": ""
+      "uncovered": "71,104,106"
     },
     "skills/audit/attempt.mjs": {
-      "blob": "58667aed725203c1d516fd42831c0043fb6b3ff9",
+      "blob": "c90c9219ecf01a8f875e1f23f8c95016c976b779",
       "loaded": true,
       "lines": [
-        200,
-        204
+        241,
+        245
       ],
       "branches": [
-        67,
-        75
+        101,
+        109
       ],
-      "uncovered": "34,94-96,133,147,153-155,174"
+      "uncovered": "39,102-104,141,155,161-163,201"
     },
     "skills/audit/audits-write.mjs": {
       "blob": "1428350fe0cfc51ad632a007779f0fe93c3899ee",
@@ -2375,59 +2509,59 @@
       "uncovered": ""
     },
     "skills/audit/budget.mjs": {
-      "blob": "4ccda6ae289592e6e4703189535643cb0ff8ec55",
+      "blob": "cffe4cf414b9e94c696d78fa463dde6f5578fe04",
       "loaded": true,
       "lines": [
-        98,
-        98
+        109,
+        109
       ],
       "branches": [
-        47,
-        48
+        50,
+        52
       ],
-      "uncovered": "79"
+      "uncovered": "22,90"
     },
     "skills/audit/census-findings.mjs": {
-      "blob": "337f0460d7d3e353a7b415980211ef6b8c632b2d",
+      "blob": "2762ee96bda7ddcbb5ea8c0d784c42e6d687065a",
       "loaded": true,
       "lines": [
-        420,
-        420
+        523,
+        523
       ],
       "branches": [
-        241,
-        271
+        331,
+        362
       ],
-      "uncovered": "68,102-103,112,123,130,136,154,156-157,165,169-170,186,196,198,219,229,232,245,292,302,304-305,332,389,401"
+      "uncovered": "76,110-111,120,131,142,145,149-150,157,184,194,196,224,236,238,264,274,277,290,351,362,365-366,426,434,492,504"
     },
     "skills/audit/census.mjs": {
-      "blob": "5f765dd0a611ddb0eb9646343bb87e5edb0177d0",
+      "blob": "3f2dc49cf0af9d535278a1e39f5ef1d459e2b286",
       "loaded": true,
       "lines": [
-        1786,
-        1805
+        1931,
+        1948
       ],
       "branches": [
-        626,
-        658
+        737,
+        763
       ],
-      "uncovered": "47-49,59-61,351,492,514,569,599,686,727-729,752,789-790,816,828,834-836,883,913-915,926,934,1051,1056-1059,1320,1408,1497-1499,1508-1510,1526-1529,1533,1793,1798"
+      "uncovered": "50-52,62-64,565,620,650,737,778-780,803,841-842,868,881,887-889,936,966-968,979,987,1371,1459,1507-1509,1593-1595,1613-1616,1936,1941"
     },
     "skills/audit/checkpoint.mjs": {
-      "blob": "e4711eb84b064018d426177729037e410cdd6317",
+      "blob": "15c680b86b9638a2c34289031e4ebd9e34c3f9ca",
       "loaded": true,
       "lines": [
-        103,
-        105
+        203,
+        205
       ],
       "branches": [
-        34,
-        39
+        81,
+        84
       ],
-      "uncovered": "41,57-59,62,89,99"
+      "uncovered": "49,85-87,90"
     },
     "skills/audit/cli.mjs": {
-      "blob": "85f488cbed48b2960067ceeb2cb0199c1ccaa45b",
+      "blob": "3cf3bc1cf908d0741bac0d0c476d2db299fceac8",
       "loaded": true,
       "lines": [
         41,
@@ -2439,18 +2573,31 @@
       ],
       "uncovered": ""
     },
-    "skills/audit/dependencies.mjs": {
-      "blob": "c53abead56a6dbcf653901b5bbacab9c95c650d2",
+    "skills/audit/collect.mjs": {
+      "blob": "11d3bf6705d453fbe79a6e2c17c7b9fefc358111",
       "loaded": true,
       "lines": [
-        210,
-        213
+        217,
+        220
+      ],
+      "branches": [
+        100,
+        108
+      ],
+      "uncovered": "48,64-65,67-69,151-153,191"
+    },
+    "skills/audit/dependencies.mjs": {
+      "blob": "49744e5d0a3ddcb767f84bd569110a8998153f35",
+      "loaded": true,
+      "lines": [
+        208,
+        209
       ],
       "branches": [
         49,
-        55
+        52
       ],
-      "uncovered": "136,144,147-149,175,201-202"
+      "uncovered": "138,177,197-198"
     },
     "skills/audit/deps-findings.mjs": {
       "blob": "5728a9ca18e4029975842a28d4c0b05034b0724d",
@@ -2466,11 +2613,11 @@
       "uncovered": "63,98-99,115,134-136"
     },
     "skills/audit/dimensions.mjs": {
-      "blob": "4cb5e8a3b12c71eb3bf83375d38143d095af2969",
+      "blob": "a4e8e77b7fac9c38730e1303cdaa854ecdeb29ca",
       "loaded": true,
       "lines": [
-        29,
-        29
+        39,
+        39
       ],
       "branches": [
         11,
@@ -2492,43 +2639,43 @@
       "uncovered": "14,65,67-68"
     },
     "skills/audit/dispatch.mjs": {
-      "blob": "2db3f8badd5b6c14ce98b46a5e3179ed66ebaf14",
+      "blob": "f609c01c0bdb4b0d427c6004aa2e16e697e7cd75",
       "loaded": true,
       "lines": [
-        323,
-        325
+        390,
+        390
       ],
       "branches": [
-        145,
-        152
+        164,
+        170
       ],
-      "uncovered": "46,116,124,142,191,271,316-318"
+      "uncovered": "125,133,151,252,334,381"
     },
     "skills/audit/evidence-batch.mjs": {
-      "blob": "8468247f7487e4ecd8995946e8bfee1aee644296",
+      "blob": "248cab30f8f0120ee00436e29447fef226f32546",
       "loaded": true,
       "lines": [
-        264,
-        264
+        257,
+        257
       ],
       "branches": [
-        180,
-        197
+        179,
+        194
       ],
-      "uncovered": "22,54,68,79,86,138,150,162,170,179,196,198,229"
+      "uncovered": "22,54,68,79,139,151,171,180,197,199,230"
     },
     "skills/audit/evidence-journal.mjs": {
-      "blob": "2475db5271559d77251a123c0c68205e4f1dcc2c",
+      "blob": "dbe1d31e17f586009b86baf1ff8f4c1dc6c9b935",
       "loaded": true,
       "lines": [
-        162,
-        164
+        265,
+        269
       ],
       "branches": [
-        46,
-        58
+        93,
+        102
       ],
-      "uncovered": "48,76,87,106-108,113,121,128,143,151,153,155"
+      "uncovered": "80,91,110-112,117,125,147,257,264-266"
     },
     "skills/audit/evidence-package.mjs": {
       "blob": "e7ace15e81280eff32e3104bcf213ee931395869",
@@ -2538,36 +2685,36 @@
         275
       ],
       "branches": [
-        106,
-        114
+        107,
+        115
       ],
       "uncovered": "43,101,108-110,119,262,268-271"
     },
     "skills/audit/evidence-schema.mjs": {
-      "blob": "141dd34bd7e3c07bee0416a2dd98039c95055aee",
+      "blob": "3931f746b007ca559b96d45e9d2c570cba5f2b39",
       "loaded": true,
       "lines": [
-        476,
-        477
+        687,
+        688
       ],
       "branches": [
-        147,
-        162
+        184,
+        194
       ],
-      "uncovered": "61-62,336,355-357,359,365,368-369,373,375,383,396,429,445"
+      "uncovered": "62-63,293,530,563,567,573,576,606,640,656"
     },
     "skills/audit/evidence.mjs": {
-      "blob": "6a66742373ad02002a507a0755786ecfce837948",
+      "blob": "44d341b7ee6c632e5c91f6fd1fab6509c0ee6c9b",
       "loaded": true,
       "lines": [
-        511,
-        532
+        534,
+        545
       ],
       "branches": [
-        196,
-        221
+        221,
+        237
       ],
-      "uncovered": "101,124-126,206,324-328,339-341,347-349,361,368-370,374,386-388,390-391,397,401,404-407,430,432,448,461-463,493-496,511,513,516"
+      "uncovered": "117,140-142,222,346-350,362,386-388,397,401,407,430,432,448,496-499,514,516"
     },
     "skills/audit/file-lock.mjs": {
       "blob": "220fdc823fe847bb1095cc45740b99487387fc15",
@@ -2583,56 +2730,69 @@
       "uncovered": "51,87-89"
     },
     "skills/audit/find-tool.mjs": {
-      "blob": "f44396b889301bcd83b25694821f5582794c4f5c",
+      "blob": "efaeb5c996516b883c34a283d60ee3bad115641e",
       "loaded": true,
       "lines": [
-        31,
-        31
+        71,
+        73
       ],
       "branches": [
-        9,
-        11
+        28,
+        34
       ],
-      "uncovered": "25-26"
+      "uncovered": "17-19,33,37,45,50,67"
+    },
+    "skills/audit/freshness.mjs": {
+      "blob": "409588b906add5ffe1e3c9e70a19093940bd5c6f",
+      "loaded": true,
+      "lines": [
+        311,
+        311
+      ],
+      "branches": [
+        52,
+        60
+      ],
+      "uncovered": "77,118,156,208,228,255,262,272"
     },
     "skills/audit/git.mjs": {
-      "blob": "0bc12e73e483de7961cf00ef13d7894dffa91f3c",
+      "blob": "6f8d04ecd8e219a5da79ec56649cd7c1ae3e2d59",
       "loaded": true,
       "lines": [
-        98,
-        98
+        198,
+        198
       ],
       "branches": [
-        22,
-        22
+        40,
+        40
       ],
       "uncovered": ""
     },
     "skills/audit/grade.mjs": {
-      "blob": "5cf3b6d1cbe19df4ea39c67c2561af234138a9cf",
+      "blob": "6993270d047f2656b39d38a199883f2c45d0190a",
       "loaded": true,
       "lines": [
-        92,
-        92
+        110,
+        110
       ],
       "branches": [
-        36,
-        38
+        45,
+        46
       ],
-      "uncovered": "70,84"
+      "uncovered": "79"
     },
     "skills/audit/identity.mjs": {
-      "blob": "155f1e106bf2e330acf053dce02745e5d4c9f0d8",
+      "blob": "10fd5239f40647d21378be60b294c65e826619b2",
       "loaded": true,
       "lines": [
-        42,
-        42
+        86,
+        86
       ],
       "branches": [
-        14,
-        14
+        33,
+        34
       ],
-      "uncovered": ""
+      "uncovered": "70"
     },
     "skills/audit/import-legacy.mjs": {
       "blob": "0edc62fe603b29b7c30fdf25a314cf75761bf608",
@@ -2648,43 +2808,43 @@
       "uncovered": "42,64-66,100,121-122,125-127,133,158-160,165,188-190,206-209,233-235,268-271"
     },
     "skills/audit/launch-record.mjs": {
-      "blob": "eb602898f2cf3113b6f274569608992b9f5ab205",
+      "blob": "2e268484df99c01cf67e02e431e56f90f94fd85a",
       "loaded": true,
       "lines": [
-        332,
-        332
+        348,
+        348
       ],
       "branches": [
-        246,
-        250
+        249,
+        252
       ],
-      "uncovered": "121,160,197,234"
+      "uncovered": "129,168,250"
     },
     "skills/audit/ledger.mjs": {
-      "blob": "b2e41fb010d78e093500bdef3934e6215a097875",
+      "blob": "caac73184ad9e308d55a60b79e0cbaf222338766",
       "loaded": true,
       "lines": [
-        110,
-        110
+        116,
+        116
       ],
       "branches": [
-        63,
-        66
+        65,
+        69
       ],
-      "uncovered": "84,88"
+      "uncovered": "16,90,94"
     },
     "skills/audit/legacy-chain.mjs": {
-      "blob": "fd11828df192ec9cd8b34a5eeb353a63cb1f2f1a",
+      "blob": "3bc09b3cf93a8dfd30ff0b0b7f7e8c9f8d20d5e4",
       "loaded": true,
       "lines": [
-        196,
-        196
+        193,
+        193
       ],
       "branches": [
-        136,
-        146
+        134,
+        144
       ],
-      "uncovered": "11,65,87,107,116,159-161,170,174"
+      "uncovered": "11,62,84,104,113,156-158,167,171"
     },
     "skills/audit/legacy-parse.mjs": {
       "blob": "81a7399559804536628e6f824152300ee010d1cc",
@@ -2713,24 +2873,24 @@
       "uncovered": ""
     },
     "skills/audit/merge-ledger.mjs": {
-      "blob": "e47acd1a18b3bdbd1507f685e56b0ec119e9248a",
+      "blob": "946609742c603fb91c29c71df617e73f2397c647",
       "loaded": true,
       "lines": [
-        314,
-        323
+        425,
+        432
       ],
       "branches": [
-        92,
-        101
+        157,
+        166
       ],
-      "uncovered": "70-72,111-113,118-119,147-149,191,251-254,287,301"
+      "uncovered": "72-74,200,205-207,215,238,290,352-355,396,410"
     },
     "skills/audit/merge-rules.mjs": {
-      "blob": "5a7b5edacea446f35adeb36a3b1f02b2a83bd20a",
+      "blob": "393c965ee8a29ab3a5f69b9def410b7557dcb202",
       "loaded": true,
       "lines": [
-        125,
-        125
+        126,
+        126
       ],
       "branches": [
         65,
@@ -2751,6 +2911,45 @@
       ],
       "uncovered": "40,46,71-74,88,94-96,110-112,118,136,142,159,188,191,209,211,214,216,222-223"
     },
+    "skills/audit/origin.mjs": {
+      "blob": "8bcad4b3b2555fd562e555d35f621c075e4b8d03",
+      "loaded": true,
+      "lines": [
+        180,
+        180
+      ],
+      "branches": [
+        117,
+        120
+      ],
+      "uncovered": "59,65,159"
+    },
+    "skills/audit/pairs.mjs": {
+      "blob": "56d4179baeffeda4757802c335a5073e278594dd",
+      "loaded": true,
+      "lines": [
+        113,
+        113
+      ],
+      "branches": [
+        78,
+        80
+      ],
+      "uncovered": "68"
+    },
+    "skills/audit/path-inside.mjs": {
+      "blob": "ddc9074e42adcec1e88c342a3af1319939318a35",
+      "loaded": true,
+      "lines": [
+        15,
+        15
+      ],
+      "branches": [
+        6,
+        6
+      ],
+      "uncovered": ""
+    },
     "skills/audit/pct.mjs": {
       "blob": "2788a855bba38ebb1532ef8601e0322e1422ec1b",
       "loaded": true,
@@ -2765,17 +2964,17 @@
       "uncovered": ""
     },
     "skills/audit/plan-facts.mjs": {
-      "blob": "08228c2792bf418e720d99d942e06fd5158b2a2c",
+      "blob": "69d103ebb2355c334fbe29631719f7078bda7a80",
       "loaded": true,
       "lines": [
-        205,
-        208
+        208,
+        211
       ],
       "branches": [
         139,
         147
       ],
-      "uncovered": "31,53,64-66,84-85,106,108-109,151"
+      "uncovered": "31,56,67-69,87-88,109,111-112,154"
     },
     "skills/audit/pnpm-lock.mjs": {
       "blob": "0d7f5bcc498b61a2a897e623e11e6670e1194691",
@@ -2790,12 +2989,12 @@
       ],
       "uncovered": "66"
     },
-    "skills/audit/process-group.mjs": {
-      "blob": "6f158735635230aeacc41d4d9ace035f5e1b382e",
+    "skills/audit/prior-report.mjs": {
+      "blob": "bfc21beff825818e6b5efe1889ccfe0b9bfb5294",
       "loaded": true,
       "lines": [
-        54,
-        54
+        56,
+        56
       ],
       "branches": [
         17,
@@ -2803,18 +3002,57 @@
       ],
       "uncovered": ""
     },
-    "skills/audit/reads.mjs": {
-      "blob": "786dab0dad7ba346be5f84a50ce569f633b6aa91",
+    "skills/audit/process-group.mjs": {
+      "blob": "226c75fabbe4191118aa58faf613190acd788795",
       "loaded": true,
       "lines": [
-        1052,
-        1068
+        74,
+        74
       ],
       "branches": [
-        680,
-        698
+        20,
+        20
       ],
-      "uncovered": "45,76-78,115,340,413,416,488,497,519,530-532,544-546,552-554,566,627,682-684,982-985,987-990,1052"
+      "uncovered": ""
+    },
+    "skills/audit/process-identity.mjs": {
+      "blob": "dc5b8de697c21df7e03283c8b4702d189d45d211",
+      "loaded": true,
+      "lines": [
+        62,
+        62
+      ],
+      "branches": [
+        27,
+        29
+      ],
+      "uncovered": "43,45"
+    },
+    "skills/audit/read-cache.mjs": {
+      "blob": "9a7fa59b31b627a771ba1e4c4fa83ee94b515e42",
+      "loaded": true,
+      "lines": [
+        23,
+        23
+      ],
+      "branches": [
+        12,
+        12
+      ],
+      "uncovered": ""
+    },
+    "skills/audit/reads.mjs": {
+      "blob": "42fef2002490440ab91a486f44d866348908334f",
+      "loaded": true,
+      "lines": [
+        1195,
+        1203
+      ],
+      "branches": [
+        773,
+        788
+      ],
+      "uncovered": "50,66-68,105,388,480,483,582,593-595,607-609,615-617,629,658,664,706,1187"
     },
     "skills/audit/reconcile-land.mjs": {
       "blob": "4ca81e3e1e59c293a20ea9061f0b2dd6a53dde09",
@@ -2824,62 +3062,62 @@
         207
       ],
       "branches": [
-        95,
-        104
+        97,
+        105
       ],
-      "uncovered": "39,67,72,78,80,133-135,159,164,202"
+      "uncovered": "39,67,72,78,133-135,159,164,202"
     },
     "skills/audit/reconcile.mjs": {
-      "blob": "033b10b7100714611300aa0cfb28654674de43b6",
+      "blob": "55685fe9df8def4315e0b360d2830b9f0743f108",
       "loaded": true,
       "lines": [
-        122,
-        122
+        151,
+        151
       ],
       "branches": [
-        76,
-        78
+        88,
+        89
       ],
-      "uncovered": "56,74"
+      "uncovered": "57"
     },
     "skills/audit/record.mjs": {
-      "blob": "ad3d02e8c089914d26579c38663bcefce81b47a9",
+      "blob": "3b52669ea9bccb2809eb15f2ce91dff72f14b6f3",
       "loaded": true,
       "lines": [
-        270,
-        270
+        273,
+        273
       ],
       "branches": [
-        169,
-        172
+        174,
+        177
       ],
-      "uncovered": "59,138,182"
+      "uncovered": "62,141,185"
     },
     "skills/audit/register.mjs": {
-      "blob": "f264c59c66fa3449ea9c66a551f5e0a866e3338e",
+      "blob": "922d887e6b9dc538ba721a2e1540f0c52287f19e",
       "loaded": true,
       "lines": [
-        252,
-        253
+        253,
+        254
       ],
       "branches": [
         37,
         38
       ],
-      "uncovered": "184,245"
+      "uncovered": "185,246"
     },
     "skills/audit/render-report.mjs": {
-      "blob": "8976d9834c37394c0d63dbaa46ed4594eb00bf24",
+      "blob": "0021593a15122dbb84585f90bb19641465ee2103",
       "loaded": true,
       "lines": [
-        218,
-        218
+        245,
+        245
       ],
       "branches": [
-        166,
-        174
+        198,
+        206
       ],
-      "uncovered": "26,60,67,72,99,113,170,190"
+      "uncovered": "26,60,67,72,118,133,198,217"
     },
     "skills/audit/repo-file.mjs": {
       "blob": "0ac30e5ce2b18b30827d5fa3efc8107fe6e0e58e",
@@ -2891,6 +3129,19 @@
       "branches": [
         8,
         8
+      ],
+      "uncovered": ""
+    },
+    "skills/audit/repo-json.mjs": {
+      "blob": "5bfa830dc530fc534c12b5b0ef38db44b308a4a7",
+      "loaded": true,
+      "lines": [
+        12,
+        12
+      ],
+      "branches": [
+        3,
+        3
       ],
       "uncovered": ""
     },
@@ -2921,43 +3172,43 @@
       "uncovered": ""
     },
     "skills/audit/run-schema.mjs": {
-      "blob": "2ae5e2225621026af415fc7592efa4937228f774",
+      "blob": "5fddf6feb4b03d3155d8678c90d77a1273c3658f",
       "loaded": true,
       "lines": [
-        136,
-        136
+        146,
+        146
       ],
       "branches": [
-        122,
-        122
+        134,
+        134
       ],
       "uncovered": ""
     },
     "skills/audit/runjson.mjs": {
-      "blob": "02237773c6ddd8dc06d6d96fbd377c0724983f71",
+      "blob": "f8399d8ec1cdde5e7a70a029602d68e559e65a36",
       "loaded": true,
       "lines": [
-        294,
-        294
+        330,
+        330
       ],
       "branches": [
-        130,
-        135
+        163,
+        165
       ],
-      "uncovered": "52,58,68,70,93"
+      "uncovered": "56,62"
     },
     "skills/audit/scope-plan.mjs": {
-      "blob": "7bebb88f0166ff3fd57ec198b8c8cad3935bcbac",
+      "blob": "8b64e85d40841aec462113fff4b5a74f69ab6485",
       "loaded": true,
       "lines": [
-        406,
-        408
+        409,
+        411
       ],
       "branches": [
-        237,
-        256
+        242,
+        260
       ],
-      "uncovered": "45,51,92-94,145,158,171,176,247-248,327,356,384"
+      "uncovered": "45,51,92-94,159,172,177,248-249,330,359,387"
     },
     "skills/audit/scope.mjs": {
       "blob": "70aa543093d81381cf3da8eb6b57bc369dc73a99",
@@ -2973,69 +3224,108 @@
       "uncovered": ""
     },
     "skills/audit/seed-ledger.mjs": {
-      "blob": "57e2efefb4476591b21f97610e5835c5f5fc257c",
+      "blob": "e280ec86649e83a26b0d07bb1519f11214f83be5",
       "loaded": true,
       "lines": [
-        170,
-        177
+        180,
+        183
       ],
       "branches": [
-        38,
-        51
+        46,
+        57
       ],
-      "uncovered": "28-30,41,45-47,49-52,57,59-60,80,104-107,139"
+      "uncovered": "30-32,43,51-54,62-63,65,86,110,145"
+    },
+    "skills/audit/settle.mjs": {
+      "blob": "8603762c75923ec90e03c552148d1aeb9011333d",
+      "loaded": true,
+      "lines": [
+        615,
+        615
+      ],
+      "branches": [
+        435,
+        444
+      ],
+      "uncovered": "220,247,318,328,371,375,520,603"
+    },
+    "skills/audit/shell-quote.mjs": {
+      "blob": "84273aa9ae7ded9b3c1bcf317f780727e5327784",
+      "loaded": true,
+      "lines": [
+        9,
+        9
+      ],
+      "branches": [
+        5,
+        5
+      ],
+      "uncovered": ""
+    },
+    "skills/audit/skip-dirs.mjs": {
+      "blob": "d2c02615fbadd0972462809a94ef7bbdc76c728b",
+      "loaded": true,
+      "lines": [
+        31,
+        31
+      ],
+      "branches": [
+        10,
+        10
+      ],
+      "uncovered": ""
     },
     "skills/audit/source-paths.mjs": {
-      "blob": "7caec387e84cc4d845bce1b7dde49f1570f833b7",
+      "blob": "b3bf8ea91b88807942cd5d428a24b7950bcbb3db",
       "loaded": true,
       "lines": [
-        115,
-        115
+        141,
+        141
       ],
       "branches": [
-        42,
-        42
+        52,
+        52
       ],
       "uncovered": ""
     },
     "skills/audit/state-owner.mjs": {
-      "blob": "5925791e2fecffe8e52e47d4a7bfd944157aacb5",
+      "blob": "9ca05f7c23b493f94028fee38dd5a8f847b65e83",
       "loaded": true,
       "lines": [
-        590,
-        595
+        638,
+        643
       ],
       "branches": [
-        245,
-        258
+        269,
+        280
       ],
-      "uncovered": "70,145,154-156,268,304,342,458,472,503,527-528,572-575"
+      "uncovered": "131,140-142,254,290,414,506,551,575-576,620-623"
     },
     "skills/audit/state.mjs": {
-      "blob": "5b314c729252d139a1e9e31206880d7ae9ebcc78",
+      "blob": "98829b565a21e55d0fedf56d12012cab76340e33",
       "loaded": true,
       "lines": [
-        234,
-        234
+        251,
+        251
       ],
       "branches": [
-        172,
-        173
+        183,
+        183
       ],
-      "uncovered": "130"
+      "uncovered": ""
     },
     "skills/audit/sweep.mjs": {
-      "blob": "41f52d8aa3517fe451dd774fa6303ca9acee679e",
+      "blob": "b74faa9c966b437a05e15210807a9c0458333a4d",
       "loaded": true,
       "lines": [
-        97,
-        99
+        107,
+        107
       ],
       "branches": [
-        25,
-        28
+        26,
+        27
       ],
-      "uncovered": "39,46-48,74"
+      "uncovered": "43"
     },
     "skills/audit/test-paths.mjs": {
       "blob": "68ee0fda53b715c35799f5559b1ac40acf07aea0",
@@ -3077,7 +3367,7 @@
       "uncovered": "8"
     },
     "skills/audit/verify-preview.mjs": {
-      "blob": "c8c788b9d200c24398f08f8b1dee9cae4a91a754",
+      "blob": "bf324bc93b295a61bbc664d5b80bf31ececa8e12",
       "loaded": true,
       "lines": [
         289,
@@ -3087,59 +3377,59 @@
         54,
         70
       ],
-      "uncovered": "35,47,54,63,96-98,103-105,121-124,132-135,177,201,242-245,270-273,295-298,302"
+      "uncovered": "36,48,55,64,97-99,104-106,122-125,133-136,178,202,242-245,270-273,295-298,302"
     },
     "skills/docs-sync/tools/md-links.mjs": {
-      "blob": "cb7758e4982bbcad5ed4c2e48c4ced707e56203a",
+      "blob": "e4d51328ee49b93dabc4d9bfd6ba3fda0e27e04f",
       "loaded": true,
       "lines": [
-        215,
-        215
+        736,
+        736
       ],
       "branches": [
-        95,
-        97
+        505,
+        518
       ],
-      "uncovered": "128,138"
+      "uncovered": "61,485,487,501,506,546-547,557,577,636,649"
     },
     "skills/docs-sync/tools/provenance.mjs": {
-      "blob": "9a1e5ed291f6743a94478e3536510dd1576a190f",
+      "blob": "82ff42e6a8f171d3664607acc72dc81d6602feb3",
       "loaded": true,
       "lines": [
-        871,
-        877
+        940,
+        943
       ],
       "branches": [
-        397,
-        410
+        437,
+        450
       ],
-      "uncovered": "80,120-121,141,182,185,202,266,346,700,765-768,774,867,870-872"
+      "uncovered": "84,103,114,135-136,156,197,200,217,280,368,764,839,936-938"
     },
     "skills/fe-arch/tools/fe-metrics.mjs": {
-      "blob": "2aa72b26a2256eef9ba09d4c976ef06aef8c202a",
+      "blob": "d5e7e9aa74edb3a5a35d36f5322d9360a1f5ef27",
       "loaded": true,
       "lines": [
-        393,
-        394
+        436,
+        437
       ],
       "branches": [
-        220,
-        225
+        227,
+        232
       ],
-      "uncovered": "226,235,247-248,340,377"
+      "uncovered": "269,278,290-291,382,420"
     },
     "skills/improve/decide.mjs": {
-      "blob": "baa652befb912a6c6cde7a3acaec734778e97a8b",
+      "blob": "6e99c764559003214e35c3a05f1cf51ea66fa68b",
       "loaded": true,
       "lines": [
-        115,
-        115
+        116,
+        116
       ],
       "branches": [
-        43,
-        44
+        42,
+        43
       ],
-      "uncovered": "54"
+      "uncovered": "55"
     },
     "skills/improve/github.mjs": {
       "blob": "fad37d3a31b78f62396beadff0ddcbf3ea130b2e",
@@ -3149,91 +3439,91 @@
         74
       ],
       "branches": [
-        58,
-        58
+        57,
+        57
       ],
       "uncovered": ""
     },
     "skills/improve/loop-cli.mjs": {
-      "blob": "28a4206f8b3fd17fdaaf651d0c62231229cbded7",
+      "blob": "cc3f0a61ea4e7fd7ea0a0f5214dcfdda1657c746",
       "loaded": true,
       "lines": [
-        405,
-        407
+        406,
+        408
       ],
       "branches": [
         193,
-        205
+        204
       ],
-      "uncovered": "31,33,83,110,261-263,266,275,291-292,369,393,402"
+      "uncovered": "32,34,84,111,262-264,267,276,292-293,370,403"
     },
     "skills/improve/loop-context.mjs": {
-      "blob": "ae17bd5ac8447e3d54e40bbc2eff8f5e796a1f51",
+      "blob": "bf6feaf5325b627d5d6e95f5506dfa0598d54f9f",
       "loaded": true,
       "lines": [
-        163,
-        165
+        215,
+        217
       ],
       "branches": [
-        56,
-        59
+        80,
+        86
       ],
-      "uncovered": "23,49,102-104"
+      "uncovered": "18,20,31,129,154-156"
     },
     "skills/improve/loop-errors.mjs": {
-      "blob": "bf9d038083cf8cd9d09fe54e7c27adeaef2d5b86",
+      "blob": "ce89efacc8af453d9859e8e9065683121e29beb2",
       "loaded": true,
       "lines": [
-        41,
-        41
+        43,
+        43
       ],
       "branches": [
-        28,
-        30
+        29,
+        31
       ],
-      "uncovered": "20,32"
+      "uncovered": "20,34"
     },
     "skills/improve/loop-round.mjs": {
-      "blob": "5e972b175c5d05f6baadae2ee1dc9a8585a5bc5e",
+      "blob": "c873344a41727a2878382bfd4eb161677d0d92ca",
       "loaded": true,
       "lines": [
         301,
         301
       ],
       "branches": [
-        179,
-        185
+        180,
+        186
       ],
       "uncovered": "57,96,256,263,266,292"
     },
     "skills/improve/loop-state.mjs": {
-      "blob": "b9fae5c276570b181e4dd1d662a845d233833213",
+      "blob": "6b02ae8d33413c956d7deecb99a25cfb52969a61",
       "loaded": true,
       "lines": [
-        157,
-        157
+        177,
+        177
       ],
       "branches": [
-        105,
-        106
+        124,
+        125
       ],
-      "uncovered": "86"
+      "uncovered": "103"
     },
     "skills/improve/loop-steps.mjs": {
-      "blob": "d857344a1051c387b93982599e69ca9cf5822621",
+      "blob": "90e457c397e896272cf5883be0196c191b005b74",
       "loaded": true,
       "lines": [
-        571,
-        571
+        622,
+        622
       ],
       "branches": [
-        261,
-        270
+        275,
+        285
       ],
-      "uncovered": "73,156,159,186,321,359,380,394,556"
+      "uncovered": "79,162,165,192,327,342,394,415,429,600"
     },
     "skills/improve/loop.mjs": {
-      "blob": "89d3b74ccc9ae9c763ff13ffc571accb30d97d40",
+      "blob": "881d04c55c54b71a6201a70db9b5a1bdf440fca1",
       "loaded": true,
       "lines": [
         195,
@@ -3246,11 +3536,11 @@
       "uncovered": "106,111,160,164,193-194"
     },
     "skills/improve/preflight.mjs": {
-      "blob": "48487d1fd24db8f1161fb5c5ce4cb17afcb8cc70",
+      "blob": "d1b9aa16ae3efa80782c43760123612dcb7b3009",
       "loaded": true,
       "lines": [
-        98,
-        98
+        99,
+        99
       ],
       "branches": [
         69,
@@ -3259,30 +3549,30 @@
       "uncovered": ""
     },
     "skills/improve/process.mjs": {
-      "blob": "da48927fa49202a4ffb8041d43bba060798b01a2",
+      "blob": "b5bb8d865269a1e1511c13649b938938b3ce81a9",
       "loaded": true,
       "lines": [
-        322,
-        329
+        326,
+        332
       ],
       "branches": [
-        133,
-        138
+        135,
+        140
       ],
-      "uncovered": "193,220-223,233,243-245,326-328"
+      "uncovered": "195,224-226,236,246-248,329-331"
     },
     "skills/improve/prune.mjs": {
-      "blob": "f0080fdfcca9d3cf6d8fc45007ef6f14ab676427",
+      "blob": "17b009a4a09e074e693508bfae2ddf65c403cdf5",
       "loaded": true,
       "lines": [
-        377,
-        383
+        412,
+        416
       ],
       "branches": [
-        186,
-        201
+        211,
+        221
       ],
-      "uncovered": "24,131,159,183-185,194-196,226,278,293-295,303,316,324,328,361,371"
+      "uncovered": "25,132,160,184-186,195-197,227,324,394,404"
     },
     "skills/improve/read-share.mjs": {
       "blob": "8856b7cb38bd36886370ba6108b673e0d66d1bdd",
@@ -3298,17 +3588,17 @@
       "uncovered": ""
     },
     "skills/improve/records.mjs": {
-      "blob": "0d682f669467263b62ac378413f3a2244b1b75d4",
+      "blob": "f9437eb300b2a518952fd2602e0bb24aee58f6a4",
       "loaded": true,
       "lines": [
-        53,
-        53
+        56,
+        56
       ],
       "branches": [
-        37,
-        38
+        34,
+        34
       ],
-      "uncovered": "25"
+      "uncovered": ""
     },
     "skills/improve/request.mjs": {
       "blob": "cf66ba8f1921bf8302d968dd68ba9b512a942a1c",
@@ -3318,8 +3608,8 @@
         80
       ],
       "branches": [
-        73,
-        74
+        74,
+        75
       ],
       "uncovered": "54"
     },
@@ -3363,33 +3653,33 @@
       "uncovered": ""
     },
     "skills/recurring/tools/history.mjs": {
-      "blob": "48df8a3000d1f7719d886710c45fb8e17e2e2401",
+      "blob": "3ad1f2744a4d5f9f21e59352fd4e7ee1ee415ba5",
       "loaded": true,
       "lines": [
-        476,
-        476
+        487,
+        487
       ],
       "branches": [
-        216,
-        220
+        224,
+        228
       ],
-      "uncovered": "185,243,395,427"
+      "uncovered": "197,255,407,438"
     },
     "skills/tests-sync/tools/fix.mjs": {
-      "blob": "efd0ff2e2de9d2d4dc65b2ddfb3e0f4c40c9e0fb",
+      "blob": "b10dba4db65610803bf401b7934fe6d106aff350",
       "loaded": true,
       "lines": [
-        202,
-        215
+        191,
+        196
       ],
       "branches": [
-        93,
-        106
+        99,
+        108
       ],
-      "uncovered": "85,106-110,113,128,147-150,152-153,183,201,207-215"
+      "uncovered": "76,97-101,104,119,138-141,174"
     },
     "skills/tests-sync/tools/lcov.mjs": {
-      "blob": "28941141a398f71936f0b4ab374ff6b01b734199",
+      "blob": "f65a991638533ee5ae4876568f36bfc21a040f64",
       "loaded": true,
       "lines": [
         111,
@@ -3402,43 +3692,43 @@
       "uncovered": "83"
     },
     "skills/tests-sync/tools/plan.mjs": {
-      "blob": "b45779514e0996407b30e1cce7870bb5c2379713",
+      "blob": "90b80b4acbb61c6573dcdc3a80c11323850bc5aa",
       "loaded": true,
       "lines": [
-        143,
-        143
+        265,
+        265
       ],
       "branches": [
-        100,
-        101
+        150,
+        150
       ],
-      "uncovered": "139"
+      "uncovered": ""
     },
     "skills/tests-sync/tools/tests-sync.mjs": {
-      "blob": "86397a2f2b495ab82d48e7dd9fdeff7da6894cc3",
+      "blob": "5742f6c259d29f0e54b8981666207505f604bab7",
       "loaded": true,
       "lines": [
-        584,
-        590
+        623,
+        629
       ],
       "branches": [
-        275,
-        298
+        279,
+        301
       ],
-      "uncovered": "33,80,83,85-88,117,251,257,272,307,319-321,329,370,411,428,447,463,465,502,547,585-586"
+      "uncovered": "73,76,78-81,110,244,250,265,297,309-311,333-335,352,392,455,473,489,491,573,587"
     },
     "skills/tests-sync/tools/worklist.mjs": {
-      "blob": "e58acae44ceabf9386ebcc9ff1b5f81d575ac202",
+      "blob": "07cc6ca6688ac7ad1b6dd99141c5b319c9cca7d7",
       "loaded": true,
       "lines": [
         199,
         201
       ],
       "branches": [
-        106,
-        122
+        110,
+        123
       ],
-      "uncovered": "36,47-49,57,87-88,100,113,119-120,122,149,162,195,201"
+      "uncovered": "37,48-50,58,88-89,115,121-122,124,151,164"
     }
   },
   "suites": [
