@@ -396,9 +396,9 @@ anything. You make no edits; you only read and report. Use the literal tag
 
 ### What to look for
 
-Without `tests.plan` in your census excerpt, look for all six items below. With a tests-sync plan (`tests.plan` present), coverage already files every
-in-scope source file that is not `covered` as its own keyed finding, so for a file `tests.coverage` lists, drop *zero-test source directories that
-matter* and *untested exports in high-churn files* — a line of yours on the same file would count twice. A source file `tests.coverage` does not list
+Without `tests.plan` in your census excerpt, look for all six items below. With a tests-sync plan (`tests.plan` present), a script already files every
+in-scope source file that is not `covered` — one keyed finding per file below the threshold, one for all files whose coverage is not current — so for a
+file `tests.coverage` lists, drop *zero-test source directories that matter* and *untested exports in high-churn files* — a line of yours on the same file would count twice. A source file `tests.coverage` does not list
 is outside the plan's `sources` and nothing measures it, so both items still apply to it. Lead with assertion-free tests, mirror-case gaps,
 happy-path-only coverage and runner/config mismatches, plus one item only a plan brings:
 
