@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { formatDay } from '../lib/dates';
-import { isCoverageRow, type Row, statusShort, VERDICT, verdictOf } from '../lib/findings';
+import { filesText, isCoverageRow, type Row, statusShort, VERDICT, verdictOf } from '../lib/findings';
 import { CodeText } from './CodeText';
 import { LocationChip } from './LocationChip';
 import { SeverityChip } from './Severity';
@@ -40,6 +40,7 @@ export function FindingRow({ row, today, lead, onOpen }: Props) {
             <Tag key={d}>{d}</Tag>
           ))}
           {isCoverageRow(f) && <Tag>coverage</Tag>}
+          {filesText(f) && <Tag>{filesText(f)}</Tag>}
           <Tag>{statusShort(f)}</Tag>
           {verdict.chip && <span className={`vf ${verdict.tone === 'green' ? 'up' : verdict.tone === 'red' ? 'ref' : ''}`}>{verdict.chip}</span>}
           {f.firstSeen && <span className="fr-seen">first seen {formatDay(f.firstSeen, today)}</span>}

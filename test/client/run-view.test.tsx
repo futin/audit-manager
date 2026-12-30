@@ -1684,3 +1684,69 @@ describe('the reads tile', () => {
     expect((await tile()).textContent).toBe('–reads ›');
   });
 });
+
+describe('RunView new versus older code', () => {
+  const list = () => screen.getByRole('region', { name: 'Findings' });
+  const line = () => list().querySelector('.rv-split');
+  const press = (group: 'Dimension' | 'Status', label: string) => {
+    const b = [...within(list()).getByRole('group', { name: group }).querySelectorAll('button')].find((x) => x.firstChild?.textContent === label);
+    fireEvent.click(b as HTMLElement);
+  };
+  const show = async (run: Run) => {
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+  };
+  let n = 0;
+  const f = (dimensions: string[], extra: Partial<Finding> = {}): Finding => ({ id: `F-s-${++n}`, status: 'new', severity: 'Minor', dimensions, claim: `claim ${n}`, ...extra });
+  const times = (count: number, dims: string[], extra: Partial<Finding> = {}) => Array.from({ length: count }, () => f(dims, extra));
+  const withFindings = (findings: Finding[]): Run => ({ ...baseRun(), findings, unparsed: [] });
+  const mixed = () =>
+    withFindings([
+      f(['db', 'bugs'], { origin: 'introduced' }),
+      f(['db'], { origin: 'introduced' }),
+      ...times(3, ['bugs'], { origin: 'older' }),
+      ...times(4, ['tests'], { key: 'tests-sync:x' }),
+      ...times(5, ['bugs']),
+      f(['docs'], { status: 'still-open', origin: undefined })
+    ]);
+
+  it('counts the parts of New under the dimension filter, naming introduced even when it is zero', async () => {
+    await show(mixed());
+    expect(line()?.textContent).toBe('2 introduced since the last audit · 3 in older code · 4 filed by a script · 5 not dated');
+    press('Dimension', 'db');
+    expect(line()?.textContent).toBe('2 introduced since the last audit');
+    press('Dimension', 'bugs');
+    expect(line()?.textContent).toBe('1 introduced since the last audit · 3 in older code · 5 not dated');
+    press('Dimension', 'tests');
+    expect(line()?.textContent).toBe('0 introduced since the last audit · 4 filed by a script');
+  });
+
+  it('shows on the New tab only, and not on an empty one', async () => {
+    await show(mixed());
+    press('Status', 'Still open');
+    expect(line()).toBeNull();
+    press('Status', 'New');
+    expect(line()).not.toBeNull();
+    press('Dimension', 'docs');
+    press('Status', 'New');
+    expect(line()).toBeNull();
+  });
+
+  it('is absent for a run without any origin', async () => {
+    await show(withFindings([...times(2, ['bugs']), ...times(1, ['tests'], { key: 'tests-stamp', standsFor: 3 })]));
+    expect(line()).toBeNull();
+  });
+});
+
+describe('RunView report card weighed Minors', () => {
+  it.each([
+    [1, 212, '1 Minor finding, weighed as 212'],
+    [73, 284, '73 Minor findings, weighed as 284']
+  ])('titles %i Minor weighed as %i', (M, minorsWeighed, title) => {
+    const run = baseRun();
+    Object.assign(run.dimensions['fe-be'], { M, minorsWeighed });
+    render(<ReportCard firmReadPct={80} run={run} repoState={null} meta={meta} rowId={ID} today={TODAY} onFound={() => {}} />);
+    expect(screen.getByTitle(title)).toHaveClass('found');
+  });
+});

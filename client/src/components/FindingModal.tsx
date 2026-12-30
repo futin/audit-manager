@@ -1,6 +1,6 @@
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { formatDay } from '../lib/dates';
-import { isCoverageRow, type Row, statusLong, statusShort, VERDICT, verdictOf, verificationText } from '../lib/findings';
+import { filesText, isCoverageRow, type Row, statusLong, statusShort, VERDICT, verdictOf, verificationText } from '../lib/findings';
 import { CodeText } from './CodeText';
 import { LocationChip } from './LocationChip';
 import { SeverityChip } from './Severity';
@@ -11,6 +11,9 @@ import { Tip } from './Tip';
 type Props = { rows: Row[]; index: number; today: string; onIndex(i: number): void; onClose(): void };
 
 const TONE = { red: 'no', green: 'ok', neutral: '' } as const;
+
+/** How many cited files a finding that stands for many files lists before "and <n> more"; every other finding lists all of its own. */
+const CITED_SHOWN = 20;
 
 /** Arrow keys belong to a text field or a selection inside one, never to the dialog. */
 function typing(target: EventTarget | null): boolean {
@@ -58,6 +61,8 @@ export function FindingModal({ rows, index, today, onIndex, onClose }: Props) {
 
   const f = row.kind === 'finding' ? row.finding : null;
   const verdict = f ? VERDICT[verdictOf(f)] : null;
+  const cited = f?.cited ?? [];
+  const shown = f?.standsFor === undefined ? cited : cited.slice(0, CITED_SHOWN);
   const labelId = 'fm-title';
   return (
     <div className="fm-scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -70,6 +75,7 @@ export function FindingModal({ rows, index, today, onIndex, onClose }: Props) {
                 <Tag key={d}>{d}</Tag>
               ))}
               {isCoverageRow(f) && <Tag>coverage</Tag>}
+              {filesText(f) && <Tag>{filesText(f)}</Tag>}
               <Tag>{statusLong(f)}</Tag>
             </>
           ) : (
@@ -109,19 +115,20 @@ export function FindingModal({ rows, index, today, onIndex, onClose }: Props) {
               <StatTile className="fm-tile" value={f.severity} label="severity" />
               <StatTile className="fm-tile" value={verdict.tile} label="skeptic verdict" />
               <StatTile className="fm-tile" value={f.firstSeen ? formatDay(f.firstSeen, today) : '–'} label="first seen" />
-              <StatTile className="fm-tile" value={statusShort(f)} label="in this run" />
+              <StatTile className="fm-tile" value={f.status === 'new' ? 'new' : statusShort(f)} label="in this run" />
             </div>
             {f.evidence && <Block title="Evidence" text={f.evidence} />}
             {f.failureScenario && <Block title="Failure scenario" text={f.failureScenario} tone="warn" icon />}
             <Block title="Verification" text={verificationText(f)} tone={TONE[verdict.tone]} />
             {f.fix && <Block title="Fix" text={f.fix} />}
-            {f.cited && f.cited.length > 0 && (
+            {shown.length > 0 && (
               <div className="fm-blk">
                 <h4>Cited files</h4>
                 <div className="fm-cited">
-                  {f.cited.map((c, i) => (
+                  {shown.map((c, i) => (
                     <LocationChip key={`${i}-${c.path}`} file={c.path} version={c.v} />
                   ))}
+                  {cited.length > shown.length && <span className="sm muted">and {cited.length - shown.length} more</span>}
                 </div>
               </div>
             )}

@@ -1,4 +1,4 @@
-import { filteredCounts, filteredRows, findingDims, initialTab, openingDim, openingTab, statusLong, statusShort, tabCounts, tabOf, tabRows, tabUnder, verdictOf, VERDICT, verificationText, type Row } from '../../client/src/lib/findings';
+import { filteredCounts, filteredRows, findingDims, initialTab, openingDim, openingTab, filesText, isCoverageRow, statusLong, statusShort, tabCounts, tabOf, tabRows, tabUnder, verdictOf, VERDICT, verificationText, type Row } from '../../client/src/lib/findings';
 import type { Finding, Run } from '../../shared/types';
 import { baseRun, strippedRun } from '../fixtures';
 
@@ -203,5 +203,27 @@ describe('dimension filter on the base fixture', () => {
     const sec = filteredRows(run, 'refuted', 'security');
     expect(sec).toHaveLength(1);
     expect(sec.every((r) => r.kind === 'finding')).toBe(true);
+  });
+});
+
+describe('new versus older code and the coverage stamp', () => {
+  const at = (origin?: Finding['origin']): Finding => ({ ...finding('F-1', 'new'), ...(origin ? { origin } : {}) });
+  it('counts a tests-stamp finding as a coverage row', () => {
+    expect(isCoverageRow({ key: 'tests-stamp' })).toBe(true);
+    expect(isCoverageRow({ key: 'tests-sync:server/lib/usage.ts' })).toBe(true);
+    expect(isCoverageRow({ key: 'docs-sync:README.md' })).toBe(false);
+  });
+  it.each([
+    ['introduced', 'new · introduced', 'new in this run · introduced since the last audit'],
+    ['older', 'new · older code', 'new in this run · in older code'],
+    [undefined, 'new', 'new in this run'],
+  ] as const)('words a new finding of origin %s', (origin, short, long) => {
+    expect(statusShort(at(origin))).toBe(short);
+    expect(statusLong(at(origin))).toBe(long);
+  });
+  it('words the files a grouped finding stands for', () => {
+    expect(filesText({ standsFor: 212 })).toBe('212 files');
+    expect(filesText({ standsFor: 1 })).toBe('1 file');
+    expect(filesText({})).toBeNull();
   });
 });

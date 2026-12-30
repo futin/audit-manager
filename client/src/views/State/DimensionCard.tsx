@@ -32,7 +32,7 @@ function CopyButton({ dim }: { dim: string }) {
 }
 
 /** The Open row: the dimension's open C / I / M on the newest record, linking to them on that record's Run page. With nothing open there is nothing to link to. */
-function OpenRow({ open, href }: { open: Counts; href?: string }) {
+function OpenRow({ open, weighs, href }: { open: Counts; weighs?: number; href?: string }) {
   if (open.C + open.I + open.M === 0) {
     return (
       <div className="sv-line xs">
@@ -44,7 +44,10 @@ function OpenRow({ open, href }: { open: Counts; href?: string }) {
   return (
     <a className="sv-line xs" href={href} title="Open findings of this dimension, on the newest run">
       <span className="sv-lab">Open</span>
-      <SeverityCounts counts={open} />
+      <span className="sv-opn">
+        <SeverityCounts counts={open} />
+        {weighs !== undefined && open.M > 0 && <span className="muted sv-weighs">weighs {weighs}</span>}
+      </span>
       <span className="rv-sp" />
       <span className="muted">›</span>
     </a>
@@ -171,7 +174,7 @@ export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays
             title="Files in this dimension's scope that changed since it was measured, of all files in its scope"
           />
         </div>
-        <OpenRow open={entry.open} href={openHref} />
+        <OpenRow open={entry.open} weighs={entry.minorsWeighed} href={openHref} />
         {foot}
       </div>
     </div>

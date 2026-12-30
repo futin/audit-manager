@@ -49,6 +49,9 @@
 .sv-line { display: flex; align-items: center; gap: 8px }
 a.sv-line:hover { color: var(--ink) }
 .sv-lab { width: 42px; flex: none; color: var(--ink3) }
+/* The Open row's chips and what the Minors weigh (the mock's .opn): the weight never breaks and drops under the chips on a narrow card. */
+.sv-opn { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0 }
+.sv-weighs { white-space: nowrap }
 
 /* The card's bottom (State.dc.html): the run box above the Run row, the icon-only copy button at its right. */
 .sv-foot { margin-top: auto; display: flex; flex-direction: column; gap: 11px }

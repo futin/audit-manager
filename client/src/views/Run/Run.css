@@ -77,6 +77,9 @@
 
 /* Findings (the mock's head row and .flist): the title, the dimension filter, then the status tabs on the right; rows are FindingRows. */
 .rv-fhead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px }
+/* The parts of New, under the tabs (the mock's .split): introduced in the stronger ink. */
+.rv-split { margin: 0; padding: 2px 8px 4px; line-height: 1.5 }
+.rv-split > span { color: var(--ink2) }
 .rv-flist { display: flex; flex-direction: column }
 .rv-none { padding: 18px 10px }
 

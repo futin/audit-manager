@@ -212,6 +212,8 @@ export type StateCard = DimCell & {
   inScope: number | null;
   readShare: number | null;
   open: Counts;
+  /** The weight of the Minors in the score, only when it differs from their count. */
+  minorsWeighed?: number;
   buckets: { dependents: number; sample: number; backfill: number } | null;
 };
 

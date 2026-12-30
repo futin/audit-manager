@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { countNewParts, newParts } from '../../../../shared/derive';
 import type { Run } from '../../../../shared/types';
 import { FindingModal } from '../../components/FindingModal';
 import { FindingRow } from '../../components/FindingRow';
 import { Segmented } from '../../components/Segmented';
-import { filteredCounts, filteredRows, findingDims, initialTab, openingDim, openingTab, tabUnder, TABS, type DimFilter, type Row, type Tab } from '../../lib/findings';
+import { filteredCounts, filteredRows, findingDims, initialTab, newSplitText, openingDim, openingTab, tabUnder, TABS, type DimFilter, type Row, type Tab } from '../../lib/findings';
 import { parseRoute, routeHref } from '../../lib/route';
 
 type Props = {
@@ -95,6 +96,8 @@ export function FindingsList({ run, rowId, findingId, routeTab, today, dims, fil
 
   const counts = filteredCounts(run, filter);
   const rows = filteredRows(run, tab, filter);
+  // Whether the run can tell new from old is the whole run's matter (`newParts`); what the line counts is the New rows as filtered.
+  const split = tab === 'new' && rows.length > 0 && newParts(run.findings) ? newSplitText(countNewParts(rows.flatMap((r) => (r.kind === 'finding' ? [r.finding] : [])))) : null;
   const index = open === null ? -1 : rows.findIndex((r, i) => rowKey(r, i) === open);
   const show = (i: number) => {
     const row = rows[i];
@@ -129,6 +132,12 @@ export function FindingsList({ run, rowId, findingId, routeTab, today, dims, fil
         <span className="rv-sp" />
         <Segmented<Tab> label="Status" items={TABS.map((t) => ({ key: t, label: LABELS[t], count: counts[t] }))} value={tab} onChange={pickTab} />
       </div>
+      {split && (
+        <p className="sm muted rv-split">
+          <span>{split.introduced}</span>
+          {split.rest}
+        </p>
+      )}
       {rows.length === 0 && <p className="sm muted rv-none">{filter === null ? 'No findings in this tab.' : `No findings for ${filter} in this tab.`}</p>}
       <div className="rv-flist">
         {rows.map((r, i) => (
