@@ -60,6 +60,9 @@ export function layerOf(relPath) {
   return parts[0];
 }
 
+// Enough of the copied text to know its last token: the longest keyword regexMayStart looks for has 6 letters, plus the one character before it.
+const TAIL_LENGTH = 8;
+
 /**
  * Blanks out block and line comments, keeping string and template-literal contents and every newline, so offsets and line numbers stay true.
  * @param {string} text
@@ -67,6 +70,15 @@ export function layerOf(relPath) {
  */
 export function stripComments(text) {
   let out = "";
+  // The end of `out` without its trailing whitespace. Kept apart because reading `out` while it grows copies all of it, for every `/`.
+  let tail = "";
+  let spaced = false; // whitespace was copied after `tail`
+  const copy = (chunk) => {
+    out += chunk;
+    const solid = chunk.trimEnd();
+    if (solid !== "") tail = (tail + (spaced ? " " : "") + solid.slice(-TAIL_LENGTH)).slice(-TAIL_LENGTH);
+    spaced = solid.length < chunk.length;
+  };
   let i = 0;
   const n = text.length;
   while (i < n) {
@@ -79,32 +91,34 @@ export function stripComments(text) {
         else if (c !== "`" && text[j] === "\n") break;
         j++;
       }
-      out += text.slice(i, j + 1);
+      copy(text.slice(i, j + 1));
       i = j + 1;
     } else if (c === "/" && next === "/") {
       while (i < n && text[i] !== "\n") {
-        out += " ";
+        copy(" ");
         i++;
       }
     } else if (c === "/" && next === "*" && text.indexOf("*/", i + 2) !== -1) {
       const stop = text.indexOf("*/", i + 2) + 2;
-      out += text.slice(i, stop).replace(/[^\n]/g, " ");
+      copy(text.slice(i, stop).replace(/[^\n]/g, " "));
       i = stop;
-    } else if (c === "/" && next !== "/" && next !== "*" && regexMayStart(out)) {
+    } else if (c === "/" && next !== "/" && next !== "*" && regexMayStart(tail)) {
       const end = regexEnd(text, i);
-      out += text.slice(i, end);
+      copy(text.slice(i, end));
       i = end;
     } else {
-      out += c;
+      copy(c);
       i++;
     }
   }
   return out;
 }
 
-/** True when a `/` after the already-copied `out` starts a regex literal rather than a division: after an operator, an opening bracket or a keyword. */
-function regexMayStart(out) {
-  const before = out.trimEnd();
+/**
+ * True when a `/` starts a regex literal rather than a division: at the start of the text, after an operator, an opening bracket or a keyword.
+ * `before` is the end of the text copied so far, without trailing whitespace.
+ */
+function regexMayStart(before) {
   if (before === "" || /[(,=:[!&|?{};+\-*%<>~^]$/.test(before)) return true;
   return /(?<![\w$])(return|typeof|case|yield|await|throw|void|delete|in|of)$/.test(before);
 }
@@ -327,7 +341,7 @@ export function scan(root, opts = {}) {
     for (const imp of findImports(text)) {
       totals.imports++;
       if (imp.typeOnly) totals.typeOnlyImports++;
-      if (imp.spec.startsWith("../../../")) totals.deepRelativeImports++;
+      if (/^\.\.\/\.\.\/\.\.(\/|$)/.test(imp.spec)) totals.deepRelativeImports++;
       const hit = isRelativeSpecifier(imp.spec) ? { base: path.resolve(path.dirname(abs), imp.spec), fallback: false } : aliases.resolve(imp.spec);
       if (hit === null) continue;
       const target = resolveFile(hit.base, imp.spec, isFile);

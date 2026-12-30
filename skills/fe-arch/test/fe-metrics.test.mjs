@@ -54,6 +54,32 @@ test("stripComments: a ' or \" string ends at the line end, so a JSX apostrophe 
   }
 });
 
+test("stripComments: whether a `/` opens a regex is decided by the last token, past a blanked comment of any length", () => {
+  const long = `/*${"x".repeat(40)}*/`;
+  const blank = " ".repeat(long.length);
+  const cases = [
+    [`return ${long} /[/*]/.test(s) // c`, `return ${blank} /[/*]/.test(s)     `],
+    [`a ${long} / 2 // c`, `a ${blank} / 2     `],
+    ["xreturn / 2 // c", "xreturn / 2     "],
+    // Kept: the `/` after return opens a regex, which ends at the first slash of the comment.
+    ["return / 2 // c", "return / 2 // c"],
+    [`(\n\n${long}\n/[/*]/ // c`, `(\n\n${blank}\n/[/*]/     `],
+    ["/[/*]/ // c", "/[/*]/     "],
+    ['"a" / 2 // c', '"a" / 2     '],
+  ];
+  for (const [input, output] of cases) assert.equal(stripComments(input), output, input);
+});
+
+test("stripComments: takes linear time, so 1 MB of divisions is done well within 1.5 s", () => {
+  let text = "";
+  for (let k = 0; text.length < 1e6; k++) text += `const value${k} = first${k} / second${k};\n`;
+  const start = performance.now();
+  const out = stripComments(text);
+  const ms = performance.now() - start;
+  assert.ok(out === text, "a text without comments comes back unchanged");
+  assert.ok(ms < 1500, `took ${Math.round(ms)} ms`);
+});
+
 test("layerOf: first segment, second under components/ and features/, (root) and (app)", () => {
   assert.equal(layerOf("lib/x.ts"), "lib");
   assert.equal(layerOf("components/board/A.tsx"), "components/board");
@@ -194,6 +220,14 @@ test("deep relative imports count from ../../.. and leave root as (outside root)
   assert.equal(m.totals.deepRelativeImports, 1);
   assert.ok(edge(m, "components/board", "(outside root)"));
   assert.ok(edge(m, "components/board", "(app)"));
+});
+
+test("deep relative forms: three leading `..` segments count, also without a trailing slash", () => {
+  const specs = ["../../..", "../../../", "../../../x", "../../../..", "../..", "../../..x", "./../../../y", "../../x/../../../y"];
+  const m = scan(tree({ "components/board/A.tsx": specs.map((spec, k) => `import x${k} from '${spec}'\n`).join("") }));
+  assert.equal(m.totals.imports, 8);
+  assert.equal(m.totals.deepRelativeImports, 4);
+  assert.equal(scan(tree({ "components/board/A.tsx": "import x from '../../..'\n" })).totals.deepRelativeImports, 1);
 });
 
 test("a folder import resolves to its index file's layer; index.ts is a barrel", () => {
