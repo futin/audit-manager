@@ -1,4 +1,4 @@
-import { filteredCounts, filteredRows, findingDims, initialTab, openingDim, openingTab, filesText, isCoverageRow, statusLong, statusShort, tabCounts, tabOf, tabRows, tabUnder, verdictOf, VERDICT, verificationText, type Row } from '../../client/src/lib/findings';
+import { filteredCounts, filteredRows, findingDims, initialTab, openingDim, openingTab, filesText, isCoverageRow, statusLong, statusShort, tabOf, tabRows, tabUnder, verdictOf, VERDICT, verificationText, type Row } from '../../client/src/lib/findings';
 import type { Finding, Run } from '../../shared/types';
 import { baseRun, strippedRun } from '../fixtures';
 
@@ -21,7 +21,7 @@ describe('tabOf', () => {
 describe('on the base fixture', () => {
   const run = baseRun();
   it('counts each tab, the unparsed line in Refuted', () => {
-    expect(tabCounts(run)).toEqual({ new: 3, open: 3, resolved: 2, refuted: 2 });
+    expect(filteredCounts(run, null)).toEqual({ new: 3, open: 3, resolved: 2, refuted: 2 });
   });
   it('lists New with the Important first, then the Minors in report order', () => {
     expect(ids(tabRows(run, 'new'))).toEqual(['F-20261129T101500-f791402-1', 'F-20261129T101500-f791402-2', 'F-20261129T101500-f791402-3']);
@@ -195,7 +195,6 @@ describe('dimension filter on the base fixture', () => {
   });
   it('counts the tabs for one dimension', () => {
     expect(filteredCounts(run, 'fe-be')).toEqual({ new: 1, open: 1, resolved: 1, refuted: 0 });
-    expect(filteredCounts(run, null)).toEqual(tabCounts(run));
   });
   it('keeps the unparsed rows only for All', () => {
     const all = filteredRows(run, 'refuted', null);
