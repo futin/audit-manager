@@ -201,7 +201,7 @@ function frameOf({ runs, tooLarge }: WindowFacts) {
 export function summarizeCurrent(facts: WindowFacts): CoverageCurrent {
   const { runs, leftOut, tooLarge } = facts;
   const { ingested, missing, complete, status, code } = frameOf(facts);
-  const answer = { status, code, runs: { included: ingested.map((r) => r.runId), missing }, leftOut };
+  const answer = { status, code, snapshot: snapshotOf(runs), runs: { included: ingested.map((r) => r.runId), missing }, leftOut };
 
   if (!ingested.length) {
     return { ...answer, newestRunId: null, totals: null, dimensions: [], signals: signalCounts([]), preview: null, ...(tooLarge && { tooLarge }) };

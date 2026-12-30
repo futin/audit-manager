@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isAbort, isRefusal } from '../lib/api';
 import { useRetryWhenVisible } from './useRetryWhenVisible';
 
@@ -22,34 +22,47 @@ type Held<T> = { key: string; good: { loaded: T } | null; error: Error | null };
  *   refused it (a 4xx): then what was shown is gone, a removed run for one, and the error takes its place.
  * - `load` must read nothing that `key` does not encode: it is not a dependency, so a new closure per render never refetches.
  *
- * A failed load is not the end of the page: the error comes with a `retry`, and while the newest load for the key has failed, kept answer or not, the tab
- * becoming visible loads again. A load that succeeded or is in flight is not repeated. With nothing good held, the answer is null while a load runs again, as
- * on the first one.
+ * The tab becoming visible loads again, whatever the newest load for the key answered: no key says every way the data can change while nobody looks, and no
+ * view has to remember it. It goes as a `runSet` refetch does. A load in flight is not repeated, nor a good answer that `isFinal` says cannot change.
+ *
+ * A failed load is not the end of the page: the error comes with a `retry`. With nothing good held, the answer is null while a load runs again, as on the first
+ * one.
  *
  * A superseded load, a retry included, is aborted in the cleanup, its `AbortError` is dropped, and the `live` flag stops any late answer from landing (an
  * answer can resolve between the abort and its check). A rejection that is not an `Error` is wrapped in one.
  */
-export function useRowLoad<T>(key: string, enabled: boolean, runSet: string, load: (signal: AbortSignal) => Promise<T>): RowLoad<T> | null {
+export function useRowLoad<T>(
+  key: string, enabled: boolean, runSet: string, load: (signal: AbortSignal) => Promise<T>, isFinal: (loaded: T) => boolean = () => false
+): RowLoad<T> | null {
   const [held, setHeld] = useState<Held<T> | null>(null);
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  const inFlight = useRef(false);
 
   useEffect(() => {
     if (!enabled) return;
     let live = true;
     const ctl = new AbortController();
+    inFlight.current = true;
     // This load replaces a failed one: no error, and so no Retry, while it runs.
     setHeld((h) => (h?.key === key && h.error ? { ...h, error: null } : h));
     load(ctl.signal).then(
-      (loaded) => live && setHeld({ key, good: { loaded }, error: null }),
+      (loaded) => {
+        if (!live) return;
+        inFlight.current = false;
+        setHeld({ key, good: { loaded }, error: null });
+      },
       (e: unknown) => {
-        if (!live || isAbort(e)) return;
+        if (!live) return;
+        inFlight.current = false;
+        if (isAbort(e)) return;
         const error = e instanceof Error ? e : new Error(String(e));
         setHeld((h) => ({ key, good: h?.key === key && !isRefusal(error) ? h.good : null, error }));
       }
     );
     return () => {
       live = false;
+      inFlight.current = false;
       ctl.abort();
     };
     // `load` reads only what `key` encodes (see above), so it is left out on purpose.
@@ -57,7 +70,10 @@ export function useRowLoad<T>(key: string, enabled: boolean, runSet: string, loa
   }, [key, enabled, runSet, attempt]);
 
   const current = enabled && held?.key === key ? held : null;
-  useRetryWhenVisible(current !== null && current.error !== null, retry);
+  const final = current !== null && current.good !== null && current.error === null && isFinal(current.good.loaded);
+  useRetryWhenVisible(current !== null && !final, () => {
+    if (!inFlight.current) retry();
+  });
 
   if (!current) return null;
   const failure = current.error && { error: current.error, retry };

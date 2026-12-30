@@ -9,6 +9,7 @@ import {
   lengthOf, merged, namedSlots, readCounts, readsOf, type RunFacts, type SelectedFacts, signals, slot, slotIn, slotsOf, type SpanRow, suppressedDims,
   versionKey,
 } from './signals';
+import { snapshotOf } from './snapshot';
 
 /**
  * The coverage counting rules of audit-observability spec §5 and the summary of §6. Pure and interval-based: no array grows with a file's length, and
@@ -385,6 +386,7 @@ export function summarize(facts: SelectedFacts, filters: CoverageFilters): Cover
   return {
     status,
     code,
+    snapshot: snapshotOf(facts.runs),
     update: anchor?.update ?? null,
     anchorRunId: last?.runId ?? null,
     runs: { included: ingested.map((r) => r.runId), missing },

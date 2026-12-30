@@ -5,6 +5,7 @@ import { createHash, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TextDecoder } from 'node:util';
+import { COVERAGE_REASK_MS } from '../../client/src/hooks/useCoverage';
 import { useRoute } from '../../client/src/lib/route';
 import { CoverageView } from '../../client/src/views/Coverage/CoverageView';
 import { columns, parseGoTo, railBuckets } from '../../client/src/views/Coverage/lines';
@@ -652,10 +653,58 @@ describe('source', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('asks for the counts again when the tab comes back, and not for the code it already shows', async () => {
+    const api = fromReads(golden());
+    await withSource();
+    act(() => void fireEvent(document, new Event('visibilitychange')));
+    await waitFor(() => expect(api.asked('/file')).toHaveLength(2));
+    expect(api.asked('/file/source')).toHaveLength(1);
+    expect(code(1).textContent).toBe('code 1');
+  });
+
+  it('asks again for code that was not there yet when the tab comes back', async () => {
+    let pending = true;
+    const state = { ...loadFrame('file-not-mounted').responses.source, state: 'pending' };
+    const api = fromReads(golden(), '', { answer: (url) => (pending && url.includes('/file/source') ? ok(state) : undefined) });
+    await drawn();
+    await waitFor(() => expect(api.asked('/file/source')).toHaveLength(1));
+    pending = false;
+    act(() => void fireEvent(document, new Event('visibilitychange')));
+    await withSource();
+    expect(api.asked('/file/source')).toHaveLength(2);
+  });
+
   it('shows the server’s message with Retry when the database cannot answer', async () => {
     fromReads(golden(), '', { answer: (url) => (url.includes('/file?') ? { status: 503, body: { message: 'The database is busy.', code: 'busy' } } : undefined) });
     expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(page()).toContain('The database is busy.');
+  });
+});
+
+describe('while an audit waits to be ingested', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it.each([['Coverage', fromCoverage], ['Reads', fromReads]] as const)('the file’s counts and the selected lines’ reads follow the summary’s evidence, from %s', async (_, from) => {
+    jest.useFakeTimers();
+    const frame = loadFrame('file-selection');
+    const waiting = { runId: RUN, round: null, file: null, state: 'pending', code: null };
+    let done = false;
+    const api = from(frame, '&lo=2679&hi=2688', {
+      answer: (url) => {
+        const snapshot = done ? 's2' : 's1';
+        const path = url.split('?')[0];
+        if (path.endsWith('/file')) return ok({ ...frame.responses.file, snapshot });
+        if (!path.endsWith('/current') && !path.endsWith(`/coverage/${RUN}`)) return undefined;
+        const summary = path.endsWith('/current') ? frame.responses.current! : loadFrame('file-read').responses.summary!;
+        return ok({ ...summary, snapshot, runs: { ...summary.runs, missing: done ? [] : [waiting] } });
+      }
+    });
+    const asked = (selected: boolean) => api.asked('/file').filter((url) => url.includes('lo=') === selected);
+    await act(() => jest.advanceTimersByTimeAsync(1000));
+    expect([asked(false).length, asked(true).length]).toEqual([1, 1]);
+    done = true;
+    await act(() => jest.advanceTimersByTimeAsync(COVERAGE_REASK_MS * 20));
+    expect([asked(false).length, asked(true).length]).toEqual([2, 2]);
   });
 });
 

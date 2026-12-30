@@ -459,6 +459,14 @@ describe('the snapshot', () => {
     const others = [answers(one(1), pending), answers(one(1), one(2)), answers(one(1), one(2, 2))].map((a) => a[route][0].snapshot);
     expect(new Set([same[0], ...others]).size).toBe(4);
   });
+
+  it('of the summary is the files list’s over the same window, whatever dimension the list is on', () => {
+    const windows: RunFacts[][] = [[one(1)], [one(1), { runId: 'r2', state: 'pending' }], [one(1), one(2)], [one(1), one(2, 2)], [{ runId: 'r2', state: 'pending' }]];
+    const summaries = windows.map((runs) => summarizeCurrent(window(...runs)).snapshot);
+    for (const found of summaries) expect(found).toMatch(/^[0-9a-f]{16}$/);
+    for (const dim of [undefined, 'bugs']) expect(summaries).toEqual(windows.map((runs) => currentFilesPage(window(...runs), { ...at, dim }).snapshot));
+    expect(new Set(summaries).size).toBe(windows.length);
+  });
 });
 
 describe('a paired auditor', () => {

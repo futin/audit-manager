@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { App } from '../../client/src/App';
+import { COVERAGE_REASK_MS } from '../../client/src/hooks/useCoverage';
 import { useRoute } from '../../client/src/lib/route';
 import { CoverageView } from '../../client/src/views/Coverage/CoverageView';
 import type { CoverageFiles } from '../../shared/coverage';
@@ -745,6 +746,35 @@ describe('in place of the page', () => {
     fireEvent.click(retry()!);
     expect(await region('Read so far')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('while an audit waits to be ingested', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('counts it once it is in, and asks for the files list once more, for the same evidence', async () => {
+    jest.useFakeTimers();
+    const waiting = loadFrame('coverage-missing-runs').responses;
+    const all = loadFrame('coverage-now').responses;
+    let done = false;
+    const api = open('coverage-missing-runs', {
+      answer: (url) => {
+        const { current, files } = done ? all : waiting;
+        const snapshot = done ? 's2' : 's1';
+        const items = done ? files![0].items.slice(0, 2) : files![0].items;
+        return url === BASE ? ok({ ...current, snapshot }) : url.startsWith(`${BASE}/files`) ? ok({ ...files![0], items, snapshot }) : undefined;
+      }
+    });
+    const listed = () => within(screen.getByRole('table', { name: 'Files' })).getAllByRole('row').slice(1);
+    await act(() => jest.advanceTimersByTimeAsync(1000));
+    expect(listed()).toHaveLength(waiting.files![0].items.length);
+    expect(screen.getByRole('button', { name: /^2 missing/ })).toBeInTheDocument();
+    done = true;
+    await act(() => jest.advanceTimersByTimeAsync(COVERAGE_REASK_MS));
+    expect(screen.queryByRole('button', { name: /missing ›/ })).not.toBeInTheDocument();
+    await act(() => jest.advanceTimersByTimeAsync(COVERAGE_REASK_MS * 20));
+    expect(api.coverage().filter((url) => url.startsWith(`${BASE}/files`))).toHaveLength(2);
+    expect(listed()).toHaveLength(2);
   });
 });
 

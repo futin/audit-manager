@@ -404,6 +404,29 @@ describe('Settings › Registered repos', () => {
     expect(await repos().findByText('ixray')).toBeInTheDocument();
   });
 
+  const ONE: RegistryView = { readable: true, entries: [entry('a1', 'ixray', '')] };
+
+  it('lists a repo registered meanwhile when the tab comes back', async () => {
+    mockApi({ registryGet: answering(() => json(ONE), () => json(BOTH)) });
+    renderSettings();
+    await repos().findByText('ixray');
+    expect(repos().queryByText('brick')).not.toBeInTheDocument();
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await repos().findByText('brick')).toBeInTheDocument();
+  });
+
+  it('coming back leaves a Remove that waits for its confirmation', async () => {
+    const fetchMock = mockApi({ registryGet: answering(() => json(ONE), () => json(BOTH)) });
+    renderSettings();
+    const row = (await repos().findByText('ixray')).closest('tr') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
+    fireEvent(document, new Event('visibilitychange'));
+    await repos().findByText('brick');
+    const same = repos().getByText('ixray').closest('tr') as HTMLElement;
+    expect(within(same).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(calls(fetchMock, 'DELETE')).toHaveLength(0);
+  });
+
   it('a Remove whose re-read fails takes that row away, leaves the others and shows no message', async () => {
     const onChanged = jest.fn();
     const fetchMock = mockApi({ registryGet: answering(() => json(BOTH), unreachable) });

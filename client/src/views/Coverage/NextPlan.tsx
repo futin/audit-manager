@@ -29,6 +29,8 @@ type Props = {
   /** The link to this audit's report, for the notices that offer it. */
   report: ReactNode;
   refresh: string;
+  /** The `snapshot` of the page's summary (`useCoverage`). */
+  evidence?: string;
   today: string;
 };
 
@@ -203,10 +205,10 @@ function Check({ command }: { command: string }) {
 
 /** Next run: the plan an audit saved when it ended. It is asked for only while this page is open. Keyed by the row and run, so nothing outlives them. */
 export function NextPlan(props: Props) {
-  const { rowId, runId, filter, onFilter, report, refresh } = props;
+  const { rowId, runId, filter, onFilter, report, refresh, evidence } = props;
   const tab: Tab = filter.bucket ?? 'picked';
   const dim = filter.planDim;
-  const answer = useCoverage('next', rowId, runId, { dim, bucket: tab }, { refresh });
+  const answer = useCoverage('next', rowId, runId, { dim, bucket: tab }, { refresh, evidence });
   const { data, error } = answer;
   // The filters narrow only the list, so the plan's own part stays while a new one is on its way.
   const held = useRef<CoverageNext | undefined>(undefined);
