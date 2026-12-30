@@ -5,8 +5,8 @@ import fs from "node:fs";
 import { test } from "node:test";
 
 import {
-  BATCH_SHAPE, BatchError, EVIDENCE_SCHEMA, GUARD_STATEMENTS, INDEXES, MIGRATIONS, PACKAGE_SCHEMA, SCHEMA_VERSION, TABLES, digestInput, qualified, tableOf,
-  validateBatch,
+  BATCH_SHAPE, BatchError, EVIDENCE_SCHEMA, GUARD_STATEMENTS, INDEXES, MAX_ORDINAL, MIGRATIONS, PACKAGE_SCHEMA, SCHEMA_VERSION, TABLES, digestInput, qualified,
+  tableOf, validateBatch,
 } from "../evidence-schema.mjs";
 
 const E = "11111111-1111-4111-8111-111111111111";
@@ -83,6 +83,33 @@ test("a pair that contradicts itself is refused, naming the column", () => {
   refused({ ...PAIR, pair_k: 0 }, "pair_k");
   withAgent({ ...PAIR, accepted: false, pair_accepted: false });
 });
+
+/** One legal row per table the kind cases below spoil. */
+const ROWS = {
+  runs: { e: E, run_id: "2026-12-01-1", scope: "." },
+  files: { file_id: 1, path: "src/a.js" },
+  dimensions: { phase: "actual", dim: "bugs" },
+  decisions: { phase: "actual", dim: "bugs", file_id: 1 },
+  agents: AGENT,
+};
+const HEX = "0123456789abcdef".repeat(4);
+for (const { kind, table, column, bad, good } of [
+  { kind: "hex64", table: "runs", column: "input_digest", bad: [HEX.toUpperCase(), HEX.slice(1), `${HEX}0`, `g${HEX.slice(1)}`, 7], good: [HEX] },
+  { kind: "bool", table: "runs", column: "dirty", bad: ["true", 0, 1], good: [true, false] },
+  { kind: "ordinal", table: "files", column: "file_id", bad: [0, -1, 1.5, "1", MAX_ORDINAL + 1], good: [1, MAX_ORDINAL] },
+  { kind: "count", table: "files", column: "lines", bad: [-1, 1.5, "10", MAX_ORDINAL + 1], good: [0, MAX_ORDINAL] },
+  { kind: "tokens", table: "agents", column: "input_tokens", bad: [-1, 1.5, "10", Number.MAX_SAFE_INTEGER + 1], good: [0, MAX_ORDINAL + 1, Number.MAX_SAFE_INTEGER] },
+  { kind: "phase", table: "dimensions", column: "phase", bad: ["past", "Actual", 1], good: ["actual", "next"] },
+  { kind: "fraction", table: "dimensions", column: "sample_fraction", bad: [-0.1, 1.1, NaN, "0.5"], good: [0, 0.5, 1] },
+  { kind: "disposition", table: "decisions", column: "expected_disposition", bad: ["skipped", "Read", true], good: ["read", "listed", "retained", "absent"] },
+]) {
+  test(`a value that is not a valid ${kind} is refused, naming its column; the nearest legal ones pass`, () => {
+    const check = (value) => validateBatch({ runs: [ROWS.runs], [table]: [{ ...ROWS[table], [column]: value }] }).rows[table][0][column];
+    const message = new RegExp(`${table}\\[0\\]\\.${column} is not a valid ${kind}$`);
+    for (const value of bad) assert.throws(() => check(value), { name: "BatchError", message }, String(value));
+    for (const value of good) assert.equal(check(value), value);
+  });
+}
 
 test("the downgrade guard stays at 2", () => {
   assert.match(GUARD_STATEMENTS[1], /SELECT 2 WHERE NOT EXISTS/);

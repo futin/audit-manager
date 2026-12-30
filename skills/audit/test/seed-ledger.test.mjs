@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import "./tmp-cleanup.mjs";
-import { templateHash } from "../ledger.mjs";
+import { isValid, templateHash } from "../ledger.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SEED_CLI = path.join(__dirname, "..", "seed-ledger.mjs");
@@ -58,8 +58,8 @@ function fixture(agents, { pkg = "." } = {}) {
   }
   return { repo, home, commit, versions };
 }
-const seed = ({ repo, home, commit }, ...extra) =>
-  spawnSync(process.execPath, [SEED_CLI, SID, "--at", commit, "--tier", "deep", "--repo", repo, ...extra], { encoding: "utf8", env: { ...process.env, HOME: home } });
+const seed = ({ repo, home, commit, tier = "deep" }, ...extra) =>
+  spawnSync(process.execPath, [SEED_CLI, SID, "--at", commit, "--tier", tier, "--repo", repo, ...extra], { encoding: "utf8", env: { ...process.env, HOME: home } });
 const ledgerOf = (repo) => JSON.parse(fs.readFileSync(path.join(repo, "audits", "coverage.json"), "utf8"));
 
 const AGENTS = {
@@ -82,6 +82,16 @@ test("seeds read entries: dimension from the dispatch file or the description; v
     "src/b.ts": { bugs: { v: fx.versions["src/b.ts"], tier: "deep", date: "2026-11-29", run, tpl: templateHash(DIM_MD, "bugs"), kind: "read" } },
   });
   assert.deepEqual([ledger.schema, ledger.scope, ledger.lastFull], [1, ".", null]);
+});
+
+test("--tier quick is recorded as quick: the entries count for a quick run and not for a deep one", () => {
+  const fx = fixture(AGENTS);
+  const r = seed({ ...fx, tier: "quick" });
+  assert.equal(r.status, 0, r.stderr);
+  const { entries } = ledgerOf(fx.repo);
+  const seeded = [entries["src/a.ts"].security, entries["src/b.ts"].bugs];
+  assert.deepEqual(seeded.map((e) => e.tier), ["quick", "quick"]);
+  for (const e of seeded) assert.deepEqual(["quick", "deep"].map((tier) => isValid(e, { ...e, tier })), [true, false]);
 });
 
 test("--repo on a package of the git repo: paths resolve from the package and the ledger's scope names it", () => {
