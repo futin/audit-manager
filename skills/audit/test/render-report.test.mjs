@@ -459,3 +459,61 @@ test("the tier line counts paired auditors after serial, and is unchanged withou
   assert.equal(tierLine({ paired: 8, serial: true }), "- **Tier:** deep · serial · 8 paired auditors");
   assert.equal(tierLine({}), "- **Tier:** deep");
 });
+
+// ---- Origin of new findings, and grouped Minor weight ----
+
+/** `count` new Minor findings of one kind: `origin`, a `key`, or neither. */
+const newOnes = (count, extra, tag) =>
+  Array.from({ length: count }, (_, i) => ({ file: `${tag}${i}.ts`, status: "new", verification: "unverified", ...extra }));
+const introduced = (n) => newOnes(n, { origin: "introduced" }, "in");
+const older = (n) => newOnes(n, { origin: "older" }, "old");
+const keyed = (n) => newOnes(n, { key: "tests-stamp", verification: "census-verified" }, "key");
+const undated = (n) => newOnes(n, {}, "und");
+
+test("the New line: introduced, older and script parts, directly under the report card's overall line; other statuses are not counted", () => {
+  const md = withFindings([...introduced(1), ...older(26), ...keyed(1), { file: "s.ts", status: "still-open", verification: "v" }]);
+  const paragraphs = section(md, "Report card").split("\n\n");
+  assert.ok(paragraphs.at(-2).startsWith("**Overall:"));
+  assert.equal(paragraphs.at(-1), "New: 28 — 1 introduced since the dimension's last audit, 26 in older code, 1 filed by a script.");
+});
+
+test("the New line: four parts; a zero part is not named, except introduced", () => {
+  const line = (findings) => section(withFindings(findings), "Report card").split("\n").find((l) => l.startsWith("New:"));
+  assert.equal(line([...introduced(2), ...older(26), ...keyed(3), ...undated(4)]),
+    "New: 35 — 2 introduced since the dimension's last audit, 26 in older code, 3 filed by a script, 4 not dated.");
+  assert.equal(line(older(3)), "New: 3 — 0 introduced since the dimension's last audit, 3 in older code.");
+});
+
+test("Origin on the Critical and Important entries, none when undated; the Minor table's last column", () => {
+  const md = withFindings([
+    { file: "c.ts", status: "new", severity: "Critical", verification: "UPHELD c", origin: "introduced" },
+    { file: "i.ts", status: "new", severity: "Important", verification: "UPHELD i", origin: "older" },
+    { file: "j.ts", status: "new", severity: "Important", verification: "UPHELD j" },
+    { file: "a.ts", status: "new", verification: "unverified", origin: "introduced" },
+    { file: "b.ts", status: "new", verification: "unverified", origin: "older" },
+    { file: "d.ts", status: "new", verification: "unverified" },
+  ]);
+  assert.equal(section(md, "Critical findings"), "Critical | docs | c.ts:1 | claim c.ts | e\n\n**Verification:** UPHELD c\n\n**Origin:** introduced");
+  assert.equal(section(md, "Important findings"),
+    "Important | docs | i.ts:1 | claim i.ts | e\n\n**Verification:** UPHELD i\n\n**Origin:** older"
+      + "\n\nImportant | docs | j.ts:1 | claim j.ts | e\n\n**Verification:** UPHELD j");
+  assert.equal(section(md, "Minor findings"), [
+    "| Severity | Dimension | file:line | Claim | Origin |",
+    "|---|---|---|---|---|",
+    "| Minor (unverified) | docs | `a.ts:1` | claim a.ts | introduced |",
+    "| Minor (unverified) | docs | `b.ts:1` | claim b.ts | older |",
+    "| Minor (unverified) | docs | `d.ts:1` | claim d.ts | – |",
+  ].join("\n"));
+});
+
+test("a record with no origin, keyed new findings included, gets no New line, no Origin line and no column", () => {
+  const md = withFindings([...keyed(1), ...undated(1), { file: "c.ts", status: "new", severity: "Critical", verification: "UPHELD c" }]);
+  assert.doesNotMatch(md, /^New:|Origin/m);
+  assert.equal(section(md, "Minor findings").split("\n")[0], "| Severity | Dimension | file:line | Claim |");
+});
+
+test("report card cell names the Minors' weight when the record has minorsWeighed", () => {
+  const run = fixture();
+  Object.assign(run.dimensions.security, { C: 0, I: 1, M: 73, minorsWeighed: 284 });
+  assert.equal(cardRow(renderReport(run), "security").split(" | ")[2], "0 / 1 / 73 (weighs 284)");
+});

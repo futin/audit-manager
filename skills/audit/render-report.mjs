@@ -84,6 +84,25 @@ function header(run) {
 /** `B 77`; an old record has no score, so just the letter. */
 const gradeCell = (d) => (Number.isInteger(d.score) && d.grade ? `${d.grade} ${d.score}` : cell(d.grade));
 
+/** `0 / 1 / 73`, with what the Minors weigh when the record says that is not their count. */
+const countsCell = (d) => `${d.C} / ${d.I} / ${d.M}${d.minorsWeighed === undefined ? "" : ` (weighs ${d.minorsWeighed})`}`;
+
+/** Whether the report tells new findings from older ones at all: only when some new finding says where its line came from. */
+const showsOrigin = (run) => run.findings.some((f) => f.status === "new" && f.origin);
+
+/** The parts of the `new` findings. A script-filed one is never dated; a part of zero is not named, except introduced. */
+function newLine(run) {
+  const found = run.findings.filter((f) => f.status === "new");
+  const count = (test) => found.filter(test).length;
+  const parts = [
+    [count((f) => !f.key && f.origin === "introduced"), "introduced since the dimension's last audit"],
+    [count((f) => !f.key && f.origin === "older"), "in older code"],
+    [count((f) => f.key), "filed by a script"],
+    [count((f) => !f.key && !f.origin), "not dated"],
+  ].filter(([n], i) => n > 0 || i === 0);
+  return `New: ${found.length} — ${parts.map(([n, words]) => `${n} ${words}`).join(", ")}.`;
+}
+
 function reportCard(run) {
   const headerDelta = run.dims.run.some((dim) => run.mode[dim]?.mode === "delta");
   const skippedOf = new Map(run.dims.skipped.map((s) => [s.dim, s.reason]));
@@ -94,7 +113,7 @@ function reportCard(run) {
     const m = run.mode[dim];
     const modeNote = headerDelta && m?.mode === "full" ? (m.reason === "requested" ? "full (requested)" : `full — ${m.reason}`) : null;
     const note = [modeNote, d.note, d.summary].filter(Boolean).join("; ");
-    return `| ${dim} | ${gradeCell(d)} | ${d.C} / ${d.I} / ${d.M} | ${cellText(note)} |`;
+    return `| ${dim} | ${gradeCell(d)} | ${countsCell(d)} | ${cellText(note)} |`;
   });
   const { grade, score, heldBy } = run.overall ?? {};
   let overall = `**Overall: ${grade === null || grade === undefined ? "—" : score === null || score === undefined ? grade : `${grade} ${score}`}.**`;
@@ -104,7 +123,8 @@ function reportCard(run) {
     const mean = Math.round(scores.reduce((sum, n) => sum + n, 0) / scores.length);
     overall += ` The average is ${mean}; the overall is held to ${CAP_ABOVE_WEAKEST} points above the weakest dimension, ${heldBy} (${held}).`;
   }
-  return `${table("| Dimension | Grade | C / I / M | Note |", rows)}\n\n${overall}`;
+  const split = showsOrigin(run) ? `\n\n${newLine(run)}` : "";
+  return `${table("| Dimension | Grade | C / I / M | Note |", rows)}\n\n${overall}${split}`;
 }
 
 function coverage(run) {
@@ -150,8 +170,16 @@ function stateSection(run) {
 const entries = (findings) =>
   findings.length === 0 ? NONE
     : findings
-      .map((f) => [fiveField(f), f.failureScenario && `**Failure scenario:** ${f.failureScenario}`, `**Verification:** ${f.verification}`].filter(Boolean).join("\n\n"))
+      .map((f) => [fiveField(f), f.failureScenario && `**Failure scenario:** ${f.failureScenario}`, `**Verification:** ${f.verification}`,
+        f.origin && `**Origin:** ${f.origin}`].filter(Boolean).join("\n\n"))
       .join("\n\n");
+
+/** The new Minor findings, with an `Origin` column when the report tells new from older. */
+function minorTable(findings, withOrigin) {
+  const header = `| Severity | Dimension | file:line | Claim |${withOrigin ? " Origin |" : ""}`;
+  return table(header, findings.map((f) => `| Minor (${f.key ? "census-verified" : "unverified"}) | ${dimLabel(f)} | ${where(f)} | ${cellText(f.claim)} |${
+    withOrigin ? ` ${f.origin ?? "–"} |` : ""}`));
+}
 
 function stillOpenStatus(f) {
   if (f.status === "still-open") return "re-checked";
@@ -179,8 +207,7 @@ export function renderReport(run) {
     ["Coverage", coverage(run)],
     ["Critical findings", entries(of("new", "Critical"))],
     ["Important findings", entries(of("new", "Important"))],
-    ["Minor findings", table("| Severity | Dimension | file:line | Claim |",
-      of("new", "Minor").map((f) => `| Minor (${f.key ? "census-verified" : "unverified"}) | ${dimLabel(f)} | ${where(f)} | ${cellText(f.claim)} |`))],
+    ["Minor findings", minorTable(of("new", "Minor"), showsOrigin(run))],
     ["Still open from last audit", table("| Severity | Dimension | file:line | Claim | Status |",
       ranked(run.findings.filter((f) => PRIOR_OPEN_STATUSES.has(f.status)))
         .map((f) => `| ${f.severity} | ${dimLabel(f)} | ${where(f)} | ${cellText(f.claim)} | ${stillOpenStatus(f)} |`))],

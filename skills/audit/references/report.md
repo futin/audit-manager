@@ -103,6 +103,10 @@ The rendered report holds these sections in exactly this order, all nine `##` se
     | Dimension | Grade | C / I / M | Note |  one row per dimension, skipped ones
     included with grade `—` + census reason, the others as `letter score` (`B 77`); on a delta run a dimension that ran full says so and why in its
     Note; then the overall line `**Overall: C 70.**`, and when the cap decided it, the average and the dimension holding it.
+    A `C / I / M` cell reads `0 / 1 / 73 (weighs 284)` when the Minors weigh more than their count (`minorsWeighed`).
+    When any new finding has an `origin`, one line follows the overall line: `New: 28 — 1 introduced since the dimension's last audit, 26 in older code,
+    1 filed by a script.` — the last part a script-filed finding (it has a `key`); a fourth, `<n> not dated`, counts the findings with neither. A part of
+    zero is not named, except introduced.
     ## State after this run
     only when the record has a `state` block: the repo's overall line and one row per dimension the state holds (grade, score, date measured, tier),
     or one line when this run measured every applicable dimension.
@@ -114,12 +118,13 @@ The rendered report holds these sections in exactly this order, all nine `##` se
     each entry MUST begin with the auditors' own 5-field line —
     `<severity> | <dimension> | <file>:<line> | <claim> | <evidence>` — as its header line,
     then prose beneath: failure scenario (none on a script-filed finding) + verification note (the skeptic's UPHELD reason,
-    or `census-verified`). Step 3b re-reads that exact line, so never reflow or reword it.
+    or `census-verified`) + `**Origin:** introduced` or `older` when the finding has one. Step 3b re-reads that exact line, so never reflow or reword it.
     ## Important findings
     same shape, header line included.
     ## Minor findings
     table only — severity, dimension, `file:line`, claim — every row `Minor (unverified)`, except a keyed (census-script) finding, which reads
-    `Minor (census-verified)`.
+    `Minor (census-verified)`. When the `New:` line shows, a last column `Origin` reads `introduced`, `older` or `–`. With no `origin` on any new finding
+    there is no line and no column.
     ## Still open from last audit
     table only — | Severity | Dimension | file:line | Claim | Status | — severity is the
     restored one, Status is `re-checked` (still-open), `not re-checked — file unchanged` (carried-unchanged),
