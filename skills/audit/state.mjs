@@ -5,7 +5,7 @@
 import { DIMENSIONS } from "./dimensions.mjs";
 import { gradeDimension, overallOf } from "./grade.mjs";
 import { parseReportName } from "./report-name.mjs";
-import { isNotChecked, isNotRequested } from "./run-schema.mjs";
+import { isNotChecked, isNotRequested, isPositiveInt } from "./run-schema.mjs";
 
 /**
  * @typedef {{ status: "measured", depth: "audit", score: number, grade: string, C: number, I: number, M: number, runId: string, commit: string|null,
@@ -236,6 +236,7 @@ export function validateState(run) {
       if (!Number.isInteger(e.score) || e.score < 0 || e.score > 100) errors.push(`${at}.score must be an integer from 0 to 100`);
       if (typeof e.grade !== "string") errors.push(`${at}.grade must be a letter`);
       for (const k of ["C", "I", "M"]) if (!isCount(e[k])) errors.push(`${at}.${k} must be a whole number of at least 0`);
+      if (e.minorsWeighed !== undefined && !isPositiveInt(e.minorsWeighed)) errors.push(`${at}.minorsWeighed must be a whole number of at least 1`);
       if (typeof e.runId !== "string") errors.push(`${at}.runId must be a run id`);
       if (e.depth !== "audit") errors.push(`${at}.depth must be "audit"`);
       for (const k of ["commit", "tier"]) if (!nullableStr(e[k])) errors.push(`${at}.${k} must be a string or null`);

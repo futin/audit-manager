@@ -203,6 +203,17 @@ test("validateState rejects each broken per-entry rule with its own message", ()
   assert.deepEqual(validateState({ ...r, state: "x" }), ["state must be an object"]);
 });
 
+test("validateState takes a measured entry's minorsWeighed as a whole number of at least 1", () => {
+  const r = run("20261202T100000Z-bbbb", { tests: [70, "C"] });
+  const withWeighed = (minorsWeighed) => {
+    const state = applyRun(null, r);
+    state.dims.tests.minorsWeighed = minorsWeighed;
+    return validateState({ ...r, state });
+  };
+  assert.deepEqual(withWeighed(284), []);
+  for (const bad of [0, 1.5, null]) assert.deepEqual(withWeighed(bad), ["state.dims.tests.minorsWeighed must be a whole number of at least 1"], String(bad));
+});
+
 test("measuredAll", () => {
   const seven = (extra = {}) => run("20261202T100000Z-bbbb", SEVEN, extra);
   const NO_PNPM = { dependencies: "no pnpm project at the audited root" };

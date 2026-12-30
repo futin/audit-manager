@@ -289,3 +289,48 @@ test("isNotChecked: only a reason that starts with the not-checked prefix", () =
   assert.equal(isNotChecked("not checked: pnpm audit timed out"), true);
   for (const reason of ["not requested", "no pnpm project at the audited root", "", undefined]) assert.equal(isNotChecked(reason), false, String(reason));
 });
+
+/** `validateRun`'s errors for the fixture with `mutate` applied. */
+const errorsAfter = (mutate) => {
+  const run = fixture();
+  mutate(run);
+  return validateRun(run);
+};
+/** Makes the first finding a `new` one without a key, then applies `fields`. */
+const newFinding = (fields) => (run) => {
+  delete run.findings[0].key;
+  Object.assign(run.findings[0], { status: "new" }, fields);
+};
+/** Asserts exactly one error, matching `re`. */
+const onlyError = (errors, re) => {
+  assert.equal(errors.length, 1, errors.join("; "));
+  assert.match(errors[0], re);
+};
+
+test("validateRun accepts a record without origin, standsFor or minorsWeighed", () => {
+  const run = fixture();
+  assert.ok(run.findings.every((f) => f.origin === undefined && f.standsFor === undefined));
+  assert.ok(Object.values(run.dimensions).every((d) => d.minorsWeighed === undefined));
+  assert.deepEqual(validateRun(run), []);
+});
+
+test("validateRun accepts origin introduced or older on a new unkeyed finding and rejects any other use", () => {
+  for (const origin of ["introduced", "older"]) assert.deepEqual(errorsAfter(newFinding({ origin })), [], origin);
+  const at = /^finding 1 \([^)]+\): /.source;
+  onlyError(errorsAfter(newFinding({ origin: "recent" })), new RegExp(`${at}origin "recent" is not one of introduced \\| older$`));
+  onlyError(errorsAfter(newFinding({ status: "still-open", origin: "older" })), new RegExp(`${at}origin is only for a new finding without a key$`));
+  onlyError(errorsAfter(newFinding({ key: "tests-sync:src/a.ts", origin: "older" })), new RegExp(`${at}origin is only for a new finding without a key$`));
+});
+
+test("validateRun takes standsFor as a whole number of at least 1", () => {
+  for (const standsFor of [1, 212]) assert.deepEqual(errorsAfter(newFinding({ standsFor })), [], String(standsFor));
+  for (const standsFor of [0, -1, 1.5, "2", null]) {
+    onlyError(errorsAfter(newFinding({ standsFor })), /^finding 1 \([^)]+\): standsFor must be a whole number of at least 1$/);
+  }
+});
+
+test("validateRun takes a dimension's minorsWeighed as a whole number of at least 1", () => {
+  const set = (minorsWeighed) => errorsAfter((run) => { run.dimensions.tests = { grade: "C", C: 0, I: 0, M: 1, buckets: null, minorsWeighed }; });
+  assert.deepEqual(set(284), []);
+  for (const bad of [0, 1.5, null]) onlyError(set(bad), /^dimensions\.tests\.minorsWeighed must be a whole number of at least 1$/);
+});

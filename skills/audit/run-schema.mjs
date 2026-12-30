@@ -4,6 +4,8 @@
 export const SCHEMA = 1;
 export const SEVERITIES = ["Critical", "Important", "Minor"];
 export const CARRIED_REASONS = ["dimension not run", "auditor at line cap"];
+/** Where a new unkeyed finding's cited line comes from, against the last measure of its dimension. */
+export const ORIGINS = ["introduced", "older"];
 
 /** The `dims.skipped` reason of a dimension nobody asked this run to measure (as opposed to a census reason: nothing to audit). */
 export const NOT_REQUESTED = "not requested";
@@ -39,6 +41,8 @@ export const PRIOR_OPEN_STATUSES = statusesWhere("priorOpen");
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isCount = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+/** True for a whole number of at least 1: what `standsFor` and `minorsWeighed` hold when they are there. */
+export const isPositiveInt = (v) => Number.isInteger(v) && v >= 1;
 
 /**
  * `census` absent or null passes; otherwise it is an object whose `loc` is absent, null, or `{ total, source?, docs? }` with `total` a finite number ≥ 0 and
@@ -113,6 +117,7 @@ export function validateRun(run) {
   const isScore = (v) => Number.isInteger(v) && v >= 0 && v <= 100;
   for (const [dim, d] of Object.entries(run.dimensions && typeof run.dimensions === "object" ? run.dimensions : {})) {
     if (d?.score !== undefined && !isScore(d.score)) errors.push(`dimensions.${dim}.score must be an integer from 0 to 100`);
+    if (d?.minorsWeighed !== undefined && !isPositiveInt(d.minorsWeighed)) errors.push(`dimensions.${dim}.minorsWeighed must be a whole number of at least 1`);
   }
   if (run.overall !== undefined && run.overall !== null && !isObject(run.overall)) errors.push("overall must be an object or null");
   if (run.overall?.score !== undefined && run.overall.score !== null && !isScore(run.overall.score)) {
@@ -131,6 +136,11 @@ export function validateRun(run) {
     if (f?.status === "carried-not-run" && !CARRIED_REASONS.includes(f.reason)) {
       errors.push(`${at}: a carried-not-run finding needs reason ${CARRIED_REASONS.join(" | ")}`);
     }
+    if (f?.origin !== undefined) {
+      if (!ORIGINS.includes(f.origin)) errors.push(`${at}: origin "${f.origin}" is not one of ${ORIGINS.join(" | ")}`);
+      else if (f.status !== "new" || f.key !== undefined) errors.push(`${at}: origin is only for a new finding without a key`);
+    }
+    if (f?.standsFor !== undefined && !isPositiveInt(f.standsFor)) errors.push(`${at}: standsFor must be a whole number of at least 1`);
   });
   return errors;
 }
