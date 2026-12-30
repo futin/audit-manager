@@ -17,7 +17,7 @@ import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { freshnessBullet } from "./freshness.mjs";
 import { gitSafe, isCommitId } from "./git.mjs";
-import { countSeverities, minorsWeighed } from "./grade.mjs";
+import { countSeverities, findingsPath, minorsWeighed, readFindings } from "./grade.mjs";
 import { identityOf } from "./identity.mjs";
 import { originsOf } from "./origin.mjs";
 import { transcriptUsage } from "./reads.mjs";
@@ -276,10 +276,15 @@ function main(argv) {
     process.stderr.write(`runjson: ${path.join(state, "scope.json")} is missing\n`);
     return 1;
   }
+  const findings = readFindings(state);
+  if (findings === undefined) {
+    process.stderr.write(`runjson: ${findingsPath(state)} is missing\n`);
+    return 1;
+  }
   const rawCensus = read("census.json", {});
   const manifest = read("manifest.json", {});
   const run = buildRun({
-    scope, stats: read("coverage-stats.json", {}), routed: read("priors-routed.json", []), findings: read("findings.json", []),
+    scope, stats: read("coverage-stats.json", {}), routed: read("priors-routed.json", []), findings,
     grades: read("grades.json", {}), census: rawCensus, manifest, extras: read("report-extras.json", {}),
     cost: agentCost(read("agents.json", {})),
     evidenceId: evidenceIdOfState(state, manifest), paired: pairedAuditors(state), freshness: freshnessOfState(state),

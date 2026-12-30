@@ -57,6 +57,16 @@ const RULES = [
     home: "audit/skip-dirs.mjs",
     allowed: { "fe-arch/tools/fe-metrics.mjs": "its own names: `out` too, and neither `vendor` nor `target`; the check itself comes from the home" },
   },
+  {
+    // Step 4 writes the file even with no findings, so an absent one means the step did not finish. A second reader brings back its own default.
+    what: "the findings.json file name",
+    pattern: /["'`]findings\.json["'`]/,
+    home: "audit/grade.mjs",
+    allowed: {
+      "audit/settle.mjs": "writes the file",
+      "audit/census-findings.mjs": "rewrites it, and fails on a missing one",
+    },
+  },
   { what: 'the "quick tier" reason', pattern: /["'`]quick tier["'`]/, home: "audit/dimensions.mjs", allowed: {} },
   {
     what: "a regex for a code fence",

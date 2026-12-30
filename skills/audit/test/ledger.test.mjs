@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -63,6 +64,30 @@ test("serializeLedger: sorted keys, round-trips, one entries path per line", () 
   assert.equal(lines.filter((l) => l.trimStart().startsWith('"z.ts"')).length, 1);
   assert.ok(lines.find((l) => l.trimStart().startsWith('"z.ts"')).includes('"security"'));
   assert.ok(text.indexOf('"a.ts"') < text.indexOf('"z.ts"'));
+});
+
+/** Git's blob id of the two bytes `x\n`. */
+const X_BLOB = "587be6b4c3f93f93c489c0111bba5596147a26cb";
+
+/** The git versions of `files` ({ rel: content }), written into a fresh git repo. */
+function gitVersions(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-ledger-"));
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  for (const [rel, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), content);
+  }
+  return Object.fromEntries(contentVersions(dir, Object.keys(files), { git: true }));
+}
+
+test("contentVersions: a newline in a file name is one path, and the next file keeps its own version", () => {
+  const files = { "docs/a\nb.md": "x\n", "src/a.ts": "1\n" };
+  assert.deepEqual(gitVersions(files), { "docs/a\nb.md": X_BLOB, "src/a.ts": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d" });
+});
+
+test("contentVersions: a quote, a backslash, a tab and a non-ASCII letter in a name reach git unchanged", () => {
+  const names = ['docs/q"b.md', "docs/c\\d.md", "docs/e\tf.md", "docs/ü.md"];
+  assert.deepEqual(gitVersions(Object.fromEntries(names.map((n) => [n, "x\n"]))), Object.fromEntries(names.map((n) => [n, X_BLOB])));
 });
 
 test("makeRunId: UTC stamp plus 7-char sha, or -nogit", () => {
