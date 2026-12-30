@@ -695,6 +695,24 @@ test("CLI: a $STATE without scope.json exits 1, names the missing file and write
   assert.equal(fs.existsSync(fx.out), false);
 });
 
+test("CLI: a $STATE without findings.json exits 1, names the missing file and writes nothing", () => {
+  const fx = stateFixture({ routed: [] });
+  fs.rmSync(path.join(fx.state, "findings.json"));
+  const r = runCli(fx);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, `runjson: ${path.join(fx.state, "findings.json")} is missing\n`);
+  assert.equal(r.stdout, "");
+  assert.equal(fs.existsSync(fx.out), false);
+});
+
+test("CLI: an empty findings.json gives a record with no findings", () => {
+  const fx = stateFixture({ routed: [] });
+  fs.writeFileSync(path.join(fx.state, "findings.json"), "[]");
+  const r = runCli(fx);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(readOut(fx).findings, []);
+});
+
 test("auditorAgentOf: the shared type, mixed when they differ, undefined with none", () => {
   assert.equal(auditorAgentOf(["audit-manager:auditor", "audit-manager:auditor"]), "audit-manager:auditor");
   assert.equal(auditorAgentOf(["Explore", "audit-manager:auditor"]), "mixed");

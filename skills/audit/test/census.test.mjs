@@ -232,6 +232,52 @@ test("boundary.crossImports scans a .jsx file and follows a dotted specifier", (
   assert.deepEqual(edges, [{ from: "client/Card.jsx", to: "shared/theme.client.ts" }]);
 });
 
+// Packages one level down, in the container folders `apps/` and `packages/`: neither has a manifest of its own.
+const CONTAINER_LAYOUT = {
+  "package.json": "{}\n",
+  "apps/web/package.json": "{}\n",
+  "apps/api/package.json": "{}\n",
+  "packages/shared/package.json": "{}\n",
+  "packages/ui-kit/package.json": "{}\n",
+  "apps/web/src/a.ts":
+    'import type { A } from "../../api/src/types";\nimport { b } from "./b";\nimport type { S } from "../../../packages/shared/src/types";\n',
+  "apps/web/src/b.ts": "export const b = 1;\n",
+  "apps/api/src/types.ts": "export type A = string;\n",
+  "packages/shared/src/types.ts": "export type S = string;\n",
+  "packages/ui-kit/src/x.ts": "export type X = string;\n",
+  "libs/shared/y.ts": "export type Y = string;\n",
+  "common/z.ts": "export type Z = string;\n",
+};
+
+test("boundary sees the seam between packages in a container folder, and a shared package there", () => {
+  const { boundary } = runCensus(writeRepo(CONTAINER_LAYOUT));
+  assert.deepEqual(boundary.crossImports, [
+    { from: "apps/web/src/a.ts", to: "apps/api/src/types.ts" },
+    { from: "apps/web/src/a.ts", to: "packages/shared/src/types.ts" },
+  ]);
+  assert.equal(boundary.crossImportCount, 2);
+  // libs/shared has no package.json, so it is a folder of `libs`, not a package.
+  assert.deepEqual(boundary.sharedTypeFiles, ["common/z.ts", "packages/shared/src/types.ts"]);
+});
+
+test("the fe-be scope holds a shared package in a container folder", () => {
+  assert.deepEqual(runCensus(writeRepo(CONTAINER_LAYOUT)).scope["fe-be"].files, [
+    "apps/api/src/types.ts", "apps/web/src/a.ts", "apps/web/src/b.ts", "common/z.ts", "packages/shared/src/types.ts",
+  ]);
+});
+
+test("a folder with its own package.json is one package, so a shared folder in it is not a shared package", () => {
+  const { boundary } = runCensus(writeRepo({ ...CONTAINER_LAYOUT, "packages/package.json": "{}\n" }));
+  assert.deepEqual(boundary.sharedTypeFiles, ["common/z.ts"]);
+});
+
+test("a package inside a top-level shared folder is still shared", () => {
+  const files = { "shared/contracts/package.json": "{}\n", "shared/contracts/a.ts": "export type A = string;\n", "server/b.ts": "export const b = 1;\n" };
+  const census = runCensus(writeRepo(files));
+  assert.deepEqual(census.boundary.sharedTypeFiles, ["shared/contracts/a.ts"]);
+  assert.deepEqual(census.scope["fe-be"].files, ["server/b.ts", "shared/contracts/a.ts"]);
+});
+
 test("db.deps includes pg and excludes react", () => {
   const { dir } = makeTmpRepo();
   const census = runCensus(dir);
@@ -739,13 +785,36 @@ test("security.envFiles, lockfile, and manifestAgeDays", () => {
   assert.ok(census.security.manifestAgeDays >= 0);
 });
 
-for (const name of ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "Cargo.lock", "poetry.lock"]) {
-  test(`security.lockfile is true with ${name} at the root, false with it only in a subdirectory`, () => {
+for (const name of [
+  "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "Cargo.lock", "poetry.lock", "uv.lock", "pdm.lock",
+  "Pipfile.lock", "go.sum", "composer.lock", "Gemfile.lock",
+]) {
+  test(`security.lockfile is ${name} with it at the root, false with it only in a subdirectory`, () => {
     const lockfileAt = (rel) => runCensus(makeTmpRepo({ mutate: (d) => writeAt(d, rel, "\n") }).dir).security.lockfile;
-    assert.equal(lockfileAt(name), true);
+    assert.equal(lockfileAt(name), name);
     assert.equal(lockfileAt(`server/${name}`), false);
   });
 }
+
+const PACKAGE_IN_MONOREPO = { "pnpm-lock.yaml": "\n", "packages/a/package.json": "{}\n" };
+const lockfileOfPackageA = (files, opts) => runCensus(path.join(writeRepo(files, opts), "packages", "a")).security.lockfile;
+
+test("security.lockfile of a package is the path up to the lockfile at the git root", () => {
+  assert.equal(lockfileOfPackageA(PACKAGE_IN_MONOREPO), "../../pnpm-lock.yaml");
+});
+
+test("security.lockfile is the nearest one: the package's own before the git root's", () => {
+  assert.equal(lockfileOfPackageA({ ...PACKAGE_IN_MONOREPO, "packages/a/uv.lock": "\n" }), "uv.lock");
+});
+
+test("security.lockfile without git looks in the audited folder only", () => {
+  assert.equal(lockfileOfPackageA(PACKAGE_IN_MONOREPO, { git: false }), false);
+});
+
+test("a bun.lock is not counted as a source file", () => {
+  const dir = writeRepo({ "package.json": "{}\n", "bun.lock": "\n", "a.ts": "export const a = 1;\n" });
+  assert.equal(runCensus(dir).inventory.fileCount, 2);
+});
 
 test("security.manifestAgeDays in git is the age of the manifest's last commit, not of its checkout", () => {
   const { dir } = makeTmpRepo({ git: true });

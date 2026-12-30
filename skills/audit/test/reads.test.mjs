@@ -910,6 +910,20 @@ test("Bash read whose output Claude Code persisted to a file covers nothing (the
   assert.deepEqual(spansOf(jsonl(bash("cat src/big.ts", { result: "line 1\nline 2\n" })), { "src/big.ts": 2 }).get("src/big.ts").spans, [[1, 2]]);
 });
 
+test("a fully shown result that quotes the persisted-output tag in line 61 of 201 still counts", () => {
+  const shown = Array.from({ length: 201 }, (_, i) => (i === 60 ? '  return text.includes("<persisted-output>");' : "text")).join("\n");
+  const e = only(jsonl(bash("sed -n '500,700p' skills/audit/reads.mjs", { result: shown })), "skills/audit/reads.mjs", 1200);
+  assert.deepEqual(e?.spans, [[500, 700]]);
+  assert.equal(e.okReads, 1);
+});
+
+test("the persisted-output tag inside one file's lines does not cost the command's other file its credit", () => {
+  const j = jsonl(bash("sed -n '1,3p' src/a.ts; sed -n '1,2p' src/b.ts", { result: "a\nx <persisted-output> y\nc\nd\ne" }));
+  const m = spansOf(j, { "src/a.ts": 10, "src/b.ts": 10 });
+  assert.deepEqual(m.get("src/a.ts")?.spans, [[1, 3]]);
+  assert.deepEqual(m.get("src/b.ts")?.spans, [[1, 2]]);
+});
+
 // --- loops, globs and persisted output (2026-12-01: a deep run's fe-be auditor read ~all 64 files through `for f in …; do cat -n $f; done` loops
 // whose output Claude Code persisted, and was credited with 1) -------------------------------------------------------------------------------------
 

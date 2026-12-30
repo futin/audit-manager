@@ -160,6 +160,12 @@ test("an unstaged deletion is in no dimension's buckets or shards and not in ver
   assert.ok(s.dims.bugs.skipped.includes("src/a.ts") || s.dims.bugs.sample.includes("src/a.ts") || s.dims.bugs.dependents.includes("src/a.ts"));
 });
 
+test("a tracked file with a newline in its name does not stop the scope: it is left out, its neighbour is planned", () => {
+  const { dir } = makeRepo({ "docs/a\nb.md": "x\n", "docs/c.md": "x\n" });
+  const s = scopeOf(dir, { missing: true }, { dims: ["docs"] });
+  assert.deepEqual(s.versions, { "docs/c.md": "587be6b4c3f93f93c489c0111bba5596147a26cb" });
+});
+
 test("only edited reads are changed, new files are unread and old templates or quick reads are stale", () => {
   const { dir, head } = makeRepo({ ...BASE, "src/e.ts": "export const e = 5;\n" });
   const run = makeRunId(NOW, head);

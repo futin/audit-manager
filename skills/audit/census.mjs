@@ -78,12 +78,22 @@ function docsSyncGit(repo, args) {
 }
 
 // Lockfiles are noisy, machine-generated, and not source — skip by basename.
+// `security.lockfile` names the first of these when one folder holds several.
 const LOCKFILE_NAMES = new Set([
   "package-lock.json",
+  "npm-shrinkwrap.json",
   "pnpm-lock.yaml",
   "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
   "Cargo.lock",
   "poetry.lock",
+  "uv.lock",
+  "pdm.lock",
+  "Pipfile.lock",
+  "go.sum",
+  "composer.lock",
+  "Gemfile.lock",
 ]);
 
 // Binary-ish extensions: never worth walking into content stats.
@@ -428,42 +438,51 @@ function buildInventory(ctx) {
   };
 }
 
+/** First two path segments of a repo-relative POSIX path, or null when the file is not that deep. */
+function depth2DirOf(relPath) {
+  const second = relPath.indexOf("/", relPath.indexOf("/") + 1);
+  return relPath.includes("/") && second !== -1 ? relPath.slice(0, second) : null;
+}
+
+/**
+ * The packages that sit one level down in a *container*: a parent with no package.json of its own whose child has one. That is what a workspace monorepo
+ * looks like — `apps/`, `packages/` and `services/` are containers, and the real packages are one level down. The container test is what keeps this from
+ * over-reaching: an ordinary source folder inside a package (`client/api/`) is not a sibling package, and a manifest-less `lib/api/` is not one either.
+ */
+function containedPackages(ctx) {
+  const hasManifest = (dir) => readFileIfSmall(ctx.repoPath, `${dir}/package.json`) !== null;
+  const dirs = new Set(ctx.files.map(depth2DirOf).filter((dir) => dir !== null));
+  return new Set([...dirs].filter((dir) => !hasManifest(rootOf(dir)) && hasManifest(dir)));
+}
+
+/** Says which package a file is in: its folder in `containedPackages`, else its first path segment. */
+function packageLookup(ctx) {
+  const contained = containedPackages(ctx);
+  return (rel) => {
+    const dir = depth2DirOf(rel);
+    return contained.has(dir) ? dir : rootOf(rel);
+  };
+}
+
+/** True when a file is in a shared folder: a top-level one, or a package in a container (`packages/shared`). `packageOf` comes from `packageLookup`. */
+function isInSharedFolder(rel, packageOf) {
+  return rel.includes("/") && packageOf(rel).split("/").some((segment) => SHARED_DIR_NAME_RE.test(segment));
+}
+
 /**
  * FE/BE root-dir candidates: dirs whose own name matches the FE/BE dir name
  * patterns, or whose package.json mentions an FE/BE framework dependency.
  * Shared by `buildBoundary` (reports them directly) and `buildMeta`
  * (entryPoints scans file names underneath them).
  *
- * Candidates are depth-1 dirs, plus depth-2 dirs sitting inside a *container*:
- * a parent with no package.json of its own whose child has one. That second
- * case is what a workspace monorepo looks like — `apps/`, `packages/` and
- * `services/` are containers, and the real FE/BE packages are one level down.
- * A depth-1-only scan tests `apps` (matching no pattern, carrying no manifest)
- * and reports NO boundary at all for the whole repo, which reads downstream as
- * "this repo has no FE/BE seam" rather than "the detector could not see it".
- * The container test is what keeps this from over-reaching: an ordinary source
- * folder inside a package (`client/api/`) is not a sibling package, and a
- * manifest-less `lib/api/` is not one either.
+ * Candidates are depth-1 dirs plus `containedPackages`. A depth-1-only scan
+ * tests `apps` (matching no pattern, carrying no manifest) and reports NO
+ * boundary at all for a workspace monorepo, which reads downstream as "this
+ * repo has no FE/BE seam" rather than "the detector could not see it".
  */
 function detectFeBeDirs(ctx) {
-  const depth1Dirs = new Set();
-  const depth2Dirs = new Set();
-  for (const rel of ctx.files) {
-    const first = rel.indexOf("/");
-    if (first === -1) continue;
-    depth1Dirs.add(rel.slice(0, first));
-    const second = rel.indexOf("/", first + 1);
-    if (second !== -1) depth2Dirs.add(rel.slice(0, second));
-  }
-
-  const hasManifest = (dir) =>
-    readFileIfSmall(ctx.repoPath, `${dir}/package.json`) !== null;
-
-  const candidates = [...depth1Dirs];
-  for (const dir of depth2Dirs) {
-    const parent = dir.slice(0, dir.indexOf("/"));
-    if (!hasManifest(parent) && hasManifest(dir)) candidates.push(dir);
-  }
+  const depth1Dirs = new Set(ctx.files.filter((rel) => rel.includes("/")).map(rootOf));
+  const candidates = [...depth1Dirs, ...containedPackages(ctx)];
 
   const feDirs = [];
   const beDirs = [];
@@ -488,13 +507,11 @@ function buildBoundary(ctx) {
   const fileSet = new Set(ctx.files);
   const { feDirs, beDirs } = detectFeBeDirs(ctx);
   const feBeDirs = new Set([...feDirs, ...beDirs]);
+  const packageOf = packageLookup(ctx);
 
   const sharedTypeFiles = new Set();
   for (const rel of ctx.files) {
-    const idx = rel.indexOf("/");
-    const root = idx === -1 ? null : rel.slice(0, idx);
-
-    if (root !== null && SHARED_DIR_NAME_RE.test(root)) {
+    if (isInSharedFolder(rel, packageOf)) {
       const content = readFileIfSmall(ctx.repoPath, rel);
       if (content !== null && EXPORT_TYPE_RE.test(content)) {
         sharedTypeFiles.add(rel);
@@ -514,10 +531,10 @@ function buildBoundary(ctx) {
     const content = readFileIfSmall(ctx.repoPath, rel);
     if (content === null) continue;
 
-    const fromRoot = rootOf(rel);
+    const fromPackage = packageOf(rel);
     for (const specifier of extractRelativeSpecifiers(content)) {
       const resolved = resolveRelativeImport(rel, specifier, fileSet);
-      if (resolved && rootOf(resolved) !== fromRoot) {
+      if (resolved && packageOf(resolved) !== fromPackage) {
         crossImports.push({ from: rel, to: resolved });
       }
     }
@@ -981,12 +998,18 @@ function docsSyncState(ctx) {
   };
 }
 
-/** True when any Global-Constraints lockfile basename exists at repo root.
- * Lockfiles are excluded from the walk (LOCKFILE_NAMES), so this checks the
- * filesystem directly instead of ctx.files. */
-function hasLockfileAtRoot(repoPath) {
-  for (const name of LOCKFILE_NAMES) {
-    if (fs.existsSync(path.join(repoPath, name))) return true;
+/**
+ * The nearest lockfile, as a POSIX path from the censused dir (`../../pnpm-lock.yaml` for a package whose lockfile is at the git root), or false when
+ * `dirsUpToGitTop` holds none. A path and not `true`, because a lockfile above the package can belong to another ecosystem. Lockfiles are left out of
+ * the walk, so this looks on disk instead of in ctx.files.
+ */
+function nearestLockfile(ctx) {
+  const dirs = dirsUpToGitTop(ctx);
+  for (const dir of dirs) {
+    for (const name of LOCKFILE_NAMES) {
+      const file = path.join(dir, name);
+      if (fs.existsSync(file)) return toPosix(path.relative(dirs[0], file));
+    }
   }
   return false;
 }
@@ -1036,8 +1059,8 @@ function buildGrepHits(ctx) {
 }
 
 /**
- * Committed-secret and dependency-hygiene signals: .env-like files, lockfile
- * presence, manifest age, and fixed-needle grep hits.
+ * Committed-secret and dependency-hygiene signals: .env-like files, the
+ * nearest lockfile, manifest age, and fixed-needle grep hits.
  */
 function buildSecurity(ctx) {
   const envFiles = [];
@@ -1051,7 +1074,7 @@ function buildSecurity(ctx) {
 
   return {
     envFiles,
-    lockfile: hasLockfileAtRoot(ctx.repoPath),
+    lockfile: nearestLockfile(ctx),
     manifestAgeDays: computeManifestAgeDays(ctx),
     grepHits: buildGrepHits(ctx),
   };
@@ -1577,13 +1600,10 @@ function hasWorkspacesManifest(dir) {
   return pnpmWorkspacePackages(dir) !== null || packageJsonWorkspaces(dir) !== null;
 }
 
-/**
- * The monorepo root knip must run from: the nearest dir from the censused dir up to the git top level (both inclusive) that hasWorkspacesManifest
- * accepts. Without git, or with no such dir, the censused dir itself. Always a real path.
- */
-function findWorkspaceRoot(ctx) {
+/** The censused dir and its parents up to the git top level, nearest first, as real paths. Only the censused dir without git, or when git names no top. */
+function dirsUpToGitTop(ctx) {
   const start = realpathOr(ctx.repoPath);
-  if (!ctx.git) return start;
+  if (!ctx.git) return [start];
   let top;
   try {
     top = realpathOr(gitSafe(ctx.repoPath, ["rev-parse", "--show-toplevel"], {
@@ -1591,13 +1611,21 @@ function findWorkspaceRoot(ctx) {
       stdio: ["ignore", "pipe", "ignore"],
     }).trim());
   } catch {
-    return start;
+    return [start];
   }
-  if (start !== top && !start.startsWith(`${top}${path.sep}`)) return start;
-  for (let dir = start; ; dir = path.dirname(dir)) {
-    if (hasWorkspacesManifest(dir)) return dir;
-    if (dir === top || path.dirname(dir) === dir) return start;
-  }
+  if (start !== top && !start.startsWith(`${top}${path.sep}`)) return [start];
+  const dirs = [start];
+  while (dirs.at(-1) !== top) dirs.push(path.dirname(dirs.at(-1)));
+  return dirs;
+}
+
+/**
+ * The monorepo root knip must run from: the nearest of `dirsUpToGitTop` that hasWorkspacesManifest accepts, or the censused dir itself when none does.
+ * Always a real path.
+ */
+function findWorkspaceRoot(ctx) {
+  const dirs = dirsUpToGitTop(ctx);
+  return dirs.find(hasWorkspacesManifest) ?? dirs[0];
 }
 
 /** knip and jscpd as measured dead-code candidates. */
@@ -1726,7 +1754,8 @@ const SCOPE_BUILDERS = {
   "fe-be": (ctx, census, source) => {
     const { feDirs, beDirs } = census.boundary;
     const roots = [...feDirs, ...beDirs];
-    const files = source.filter((rel) => roots.some((d) => rel.startsWith(`${d}/`)) || SHARED_DIR_NAME_RE.test(rootOf(rel)) && rel.includes("/"));
+    const packageOf = packageLookup(ctx);
+    const files = source.filter((rel) => roots.some((d) => rel.startsWith(`${d}/`)) || isInSharedFolder(rel, packageOf));
     return { files: sorted(files) };
   },
   tests: (ctx, census, source) => {
