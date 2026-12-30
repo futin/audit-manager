@@ -915,6 +915,23 @@ test("merge stamp: carried-not-run keeps the count and cited files, and they wei
   assert.deepEqual([stampOut(next.findings).status, next.dimensions.tests.minorsWeighed], ["carried-unchanged", 3]);
 });
 
+test("merge stamp: a stamp an older skill version carried without its count weighs its cited files, scored as if the count were there", () => {
+  const census = CARRIED_OVER[0][1];
+  const { standsFor, ...uncounted } = stampPrior("F-s", PATHS);
+  const run = record({ census, priorRun: priorsOf(uncounted) });
+  assert.deepEqual([stampOut(run.findings).standsFor, run.dimensions.tests.minorsWeighed], [3, 3]);
+  const counted = record({ census, priorRun: priorsOf(stampPrior("F-s", PATHS)) });
+  assert.equal(typeof run.dimensions.tests.score, "number");
+  assert.equal(run.dimensions.tests.score, counted.dimensions.tests.score);
+});
+
+test("merge: another grouped finding with many cited files gets no count when it is carried", () => {
+  const behind = prior("F-d", "package.json", { dimensions: ["dependencies"], key: "deps-behind",
+    cited: [{ path: "package.json" }, { path: "client/package.json" }] });
+  const { merged } = pass({ census: { scope: {} }, priorRun: priorsOf(behind) });
+  assert.equal("standsFor" in priorOut(merged, "F-d"), false);
+});
+
 test("merge stamp: without census-findings.json the result is the same as with it", () => {
   const census = testsCensus([stale("src/x.ts", "source"), stale("src/y.ts", "source"), belowRow("src/z.ts")]);
   const priorRun = priorsOf(gapPrior("F-x", "src/x.ts"), stalePrior("F-y", "src/y.ts"));

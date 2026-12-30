@@ -357,13 +357,14 @@ const compareRank = (a, b) => {
 const compareText = (a = "", b = "") => (a < b ? -1 : a > b ? 1 : 0);
 
 /** A prior's fields carried into its outcome (spec §6.4): versions dropped from `cited`, so the run stamps this run's. `standsFor` goes with `cited`, or a
- * carried grouped finding would weigh as one file. */
+ * carried grouped finding would weigh as one file; a skill version from before `standsFor` carries a stamp without it, and its cited files are the count. */
 function priorFields(p) {
   const cited = p.cited?.length ? p.cited.map((c) => ({ path: c.path })) : [{ path: p.file }];
+  const standsFor = p.standsFor ?? (p.key === STAMP_KEY ? cited.length : undefined);
   return {
     dimensions: p.dimensions, severity: p.severity, file: p.file, line: p.line, claim: p.claim, evidence: p.evidence ?? "",
     failureScenario: p.failureScenario ?? "", cited, ...(p.fix !== undefined ? { fix: p.fix } : {}), ...(p.key ? { key: p.key } : {}),
-    ...(p.standsFor !== undefined ? { standsFor: p.standsFor } : {}),
+    ...(standsFor !== undefined ? { standsFor } : {}),
   };
 }
 
