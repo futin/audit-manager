@@ -238,10 +238,10 @@ describe('api client timeout and cancellation', () => {
 });
 
 describe('getSource', () => {
-  /** One 200 whose body and content type are given. */
-  const answer = (body: string, contentType: string) => {
+  /** One reply whose body, content type and status (200 unless given) are given. */
+  const answer = (body: string, contentType: string, status = 200) => {
     (global as unknown as { fetch: unknown }).fetch = jest.fn(() =>
-      Promise.resolve({ ok: true, status: 200, headers: { get: (name: string) => (name === 'content-type' ? contentType : null) }, text: () => Promise.resolve(body) })
+      Promise.resolve({ ok: status >= 200 && status < 300, status, headers: { get: (name: string) => (name === 'content-type' ? contentType : null) }, text: () => Promise.resolve(body) })
     );
   };
   // The same body both times, and one that would pass for a typed state: only the content type may tell them apart.
@@ -254,6 +254,13 @@ describe('getSource', () => {
   it('the same body sent as application/json is the typed state', async () => {
     answer(body, 'application/json; charset=utf-8');
     await expect(getSource('/api/x/file/source')).resolves.toEqual({ state: 'missing' });
+  });
+  // The host guard's reply (server/src/host-guard.ts): text/plain as a source file is, but a refusal and never the file's text.
+  it('a text/plain 403 is an ApiError, not the file', async () => {
+    answer('Blocked request: Host not allowed', 'text/plain; charset=utf-8', 403);
+    const e = await getSource('/api/x/file/source').catch((err) => err);
+    expect(e).toBeInstanceOf(ApiError);
+    expect(e).toMatchObject({ status: 403, message: 'Request failed (403)' });
   });
 });
 
