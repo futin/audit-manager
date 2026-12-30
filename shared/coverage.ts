@@ -1,7 +1,7 @@
 /**
- * The wire contract of the read-only coverage API (audit-observability spec §6): the request filters and the four response DTOs. Plain data only, so a
- * result crosses the worker boundary by structured clone and the client imports these types as they are. Read numbers are *observed* unless a field
- * says ledger credit.
+ * The wire contract of the read-only coverage API (audit-observability spec §6): the response types, and the filter types the server and the
+ * client share. What each route accepts is `server/src/coverage/filters.ts`. Plain data only, so a result crosses the worker boundary by structured
+ * clone and the client imports these types as they are. Read numbers are *observed* unless a field says ledger credit.
  *
  * A file version is `(path, byte_sha256)`. On the wire it is the opaque `fileKey` `<evidenceId>:<fileId>` of the newest selected run that lists it.
  */
@@ -63,16 +63,7 @@ export type CoverageFilters = {
 };
 
 export type PageQuery = { offset?: number; limit?: number };
-export type SummaryQuery = CoverageRange & CoverageFilters;
-export type FilesQuery = SummaryQuery & PageQuery & { q?: string; signal?: SignalCode; sort?: FileSort };
-/** `lo` and `hi` select the events whose ranges intersect them. */
-export type FileQuery = SummaryQuery & PageQuery & { file: string; lo?: number; hi?: number };
 export type PlanBucketFilter = PlanBucket | 'picked';
-/**
- * `/next` filters the saved plan alone: `bucket` is the next plan's bucket, or `picked` for the five the next audit reads, and `shard` requires `dim`.
- * Range, confidence, attempts, verification, versions and agent are about observed reads and do not apply.
- */
-export type NextQuery = PageQuery & { dim?: string; shard?: number; bucket?: PlanBucketFilter };
 
 // ---- shared parts ---------------------------------------------------------------------------------------------------------------------------------
 

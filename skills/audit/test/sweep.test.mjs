@@ -462,6 +462,35 @@ test("an item that cannot be deleted is kept as `remove failed`, the others stil
   }
 });
 
+test("an item another sweep removes after this one listed it is neither removed nor a failure", (t) => {
+  // Each maker returns the item and the folder it is listed from.
+  const kinds = {
+    staging: (home) => ((p) => [p, path.dirname(p)])(pendingDir(home, ".staging-x", 2 * HOUR)),
+    preview: (home) => ((p) => [p, path.dirname(p)])(preview(home, `${E1}.json`, 31 * DAY)),
+    "run state": (home) => ((p) => [p, path.dirname(p)])(run(home, "orphan").state),
+  };
+  for (const [kind, make] of Object.entries(kinds)) {
+    const home = homeOf(t);
+    const [item, folder] = make(home);
+    const real = fs.readdirSync;
+    let other = null;
+    const listing = t.mock.method(fs, "readdirSync", (dir, ...rest) => {
+      const names = real(dir, ...rest);
+      if (dir === folder && !other) {
+        other = { removed: [] }; // the other sweep lists the folder too
+        other = sweep(home);
+      }
+      return names;
+    });
+    const said = [];
+    const swept = trySweep({ home, now: NOW, readProc: dead }, (line) => said.push(line));
+    listing.mock.restore();
+    assert.deepEqual(other?.removed, [item], `fixture: the other sweep took the ${kind}`);
+    assert.deepEqual(swept, { removed: [], kept: [] }, kind);
+    assert.deepEqual(said, [], kind);
+  }
+});
+
 test("the CLI: --dry-run and the real sweep print the same lines, the first deleting nothing; bad arguments exit 2, a linked folder 1", (t) => {
   const home = homeOf(t);
   const now = new Date();

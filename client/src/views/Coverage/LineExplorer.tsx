@@ -12,6 +12,7 @@ import { CoverageLoadError, Notice } from './Notice';
 import { Rail } from './Rail';
 import { useLocalSource } from './useLocalSource';
 import { useSource } from './useSource';
+import { cursorOf, jumpTarget, keyLine, revealTop, ROW, wholeRows } from './viewport';
 import { atLeast, count, percent, runName } from './words';
 import './LineExplorer.css';
 
@@ -34,8 +35,6 @@ export type LineExplorerProps = {
   today: string;
 };
 
-/** A row's height, fixed so that any line's place is known without drawing the ones before it. LineExplorer.css says the same. */
-const ROW = 20;
 const OVERSCAN = 10;
 /** What a box measures before layout has run (and where nothing is laid out). */
 const UNMEASURED = 600;
@@ -244,6 +243,7 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, evidence, toda
     return () => window.removeEventListener('resize', measure);
   }, [height, code]);
 
+  const box = { top, view, lines };
   /** Puts the line at the top of the box, or `above` pixels below it, as far as the file reaches. */
   const place = (line: number, above: number) => {
     const most = Math.max(0, lines * ROW - view);
@@ -254,8 +254,7 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, evidence, toda
   const scrollTo = (line: number) => place(line, Math.floor(view / 3 / ROW) * ROW);
   /** Moves only as far as it takes to show the line. */
   const reveal = (line: number) => {
-    const y = (line - 1) * ROW;
-    const next = y < top ? y : y + ROW > top + view ? y + ROW - view : null;
+    const next = revealTop(box, line);
     if (next === null) return;
     scroller.current!.scrollTop = next;
     setTop(next);
@@ -294,20 +293,15 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, evidence, toda
   const topLine = Math.min(lines, Math.floor(top / ROW) + 1);
   // A line named past the end is the last one.
   const on = active === null || lines === 0 ? null : clamp(active);
-  const inView = Math.max(1, Math.floor(view / ROW));
-  // Seen is seen in pixels: the box is rarely a whole number of rows, and the line brought to its bottom edge leaves a part of one at the top. A pixel of
-  // slack for a zoomed scroll position.
-  const whole = Math.min(lines, Math.ceil((top - 1) / ROW) + 1);
-  /** Where a key or a jump starts: the active line while the whole of it is on screen, else the first whole one shown. */
-  const cursor = on !== null && (on - 1) * ROW >= top - 1 && on * ROW <= top + view + 1 ? on : null;
+  const { cursor, whole } = cursorOf(box, on);
 
   const unread = useMemo(() => passages(bands, (n) => n === 0), [bands]);
   const reread = useMemo(() => passages(bands, (n) => n !== null && n > 1), [bands]);
   // A jump is greyed when the whole file has no such line (an unknown one is not unread), wherever the reader stands.
   const jumps = [
-    { label: '↑ unread', in: unread, to: () => [...unread].reverse().find((l) => l < (cursor ?? whole)) },
-    { label: '↓ unread', in: unread, to: () => unread.find((l) => l > (cursor ?? whole - 1)) },
-    { label: '↓ re-read', in: reread, to: () => reread.find((l) => l > (cursor ?? whole - 1)) }
+    { label: '↑ unread', in: unread, to: () => jumpTarget(unread, 'up', box, on) },
+    { label: '↓ unread', in: unread, to: () => jumpTarget(unread, 'down', box, on) },
+    { label: '↓ re-read', in: reread, to: () => jumpTarget(reread, 'down', box, on) }
   ];
 
   // The box says what is selected, however it was selected, until something else is typed in it.
@@ -376,17 +370,9 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, evidence, toda
   const keyDown = (e: KeyboardEvent) => {
     if (lines === 0) return;
     const from = cursor ?? whole;
-    const steps: Record<string, number> = {
-      ArrowDown: cursor === null ? whole : from + 1,
-      ArrowUp: cursor === null ? whole : from - 1,
-      PageDown: from + inView,
-      PageUp: from - inView,
-      Home: 1,
-      End: lines
-    };
-    if (e.key in steps) {
+    const line = keyLine(e.key, box, on);
+    if (line !== null) {
       e.preventDefault();
-      const line = clamp(steps[e.key]);
       reveal(line);
       if (e.shiftKey) {
         anchor.current = startOf(from);
@@ -525,7 +511,7 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, evidence, toda
               {lineTip(bandAt(bands, tipLine), runId === null)}
             </div>
           )}
-          <Rail bands={bands} lines={lines} topLine={topLine} inView={inView} height={height} scrollTo={scrollTo} scrollToTop={(line) => place(line, 0)} />
+          <Rail bands={bands} lines={lines} topLine={topLine} inView={wholeRows(view)} height={height} scrollTo={scrollTo} scrollToTop={(line) => place(line, 0)} />
           {/* The line the keys move, said aloud: its row is not focused. */}
           <span className="lx-said" aria-live="polite">
             {focused && !loading && on !== null ? `Line ${count(on)}, ${lineTip(bandAt(bands, on), runId === null)}` : ''}

@@ -145,6 +145,17 @@ test("CLI assembles a valid run.json from $STATE, cost summed from the listed ag
   ]);
 });
 
+test("census.topLanguages holds the five largest languages, largest first, and loc.total still counts them all", () => {
+  // The largest come last, and .css and .sql tie for the fifth place: the name decides.
+  const locByLang = { ".yml": 1, ".sql": 20, ".css": 20, ".sh": 30, ".md": 40, ".js": 50, ".ts": 60 };
+  const fx = stateFixture({ census: { ...CENSUS, inventory: { fileCount: 7, locByLang } } });
+  const r = runCli(fx);
+  assert.equal(r.status, 0, r.stderr);
+  const { census } = JSON.parse(fs.readFileSync(fx.out, "utf8"));
+  assert.deepEqual(census.topLanguages, [[".ts", 60], [".js", 50], [".md", 40], [".sh", 30], [".css", 20]]);
+  assert.equal(census.loc.total, 221);
+});
+
 test("CLI refuses a run that drops a routed prior finding", () => {
   const fx = stateFixture({ routed: [{ id: "F-old-3", route: "carried-unchanged", dim: "fe-be" }, { id: "F-old-8", route: "recheck", dim: "fe-be" }] });
   const r = runCli(fx);

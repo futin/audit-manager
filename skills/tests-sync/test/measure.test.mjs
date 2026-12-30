@@ -125,6 +125,32 @@ test("a stamp whose tracked files cannot be listed exits 2 and writes nothing, r
   assert.equal(git(repo, "rev-parse", "HEAD"), head);
 });
 
+test("a stamp whose snapshot cannot be staged or committed is refused with exit 1, never reported as stamped", async () => {
+  const REFUSED = "stamp refused: could not commit the snapshot";
+  const dir = tmp();
+  const stampable = () => repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js"), lcov("src/b.js")))]);
+
+  const hooked = stampable();
+  const hooks = path.join(dir, "hooks");
+  fs.mkdirSync(hooks);
+  fs.writeFileSync(path.join(hooks, "pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  git(hooked, "config", "core.hooksPath", hooks);
+  const head = git(hooked, "rev-parse", "HEAD");
+  const rejected = await measure(hooked, { stamp: true });
+  assert.equal(rejected.exitCode, 1);
+  assert.equal(rejected.refused, REFUSED);
+  assert.equal(git(hooked, "rev-parse", "HEAD"), head);
+
+  // A re-stamp, because `git commit -- <path>` takes a tracked file without the add: only here does the add's own failure decide.
+  const restamped = stampable();
+  assert.equal((await measure(restamped, { stamp: true })).exitCode, 0);
+  const stamped = git(restamped, "rev-parse", "HEAD");
+  const unstaged = await measure(restamped, { stamp: true, git: (root, args) => (args[0] === "add" ? null : realGit(root, args)) });
+  assert.equal(unstaged.exitCode, 1);
+  assert.equal(unstaged.refused, REFUSED);
+  assert.equal(git(restamped, "rev-parse", "HEAD"), stamped);
+});
+
 test("a stamp taken from a subdirectory records the whole repo's test-side and config files as inputs, each with its git blob", async () => {
   const dir = tmp();
   const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js"), lcov("src/b.js")))], {

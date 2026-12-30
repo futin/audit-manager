@@ -16,7 +16,7 @@
 .lx-scroll { flex: 1; min-width: 0; overflow: auto }
 .lx-scroll:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px }
 .lx-body { position: relative; min-width: 100% }
-/* 20 px is ROW in LineExplorer.tsx. */
+/* 20 px is ROW in viewport.ts. */
 .lx-row { position: absolute; left: 0; width: 100%; height: 20px; display: flex }
 /* Numbers and counts stay while the code scrolls sideways under them. */
 .lx-gut { position: sticky; left: 0; z-index: 1; flex: 0 0 var(--lx-gutter); display: flex }

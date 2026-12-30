@@ -431,7 +431,7 @@ describe('TrendsView tiles', () => {
     });
     it('one column: singular, no "runs on" clause', async () => {
       const t = tileOf(await tiles([colR3()]), 'over 1 day');
-      expect(t).toHaveTextContent('1 run');
+      expect(t.querySelector('b')).toHaveTextContent(/^1 run$/);
       expect(tipOf(t)).toBe('1 measured every dimension, 0 only some.');
     });
   });
@@ -463,9 +463,9 @@ describe('TrendsView tiles', () => {
       expect(tipOf(t)).toBeNull();
     });
     it('one day and zero days', async () => {
-      expect(tileOf(await tiles(threeCols(), [agingOldest('2026-11-29')]), 'oldest open')).toHaveTextContent('1 day');
+      expect(tileOf(await tiles(threeCols(), [agingOldest('2026-11-29')]), 'oldest open').querySelector('b')).toHaveTextContent(/^1 day$/);
       cleanup();
-      expect(tileOf(await tiles(threeCols(), [agingOldest('2026-11-30')]), 'oldest open')).toHaveTextContent('0 days');
+      expect(tileOf(await tiles(threeCols(), [agingOldest('2026-11-30')]), 'oldest open').querySelector('b')).toHaveTextContent(/^0 days$/);
     });
     it('no location: the Tip leaves it out', async () => {
       const t = tileOf(await tiles(threeCols(), [agingOldest('2026-11-20', { file: undefined, line: undefined })]), 'oldest open');
@@ -861,11 +861,31 @@ describe('TrendsView open bars', () => {
       expect(bars).toHaveTextContent('under each bar: +new −resolved in that run');
     });
   });
-  it('emits no React key warning', async () => {
+  it('emits no duplicate-key warning', async () => {
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
     try {
       await barsOf();
       expect(spy.mock.calls.filter((c) => String(c[0]).includes('same key'))).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+  // React logs a missing key once per component for as long as its module lives, so the renders above would use the warning up: this one gets a React of
+  // its own, and only the bars are drawn with it.
+  it('emits no missing-key warning', () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      jest.isolateModules(() => {
+        const { act: freshAct, createElement } = require('react') as typeof import('react');
+        const { createRoot } = require('react-dom/client') as typeof import('react-dom/client');
+        const { OpenBars } = require('../../client/src/views/Trends/OpenBars') as typeof import('../../client/src/views/Trends/OpenBars');
+        const host = document.createElement('div');
+        const root = createRoot(host);
+        freshAct(() => root.render(createElement(OpenBars, { columns: threeCols(), today: TODAY })));
+        expect(host.querySelectorAll('[data-bar]')).toHaveLength(3);
+        freshAct(() => root.unmount());
+      });
+      expect(spy.mock.calls).toEqual([]);
     } finally {
       spy.mockRestore();
     }

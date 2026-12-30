@@ -159,6 +159,23 @@ test("boundary detects FE/BE packages nested under a monorepo container dir", ()
   );
 });
 
+// The folder names match no frontend or backend name pattern, so only the dependency in the manifest can place these packages.
+for (const [dependency, side] of [
+  ["react", "feDirs"], ["vue", "feDirs"], ["svelte", "feDirs"], ["@angular/core", "feDirs"],
+  ["express", "beDirs"], ["fastify", "beDirs"], ["@nestjs/core", "beDirs"], ["koa", "beDirs"], ["@hapi/hapi", "beDirs"],
+]) {
+  test(`boundary.${side} holds a package known only by its ${dependency} dependency`, () => {
+    const { boundary } = runCensus(writeRepo({
+      "packages/portal/package.json": JSON.stringify({ name: "portal", dependencies: { [dependency]: "^1.0.0" } }),
+      "packages/portal/src/main.ts": "export const x = 1;\n",
+      "packages/plain/package.json": JSON.stringify({ name: "plain", dependencies: { lodash: "^4.0.0" } }),
+      "packages/plain/src/main.ts": "export const y = 2;\n",
+    }));
+    const expected = { feDirs: [], beDirs: [], [side]: ["packages/portal"] };
+    assert.deepEqual({ feDirs: boundary.feDirs, beDirs: boundary.beDirs }, expected);
+  });
+}
+
 test("boundary does not promote a nested dir whose parent is itself a package", () => {
   const { dir } = makeTmpRepo({
     mutate: (d) => {
@@ -278,12 +295,43 @@ test("a package inside a top-level shared folder is still shared", () => {
   assert.deepEqual(census.scope["fe-be"].files, ["server/b.ts", "shared/contracts/a.ts"]);
 });
 
+test("the fe-be scope holds every file of a top-level shared, common or types folder, and no root file of that name", () => {
+  // No file here exports a type, so the scope rests on the folder name alone, not on boundary.sharedTypeFiles.
+  const files = Object.fromEntries(
+    ["client/c.ts", "server/s.ts", "shared/a.ts", "common/deep/b.ts", "types/c.ts", "lib/d.ts", "types.ts"].map((rel) => [rel, "export const x = 1;\n"]),
+  );
+  assert.deepEqual(runCensus(writeRepo(files)).scope["fe-be"].files, ["client/c.ts", "common/deep/b.ts", "server/s.ts", "shared/a.ts", "types/c.ts"]);
+});
+
 test("db.deps includes pg and excludes react", () => {
   const { dir } = makeTmpRepo();
   const census = runCensus(dir);
   assert.ok(census.db.deps.includes("pg"));
   assert.ok(!census.db.deps.includes("react"));
 });
+
+const npmManifest = (name) => JSON.stringify({ name: "app", dependencies: { [name]: "^1.0.0", lodash: "^4.0.0" } });
+for (const [dep, manifest, content] of [
+  ["prisma", "package.json", npmManifest("@prisma/client")],
+  ["mongoose", "package.json", npmManifest("mongoose")],
+  ["typeorm", "package.json", npmManifest("typeorm")],
+  ["knex", "package.json", npmManifest("knex")],
+  ["pg", "package.json", npmManifest("pg")],
+  ["mysql2", "package.json", npmManifest("mysql2")],
+  ["sequelize", "package.json", npmManifest("sequelize")],
+  ["drizzle-orm", "package.json", npmManifest("drizzle-orm")],
+  ["mongodb", "package.json", npmManifest("mongodb")],
+  ["redis", "package.json", npmManifest("redis")],
+  ["sqlalchemy", "requirements.txt", "fastapi==0.110.0\nsqlalchemy==2.0.0\n"],
+  ["sqlalchemy", "requirements-dev.txt", "pytest\nsqlalchemy>=2\n"],
+  ["sqlalchemy", "pyproject.toml", '[project]\nname = "app"\ndependencies = ["fastapi", "sqlalchemy>=2"]\n'],
+  ["gorm", "go.mod", "module example.com/app\n\ngo 1.22\n\nrequire gorm.io/gorm v1.25.0\n"],
+  ["diesel", "Cargo.toml", '[package]\nname = "app"\n\n[dependencies]\ndiesel = "2.1"\n'],
+]) {
+  test(`db.deps finds ${dep} in ${manifest}`, () => {
+    assert.deepEqual(runCensus(writeRepo({ [`service/${manifest}`]: content })).db.deps, [dep]);
+  });
+}
 
 test("db.dataFiles finds a gitignored SQLite file with its size and WAL size", () => {
   const { dir } = makeTmpRepo({
@@ -417,6 +465,17 @@ for (const [name, source, count] of [
     const { dir } = makeTmpRepo({ mutate: (d) => fs.writeFileSync(path.join(d, "server", "query.ts"), `export const q = \`${source} \`;\n`) });
     const hit = runCensus(dir).db.queryHits.find((h) => h.path === "server/query.ts");
     assert.equal(hit?.count ?? 0, count);
+  });
+}
+
+for (const [name, source, count] of [
+  ["each MongoDB .aggregate( call is a hit", "await users.aggregate([]);\nawait orders.aggregate(pipeline);\n", 2],
+  ["each MongoDB .find({ call is a hit", "await users.find({ active: true });\nawait orders.find({});\n", 2],
+  ["an array .find( with a callback is none", "const first = users.find((u) => u.active);\n", 0],
+]) {
+  test(`db.queryHits: ${name}`, () => {
+    const { queryHits } = runCensus(writeRepo({ "server/store.ts": source })).db;
+    assert.deepEqual(queryHits, count === 0 ? [] : [{ path: "server/store.ts", count }]);
   });
 }
 

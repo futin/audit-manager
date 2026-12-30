@@ -147,10 +147,6 @@ export function tabRows(run: Run, tab: Tab): Row[] {
   return rows;
 }
 
-export function tabCounts(run: Run): Record<Tab, number> {
-  return Object.fromEntries(TABS.map((t) => [t, tabRows(run, t).length])) as Record<Tab, number>;
-}
-
 /** The first of New, Still open, Resolved, Refuted with any rows; null when there are none at all. */
 export function initialTab(run: Run): Tab | null {
   return TABS.find((t) => tabRows(run, t).length > 0) ?? null;

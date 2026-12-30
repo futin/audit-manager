@@ -180,6 +180,14 @@ describe('RunView older and newer', () => {
     expect(newer).toHaveAccessibleDescription('This is the latest run');
     expect(screen.getByRole('link', { name: 'Older run' })).toHaveAttribute('href', `#/r/cad/run/${C1}`);
   });
+
+  // Two offered runs on each side, so the nearest one differs from the first and the last of the list.
+  it('on a run that is not in the list, ‹ and › link to the nearest run on each side', async () => {
+    const [oldest, open] = ['20261120T090000-0ld0ld0', '20261129T090000-0ff0ff0'];
+    await loadAt(open, [...runsList([oldest, '2026-11-20']), ...three()], {}, '2026-11-29');
+    expect(screen.getByRole('link', { name: 'Older run' })).toHaveAttribute('href', `#/r/cad/run/${A}`);
+    expect(screen.getByRole('link', { name: 'Newer run' })).toHaveAttribute('href', `#/r/cad/run/${C1}`);
+  });
 });
 
 describe('RunView summary tiles', () => {
@@ -501,6 +509,28 @@ describe('RunView report card', () => {
       "The auditors have read 120 of the 300 files in this dimension's scope so far (40%), counting every run"
     );
     expect(c[7].querySelector('.sev')?.textContent).toBe('0 C1 I0 M');
+  });
+
+  it('a measured dimension shows its own grade, score, score bar and summary line', async () => {
+    const run = measuredRun(C1, { 'fe-be': 62, runtime: 88, docs: 35 });
+    for (const d of run.dims.run) run.dimensions[d].summary = `what ${d} found`;
+    await show(run);
+    const shown = (d: string) => {
+      const [name, score] = cells(d);
+      const chip = score.querySelector('.gr') as HTMLElement;
+      const fill = score.querySelector('.rl-bar > i') as HTMLElement;
+      return [name.querySelector('.rl-line')?.textContent, chip.textContent, chip.className, score.querySelector('.rl-s')?.textContent, fill.className, fill.style.width];
+    };
+    expect(shown('fe-be')).toEqual(['what fe-be found', 'C', 'gr gC', '62', 'bC', '62%']);
+    expect(shown('runtime')).toEqual(['what runtime found', 'B', 'gr gG', '88', 'bG', '88%']);
+    expect(shown('docs')).toEqual(['what docs found', 'E', 'gr gE', '35', 'bE', '35%']);
+  });
+
+  it('a measured dimension whose record has no score shows the grade alone', async () => {
+    await show(baseRun());
+    const c = cells('fe-be')[1];
+    expect(c).toHaveTextContent(/^C$/);
+    expect(c.querySelector('.bar')).toBeNull();
   });
 
   it('counts unread and stale in Changed while preserving old records', async () => {

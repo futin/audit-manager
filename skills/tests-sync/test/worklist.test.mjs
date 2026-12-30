@@ -124,6 +124,23 @@ test("default order without an audit record, by branch % then path", () => {
   assert.deepEqual(paths(buildWorklist(f.repo, { numbers })), ["r.mjs", "p.mjs", "q.mjs"]);
 });
 
+test("default order at equal churn: no numbers, then never loaded as 0 %, then by branch %, then no branches at all", () => {
+  // Path order is the reverse of the expected one, so no tie can pass for a rule.
+  const f = fixture(["a.mjs", "b.mjs", "c.mjs", "d.mjs", "e.mjs"]);
+  const numbers = f.numbers([
+    row("a.mjs", [5, 10], [0, 0]),
+    row("b.mjs", [5, 10], [10, 10]),
+    row("c.mjs", [0, 10], [1, 10]),
+    row("d.mjs", [0, 0], [0, 0], false),
+  ]);
+  assert.deepEqual(paths(buildWorklist(f.repo, { numbers })), ["e.mjs", "d.mjs", "c.mjs", "b.mjs", "a.mjs"]);
+});
+
+test("without --limit or paths the list is cut to 5", () => {
+  const f = fixture(["a.mjs", "b.mjs", "c.mjs", "d.mjs", "e.mjs", "f.mjs", "g.mjs"]);
+  assert.deepEqual(paths(buildWorklist(f.repo, {})), ["a.mjs", "b.mjs", "c.mjs", "d.mjs", "e.mjs"]);
+});
+
 test("stale files are listed", () => {
   const f = fixture(["s.mjs"]);
   const stampFile = path.join(f.repo, ".tests-sync/snapshot.json");

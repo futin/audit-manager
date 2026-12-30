@@ -165,6 +165,21 @@ test("an unverifiable owner never re-enters: two sessions that both cannot be ve
   assert.equal(claim(s, { ppid: 10, readProc: noHost }).reason, "unverifiable");
 });
 
+test("the CLI warns that a claim with no host session above it blocks takeover, and prints no warning for a verified one", () => {
+  const run = (over) => {
+    const s = setup();
+    const out = [];
+    const err = [];
+    const io = { home: s.home, ppid: 101, readProc: table(procs()), startedAt: CLI_AT, out: (x) => out.push(x), err: (x) => err.push(x), ...over };
+    assert.equal(main(["claim", "--state", s.state, "--invoked-at", s.repo], io), 0);
+    assert.match(out.join(""), /^[0-9a-f]+\n$/, "stdout is the token alone");
+    return err.join("");
+  };
+  const noHost = table({ 10: { ppid: 1, lstart: SHELL, comm: "zsh" } });
+  assert.match(run({ ppid: 10, readProc: noHost }), /^state-owner\.mjs: warning: no host session found .* blocks takeover until released\n$/);
+  assert.equal(run({}), "");
+});
+
 test("a crashed owner (gone, or its pid reused) allows reclaim under a new token, and the old token is then stale", () => {
   for (const after of [{}, { 100: { ppid: 1, lstart: T1, comm: "other" } }]) {
     const s = setup();
@@ -299,6 +314,15 @@ test("colliding state paths: two checkouts whose paths flatten to one state dire
   assert.equal(b.ok, false);
   assert.equal(b.reason, "collision");
   assert.equal(b.claim.invokedAt, one);
+  // the CLI says so, whether the owner lives or cannot be verified, and names the other checkout
+  for (const readProc of [t, () => { throw new Error("ps unavailable"); }]) {
+    const log = [];
+    const io = { home, ppid: 201, readProc, startedAt: CLI_AT, out: (x) => log.push(x), err: (x) => log.push(x) };
+    assert.equal(main(["claim", "--state", state, "--invoked-at", two], io), 1);
+    const msg = log.join("");
+    assert.ok(msg.startsWith(`state-owner.mjs: blocked: state ${state} belongs to a different checkout.\n`), msg);
+    assert.ok(msg.includes(`invoked from: ${one}\n`), msg);
+  }
   // even after the owner died, a different physical checkout never reuses the state
   const dead = table({});
   assert.equal(claimState({ home, state, invokedAt: two, ppid: 201, readProc: dead }).reason, "collision");
