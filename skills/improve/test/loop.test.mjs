@@ -3849,6 +3849,9 @@ test("resolve-r1.json naming another round: failed, nothing pushed, the PR left 
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "failed");
   assert.ok(loop.reason.startsWith(`${RESOLVE_WHERE}: resolve-r1.json names round 2; nothing pushed, PR left open`), loop.reason);
+  const spawn = index(w, /^session \/improve-round docs resolve/);
+  assert.ok(spawn >= 0, "the resolve session ran");
+  assert.equal(w.calls.slice(spawn).filter((c) => / push /.test(c)).length, 0, "nothing pushed after the session");
   assert.equal(count(w, /gh pr (merge|close) 11/), 0);
 });
 

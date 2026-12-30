@@ -37,8 +37,16 @@ test("it names decide.mjs, round.json and every round.json field", () => {
   }
 });
 
-test("it names the three stop values the session writes", () => {
-  for (const stop of ["reached", "stalled", "needs-human"]) assert.ok(round.includes(`"${stop}"`) || round.includes(`\`${stop}\``), `no stop ${stop}`);
+test("it names the four stop values the session writes, and step 2 says what to do for each that decide.mjs returns", () => {
+  const field = section(round, "5.").split("\n").find((l) => l.startsWith("| `stop` |"));
+  assert.ok(field, "round.json's field table has no `stop` row");
+  for (const stop of ["reached", "provisional", "stalled", "needs-human"]) assert.ok(field.includes(`"${stop}"`), `the \`stop\` row does not name ${stop}`);
+  // The row, not just the word: the value alone also stands in the field table.
+  for (const stop of ["reached", "provisional", "stalled"]) {
+    const row = section(round, "2.").split("\n").find((l) => l.startsWith(`| \`"${stop}"\` |`));
+    assert.ok(row, `step 2's stop table has no "${stop}" row`);
+    assert.ok(row.includes(`\`stop\` \`"${stop}"\``), `the "${stop}" row does not say to write it`);
+  }
 });
 
 test("step 1 audits with --trusted; the session never pushes, opens a PR or merges", () => {

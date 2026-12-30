@@ -54,6 +54,14 @@ test("stripComments: a ' or \" string ends at the line end, so a JSX apostrophe 
   }
 });
 
+test("stripComments: a template literal is kept whole, comment markers and line ends included", () => {
+  // `gone` ends in the block-comment closer: a backtick that opened no string would let the glob's `/*` blank everything up to it, the import included.
+  const glob = "const g = `src/*.ts`;\nimport a from '../x';\n";
+  assert.equal(stripComments(`${glob}/* gone */`), glob + " ".repeat("/* gone */".length));
+  const lines = "const t = `one\n// two\n/* three */ four`;\n";
+  assert.equal(stripComments(`${lines}// gone`), lines + " ".repeat("// gone".length));
+});
+
 test("stripComments: whether a `/` opens a regex is decided by the last token, past a blanked comment of any length", () => {
   const long = `/*${"x".repeat(40)}*/`;
   const blank = " ".repeat(long.length);
@@ -334,6 +342,19 @@ test("upward: lower ranked layers importing higher ones, unranked ends never", (
   assert.ok(edge(m, "hooks", "lib") && edge(m, "lib", "views"));
 });
 
+test("upward: hooks rank below components and features, so a hook importing one is upward and the reverse is not", () => {
+  const m = scan(
+    tree({
+      "hooks/useA.ts": "import B from '../components/board/B'\nimport f from '../features/auth/f'\n",
+      "hooks/useB.ts": "",
+      "components/board/B.tsx": "import b from '../../hooks/useB'\n",
+      "features/auth/f.ts": "import b from '../../hooks/useB'\n",
+    }),
+  );
+  assert.deepEqual(pairs(m.upward).sort(), ["hooks>components/board", "hooks>features/auth"]);
+  assert.ok(edge(m, "components/board", "hooks") && edge(m, "features/auth", "hooks"));
+});
+
 test("upward: utils, shared and types rank with lib, below hooks and components", () => {
   for (const layer of ["utils", "shared", "types"]) {
     const m = scan(
@@ -578,8 +599,48 @@ test("renderText: header, totals, aliases and the five sections in order", () =>
   const at = SECTIONS.map((h) => lines.indexOf(h));
   assert.ok(at.every((i) => i > 0), JSON.stringify(at));
   assert.deepEqual([...at].sort((a, b) => a - b), at);
-  const up = lines.slice(at[1] + 1, at[2]);
-  assert.ok(up.some((l) => l.includes("lib → components/ui") && l.includes("1") && l.includes(" (type-only)")), up.join("\n"));
+  assert.deepEqual(lines.slice(at[1] + 1, at[2]), ["  lib → components/ui ×1 (type-only)  e.g. lib/x.ts:1", ""]);
+});
+
+test("renderText: each section prints its own rows, an edge with its count and how much of it is type-only", () => {
+  // Every section's rows differ from the others', and no count equals an example's line number.
+  const text = renderText(
+    scan(
+      tree({
+        "components/board/A.tsx": "\n\n\nimport B from '../archive/B'\nimport type { T } from '../archive/B'\nimport h from '../../hooks/h'\n",
+        "components/archive/B.tsx": "const a = 1\nconst b = 2\n",
+        "components/ui/Pill.tsx": "",
+        "hooks/h.ts": "const h = 1\n",
+        "lib/x.ts": "\n\nimport type { P } from '../components/ui/Pill'\n",
+      }),
+    ),
+  );
+  assert.equal(
+    text.slice(text.indexOf("Layer edges")),
+    [
+      "Layer edges",
+      "  components/board → components/archive ×2 (1 type-only)  e.g. components/board/A.tsx:4, components/board/A.tsx:5",
+      "  components/board → hooks ×1  e.g. components/board/A.tsx:6",
+      "  lib → components/ui ×1 (type-only)  e.g. lib/x.ts:3",
+      "",
+      "Upward imports",
+      "  lib → components/ui ×1 (type-only)  e.g. lib/x.ts:3",
+      "",
+      "Cross-feature imports",
+      "  components/board → components/archive ×2 (1 type-only)  e.g. components/board/A.tsx:4, components/board/A.tsx:5",
+      "",
+      "Single-feature shared modules",
+      "  hooks/h.ts — only components/board",
+      "",
+      "Largest files (non-comment lines)",
+      "  components/board/A.tsx  3",
+      "  components/archive/B.tsx  2",
+      "  hooks/h.ts  1",
+      "  lib/x.ts  1",
+      "  components/ui/Pill.tsx  0",
+      "",
+    ].join("\n"),
+  );
 });
 
 test("renderText names the folders skipped by name on one line after the aliases", () => {
