@@ -116,6 +116,14 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   prompts, credentials or absolute paths; directories are `0700`, files `0600`. A numbered `Read` counts as observed; `cat`, `nl`, `head`, `tail` and `sed`
   output in Bash counts as inferred, and covers nothing when it holds fewer lines than the command should have printed; a grep hit or filtered output is
   search and covers nothing. A shard whose auditor left no accepted transcript is recorded as missing evidence, never as zero reads.
+- **What is removed.** Once an hour, while the board runs, the server deletes the detailed evidence of a repo's deep audits past its newest 50, and of a repo
+  that has been off the board for 30 days in a row (registering it again within them keeps its evidence). A repo and scope registered as its own row has its own
+  50. Everything under **What is kept** goes, except the audit's own line with the time it was removed and which rounds of which loop it was; the board says of
+  such an audit that its evidence was removed. It does not come back, not even when its package is staged again. `audits/` is never touched: reports, grades and
+  `audits/coverage.json` stay. An empty or unreadable `registry.json` removes nothing for being off the board. One pass removes at most 20 audits, so a long
+  history takes a few hours to come down. PostgreSQL reuses the freed space for later audits but does not shrink its files; to give it back to the disk, run
+  `docker compose exec db vacuumdb -U audit_manager -d audit_manager --full` (it locks each table while it works). To keep older evidence, dump it first
+  (**Backup**).
 - **Machine-local.** The history lives in this machine's volume only. Another machine's copy of a repo, or a moved checkout, has no linked history.
   The scheduler, the grades and `audits/coverage.json` never read the database: losing it loses detail and resets the board settings, never a score or the next
   run's plan.
@@ -143,7 +151,8 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   it removes it. Run state whose evidence publication was started and has not settled (its `publication.json` is there and does not say `settled`) is
   listed as `unpublished` and never deleted. A run killed before it reached publication has none, so once its checkout is gone it is removed with its state.
   The files in `AM_HOME/claims/` go once their run's state is gone and their owner is dead; a claim whose owner is live or cannot be verified stays.
-- **Backup.** A dump covers the whole database, both schemas; the board settings exist nowhere else. Stop the board and start only the database
+- **Backup.** A dump covers the whole database, both schemas; the board settings exist nowhere else. It is also the way to keep evidence that the server would
+  remove (**What is removed**): restore it into a database of its own to look at it, because a board running over it removes the same audits again. Stop the board and start only the database
   (`docker compose stop`, then `docker compose up -d --wait db`). The first command dumps, the second restores; after either, start the board again
   (`docker compose up -d`):
 
@@ -181,7 +190,7 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   (each is a 400). Past the 200,000 rows it does not refuse: it adds up the newest audits that fit and says in `leftOut` how many older ones it left out. A
   file version only those hold is a 404 there. Only when not even the newest audit with evidence fits does it answer `range-too-large`.
 - **Coverage answers.** `busy`, `unavailable` and `not-configured` are HTTP 503. The others are HTTP 200, with no numbers for the run asked about; with
-  `versions=all`, a range or a loop whose newest run is `missing`, `pending` or `rejected` still counts its other runs.
+  `versions=all`, a range or a loop whose newest run is `missing`, `pending`, `rejected` or `removed` still counts its other runs.
   - `not-configured`: the server has no `AM_PG_URL`. Set it and restart, or run the Compose stack.
   - `unavailable`: the database cannot be reached. Start it (`docker compose up -d db`); the server reconnects on its own.
   - `busy`: the database was slow, reading a file's source took too long, or too many coverage requests ran at once. Retry shortly.
@@ -191,6 +200,8 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   - `missing`: the run has no stored evidence, for example a quick run, an imported one or one from before evidence was captured.
   - `pending`: the run's package still waits in `coverage/pending/`. It is normally ingested within seconds; if it stays, see **Troubleshooting**.
   - `rejected`: the ingester refused the run's package. The `code` and `reason.json` say why (**Status and recovery**).
+  - `removed`: the run's evidence was stored and has been deleted to save space (**What is removed**); `removedAt` on the summary, on `/next` and on
+    `/coverage/current` says when. In a range, `runs.missing` names such a run with the same state and time.
   - `range-too-large`: ask for fewer runs, `?last=<fit>` where the range was a `?last=` one. With `fit` 0 that route cannot answer for this run: the run
     alone is over the limit, or, on `/next`, the run together with the later run's plan is.
 

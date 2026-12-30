@@ -67,7 +67,11 @@ export type PlanBucketFilter = PlanBucket | 'picked';
 
 // ---- shared parts ---------------------------------------------------------------------------------------------------------------------------------
 
-export type CoverageStatus = 'ok' | 'partial' | 'missing' | 'pending' | 'rejected' | 'unsupported-schema' | 'range-too-large';
+/**
+ * `missing`: no evidence of the run was ever stored here, or none joins its report. `removed`: it was stored, and the retention pass deleted it to save
+ * space (README "Audit evidence"); it does not come back.
+ */
+export type CoverageStatus = 'ok' | 'partial' | 'missing' | 'pending' | 'rejected' | 'removed' | 'unsupported-schema' | 'range-too-large';
 /**
  * Why a range was not read: its evidence rows passed the server's limit. `rows` is how many were counted before the count stopped, a lower bound of what
  * the range holds; `runs` is how many audits the request selected, runs without evidence included (they cost no row); `fit` is how many of the newest of
@@ -82,7 +86,15 @@ export type PackageState = { state: 'pending' } | { state: 'rejected'; code: str
  * A selected run without evidence. `runId` names a visible report only. A loop selection gives `round`; a round no visible report matches has `runId` null
  * and, in `file`, the report name its loop.json gives, when that is one.
  */
-export type MissingRun = { runId: string | null; round: number | null; file: string | null; state: 'missing' | 'pending' | 'rejected'; code: string | null };
+export type MissingRun = {
+  runId: string | null;
+  round: number | null;
+  file: string | null;
+  state: 'missing' | 'pending' | 'rejected' | 'removed';
+  code: string | null;
+  /** Only with state `removed`: when, as an ISO time. */
+  removedAt?: string;
+};
 
 export type Page<T> = { items: T[]; total: number; offset: number; limit: number };
 
@@ -227,13 +239,15 @@ export type PreviewSummary = {
 /**
  * The summary keeps one shape under every status, so its zeros are not all measurements: read `status` first. Under `range-too-large` nothing was read, and
  * `comparison`, `versions`, `totals`, `outsideScope`, `otherVersions`, `uncertain`, `excluded`, `usage`, `allAttemptUsage`, `signals`, `dimensions`,
- * `verificationAgents` and `preview` mean nothing. Under `missing`, `pending` and `rejected` the anchor run has no evidence, and the same fields say nothing
- * about it: they are zero or null, or cover only the other selected runs.
+ * `verificationAgents` and `preview` mean nothing. Under `missing`, `pending`, `rejected` and `removed` the anchor run has no evidence, and the same fields say
+ * nothing about it: they are zero or null, or cover only the other selected runs.
  */
 export type CoverageSummary = {
   status: CoverageStatus;
   /** The rejection or schema code. */
   code: string | null;
+  /** Only with status `removed`: when the anchor's evidence was removed, as an ISO time. */
+  removedAt?: string;
   /** As `CoverageFiles.snapshot`: a list with another one was counted from other evidence. */
   snapshot?: string;
   update: PackageState | null;
@@ -347,7 +361,7 @@ export type CoverageFile = {
 /** `/file/source` states other than the bytes. */
 export type SourceState = 'not-mounted' | 'commit-missing' | 'mismatch' | 'too-large' | 'binary';
 /** What `/file/source` answers instead of bytes: the version's source state, or the run state every coverage route answers. */
-export type CoverageSource = { state: SourceState | 'missing' | 'pending' | 'rejected' | 'unsupported-schema'; code?: string };
+export type CoverageSource = { state: SourceState | 'missing' | 'pending' | 'rejected' | 'removed' | 'unsupported-schema'; code?: string };
 
 export type Transition = {
   fileKey: string;
@@ -367,6 +381,8 @@ export type Transition = {
 export type CoverageNext = {
   status: CoverageStatus;
   code: string | null;
+  /** As `CoverageSummary.removedAt`. */
+  removedAt?: string;
   /** As `CoverageFiles.snapshot`. */
   snapshot?: string;
   assumptions: {
@@ -430,6 +446,8 @@ export type CoverageCurrent = {
   status: CoverageStatus;
   /** The schema code, or the newest rejected audit's code. */
   code: string | null;
+  /** Only with status `removed`: when the evidence of the last removed audit of the window went, as an ISO time. */
+  removedAt?: string;
   /** As `CoverageSummary.snapshot`. */
   snapshot?: string;
   /** The newest audit with evidence, whose saved plan `preview` is. Null when none has evidence. */

@@ -118,7 +118,7 @@ function forecast(rows: EvidenceRows, later: LaterRun | null, query: NextPageQue
 }
 
 export function nextPage(facts: SelectedFacts, later: LaterRun | null, query: NextPageQuery): CoverageNext {
-  const { anchor, status, code } = frame(facts, {});
+  const { anchor, status, code, removedAt } = frame(facts, {});
   const rows = anchor?.evidence;
   const assumptions: CoverageNext['assumptions'] = {
     previewStatus: rows?.run.preview_status ?? null,
@@ -130,5 +130,7 @@ export function nextPage(facts: SelectedFacts, later: LaterRun | null, query: Ne
   const found = rows
     ? forecast(rows, later, query)
     : { totals: null, charge: null, overlap: null, files: null, newFiles: null, comparison: null, transitions: pageOf<Transition>([], query) };
-  return { status, code, snapshot: snapshotOf(facts.runs), assumptions, ...found, verificationCommand: facts.verificationCommand };
+  return {
+    status, code, ...(removedAt && { removedAt }), snapshot: snapshotOf(facts.runs), assumptions, ...found, verificationCommand: facts.verificationCommand,
+  };
 }

@@ -8,8 +8,8 @@ import { gapsOf, listOf, namedAs, planOf, type Version } from './files';
 import { isComplete, previewOf } from './metrics';
 import { addReads, eligibleReads, eligibleSlots, groupOf, type Ingested, measure, newReads, type Reads, scopeOf, touchedBy } from './selection';
 import {
-  expectedEvidence, type FileRow, fileKey, isConfirmed, MISSING_REASON, readCounts, readsOf, reassignedUnchanged, type RunFacts, stuckSignals,
-  suppressedDims, versionKey,
+  expectedEvidence, type FileRow, fileKey, isConfirmed, MISSING_REASON, missingRun, readCounts, readsOf, reassignedUnchanged, type RunFacts,
+  stuckSignals, suppressedDims, versionKey,
 } from './signals';
 import { snapshotOf } from './snapshot';
 
@@ -185,23 +185,25 @@ function leastReadFirst(a: CurrentDimension, b: CurrentDimension): number {
 function frameOf({ runs, tooLarge }: WindowFacts) {
   const newestFirst = [...runs].reverse();
   const ingested = newestFirst.filter((r): r is Ingested => r.state === 'ingested');
-  const missing: MissingRun[] = newestFirst.flatMap((r) =>
-    r.state === 'ingested' ? [] : [{ runId: r.runId, round: null, file: null, state: r.state, code: r.state === 'rejected' ? r.code : null }],
-  );
+  const missing = newestFirst.flatMap((r) => (r.state === 'ingested' ? [] : [missingRun(r)]));
   const rejected = missing.find((r) => r.state === 'rejected')?.code ?? null;
   const has = (state: MissingRun['state']) => missing.some((r) => r.state === state);
   const complete = ingested.length > 0 && isComplete(runs, {});
   const status: CoverageStatus = ingested.length
     ? complete ? 'ok' : 'partial'
-    : tooLarge ? 'range-too-large' : has('pending') ? 'pending' : has('rejected') ? 'rejected' : 'missing';
+    : tooLarge ? 'range-too-large' : has('pending') ? 'pending' : has('rejected') ? 'rejected' : has('removed') ? 'removed' : 'missing';
   const code = status === 'range-too-large' ? ERROR_CODES.rangeTooLarge : rejected;
-  return { ingested, missing, complete, status, code };
+  // ISO times in one format, so the greatest is the newest.
+  const removedAt = status === 'removed' ? missing.flatMap((r) => r.removedAt ?? []).sort().at(-1) : undefined;
+  return { ingested, missing, complete, status, code, removedAt };
 }
 
 export function summarizeCurrent(facts: WindowFacts): CoverageCurrent {
   const { runs, leftOut, tooLarge } = facts;
-  const { ingested, missing, complete, status, code } = frameOf(facts);
-  const answer = { status, code, snapshot: snapshotOf(runs), runs: { included: ingested.map((r) => r.runId), missing }, leftOut };
+  const { ingested, missing, complete, status, code, removedAt } = frameOf(facts);
+  const answer = {
+    status, code, ...(removedAt && { removedAt }), snapshot: snapshotOf(runs), runs: { included: ingested.map((r) => r.runId), missing }, leftOut,
+  };
 
   if (!ingested.length) {
     return { ...answer, newestRunId: null, totals: null, dimensions: [], signals: signalCounts([]), preview: null, ...(tooLarge && { tooLarge }) };

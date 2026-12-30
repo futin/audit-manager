@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -7,6 +6,7 @@ import type { LoopRec } from '../../../shared/run-box';
 import type { Sql } from '../db/sql';
 import { type EvidenceSchemaModule, loadSkill, type Skill } from '../skill/skill';
 import { lstatOrNull, readRegular } from './ingest';
+import { projectKeyOf } from './project-key';
 import { countRows, evidenceRows, type LoopLink, loopLinks, type StoredRun, storedRuns } from './queries';
 import type { EvidenceRows, RunFacts, SelectedFacts } from './signals';
 
@@ -32,9 +32,6 @@ export type LoopRound = { n: number; report: ReportRef | null; file: string | nu
 export const STATEMENT_TIMEOUT_MS = 5_000;
 const MAX_PACKAGE_FILE_BYTES = 64 * 1024;
 const CODE = /^[a-z][a-z0-9-]{0,63}$/;
-
-/** skills/audit/evidence-package.mjs `projectKey`, which the server does not load: the test seeds through it. */
-export const projectKeyOf = (repo: string, scope: string) => createHash('sha256').update(JSON.stringify([repo, scope])).digest('hex');
 
 /** loop.json is another program's file: only its object entries are rounds. */
 export const roundsOf = (loop: LoopRec) => (Array.isArray(loop.rounds) ? loop.rounds.filter((r) => typeof r === 'object' && r !== null) : []);
@@ -246,6 +243,9 @@ const joined = (stored: StoredRun[], report: ReportRef) =>
 
 const heldBy = (run: StoredRun): Held => ({ observedAt: run.observed_at, ledgerWritten: run.ledger_status === 'written' });
 
+/** Its evidence was removed: whatever the queue holds of it cannot bring the rows back, so this wins over a queue state. */
+const removedState = (run: StoredRun | undefined) => (run?.removed_at ? { state: 'removed' as const, removedAt: run.removed_at } : null);
+
 /** A report without stored evidence: what the host's queue says of it. */
 const unstored = (report: ReportRef, states: PackageStates) => (report.evidenceId ? states(report.evidenceId).run : null) ?? { state: 'missing' as const };
 
@@ -272,13 +272,15 @@ export async function readFacts(
     const wanted = selected.flatMap(({ reports: [r] }) => (r?.evidenceId ? [r.evidenceId] : []));
     const stored = await storedRuns(t, contract, wanted, projectKeyOf(context.repo, context.scope), context.scope);
     const slots = selected.map(({ reports, round, file }) => ({ report: standingFor(stored, reports), round, file }));
-    const matched = slots.map(({ report }) => (report ? joined(stored, report) : undefined));
+    const rows = slots.map(({ report }) => (report ? joined(stored, report) : undefined));
+    const removed = rows.map(removedState);
+    const matched = rows.map((run) => (run?.removed_at ? undefined : run));
     // Before the load, in the same snapshot: what is counted is what would be read.
     const tooLarge = cap ? await overLimit(t, contract, matched, cap) : null;
     const found = matched.filter((r) => r !== undefined);
     if (tooLarge) await cap!.refused?.(t, contract, found);
     const evidence = tooLarge ? new Map<string, EvidenceRows>() : await load(t, contract, found);
-    return { loops, slots, evidence, matched, tooLarge };
+    return { loops, slots, evidence, matched, removed, tooLarge };
   });
   if (!read) return null;
 
@@ -293,7 +295,7 @@ export async function readFacts(
     }
     held = null;
     if (!report) return [{ runId: null, round, file, state: 'missing' }];
-    return [{ runId: report.runId, round, file, ...unstored(report, states) }];
+    return [{ runId: report.runId, round, file, ...(read.removed[i] ?? unstored(report, states)) }];
   });
   const anchor = read.matched.at(-1);
   const refused: Refused | null = read.tooLarge && {
@@ -325,9 +327,11 @@ export async function readWindow(
   const read = await snapshot(sql, async (t) => {
     const ids = audits.flatMap(([r]) => (r.evidenceId ? [r.evidenceId] : []));
     const stored = await storedRuns(t, contract, ids, projectKeyOf(context.repo, context.scope), context.scope);
-    const matched = audits.map((same): { report: ReportRef; run?: StoredRun } => {
+    const matched = audits.map((same) => {
       const report = standingFor(stored, same)!;
-      return { report, run: joined(stored, report) };
+      const run = joined(stored, report);
+      const removed = removedState(run);
+      return { report, removed, run: removed ? undefined : run };
     });
     const tooLarge = cap ? await overLimit(t, contract, matched.map((m) => m.run), cap) : null;
     const kept = tooLarge ? matched.slice(matched.length - tooLarge.fit) : matched;
@@ -338,8 +342,8 @@ export async function readWindow(
     const evidence = await load(t, contract, found);
     return { kept, evidence, tooLarge: refusal };
   });
-  const runs = read.kept.map(({ report, run }): RunFacts => {
-    if (!run) return { runId: report.runId, ...unstored(report, states) };
+  const runs = read.kept.map(({ report, removed, run }): RunFacts => {
+    if (!run) return { runId: report.runId, ...(removed ?? unstored(report, states)) };
     return { runId: report.runId, state: 'ingested', evidence: read.evidence.get(run.e)! };
   });
   // A refusal reads nothing, so it leaves nothing out of what it read: the counts are all in `tooLarge`.

@@ -10,9 +10,12 @@ import { Pool } from 'pg';
 
 import { evidenceSubsystem } from '../../server/src/coverage/evidence-db';
 import { INCOMPLETE_GRACE_MS, IngestService, type IngestDeps, ingestOne, scan } from '../../server/src/coverage/ingest';
+import { SummaryMemo } from '../../server/src/coverage/memo';
+import { KEEP_RUNS, RETENTION_INTERVAL_MS } from '../../server/src/coverage/retention';
 import { DbService, type DbDeps } from '../../server/src/db/db.service';
 import { pgSql, pgliteSql, type Sql } from '../../server/src/db/sql';
 import { bringUp } from '../../server/src/db/subsystem';
+import { RegistryService } from '../../server/src/registry/registry.service';
 import { REPO_ROOT, loadSkill, type Skill } from '../../server/src/skill/skill';
 import { resetDb } from '../db';
 import v1 from '../evidence-v1/v1.json';
@@ -170,7 +173,7 @@ describe('schema', () => {
     stageRun(E1);
     expect(await ingest(`run-${E1}`)).toBe('inserted');
     expect(await createSchema()).toBe('ready');
-    expect((await sql.query('SELECT version FROM evidence.schema_version')).rows).toEqual([{ version: 5 }]);
+    expect((await sql.query('SELECT version FROM evidence.schema_version')).rows).toEqual([{ version: 6 }]);
     expect(await count('evidence.runs')).toBe(1);
 
     const runColumns = (
@@ -625,9 +628,9 @@ describe('round links', () => {
 });
 
 /** A DbService and an IngestService over it, started as the app starts them. */
-function start(dbDeps: DbDeps, deps: IngestDeps = {}): { db: DbService; service: IngestService; stop: () => Promise<void> } {
+function start(dbDeps: DbDeps, deps: IngestDeps = {}, memo?: SummaryMemo): { db: DbService; service: IngestService; stop: () => Promise<void> } {
   const database = new DbService({ log: silent, intervalMs: 60_000, ...dbDeps });
-  const service = new IngestService(database, skill, { env: { AM_HOME: home }, intervalMs: 60_000, log: silent, ...deps });
+  const service = new IngestService(database, skill, { env: { AM_HOME: home }, intervalMs: 60_000, log: silent, ...deps }, memo, new RegistryService(skill));
   service.onModuleInit();
   database.onApplicationBootstrap();
   service.onApplicationBootstrap();
@@ -713,7 +716,7 @@ describe('IngestService', () => {
     expect(database.status('evidence')).toBe('ready');
     expect(existsSync(pendingDir(name))).toBe(false);
     expect(await counts(E2)).toEqual(EXPECTED_ROWS);
-    expect((await sql.query('SELECT * FROM evidence.runs WHERE e = $1', [E1])).rows).toEqual(stored);
+    expect((await sql.query('SELECT * FROM evidence.runs WHERE e = $1', [E1])).rows).toEqual(stored.map((r) => ({ ...r, removed_at: null, unregistered_since: null })));
 
     const again = `run-${E1}`;
     stage.stagePackage(home, { kind: 'run', name: again, projectKey: v1.projectKey, scope: '.', facts: v1.batch }, { now: NOW });
@@ -783,6 +786,149 @@ describe('IngestService', () => {
     await service.tick();
     await failing(linkPending);
     expect(warn).toHaveBeenCalledTimes(3);
+    await stop();
+  });
+});
+
+describe('the retention pass of the ingester', () => {
+  const DAY = 24 * 60 * 60_000;
+  let clock: Date;
+  const tickAt = (ms: number) => (clock = new Date(NOW.getTime() + ms));
+  const registryFile = () => join(process.env.AM_HOME!, 'registry.json');
+  const register = (...paths: string[]) => {
+    mkdirSync(process.env.AM_HOME!, { recursive: true });
+    writeFileSync(registryFile(), JSON.stringify({ schema: 1, repos: paths.map((path) => ({ path, scope: '.', name: path, registeredAt: '', updatedAt: '' })) }));
+  };
+  const uuid = (n: number) => `${String(n).padStart(8, '0')}-3333-4333-8333-333333333333`;
+  /** `n` stored runs of the demo repo with no child rows, captured before E1. */
+  const olderRuns = (n: number) =>
+    sql.query(
+      "INSERT INTO evidence.runs (e, project_key, revision, run_id, scope, captured_at, observed_at, facts_digest) SELECT lpad(i::text, 8, '0') || " +
+        "'-3333-4333-8333-333333333333', $1, 1, 'run-' || i, '.', $2::timestamptz + i * interval '1 minute', $2::timestamptz, $3 FROM generate_series(1, $4::int) AS i",
+      [KEY(), '2026-11-01T00:00:00.000Z', 'f'.repeat(64), n]
+    );
+  const retained = async (e: string) =>
+    (await sql.query<{ removed_at: Date | null; unregistered_since: Date | null }>('SELECT removed_at, unregistered_since FROM evidence.runs WHERE e = $1', [e])).rows[0];
+  const removedRuns = () => count('evidence.runs WHERE removed_at IS NOT NULL');
+
+  beforeEach(async () => {
+    clock = NOW;
+    rmSync(registryFile(), { force: true });
+    await createSchema();
+  });
+  afterAll(() => rmSync(registryFile(), { force: true }));
+
+  it('a repo missing from a readable registry is marked on the first scan, and its runs go 30 days later', async () => {
+    register('/repos/other');
+    stageRun(E1);
+    const { service, stop } = start(over(), { now: () => clock });
+    await service.tick();
+    expect(await retained(E1)).toEqual({ removed_at: null, unregistered_since: NOW });
+    expect(await counts(E1)).toEqual(EXPECTED_ROWS);
+    tickAt(30 * DAY);
+    await service.tick();
+    expect(await counts(E1)).toEqual({ ...ZERO, runs: 1 });
+    await stop();
+  });
+
+  it('a registered repo is known by its path and scope', async () => {
+    register('/repos/demo');
+    stageRun(E1);
+    const { service, stop } = start(over(), { now: () => clock });
+    await service.tick();
+    expect(await retained(E1)).toEqual({ removed_at: null, unregistered_since: null });
+    await stop();
+  });
+
+  it.each([
+    ['a missing registry.json', () => undefined],
+    ['an empty registry.json', () => register()],
+    ['an unreadable registry.json', () => {
+      register();
+      writeFileSync(registryFile(), '{ not json');
+    }]
+  ])('%s: no run is marked or removed as unregistered', async (_what, write) => {
+    write();
+    stageRun(E1);
+    stageRun(E2, { run_id: '2026-12-01-2' });
+    await ingest(`run-${E1}`);
+    await sql.query('UPDATE evidence.runs SET unregistered_since = $2 WHERE e = $1', [E1, new Date(NOW.getTime() - 40 * DAY).toISOString()]);
+    const { service, stop } = start(over(), { now: () => clock });
+    await service.tick();
+    expect(await counts(E1)).toEqual(EXPECTED_ROWS);
+    expect(await retained(E2)).toEqual({ removed_at: null, unregistered_since: null });
+    await stop();
+  });
+
+  it('a removed run staged again is unchanged and gets no rows back; an upgrade for it is applied, not left in pending/', async () => {
+    register('/repos/demo');
+    await olderRuns(KEEP_RUNS);
+    stageRun(E1, { captured_at: '2026-10-01T00:00:00.000Z', ...FAILED });
+    const { service, stop } = start(over(), { now: () => clock });
+    await service.tick();
+    expect(await retained(E1)).toEqual({ removed_at: NOW, unregistered_since: null });
+    await stop();
+
+    const again = stageRun(E1, { captured_at: '2026-10-01T00:00:00.000Z', ...FAILED });
+    expect(await ingest(again)).toBe('unchanged');
+    expect(await counts(E1)).toEqual({ ...ZERO, runs: 1 });
+    const upgrade = stageUpgrade(E1, 2);
+    expect(await ingest(upgrade)).toBe('upgraded');
+    expect(existsSync(pendingDir(upgrade))).toBe(false);
+    expect(await runState(E1)).toMatchObject({ ledger_status: 'written', revision: 2 });
+  });
+
+  it('runs on the first scan, then once an hour at most, and logs one line with the count', async () => {
+    register('/repos/demo');
+    await olderRuns(KEEP_RUNS + 1);
+    const log = jest.fn();
+    const { service, stop } = start(over(), { now: () => clock, log: { ...silent, log } });
+    await service.tick();
+    expect(await removedRuns()).toBe(1);
+    expect(log.mock.calls).toEqual([[expect.stringMatching(/\b1 run\b/)]]);
+    stageRun(E1);
+    tickAt(RETENTION_INTERVAL_MS - 1);
+    await service.tick();
+    expect(await count('evidence.runs')).toBe(KEEP_RUNS + 2);
+    expect(await removedRuns()).toBe(1);
+    tickAt(RETENTION_INTERVAL_MS);
+    await service.tick();
+    expect(await removedRuns()).toBe(2);
+    expect((await retained(uuid(2))).removed_at).toEqual(clock);
+    await stop();
+  });
+
+  it('a failing pass is logged once and retried on each scan, does not stop ingestion, and forgets the summaries of the runs it did remove', async () => {
+    register('/repos/demo');
+    await olderRuns(KEEP_RUNS + 2);
+    const warn = jest.fn();
+    const memo = new SummaryMemo();
+    const forgotten = jest.spyOn(memo, 'applied');
+    let broken = true;
+    const failing: Sql = {
+      query: sql.query,
+      tx: (fn) =>
+        sql.tx((t) =>
+          fn({
+            tx: t.tx,
+            query: async (text, params) => {
+              if (broken && text.startsWith('DELETE FROM evidence.files ') && params?.[0] === uuid(2)) throw new Error('retention broke');
+              return t.query(text, params);
+            }
+          })
+        )
+    };
+    const { service, stop } = start({ ...over(), makeSql: () => failing }, { now: () => clock, log: { ...silent, warn } }, memo);
+    await service.tick();
+    expect(forgotten.mock.calls).toEqual([[{ kind: 'run', e: uuid(1) }]]);
+    const name = stageRun(E1);
+    await service.tick();
+    expect(existsSync(pendingDir(name))).toBe(false);
+    expect(warn.mock.calls).toEqual([[expect.stringContaining('retention broke')]]);
+    broken = false;
+    await service.tick();
+    expect((await retained(uuid(2))).removed_at).toEqual(NOW);
+    expect(forgotten).toHaveBeenCalledWith({ kind: 'run', e: uuid(2) });
     await stop();
   });
 });

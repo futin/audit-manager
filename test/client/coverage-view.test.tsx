@@ -353,6 +353,14 @@ describe('Read so far variants', () => {
     expect(text(await region('Read so far'))).toContain('No evidence for Sat 12 Dec · 11:20 · rejected. What it read is not counted.');
   });
 
+  it('marks a removed audit in the missing line', async () => {
+    const current = loadFrame('coverage-missing-runs').responses.current!;
+    const missing = [{ ...current.runs.missing[0], state: 'removed' as const, code: null, removedAt: '2026-12-28T10:00:00.000Z' }];
+    open('coverage-missing-runs', { answer: (url) => (url === BASE ? ok({ ...current, runs: { ...current.runs, missing } }) : undefined) });
+    fireEvent.click(await screen.findByRole('button', { name: '1 missing ›' }));
+    expect(text(await region('Read so far'))).toContain('No evidence for Sat 12 Dec · 11:20 · removed. What it read is not counted.');
+  });
+
   it('coverage-newest-rejected names the rejected audit and the one that planned the next', async () => {
     const { runs } = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'coverage-runs.json'), 'utf8')) as { runs: FrameRun[] };
     open('coverage-newest-rejected', { runs: runList(runs) });
@@ -627,6 +635,16 @@ describe('in place of the page', () => {
     open('coverage-no-history');
     expect(await screen.findByRole('heading', { name: 'No local read history' })).toBeInTheDocument();
     expect(screen.getByText(/recorded on another machine, or before evidence was kept/)).toBeInTheDocument();
+    expect(retry()).not.toBeInTheDocument();
+    nothingBelow();
+  });
+
+  it('says that the evidence of every audit was removed, and when, with no Retry', async () => {
+    const current = { ...loadFrame('coverage-no-history').responses.current!, status: 'removed' as const, removedAt: '2026-12-28T10:00:00.000Z' };
+    open('coverage-no-history', { answer: (url) => (url === BASE ? ok(current) : undefined) });
+    expect(await screen.findByRole('heading', { name: 'The evidence of these audits was removed' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/The last of it was removed on 28 Dec 2026\. Reports, grades and scheduling are unaffected\./);
+    expect(screen.queryByText('No local read history')).not.toBeInTheDocument();
     expect(retry()).not.toBeInTheDocument();
     nothingBelow();
   });

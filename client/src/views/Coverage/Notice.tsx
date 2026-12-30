@@ -2,9 +2,16 @@ import type { ReactNode } from 'react';
 import type { CoverageStatus, RangeTooLarge } from '../../../../shared/coverage';
 import { LoadError } from '../../components/LoadError';
 import { isUnavailable } from '../../hooks/useCoverage';
+import { formatDayFull, todayLocal } from '../../lib/dates';
 import { count } from './words';
 
 export const UNAFFECTED = 'Reports, grades and scheduling are unaffected.';
+
+/** What the server's retention pass deletes (`server/src/coverage/retention.ts`), for the notices of removed evidence. */
+export const RETENTION =
+  'The board keeps the detailed evidence of each repo’s newest 50 deep audits, and drops a repo’s evidence 30 days after it leaves the board.';
+/** The local day of a removal. */
+export const removalDay = (removedAt: string) => formatDayFull(todayLocal(new Date(removedAt)));
 
 type Props = { title: ReactNode; children?: ReactNode; onRetry?: () => void; red?: boolean; alert?: boolean; action?: ReactNode };
 
@@ -45,7 +52,7 @@ export function UnsupportedSchema({ code }: { code: string | null }) {
   );
 }
 
-type RunState = { status: CoverageStatus; code: string | null; tooLarge?: RangeTooLarge };
+type RunState = { status: CoverageStatus; code: string | null; removedAt?: string; tooLarge?: RangeTooLarge };
 
 type RunNoticeProps = {
   /** The page it stands on. The plan is read together with the later run's plan, so it can be too large where the run's own evidence is not. */
@@ -58,7 +65,7 @@ type RunNoticeProps = {
 
 /** The notice for one run whose evidence gives no numbers, on Run › Reads and on its plan. */
 export function RunNotice({ page, answer, report, onRetry }: RunNoticeProps) {
-  const { status, code, tooLarge } = answer;
+  const { status, code, removedAt, tooLarge } = answer;
   if (status === 'unsupported-schema') return <UnsupportedSchema code={code} />;
   if (status === 'pending') return <Notice alert title="Evidence for this run is waiting to be ingested." onRetry={onRetry} />;
   if (status === 'rejected')
@@ -74,6 +81,12 @@ export function RunNotice({ page, answer, report, onRetry }: RunNoticeProps) {
           (page === 'plan'
             ? `The audit, together with any later plan it is compared with, holds over ${count(tooLarge.limit)} evidence rows.`
             : `It holds over ${count(tooLarge.limit)} evidence rows.`)}
+      </Notice>
+    );
+  if (status === 'removed')
+    return (
+      <Notice title="This run’s evidence was removed" action={report}>
+        {RETENTION} {removedAt && `This run’s was removed on ${removalDay(removedAt)}. `}Its report and grades are unaffected.
       </Notice>
     );
   return (

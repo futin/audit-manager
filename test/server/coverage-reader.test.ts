@@ -5,13 +5,13 @@ import { PGlite } from '@electric-sql/pglite';
 
 import { evidenceSubsystem } from '../../server/src/coverage/evidence-db';
 import { ingestOne } from '../../server/src/coverage/ingest';
-import { type CoverageContext, packageStates, readFacts, type ReportRef, resolveLoops } from '../../server/src/coverage/reader';
+import { type CoverageContext, packageStates, readFacts, readWindow, type ReportRef, resolveLoops } from '../../server/src/coverage/reader';
 import { pgliteSql, type Sql } from '../../server/src/db/sql';
 import { bringUp } from '../../server/src/db/subsystem';
 import { loadSkill, type Skill } from '../../server/src/skill/skill';
 import { CURRENT_WINDOW } from '../../shared/coverage';
 import { resetDb } from '../db';
-import { batch, type Batch, COMMIT, loadStage, type StageModule, uuid } from '../coverage-seed';
+import { batch, type Batch, COMMIT, loadStage, removeEvidence, type StageModule, uuid } from '../coverage-seed';
 
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'am-reader-')));
 const REPO = '/repos/demo';
@@ -207,6 +207,57 @@ describe('resolveLoops', () => {
     expect(facts.runs.map((r) => (r.state === 'ingested' ? r.runId : r))).toEqual([
       gap(1, null), gap(2, null), gap(3, null), gap(4, '2026-12-09-audit.json'), { runId: 'run-1', round: 5, file: null, state: 'missing' }
     ]);
+  });
+});
+
+describe('removed evidence', () => {
+  const AT = '2026-12-28T10:00:00.000Z';
+
+  it('a removed run says so and when, with no evidence and no command to verify it', async () => {
+    await ingest(stageRun(1));
+    await removeEvidence(sql, uuid(1), AT);
+    const facts = (await read(context('run-1', [report(1)])))!;
+    expect(facts.runs).toEqual([{ runId: 'run-1', round: null, file: null, state: 'removed', removedAt: AT }]);
+    expect(facts).toMatchObject({ verificationCommand: null, held: null, refused: null });
+  });
+
+  it('removed wins over whatever the queue still holds for the run', async () => {
+    await ingest(stageRun(1));
+    await removeEvidence(sql, uuid(1), AT);
+    mkdirSync(join(home, 'coverage', 'rejected', `run-${uuid(1)}`), { recursive: true });
+    writeFileSync(join(home, 'coverage', 'rejected', `run-${uuid(1)}`, 'reason.json'), '{"code":"conflict"}');
+    expect(await states(context('run-1', [report(1)]))).toEqual(['run-1:removed']);
+    stageRun(1);
+    expect(await states(context('run-1', [report(1)]))).toEqual(['run-1:removed']);
+  });
+
+  it('a removed run in a range keeps its slot beside the others, and its round in a loop', async () => {
+    const reports = [report(1), report(2), report(3)];
+    for (const n of [1, 2, 3]) await ingest(stageRun(n));
+    for (const n of [1, 2]) await ingest(stageRound(n, uuid(n)));
+    await removeEvidence(sql, uuid(1), AT);
+    expect(await states(context('run-3', reports), { last: 3 })).toEqual(['run-1:removed', 'run-2:ingested', 'run-3:ingested']);
+    expect((await read(context('run-2', reports), { loop: LOOP }))!.runs[0]).toEqual({ runId: 'run-1', round: 1, file: null, state: 'removed', removedAt: AT });
+    const window = await readWindow(sql, { home, repo: REPO, scope: '.', reports }, packageStates(home, skill.evidence));
+    expect(window.runs[0]).toEqual({ runId: 'run-1', state: 'removed', removedAt: AT });
+    expect(window.runs.slice(1).map((r) => r.state)).toEqual(['ingested', 'ingested']);
+  });
+
+  it('a removed run costs nothing against the row limit', async () => {
+    const reports = [report(1), report(2)];
+    for (const n of [1, 2]) await ingest(stageRun(n));
+    await removeEvidence(sql, uuid(1), AT);
+    const cap = { rows: 10, size: async () => 10 };
+    const states_ = packageStates(home, skill.evidence);
+    expect((await readFacts(sql, context('run-2', reports), { last: 2 }, states_, [], undefined, cap))!.refused).toBeNull();
+    expect((await readWindow(sql, { home, repo: REPO, scope: '.', reports }, states_, undefined, cap)).leftOut).toBe(0);
+  });
+
+  it('the slot of a shared evidence id still stands for the report the removed run was stored for', async () => {
+    const reports = [report(1, { evidenceId: uuid(2) }), report(2), report(3)];
+    await ingest(stageRun(2));
+    await removeEvidence(sql, uuid(2), AT);
+    expect(await states(context('run-3', reports), { last: 2 })).toEqual(['run-2:removed', 'run-3:missing']);
   });
 });
 

@@ -5,7 +5,8 @@ import type { EvidenceRows, RunRow } from './signals';
 /** The reads of the coverage API. Each statement names `evidence.*` through the contract and binds every value. */
 
 export type LoopLink = { loop_id: string; n: number; e: string };
-export type StoredRun = RunRow & { scope: string; project_key: string; observed_at: string };
+/** `removed_at`: when the retention pass deleted the run's rows in every other table; null while it has them. */
+export type StoredRun = RunRow & { scope: string; project_key: string; observed_at: string; removed_at: string | null };
 
 /** bigint columns, which `pg` answers as strings and the aggregation adds up. */
 const NUMBERS = new Set(['input_tokens', 'cache_read', 'cache_creation', 'output_tokens']);
@@ -53,8 +54,8 @@ export async function loopLinks(t: Sql, c: EvidenceSchemaModule, ids: string[], 
 /** The stored runs among `ids` that belong to this project and scope. */
 export async function storedRuns(t: Sql, c: EvidenceSchemaModule, ids: string[], projectKey: string, scope: string): Promise<StoredRun[]> {
   const { rows } = await t.query(
-    `SELECT e, run_id, scope, commit_sha, project_key, parent_session, preview_status, ledger_status, revision, observed_at FROM ${c.qualified('runs')} ` +
-      'WHERE e = ANY($1) AND project_key = $2 AND scope = $3',
+    'SELECT e, run_id, scope, commit_sha, project_key, parent_session, preview_status, ledger_status, revision, observed_at, removed_at ' +
+      `FROM ${c.qualified('runs')} WHERE e = ANY($1) AND project_key = $2 AND scope = $3`,
     [ids, projectKey, scope]
   );
   return rows.map((r) => plain<StoredRun>(r));
@@ -131,13 +132,13 @@ export async function previewInputs(t: Sql, c: EvidenceSchemaModule, e: string):
   return rows[0]?.next_inputs ?? null;
 }
 
-/** The stored runs among `ids` whose own plan was made from the inputs `digest`. */
+/** The stored runs among `ids` whose own plan was made from the inputs `digest` and is still stored: a removed run has none to compare. */
 export async function runsPlannedFrom(
   t: Sql, c: EvidenceSchemaModule, ids: string[], projectKey: string, scope: string, digest: string
 ): Promise<StoredRun[]> {
   const { rows } = await t.query(
-    `SELECT e, run_id, scope, commit_sha, project_key, parent_session, preview_status, ledger_status, revision, observed_at FROM ${c.qualified('runs')} ` +
-      'WHERE e = ANY($1) AND project_key = $2 AND scope = $3 AND actual_inputs = $4',
+    'SELECT e, run_id, scope, commit_sha, project_key, parent_session, preview_status, ledger_status, revision, observed_at, removed_at ' +
+      `FROM ${c.qualified('runs')} WHERE e = ANY($1) AND project_key = $2 AND scope = $3 AND actual_inputs = $4 AND removed_at IS NULL`,
     [ids, projectKey, scope, digest]
   );
   return rows.map((r) => plain<StoredRun>(r));

@@ -1,4 +1,4 @@
-import type { PackageState, Signal, SignalCode, TraceState } from '../../../shared/coverage';
+import type { MissingRun, PackageState, Signal, SignalCode, TraceState } from '../../../shared/coverage';
 import { SIGNAL_CODES } from '../../../shared/coverage';
 
 /**
@@ -50,7 +50,9 @@ export type RunFacts =
   | { runId: string; state: 'ingested'; evidence: EvidenceRows; update?: PackageState | null }
   // `round`: its number in a loop selection. A round no visible report matches has no `runId`, and `file` names what loop.json gave.
   | { runId: string | null; round?: number | null; file?: string | null; state: 'missing' | 'pending' }
-  | { runId: string; round?: number | null; file?: string | null; state: 'rejected'; code: string };
+  | { runId: string; round?: number | null; file?: string | null; state: 'rejected'; code: string }
+  // Its row is stored and its evidence was deleted, at `removedAt`, by the retention pass.
+  | { runId: string; round?: number | null; file?: string | null; state: 'removed'; removedAt: string };
 
 export type SelectedFacts = {
   /** The selected deep reports in existing report order (a loop: measured round order), oldest first; the last one is the anchor. */
@@ -61,6 +63,12 @@ export type SelectedFacts = {
 
 /** Issue codes that mean an agent's transcript was not read whole, so what it did not show cannot be told from what it did not do. */
 const PARSE_FAILURES = new Set(['record_malformed', 'tool_id_missing', 'tool_id_conflict']);
+
+/** What the API says of a selected run without evidence. */
+export const missingRun = (r: Exclude<RunFacts, { state: 'ingested' }>): MissingRun => ({
+  runId: r.runId, round: r.round ?? null, file: r.file ?? null, state: r.state, code: r.state === 'rejected' ? r.code : null,
+  ...(r.state === 'removed' && { removedAt: r.removedAt }),
+});
 
 /** The runs with reused evidence counted once, at its first place in the order. */
 export function distinctRuns(runs: RunFacts[]): RunFacts[] {
