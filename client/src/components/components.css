@@ -168,6 +168,9 @@ code.k {
 .fm-blk.no { background: var(--t-red) }
 .fm-blk.no h4, .fm-blk.no p { color: var(--red) }
 .fm-cited { display: flex; flex-wrap: wrap; gap: 6px }
+/* On the block's own var(--board) a chip would have no edge. */
+.fm-cited .loc { background: var(--strip) }
+.fm-cited-more { align-self: center }
 .fm-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--ink3) }
 .fm-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace }
 .fm kbd { font: inherit; font-size: 10.5px; font-weight: 600; border: 1px solid var(--hairline2); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; color: var(--ink2); background: var(--strip) }

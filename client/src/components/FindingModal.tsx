@@ -128,7 +128,7 @@ export function FindingModal({ rows, index, today, onIndex, onClose }: Props) {
                   {shown.map((c, i) => (
                     <LocationChip key={`${i}-${c.path}`} file={c.path} version={c.v} />
                   ))}
-                  {cited.length > shown.length && <span className="sm muted">and {cited.length - shown.length} more</span>}
+                  {cited.length > shown.length && <span className="sm muted fm-cited-more">and {cited.length - shown.length} more</span>}
                 </div>
               </div>
             )}
