@@ -20,7 +20,7 @@
 /** The PostgreSQL schema that holds the tables. */
 export const EVIDENCE_SCHEMA = "evidence";
 /** The database schema version, stored in the schema's `schema_version` table. */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 /** The shape of a Batch's tables, hashed into a package's digest under `schema`. Independent of SCHEMA_VERSION: moving tables must not move digests. */
 export const BATCH_SHAPE = 1;
 /** The evidence package format version, stored as `package` in every manifest. */
@@ -254,7 +254,7 @@ export const TABLES = Object.freeze([
 /** The tables a run's Batch carries, in insertion order. */
 export const BATCH_TABLES = Object.freeze(TABLES.filter((t) => t.batch).map((t) => t.name));
 
-/** The indexes migration 1 creates: [name, table, columns]. Frozen; a new index goes into INDEXES and a migration of its own. */
+/** The indexes migration 1 creates: [name, table, columns]. Frozen: a new index goes into INDEXES, and a new or a dropped one gets a migration of its own. */
 const V1_INDEXES = Object.freeze([
   ["files_by_path", "files", ["path", "byte_sha256", "e"]],
   ["decisions_by_bucket", "decisions", ["e", "phase", "dim", "bucket"]],
@@ -267,8 +267,11 @@ const V1_INDEXES = Object.freeze([
 /** One file's events, which the primary key cannot find without reading every event of the run. */
 const EVENT_FILES_BY_FILE = Object.freeze(["event_files_by_file", "event_files", ["e", "file_id"]]);
 
+/** The version 1 indexes migration 5 drops: a primary or unique key already serves every read they did, so they only cost disk and insert time. Frozen. */
+const V5_DROPPED_INDEXES = Object.freeze(["files_by_path", "decisions_by_bucket", "agents_by_shard", "runs_by_project"]);
+
 /** Every index of the current version. */
-export const INDEXES = Object.freeze([...V1_INDEXES, EVENT_FILES_BY_FILE]);
+export const INDEXES = Object.freeze([...V1_INDEXES, EVENT_FILES_BY_FILE].filter(([name]) => !V5_DROPPED_INDEXES.includes(name)));
 
 /** The table's name with its schema, as every statement writes it. */
 export const qualified = (table) => `${EVIDENCE_SCHEMA}.${table}`;
@@ -502,6 +505,7 @@ const V1_TABLE_STATEMENTS = Object.freeze([
  * Entry n takes the schema from version n − 1 to n, in one transaction; the server creates the schema before the first and writes the version row after
  * the last. 1: the version table, the tables parents first, the indexes and the guard. 2 is empty: version 2 marks the move of the same tables out of
  * `public`, which the server does itself for a database that holds them there. 3: the index one file's events are read by. 4: the pair columns of `agents`.
+ * 5: drops the four indexes that only repeat a key, `IF EXISTS` because the server never checks indexes, so one may already have been dropped by hand.
  *
  * Every entry is frozen: a new database runs them all, so an entry that followed the live TABLES would give it the new shape early and the migration
  * appended for that shape would fail.
@@ -516,6 +520,7 @@ export const MIGRATIONS = Object.freeze([
   Object.freeze([]),
   Object.freeze([indexSql(EVENT_FILES_BY_FILE)]),
   Object.freeze([`ALTER TABLE ${qualified("agents")} ${PAIR_COLUMNS.map((c) => `ADD COLUMN ${columnSql(c)}`).join(", ")}`]),
+  Object.freeze([`DROP INDEX IF EXISTS ${V5_DROPPED_INDEXES.map(qualified).join(", ")}`]),
 ]);
 
 /**
