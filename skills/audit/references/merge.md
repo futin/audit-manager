@@ -168,6 +168,9 @@ can be a handful of files. With no denominator (0, or a census that could not pr
 `severity only: no denominator`. A dimension that ran and found nothing scores 100. A dimension nobody audited gets **`—`** and is excluded from the
 overall.
 
+`Minor` there is a weight, not always the count: each counted Minor adds its `standsFor` when it has one (`tests-stamp` stands for that many files), else 1.
+The run record's `dimensions.<dim>` keeps `M` as the count, and holds that sum in `minorsWeighed` when the two differ.
+
 **Letter**
 
 | A | B | C | D | E | F |
