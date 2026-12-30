@@ -1,16 +1,20 @@
 #!/usr/bin/env node
 // Script-filed docs findings (docs-sync). With a docs-sync plan the census attaches each planned doc's sync state; every planned doc that is not
 // verified-current (state `current` and no dead link) is one keyed Minor finding that no model writes, dedupes or re-words.
-// Script-filed tests findings (tests-sync), the second keyed source: with a tests-sync plan the census attaches each source file's coverage row; every
-// row that is not `covered` is one keyed Minor finding the same way. A key's prefix names its source and so its dimension (`dimOfKey`).
+// Script-filed tests findings (tests-sync), the second keyed source: with a tests-sync plan the census attaches each source file's coverage row. A `below`
+// row is one keyed Minor finding the same way (`tests-sync:<path>`). Every row that is neither `covered` nor `below` (stale, unmeasured, or a state this
+// script does not know) is counted into one Minor, `tests-stamp`, that stands for those files and weighs that many in the score. A key's prefix names its
+// source and so its dimension (`dimOfKey`).
 // Script-filed dependency findings, the third keyed source: dependencies.mjs has already built them in <state>/dependencies.json, with their severities;
 // this script files that list as it is. No file, or one whose status is not `ran`, means the source is unavailable.
 //
 //   file   step 3, before the fan-out, for each source whose dimension runs, and for a census that left files out (`unrecordable`, `skippedDirs`):
 //          reads <state>/census.json, scope.json and dependencies.json, writes <state>/census-findings.json —
-//          { findings: [{ key, severity, file, line, claim, evidence }], notCovered: [string] }. Its entries never reach an auditor or a skeptic.
+//          { findings: [{ key, severity, file, line, claim, evidence }], notCovered: [string] }; `tests-stamp` also has `fix`, `standsFor` and
+//          `cited`, the files it stands for. Its entries never reach an auditor or a skeptic.
 //   merge  step 4, after the orchestrator writes findings.json: the script owns every keyed object and every prior reconcile routed `census` or
-//          `left-scope`. It drops those from the array, adds its own at their rank, and rewrites findings.json only when the array changed.
+//          `left-scope`. It drops those from the array, adds its own at their rank, and rewrites findings.json only when the array changed. Only here are the
+//          priors known, so only here is `tests-stamp` rebuilt without the files whose open gap finding is carried.
 //
 // CLI: node census-findings.mjs file --state <dir>
 //      node census-findings.mjs merge --state <dir> [--prior <run.json>]
@@ -28,6 +32,9 @@ const USAGE = "usage: census-findings.mjs file --state <dir>\n       census-find
 const KEY_PREFIX = "docs-sync:";
 const BUDGET_PREFIX = "docs-budget:";
 const TESTS_PREFIX = "tests-sync:";
+const STAMP_KEY = "tests-stamp";
+const TESTS_PLAN_FILE = ".tests-sync/plan.json"; // relative to the git root
+const STAMP_FIX = "Run /tests-sync to measure and stamp again.";
 const DEPS_PREFIX = "deps:";
 const BEHIND_KEY = "deps-behind";
 const OWNED_ROUTES = new Set(["census", "left-scope"]);
@@ -118,66 +125,96 @@ function docsFile(census, scopePath) {
   return { findings, notCovered };
 }
 
-/** A keyed finding's dimension, by its key: `tests-sync:` is tests, `deps:` and `deps-behind` are dependencies; every other key (docs-sync's, and any older
- * one) is docs. */
+/** A keyed finding's dimension, by its key: `tests-sync:` and `tests-stamp` are tests, `deps:` and `deps-behind` are dependencies; every other key
+ * (docs-sync's, and any older one) is docs. */
 export function dimOfKey(key) {
   if (typeof key !== "string") return "docs";
-  if (key.startsWith(TESTS_PREFIX)) return "tests";
+  if (key.startsWith(TESTS_PREFIX) || key === STAMP_KEY) return "tests";
   return key.startsWith(DEPS_PREFIX) || key === BEHIND_KEY ? "dependencies" : "docs";
 }
 
 const RANGES_SHOWN = 5;
 const INPUTS_SHOWN = 5;
-const lastPct = (row) => `last lines ${fmtPct(...(row.lines ?? [0, 0]))}, branches ${fmtPct(...(row.branches ?? [0, 0]))}`;
 
-/** Claim and evidence for one coverage row that is not `covered` (tests-sync spec §6.2, fresh forms from the tests spec §6). */
-function testsRowOf(row, plan) {
+/** Claim and evidence for one `below` coverage row, a real gap in one file (tests-sync spec §6.2, fresh forms from the tests spec §6). `isGap` reads the
+ * evidence written here back from a prior: change the two together. */
+function belowRowOf(row, plan) {
   const sha = (plan.measured ?? "").slice(0, 7);
-  const fresh = plan.source === "fresh";
-  const failed = (plan.suitesFailed ?? []).join(", ");
-  if (row.state === "unmeasured") {
-    const byWhy = {
-      "no-snapshot": () => ["coverage never measured", "tests-sync: no snapshot"],
-      "suites-failed": () => fresh
-        ? [`coverage not measured: a suite failed at ${sha}`, `tests-sync: fresh measure at ${sha}, suites failed: ${failed}`]
-        : ["coverage not measured: the snapshot records a failed suite", `tests-sync: suites failed in ${sha}: ${failed}`],
-      "plan-changed": () => ["coverage not measured since the plan changed", `tests-sync: plan changed since ${sha}`],
-      new: () => fresh
-        ? ["not in the fresh coverage measure", `tests-sync: fresh measure at ${sha} has no row`]
-        : ["added since coverage was last measured", `tests-sync: not in snapshot ${sha}`],
-      "snapshot-unreadable": () => ["coverage not measured: the snapshot cannot be read", `tests-sync: snapshot unreadable — ${plan.snapshotError}`],
-    };
-    const hit = byWhy[row.why]?.();
-    if (hit) return { line: 1, claim: hit[0], evidence: hit[1] };
-  } else if (row.state === "stale" && row.why === "source") {
-    return { line: 1, claim: `changed since coverage was measured at ${sha}`, evidence: `tests-sync: stale; ${lastPct(row)}` };
-  } else if (row.state === "stale" && row.why === "inputs") {
-    const inputs = plan.inputsChanged ?? [];
-    const shown = inputs.slice(0, INPUTS_SHOWN);
-    const rest = (plan.inputsChangedCount ?? inputs.length) - shown.length;
-    const more = rest > 0 ? ` (+${rest} more)` : "";
-    return {
-      line: 1, claim: `tests or runner config changed since coverage was measured at ${sha}`,
-      evidence: `tests-sync: stale; inputs changed: ${shown.join(", ")}${more}; ${lastPct(row)}`,
-    };
-  } else if (row.state === "below") {
-    const head = fresh ? `tests-sync: fresh ${sha}` : `tests-sync: ${sha}`;
-    if (row.loaded === false) return { line: 1, claim: "never loaded by any suite", evidence: `${head}; never loaded` };
-    const ranges = (row.uncovered ?? "").split(",").filter(Boolean);
-    const more = ranges.length > RANGES_SHOWN ? ` (+${ranges.length - RANGES_SHOWN} more)` : "";
-    const first = Number.parseInt(ranges[0], 10);
-    return {
-      line: Number.isInteger(first) && first > 0 ? first : 1,
-      claim: `coverage below threshold: lines ${fmtPct(...(row.lines ?? [0, 0]))}, branches ${fmtPct(...(row.branches ?? [0, 0]))}`,
-      evidence: `${head}; uncovered ${ranges.slice(0, RANGES_SHOWN).join(",")}${more}`,
-    };
+  const head = plan.source === "fresh" ? `tests-sync: fresh ${sha}` : `tests-sync: ${sha}`;
+  if (row.loaded === false) return { line: 1, claim: "never loaded by any suite", evidence: `${head}; never loaded` };
+  const ranges = (row.uncovered ?? "").split(",").filter(Boolean);
+  const more = ranges.length > RANGES_SHOWN ? ` (+${ranges.length - RANGES_SHOWN} more)` : "";
+  const first = Number.parseInt(ranges[0], 10);
+  return {
+    line: Number.isInteger(first) && first > 0 ? first : 1,
+    claim: `coverage below threshold: lines ${fmtPct(...(row.lines ?? [0, 0]))}, branches ${fmtPct(...(row.branches ?? [0, 0]))}`,
+    evidence: `${head}; uncovered ${ranges.slice(0, RANGES_SHOWN).join(",")}${more}`,
+  };
+}
+
+/** Whether a prior is the finding of a measured gap: its evidence is one `belowRowOf` writes. A per-file finding on stale or unmeasured coverage is not. */
+const GAP_EVIDENCE = /^tests-sync: (?:fresh )?[0-9a-f]+; (?:uncovered |never loaded$)/;
+const isGap = (prior) => GAP_EVIDENCE.test(prior.evidence ?? "");
+
+/** A row whose coverage is not current: anything but a measurement this script knows, so a newer checker's states are counted, never dropped. */
+const isNotCurrent = (row) => row.state !== "covered" && row.state !== "below";
+
+/** Why a row is not current, in the order that breaks a tie between equal counts: `[state, why, phrase]`; `since` is the measured commit, or says so. */
+const STAMP_REASONS = [
+  ["stale", "inputs", (since) => `tests or runner config changed since ${since}`],
+  ["stale", "source", () => "changed since it was measured"],
+  ["unmeasured", "plan-changed", (since) => `tests plan changed since ${since}`],
+  ["unmeasured", "new", (since, fresh) => (fresh ? "not in the fresh measure" : "added since")],
+  ["unmeasured", "suites-failed", () => "a suite failed when it was measured"],
+  ["unmeasured", "no-snapshot", () => "never measured"],
+  ["unmeasured", "snapshot-unreadable", () => "the snapshot cannot be read"],
+];
+
+/** `<phrase> (<count>)` for each reason among `rows`, largest first. */
+function stampReasons(rows, plan) {
+  const since = (plan.measured ?? "").slice(0, 7) || "the last measure";
+  const tally = new Map(); // phrase → { count, rank }
+  for (const row of rows) {
+    let rank = STAMP_REASONS.findIndex(([state, why]) => state === row.state && why === row.why);
+    const phrase = rank < 0 ? `reported ${row.state} by tests-sync` : STAMP_REASONS[rank][2](since, plan.source === "fresh");
+    if (rank < 0) rank = STAMP_REASONS.length;
+    tally.set(phrase, { rank, count: (tally.get(phrase)?.count ?? 0) + 1 });
   }
-  // A state or reason this script does not know is still not covered: filed under its own name, never dropped.
-  return { line: 1, claim: `tests-sync reports it ${row.state}`, evidence: `tests-sync: ${row.state}` };
+  return [...tally]
+    .sort(([a, x], [b, y]) => y.count - x.count || x.rank - y.rank || compareText(a, b))
+    .map(([phrase, { count }]) => `${phrase} (${count})`);
+}
+
+/** What the stamp says about the measure behind it: each part that applies. */
+function stampEvidence(plan) {
+  const sha = (plan.measured ?? "").slice(0, 7);
+  const parts = [];
+  if (sha) parts.push(plan.source === "fresh" ? `fresh measure at ${sha}` : `stamp ${sha}`);
+  else if (plan.snapshotError === undefined) parts.push("no snapshot");
+  const shown = (plan.inputsChanged ?? []).slice(0, INPUTS_SHOWN);
+  if (shown.length) {
+    const rest = (plan.inputsChangedCount ?? plan.inputsChanged.length) - shown.length;
+    parts.push(`inputs changed: ${shown.join(", ")}${rest > 0 ? ` (+${rest} more)` : ""}`);
+  }
+  if (plan.suitesFailed?.length) parts.push(`suites failed: ${plan.suitesFailed.join(", ")}`);
+  if (plan.snapshotError !== undefined) parts.push(`snapshot unreadable — ${plan.snapshotError}`);
+  return `tests-sync: ${parts.join("; ")}`;
+}
+
+/** The one finding for the `rows` that are not current, or null for none. Its file is the tests plan, which is there whether or not a snapshot is. */
+function stampOf(rows, plan, scopePath) {
+  if (rows.length === 0) return null;
+  const count = rows.length === 1 ? "1 source file has" : `${rows.length} source files have`;
+  return {
+    key: STAMP_KEY, severity: "Minor", file: path.posix.relative(scopePath === "." ? "" : scopePath, TESTS_PLAN_FILE), line: 1,
+    claim: `${count} no current coverage: ${stampReasons(rows, plan).join(", ")}`,
+    evidence: stampEvidence(plan), fix: STAMP_FIX, standsFor: rows.length,
+    cited: rows.map((row) => row.path).sort(compareText).map((rel) => ({ path: rel })),
+  };
 }
 
 /** The tests source's *file* step: keyed findings and bullets from the census's tests section. Its paths are already relative to the audited dir. */
-function testsFile(census) {
+function testsFile(census, scopePath) {
   const tests = census?.tests;
   if (!tests) return { findings: [], notCovered: [] };
   if (tests.planError !== undefined) return { findings: [], notCovered: [`tests-sync plan unusable — tests audited without it: ${tests.planError}`] };
@@ -186,9 +223,11 @@ function testsFile(census) {
 
   const coverage = tests.coverage ?? [];
   const findings = coverage
-    .filter((row) => row.state !== "covered")
-    .map((row) => ({ key: `${TESTS_PREFIX}${row.path}`, severity: "Minor", file: row.path, ...testsRowOf(row, plan) }))
-    .sort(byFile);
+    .filter((row) => row.state === "below")
+    .map((row) => ({ key: `${TESTS_PREFIX}${row.path}`, severity: "Minor", file: row.path, ...belowRowOf(row, plan) }));
+  const stamp = stampOf(coverage.filter(isNotCurrent), plan, scopePath);
+  if (stamp) findings.push(stamp);
+  findings.sort(byFile);
 
   const fresh = plan.source === "fresh";
   const sha = typeof plan.measured === "string" && plan.measured ? plan.measured.slice(0, 7) : null;
@@ -211,12 +250,17 @@ function testsFile(census) {
 
 // The settle texts below (and `<source>: duplicate of …` / `left docs scope (…)` in the reconcile loop) are read back by prefix: the board's `verdictOf`
 // (client/src/lib/findings.ts) tiles any text starting `docs-sync`, `left docs scope`, `tests-sync` or `deps:`. Keep a new text under its source's prefix, or
-// add the prefix there; the contract is the `verification` row of docs/subsystems/run-json.md.
+// add the prefix there; the contract is the `verification` row of docs/subsystems/run-json.md. A carried outcome's text starts `not re-checked` instead:
+// `— <source> unavailable`, or `— coverage is not current` for a measured gap whose file has no current coverage (`stampPriors`).
 
 /** The tests source's settle step for a prior whose key this run did not file: its path's row now, or the plan's absence. */
 function testsSettle(p, census) {
   const { plan, coverage = [] } = census.tests;
   if (!plan) return "tests-sync plan removed";
+  // Not filed: no row is left that is not current, or the merge found each of them carried by its own gap finding.
+  if (p.key === STAMP_KEY) {
+    return coverage.some(isNotCurrent) ? "tests-sync: remaining files have their own findings" : "tests-sync: every source file measured";
+  }
   const file = p.key?.startsWith(TESTS_PREFIX) ? p.key.slice(TESTS_PREFIX.length) : p.file;
   const row = coverage.find((r) => r.path === file);
   return row?.state === "covered" ? "tests-sync: verified covered" : "tests-sync: no longer in scope";
@@ -312,25 +356,60 @@ const compareRank = (a, b) => {
 };
 const compareText = (a = "", b = "") => (a < b ? -1 : a > b ? 1 : 0);
 
-/** A prior's fields carried into its outcome (spec §6.4): versions dropped from `cited`, so the run stamps this run's. */
+/** A prior's fields carried into its outcome (spec §6.4): versions dropped from `cited`, so the run stamps this run's. `standsFor` goes with `cited`, or a
+ * carried grouped finding would weigh as one file; a skill version from before `standsFor` carries a stamp without it, and its cited files are the count. */
 function priorFields(p) {
   const cited = p.cited?.length ? p.cited.map((c) => ({ path: c.path })) : [{ path: p.file }];
+  const standsFor = p.standsFor ?? (p.key === STAMP_KEY ? cited.length : undefined);
   return {
     dimensions: p.dimensions, severity: p.severity, file: p.file, line: p.line, claim: p.claim, evidence: p.evidence ?? "",
-    failureScenario: p.failureScenario ?? "", cited, ...(p.key ? { key: p.key } : {}),
+    failureScenario: p.failureScenario ?? "", cited, ...(p.fix !== undefined ? { fix: p.fix } : {}), ...(p.key ? { key: p.key } : {}),
+    ...(standsFor !== undefined ? { standsFor } : {}),
   };
 }
 
 /** A filed entry as a findings.json object; `priorId` when it is an open prior's sighting. */
 const fromEntry = (e, priorId) => ({
   dimensions: [dimOfKey(e.key)], severity: e.severity, file: e.file, line: e.line, claim: e.claim, evidence: e.evidence, failureScenario: "",
-  verification: "census-verified", cited: [{ path: e.file }], status: priorId ? "still-open" : "new", key: e.key, ...(priorId ? { priorId } : {}),
+  verification: "census-verified", cited: e.cited ?? [{ path: e.file }], status: priorId ? "still-open" : "new", key: e.key,
+  ...(e.fix !== undefined ? { fix: e.fix } : {}), ...(e.standsFor !== undefined ? { standsFor: e.standsFor } : {}), ...(priorId ? { priorId } : {}),
 });
 
 /** A prior's outcome object: its carried fields, then `verification`, `status`, `reason?`, `key?` and `priorId`, in findings.json's field order. */
 function outcome(p, { status, verification, reason }) {
   const { key, cited, ...fields } = priorFields(p);
   return { ...fields, verification, cited, status, ...(reason ? { reason } : {}), ...(key ? { key } : {}), priorId: p.id };
+}
+
+/**
+ * What the priors change about the tests entries, for a run whose coverage was read. An open `tests-sync:` gap on a file that is no longer current is
+ * carried, and its file leaves the stamp so no file weighs twice. The stamp's id goes to a `tests-stamp` prior, else to the oldest per-file prior on a file
+ * it counts (equal `firstSeen`: the first in the prior record), and the other such priors are its duplicates. Pure.
+ * @param {{ open: { p: object, firstSeen: string }[], entries: object[], census: object, scopePath: string }} input  `open` is every prior routed to the
+ *   census, in record order
+ * @returns {{ entries: object[], gaps: Map<string, string>, stamped: Set<string>, heir: string | undefined }}  `gaps` maps a key to the prior that carries it,
+ *   `stamped` holds the ids of the priors the stamp takes over, `heir` the one whose id it keeps
+ */
+function stampPriors({ open, entries, census, scopePath }) {
+  const { plan, coverage = [] } = census.tests;
+  const notCurrent = new Map(coverage.filter(isNotCurrent).map((row) => [`${TESTS_PREFIX}${row.path}`, row]));
+  const gaps = new Map();
+  for (const { p } of open) if (notCurrent.has(p.key) && isGap(p) && !gaps.has(p.key)) gaps.set(p.key, p.id);
+
+  let out = entries;
+  if (gaps.size > 0) {
+    const rest = [...notCurrent].filter(([key]) => !gaps.has(key)).map(([, row]) => row);
+    const stamp = stampOf(rest, plan, scopePath);
+    out = [...entries.filter((e) => e.key !== STAMP_KEY), ...(stamp ? [stamp] : [])];
+  }
+  if (!out.some((e) => e.key === STAMP_KEY)) return { entries: out, gaps, stamped: new Set(), heir: undefined };
+
+  const filed = new Set(out.map((e) => e.key));
+  const own = open.filter(({ p }) => p.key === STAMP_KEY);
+  const perFile = open.filter(({ p }) => notCurrent.has(p.key) && !gaps.has(p.key) && !filed.has(p.key));
+  // The sort is stable, so equal dates keep the record's order.
+  const heir = (own[0] ?? [...perFile].sort((a, b) => compareText(a.firstSeen, b.firstSeen))[0])?.p.id;
+  return { entries: out, gaps, stamped: new Set([...own, ...perFile].map(({ p }) => p.id)), heir };
 }
 
 /**
@@ -347,11 +426,17 @@ export function mergeFindings({ findings, filed, census, scope, routed, priorRun
   const scopePath = scope.scopePath ?? ".";
 
   // A skipped *file* step must not read as "every doc verified": with no census-findings.json, each source that ran computes its entries here.
-  const entries = filed ? filed.findings ?? [] : fileFindings({ census, scopePath, dims: scope.dims ?? {}, deps }).findings;
-  const byKey = new Map(entries.map((e) => [e.key, e]));
+  const computed = filed ? filed.findings ?? [] : fileFindings({ census, scopePath, dims: scope.dims ?? {}, deps }).findings;
 
   const priors = new Map((priorRun?.findings ?? []).map((p) => [p.id, p]));
-  const claimed = new Map(); // key → the first prior's id that took the key's entry (row 3)
+  const tests = sourceOf(STAMP_KEY);
+  const open = routed.filter((r) => r.route === "census" && priors.has(r.id))
+    .map((r) => ({ p: priors.get(r.id), firstSeen: r.firstSeen ?? priors.get(r.id).firstSeen ?? priorRun.date }));
+  const { entries, gaps, stamped, heir } = ran(tests) && !tests.unavailable(census, deps)
+    ? stampPriors({ open, entries: computed, census, scopePath })
+    : { entries: computed, gaps: new Map(), stamped: new Set(), heir: undefined };
+  const byKey = new Map(entries.map((e) => [e.key, e]));
+  const claimed = new Map(heir === undefined ? [] : [[STAMP_KEY, heir]]); // key → the prior's id that took the key's entry (row 3)
   const added = [];
   for (const r of routed) {
     const p = priors.get(r.id);
@@ -365,9 +450,12 @@ export function mergeFindings({ findings, filed, census, scope, routed, priorRun
       added.push(outcome(p, { status: "carried-not-run", verification: "not re-checked", reason: "dimension not run" }));
     } else if (source.unavailable(census, deps)) {
       added.push(outcome(p, { status: "carried-unchanged", verification: `not re-checked — ${source.name} unavailable` }));
-    } else if (claimed.has(p.key)) {
-      // `<source>: duplicate of …` — read back by prefix by the board's `verdictOf`, as the settle texts above are.
-      added.push(outcome(p, { status: "resolved", verification: `${source.name}: duplicate of ${claimed.get(p.key)}` }));
+    } else if (gaps.get(p.key) === p.id) {
+      added.push(outcome(p, { status: "carried-unchanged", verification: "not re-checked — coverage is not current" }));
+    } else if (gaps.has(p.key) || stamped.has(p.id) || claimed.has(p.key)) {
+      // `<source>: duplicate of …` — read back by prefix by the board's `verdictOf`, as the settle texts above are. The heir is the stamp itself.
+      const of = gaps.get(p.key) ?? (stamped.has(p.id) ? heir : claimed.get(p.key));
+      if (p.id !== of) added.push(outcome(p, { status: "resolved", verification: `${source.name}: duplicate of ${of}` }));
     } else if (byKey.has(p.key)) {
       claimed.set(p.key, p.id);
     } else {

@@ -1,4 +1,4 @@
-import type { Finding, FindingStatus, Run, Severity } from '../../../shared/types';
+import type { Finding, FindingStatus, NewParts, Run, Severity } from '../../../shared/types';
 
 export type Tab = 'new' | 'open' | 'resolved' | 'refuted';
 /** A list row: a finding, or an auditor line the skill could not parse (listed under Refuted, no severity). */
@@ -46,8 +46,27 @@ export function verdictOf(f: Pick<Finding, 'status' | 'verification'>): Verdict 
   return f.status === 'resolved' ? 'closed' : 'upheld';
 }
 
-/** A census coverage row — one per plan source below the tests-sync threshold — is keyed `tests-sync:<source>`; every other finding is not. */
-export const isCoverageRow = (f: Pick<Finding, 'key'>): boolean => f.key?.startsWith('tests-sync:') === true;
+/** A census coverage row: a plan source below the tests-sync threshold (`tests-sync:<source>`), or the one for coverage that is not current (`tests-stamp`). */
+export const isCoverageRow = (f: Pick<Finding, 'key'>): boolean => f.key?.startsWith('tests-sync:') === true || f.key === 'tests-stamp';
+
+/** The tag of a finding that stands for many files; null for any other. */
+export const filesText = (f: Pick<Finding, 'standsFor'>): string | null =>
+  f.standsFor === undefined ? null : `${f.standsFor} ${f.standsFor === 1 ? 'file' : 'files'}`;
+
+/** What a `new` finding's `origin` adds to its status, short (row) and long (dialog). */
+const ORIGIN_SHORT = { introduced: ' · introduced', older: ' · older code' } as const;
+const ORIGIN_LONG = { introduced: ' · introduced since the last audit', older: ' · in older code' } as const;
+
+/** The parts of New other than introduced, as the board words them; a part of zero is not named. */
+export function otherNewWords(p: NewParts): string[] {
+  const others: [number, string][] = [[p.older, 'in older code'], [p.script, 'filed by a script'], [p.undated, 'not dated']];
+  return others.filter(([n]) => n > 0).map(([n, words]) => `${n} ${words}`);
+}
+
+/** The parts of New as the line under the tabs says them: introduced always, in the stronger ink; any other part only when it is not zero. */
+export function newSplitText(p: NewParts): { introduced: string; rest: string } {
+  return { introduced: `${p.introduced} introduced since the last audit`, rest: otherNewWords(p).map((words) => ` · ${words}`).join('') };
+}
 
 /** The Verification block's text. */
 export function verificationText(f: Finding): string {
@@ -59,6 +78,7 @@ export function verificationText(f: Finding): string {
 
 /** The row tag. */
 export function statusShort(f: Finding): string {
+  if (f.status === 'new' && f.origin) return `new${ORIGIN_SHORT[f.origin]}`;
   switch (f.status) {
     case 'still-open':
       return 're-checked';
@@ -75,7 +95,7 @@ export function statusShort(f: Finding): string {
 export function statusLong(f: Finding): string {
   switch (f.status) {
     case 'new':
-      return 'new in this run';
+      return `new in this run${f.origin ? ORIGIN_LONG[f.origin] : ''}`;
     case 'still-open':
       return 'still open · re-checked';
     case 'carried-unchanged':

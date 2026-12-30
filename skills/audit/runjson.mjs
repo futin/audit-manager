@@ -17,8 +17,9 @@ import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { freshnessBullet } from "./freshness.mjs";
 import { gitSafe, isCommitId } from "./git.mjs";
-import { countSeverities } from "./grade.mjs";
+import { countSeverities, minorsWeighed } from "./grade.mjs";
 import { identityOf } from "./identity.mjs";
+import { originsOf } from "./origin.mjs";
 import { transcriptUsage } from "./reads.mjs";
 import { dimUniverse } from "./record.mjs";
 import { parseReportName } from "./report-name.mjs";
@@ -73,7 +74,7 @@ function runFinding(f, { versions, firstSeenOf, date }) {
     id: f.id, severity: f.severity, dimensions: f.dimensions, file: f.file, line: f.line, claim: f.claim, evidence: f.evidence ?? "",
     failureScenario: f.failureScenario ?? "", verification: f.verification ?? "", status: f.status, ...(f.reason ? { reason: f.reason } : {}),
     firstSeen: f.firstSeen ?? firstSeenOf.get(f.id) ?? date, cited, ...(f.fix !== undefined ? { fix: f.fix } : {}),
-    ...(f.key !== undefined ? { key: f.key } : {}),
+    ...(f.key !== undefined ? { key: f.key } : {}), ...(f.standsFor !== undefined ? { standsFor: f.standsFor } : {}),
   };
 }
 
@@ -92,8 +93,11 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
     if (deferred.length) notCovered.push(`${dim} deferred (read budget) — ${deferred.map(pathSpan).join(", ")}`);
     const s = stats[dim] ?? {};
     const g = grades[dim] ?? {};
+    const counts = countSeverities(runFindings, dim);
+    const weighed = minorsWeighed(runFindings, dim);
     dimensions[dim] = {
-      grade: g.grade ?? null, ...(typeof g.score === "number" ? { score: g.score } : {}), ...(g.note ? { note: g.note } : {}), ...countSeverities(runFindings, dim),
+      grade: g.grade ?? null, ...(typeof g.score === "number" ? { score: g.score } : {}), ...(g.note ? { note: g.note } : {}), ...counts,
+      ...(weighed !== counts.M ? { minorsWeighed: weighed } : {}),
       ...(extras.cardNotes?.[dim] ? { summary: extras.cardNotes[dim] } : {}),
       buckets: {
         inScope: dimUniverse(scope, dim).size,
@@ -273,14 +277,21 @@ function main(argv) {
     return 1;
   }
   const rawCensus = read("census.json", {});
+  const manifest = read("manifest.json", {});
   const run = buildRun({
     scope, stats: read("coverage-stats.json", {}), routed: read("priors-routed.json", []), findings: read("findings.json", []),
-    grades: read("grades.json", {}), census: rawCensus, manifest: read("manifest.json", {}), extras: read("report-extras.json", {}),
+    grades: read("grades.json", {}), census: rawCensus, manifest, extras: read("report-extras.json", {}),
     cost: agentCost(read("agents.json", {})),
-    evidenceId: evidenceIdOfState(state, read("manifest.json", {})), paired: pairedAuditors(state), freshness: freshnessOfState(state),
+    evidenceId: evidenceIdOfState(state, manifest), paired: pairedAuditors(state), freshness: freshnessOfState(state),
   });
   // A retry that wrote another report path leaves its earlier self in the folder: that record is the same run, so it never counts as a sibling.
-  const repoState = applyRun(stateOf(siblingRecords(out).filter((s) => s.run.runId !== run.runId)), regradeRun(run).run);
+  const before = stateOf(siblingRecords(out).filter((s) => s.run.runId !== run.runId));
+  const baselines = Object.fromEntries(Object.entries(before?.dims ?? {}).filter(([, e]) => e.status === "measured").map(([dim, e]) => [dim, e.commit]));
+  // The audited checkout itself: `run.repo` names the main one even when a linked worktree was audited.
+  originsOf({ repo: manifest.repo, findings: run.findings, baselines }).forEach((origin, i) => {
+    if (origin) run.findings[i].origin = origin;
+  });
+  const repoState = applyRun(before, regradeRun(run).run);
   for (const [dim, entry] of Object.entries(repoState.dims)) {
     if (entry.status !== "measured" || entry.runId === run.runId) continue;
     repoState.dims[dim] = { ...entry, changedSince: changedSinceOf(run.repo, entry.commit, run.commit, rawCensus?.scope?.[dim]?.files ?? null) };

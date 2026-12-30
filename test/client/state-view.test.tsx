@@ -1091,3 +1091,15 @@ describe('StateView read share', () => {
     expect(within(dimCard('architecture')).queryByText('provisional')).toBeNull();
   });
 });
+
+describe('StateView weighed Minors', () => {
+  it('says what the Minors weigh, only when the entry says and Minors are open', async () => {
+    const data = workedExample();
+    data.dims.tests = card('B', 84, '2026-11-29', { open: { C: 0, I: 0, M: 1 }, minorsWeighed: 212 });
+    data.dims.security = card('A', 100, '2026-12-01', { open: { C: 0, I: 0, M: 0 }, minorsWeighed: 7 });
+    await renderState(data);
+    expect(within(dimCard('tests')).getByText('weighs 212')).toHaveClass('muted');
+    expect(within(dimCard('security')).queryByText(/weighs/)).toBeNull();
+    expect(within(dimCard('docs')).queryByText(/weighs/)).toBeNull();
+  });
+});

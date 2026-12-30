@@ -59,6 +59,13 @@ function bucketCells(run: Run, dim: string): { text: string; zero: boolean }[] {
 }
 
 /** The Run view's report card: one row per dimension in the skill's order. Cells are grid children; rows are `display: contents`. */
+/** The Found button's title: what it does, or — when the Minors weigh other than their count in the score — both numbers. */
+function foundTitle(res: Run['dimensions'][string] | undefined): string {
+  if (res?.minorsWeighed === undefined) return "Show this dimension's findings below";
+  const n = res.M ?? 0;
+  return `${n} Minor ${n === 1 ? 'finding' : 'findings'}, weighed as ${res.minorsWeighed}`;
+}
+
 export function ReportCard({ firmReadPct, run, repoState, meta, rowId, today, onFound }: Props) {
   const inRun = new Set(run.dims.run);
   const skipReason = new Map(run.dims.skipped.map((s) => [s.dim, s.reason]));
@@ -165,7 +172,7 @@ export function ReportCard({ firmReadPct, run, repoState, meta, rowId, today, on
                 <div role="cell">
                   {kind === 'ran' &&
                     (found.has(d) ? (
-                      <button type="button" className="found" title="Show this dimension's findings below" onClick={() => onFound(d)}>
+                      <button type="button" className="found" title={foundTitle(res)} onClick={() => onFound(d)}>
                         <SeverityCounts counts={res ?? {}} />
                         <span className="rv-sp" />
                         <span className="muted go">›</span>

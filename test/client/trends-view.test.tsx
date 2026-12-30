@@ -28,7 +28,7 @@ function col(runId: string, runDay: string, tier: string, open: { C: number; I: 
   const grades: TrendColumn['grades'] = {};
   for (const d of DIMS) grades[d] = { grade: 'B', score: null, carried: false };
   Object.assign(grades, over);
-  return { runId, runDay, tier, overall: 'B', overallScore: null, regraded: false, added: 0, resolved: 0, grades, open, inputTokens: null, imported: false };
+  return { runId, runDay, tier, overall: 'B', overallScore: null, regraded: false, added: 0, resolved: 0, addedParts: null, grades, open, inputTokens: null, imported: false };
 }
 const aging = (id: string, firstSeen: string, over: Partial<AgingItem> = {}): AgingItem => ({
   id, runId: 'r3', severity: 'Minor', dimensions: ['docs'], status: 'still-open', claim: `claim ${id}`, file: 'a.ts', line: 3, firstSeen, ...over
@@ -333,7 +333,7 @@ function column(runId: string, runDay: string, over: Partial<TrendColumn> = {}, 
   const grades: TrendColumn['grades'] = {};
   for (const d of DIMS) grades[d] = cell();
   Object.assign(grades, cells);
-  return { runId, runDay, tier: 'deep', overall: 'B', overallScore: 80, regraded: false, added: 0, resolved: 0, grades, open: { C: 0, I: 0, M: 0 }, inputTokens: null, imported: false, ...over };
+  return { runId, runDay, tier: 'deep', overall: 'B', overallScore: 80, regraded: false, added: 0, resolved: 0, addedParts: null, grades, open: { C: 0, I: 0, M: 0 }, inputTokens: null, imported: false, ...over };
 }
 const colR1 = (over: Partial<TrendColumn> = {}, cells: Partial<TrendColumn['grades']> = {}) =>
   column(R1, '2026-11-12', { overallScore: 70, added: 4, resolved: 0, inputTokens: 1000, open: { C: 1, I: 2, M: 3 }, ...over }, cells);
@@ -799,6 +799,67 @@ describe('TrendsView open bars', () => {
     const tips = [...bars.querySelectorAll('[data-bar]')].map((b) => tipOf(b as HTMLElement));
     expect(tips[0]).toBe('29 Nov · 2 open: 0 Critical, 0 Important, 2 Minor · +1 new, −0 resolved');
     expect([...bars.querySelectorAll('[data-day]')].map((l) => l.textContent)).toEqual(['29 Nov', '29 Nov18:19']);
+  });
+  describe('with the new findings split into parts', () => {
+    const parts = (introduced: number, older: number, script: number, undated: number) => ({ introduced, older, script, undated });
+    const at = (day: string, over: Partial<TrendColumn>) => column(`${day.replaceAll('-', '')}T100000-abc`, day, { resolved: 5, ...over });
+    const four = () => at('2026-11-12', { added: 35, addedParts: parts(2, 26, 3, 4) });
+    const three = () => at('2026-11-20', { added: 28, addedParts: parts(1, 26, 1, 0) });
+    const none = () => at('2026-11-29', { added: 28 });
+    const flowsOf = (bars: HTMLElement) => [...bars.querySelectorAll('[data-flow]')].map((f) => f.textContent);
+    const tipsOf = (bars: HTMLElement) => [...bars.querySelectorAll('[data-bar]')].map((b) => tipOf(b as HTMLElement)?.replace(/^.*Minor · /, ''));
+    const gridOf = (bars: HTMLElement) => bars.querySelector<HTMLElement>('.tr-bgrid')!;
+
+    it('draws introduced, other new (muted) and resolved; a column without parts keeps the pair', async () => {
+      const bars = await barsOf([four(), three(), none()]);
+      expect(flowsOf(bars)).toEqual(['+2 +33 −5', '+1 +27 −5', '+28 −5']);
+      const first = bars.querySelector('[data-flow]')!;
+      expect(first.querySelector('.tr-new')).toHaveTextContent('+2');
+      expect(first.querySelector('.tr-oth')).toHaveTextContent('+33');
+      expect(first.querySelector('.tr-res')).toHaveTextContent('−5');
+    });
+    it('draws +0 other when every new finding was introduced', async () => {
+      const bars = await barsOf([at('2026-11-29', { added: 1, addedParts: parts(1, 0, 0, 0) })]);
+      expect(flowsOf(bars)).toEqual(['+1 +0 −5']);
+    });
+    it('names the parts in each tooltip, leaving out the zero ones', async () => {
+      const bars = await barsOf([four(), three(), none()]);
+      expect(tipsOf(bars)).toEqual([
+        '+35 new (2 introduced, 26 in older code, 3 filed by a script, 4 not dated), −5 resolved',
+        '+28 new (1 introduced, 26 in older code, 1 filed by a script), −5 resolved',
+        '+28 new, −5 resolved'
+      ]);
+    });
+    it('says the same words in the chart label', async () => {
+      const bars = await barsOf([three(), none()]);
+      const label = within(bars).getByRole('img').getAttribute('aria-label')!;
+      expect(label).toContain('20 Nov none open, 28 new (1 introduced, 26 in older code, 1 filed by a script), 5 resolved');
+      expect(label).toContain('29 Nov none open, 28 new, 5 resolved');
+    });
+    it('captions the three numbers when any shown column has parts', async () => {
+      const bars = await barsOf([none(), three()]);
+      expect(bars).toHaveTextContent('under each bar: +introduced +other new −resolved in that run');
+      expect(bars.querySelector('.tr-title .tr-oth')).toHaveTextContent('+other new');
+    });
+    it('keeps the total in the found tile', async () => {
+      await barsOf([four(), three()]);
+      const tiles = within(screen.getByRole('region', { name: 'Trends summary' }));
+      expect(tileOf(tiles, 'found')).toHaveTextContent('+63');
+    });
+    it('widens every column to 84 px once any shown column has parts', async () => {
+      const bars = await barsOf([none(), three(), four()]);
+      expect(gridOf(bars).style.minWidth).toBe('268px');
+      expect(gridOf(bars)).toHaveClass('split');
+      // jsdom does no layout, so the column minimum the class selects is pinned on the stylesheet.
+      const css = readFileSync('client/src/views/Trends/Trends.css', 'utf8');
+      expect(css).toMatch(/\.tr-bgrid\.split \.tr-col, \.tr-bgrid\.split \.tr-lbl > div, \.tr-bgrid\.split \.tr-flow > div \{ min-width: 84px \}/);
+    });
+    it('keeps the 52 px columns when no shown column has parts', async () => {
+      const bars = await barsOf([none(), at('2026-11-30', { added: 0 })]);
+      expect(gridOf(bars).style.minWidth).toBe('120px');
+      expect(gridOf(bars)).not.toHaveClass('split');
+      expect(bars).toHaveTextContent('under each bar: +new −resolved in that run');
+    });
   });
   it('emits no React key warning', async () => {
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {});

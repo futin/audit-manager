@@ -281,3 +281,47 @@ describe('FindingModal body', () => {
     expect(screen.getByText('of 1', { exact: false }).textContent).toBe('1 of 1');
   });
 });
+
+describe('a finding standing for many files, and origins', () => {
+  const stamp = (cited: number, standsFor?: number): Finding => ({
+    ...minor(),
+    key: 'tests-stamp',
+    file: '.tests-sync/plan.json',
+    line: 1,
+    ...(standsFor === undefined ? {} : { standsFor }),
+    cited: Array.from({ length: cited }, (_, i) => ({ path: `src/f${i + 1}.ts` }))
+  });
+  const chips = (dialog: HTMLElement) => dialog.querySelectorAll('.fm-cited .loc').length;
+
+  it('tags the row and the dialog with the file count', () => {
+    expect(within(row(rowOf(stamp(3, 212)))).getByText('212 files', { selector: '.tag' })).toBeInTheDocument();
+    cleanup();
+    expect(within(row(rowOf(stamp(1, 1)))).getByText('1 file', { selector: '.tag' })).toBeInTheDocument();
+    cleanup();
+    expect(within(modal({ rows: [rowOf(stamp(3, 212))] }).dialog).getByText('212 files', { selector: '.tag' })).toBeInTheDocument();
+  });
+
+  it('lists 20 cited files, then how many more', () => {
+    const { dialog } = modal({ rows: [rowOf(stamp(212, 212))] });
+    expect(chips(dialog)).toBe(20);
+    expect(within(dialog).getByText('and 192 more')).toBeInTheDocument();
+  });
+
+  it('adds no such line at exactly 20', () => {
+    const { dialog } = modal({ rows: [rowOf(stamp(20, 20))] });
+    expect(chips(dialog)).toBe(20);
+    expect(within(dialog).queryByText(/more$/)).toBeNull();
+  });
+
+  it('lists every cited file of a finding without standsFor', () => {
+    const { dialog } = modal({ rows: [rowOf(stamp(25))] });
+    expect(chips(dialog)).toBe(25);
+    expect(within(dialog).queryByText(/more$/)).toBeNull();
+  });
+
+  it('names the origin in the head and keeps the tile at new', () => {
+    const { dialog } = modal({ rows: [rowOf({ ...minor(), status: 'new', origin: 'introduced' })] });
+    expect(within(dialog).getByText('new in this run · introduced since the last audit', { selector: '.tag' })).toBeInTheDocument();
+    expect(tile('in this run').querySelector('b')?.textContent).toBe('new');
+  });
+});

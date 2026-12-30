@@ -141,7 +141,8 @@ code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;ba
 .mx8>.h i{font-style:normal;font-weight:500;letter-spacing:0}
 /* shared lower part */
 .chart{gap:0;height:200px}.lbl,.flow{gap:0}
-.col,.lbl>div,.flow>div{flex:1;width:auto}
+.col,.lbl>div,.flow>div{flex:1;width:auto;min-width:84px}
+.oth{color:var(--ink3);font-weight:600}
 .stack{width:44px}
 .lbl>div{line-height:1.3}.lbl>div b{display:block;font-weight:600;color:var(--ink2)}
 .agec{flex:none;width:74px;height:24px;border-radius:7px;background:var(--board);display:inline-flex;align-items:baseline;justify-content:center;gap:4px;font-size:11px;color:var(--ink3);line-height:24px}
@@ -189,8 +190,8 @@ code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;ba
           <a class="st" href="State.html" data-tip="The repo's state after the newest run in range, 29 Nov 18:19."><b>78</b><span>state now ›</span></a>
           <div class="st" data-tip="76 after the first run in range (12 Nov) → 78 now."><b class="up">▲ 2</b><span>since 12 Nov</span></div>
           <div class="st" data-tip="3 runs on 29 Nov, 2 on 27 Nov. 4 measured every dimension, 4 only some."><b>8<i> runs</i></b><span>over 5 days</span></div>
-          <div class="st"><b class="down">+28</b><span>found</span></div>
-          <div class="st"><b class="up">−18</b><span>resolved</span></div>
+          <div class="st"><b class="down">+84</b><span>found</span></div>
+          <div class="st"><b class="up">−74</b><span>resolved</span></div>
           <div class="st" data-tip="0 Critical · 1 Important · 9 Minor"><b>10</b><span>open now</span></div>
           <div class="st" data-tip="runtime · server/lib/scan-snapshot.ts:91 · first seen 20 Nov"><b>10<i> days</i></b><span>oldest open</span></div>
           <div class="st" data-tip="Auditors + skeptics, all 8 runs in range."><b>96.4M</b><span>input tokens</span></div>
@@ -242,12 +243,12 @@ code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;ba
           <div class=""><span class="sc" style="font-weight:500">66 – 97</span></div>
           <div class=""><span class="sm muted">29 Nov 18:19</span></div>
         
-          <div class=""><div class="two"><b style="font-weight:600">tests</b><span class="xs muted">measured by 5 of 8 runs</span></div></div>
+          <div class=""><div class="two"><b style="font-weight:600">tests</b><span class="xs muted">measured by 6 of 8 runs</span></div></div>
           <div class=""><span class="gr gG">B</span><span class="sc">84</span></div>
           <div class=""><div class="two"><b class="up" style="font-weight:700">▲ 16</b><span class="xs muted">from 68</span></div></div>
-          <div class="tk"><div class="spk"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="0,53.3 14.3,56.7 28.6,48.3 42.9,40 57.1,26.700000000000003 71.4,26.700000000000003 85.7,26.700000000000003 100,26.700000000000003"/></svg><i class="gC" style="left:0%;bottom:46.7%" data-tip="12 Nov 16:48 · C 68"></i><i class="gC" style="left:14.3%;bottom:43.3%" data-tip="20 Nov 09:30 · C 66"></i><i class="gC" style="left:28.6%;bottom:51.7%" data-tip="25 Nov 14:15 · C 71"></i><i class="gG" style="left:42.9%;bottom:60%" data-tip="27 Nov 10:02 · B 76"></i><i class="gG tl" style="left:57.1%;bottom:73.3%" data-tip="27 Nov 16:30 · B 84"></i><i class="carried tl" style="left:71.4%;bottom:73.3%" data-tip="29 Nov 09:41 · B 84 · not measured by this run, score kept"></i><i class="carried tl" style="left:85.7%;bottom:73.3%" data-tip="29 Nov 11:26 · B 84 · not measured by this run, score kept"></i><i class="carried tl" style="left:100%;bottom:73.3%" data-tip="29 Nov 18:19 · B 84 · not measured by this run, score kept"></i></div></div>
+          <div class="tk"><div class="spk"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="0,53.3 14.3,56.7 28.6,48.3 42.9,40 57.1,26.700000000000003 71.4,26.700000000000003 85.7,26.700000000000003 100,26.700000000000003"/></svg><i class="gC" style="left:0%;bottom:46.7%" data-tip="12 Nov 16:48 · C 68"></i><i class="gC" style="left:14.3%;bottom:43.3%" data-tip="20 Nov 09:30 · C 66"></i><i class="gC" style="left:28.6%;bottom:51.7%" data-tip="25 Nov 14:15 · C 71"></i><i class="gG" style="left:42.9%;bottom:60%" data-tip="27 Nov 10:02 · B 76"></i><i class="gG tl" style="left:57.1%;bottom:73.3%" data-tip="27 Nov 16:30 · B 84"></i><i class="carried tl" style="left:71.4%;bottom:73.3%" data-tip="29 Nov 09:41 · B 84 · not measured by this run, score kept"></i><i class="carried tl" style="left:85.7%;bottom:73.3%" data-tip="29 Nov 11:26 · B 84 · not measured by this run, score kept"></i><i class="gG last tl" style="left:100%;bottom:73.3%" data-tip="29 Nov 18:19 · B 84"></i></div></div>
           <div class=""><span class="sc" style="font-weight:500">66 – 84</span></div>
-          <div class=""><span class="sm muted">27 Nov 16:30</span></div>
+          <div class=""><span class="sm muted">29 Nov 18:19</span></div>
         
           <div class=""><div class="two"><b style="font-weight:600">docs</b><span class="xs muted">measured by 6 of 8 runs</span></div></div>
           <div class=""><span class="gr gG">A</span><span class="sc">92</span></div>
@@ -280,7 +281,7 @@ code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;ba
     </section>
 
     <section class="pane" aria-label="Open findings per run">
-      <div class="row" style="margin-bottom:14px;flex-wrap:wrap"><span class="pt">Open findings after each run</span><span class="sm muted">under each bar: <span class="down">+new</span> <span class="up">−resolved</span> in that run</span><span class="sp"></span>
+      <div class="row" style="margin-bottom:14px;flex-wrap:wrap"><span class="pt">Open findings after each run</span><span class="sm muted">under each bar: <span class="down">+introduced</span> <span class="oth">+other new</span> <span class="up">−resolved</span> in that run</span><span class="sp"></span>
         <span class="lg"><i style="width:10px;height:10px;border-radius:3px;background:var(--red);display:inline-block"></i>Critical</span>
         <span class="lg"><i style="width:10px;height:10px;border-radius:3px;background:var(--amber);display:inline-block"></i>Important</span>
         <span class="lg"><i style="width:10px;height:10px;border-radius:3px;background:var(--minor);display:inline-block"></i>Minor</span></div>
@@ -288,48 +289,48 @@ code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;ba
         
           <div class="col " data-tip="12 Nov 16:48 · 16 open: 0 Critical, 4 Important, 12 Minor · +16 new, −0 resolved">
             <span class="sm" style="font-weight:600">16</span>
-            <div class="stack"><i style="height:38px;background:var(--amber)"></i><i style="height:113px;background:var(--minor)"></i></div>
+            <div class="stack"><i style="height:14px;background:var(--amber)"></i><i style="height:42px;background:var(--minor)"></i></div>
           </div>
         
-          <div class="col " data-tip="20 Nov 09:30 · 14 open: 0 Critical, 3 Important, 11 Minor · +2 new, −4 resolved">
-            <span class="sm" style="font-weight:600">14</span>
-            <div class="stack"><i style="height:28px;background:var(--amber)"></i><i style="height:103px;background:var(--minor)"></i></div>
+          <div class="col " data-tip="20 Nov 09:30 · 39 open: 0 Critical, 3 Important, 36 Minor · +28 new, −5 resolved">
+            <span class="sm" style="font-weight:600">39</span>
+            <div class="stack"><i style="height:10px;background:var(--amber)"></i><i style="height:126px;background:var(--minor)"></i></div>
           </div>
         
-          <div class="col " data-tip="25 Nov 14:15 · 13 open: 0 Critical, 3 Important, 10 Minor · +3 new, −4 resolved">
-            <span class="sm" style="font-weight:600">13</span>
-            <div class="stack"><i style="height:28px;background:var(--amber)"></i><i style="height:94px;background:var(--minor)"></i></div>
+          <div class="col " data-tip="25 Nov 14:15 · 28 open: 0 Critical, 3 Important, 25 Minor · +3 new, −14 resolved">
+            <span class="sm" style="font-weight:600">28</span>
+            <div class="stack"><i style="height:10px;background:var(--amber)"></i><i style="height:87px;background:var(--minor)"></i></div>
           </div>
         
-          <div class="col " data-tip="27 Nov 10:02 · 13 open: 0 Critical, 2 Important, 11 Minor · +4 new, −4 resolved">
-            <span class="sm" style="font-weight:600">13</span>
-            <div class="stack"><i style="height:19px;background:var(--amber)"></i><i style="height:103px;background:var(--minor)"></i></div>
+          <div class="col " data-tip="27 Nov 10:02 · 20 open: 0 Critical, 2 Important, 18 Minor · +4 new, −12 resolved">
+            <span class="sm" style="font-weight:600">20</span>
+            <div class="stack"><i style="height:7px;background:var(--amber)"></i><i style="height:63px;background:var(--minor)"></i></div>
           </div>
         
-          <div class="col tl" data-tip="27 Nov 16:30 · 12 open: 0 Critical, 2 Important, 10 Minor · +0 new, −1 resolved">
-            <span class="sm" style="font-weight:600">12</span>
-            <div class="stack"><i style="height:19px;background:var(--amber)"></i><i style="height:94px;background:var(--minor)"></i></div>
+          <div class="col tl" data-tip="27 Nov 16:30 · 43 open: 0 Critical, 2 Important, 41 Minor · +28 new (1 introduced, 26 in older code, 1 filed by a script), −5 resolved">
+            <span class="sm" style="font-weight:600">43</span>
+            <div class="stack"><i style="height:7px;background:var(--amber)"></i><i style="height:143px;background:var(--minor)"></i></div>
           </div>
         
-          <div class="col tl" data-tip="29 Nov 09:41 · 11 open: 0 Critical, 2 Important, 9 Minor · +0 new, −1 resolved">
-            <span class="sm" style="font-weight:600">11</span>
-            <div class="stack"><i style="height:19px;background:var(--amber)"></i><i style="height:84px;background:var(--minor)"></i></div>
+          <div class="col tl" data-tip="29 Nov 09:41 · 22 open: 0 Critical, 2 Important, 20 Minor · +0 new, −21 resolved">
+            <span class="sm" style="font-weight:600">22</span>
+            <div class="stack"><i style="height:7px;background:var(--amber)"></i><i style="height:70px;background:var(--minor)"></i></div>
           </div>
         
-          <div class="col tl" data-tip="29 Nov 11:26 · 12 open: 0 Critical, 3 Important, 9 Minor · +1 new, −0 resolved">
-            <span class="sm" style="font-weight:600">12</span>
-            <div class="stack"><i style="height:28px;background:var(--amber)"></i><i style="height:84px;background:var(--minor)"></i></div>
+          <div class="col tl" data-tip="29 Nov 11:26 · 8 open: 0 Critical, 3 Important, 5 Minor · +1 new (1 introduced), −15 resolved">
+            <span class="sm" style="font-weight:600">8</span>
+            <div class="stack"><i style="height:10px;background:var(--amber)"></i><i style="height:17px;background:var(--minor)"></i></div>
           </div>
         
-          <div class="col tl" data-tip="29 Nov 18:19 · 10 open: 0 Critical, 1 Important, 9 Minor · +2 new, −4 resolved">
+          <div class="col tl" data-tip="29 Nov 18:19 · 10 open: 0 Critical, 1 Important, 9 Minor · +4 new (1 introduced, 2 in older code, 1 filed by a script), −2 resolved">
             <span class="sm" style="font-weight:600">10</span>
-            <div class="stack"><i style="height:9px;background:var(--amber)"></i><i style="height:84px;background:var(--minor)"></i></div>
+            <div class="stack"><i style="height:3px;background:var(--amber)"></i><i style="height:31px;background:var(--minor)"></i></div>
           </div>
         
       </div>
       <div class="lbl"><div><b>12 Nov</b></div><div><b>20 Nov</b></div><div><b>25 Nov</b></div><div><b>27 Nov</b>10:02</div><div><b>27 Nov</b>16:30</div><div><b>29 Nov</b>09:41</div><div><b>29 Nov</b>11:26</div><div><b>29 Nov</b>18:19</div></div>
       <div class="flow xs" style="margin-top:4px">
-        <div><span class="down">+16</span> <span class="up">−0</span></div><div><span class="down">+2</span> <span class="up">−4</span></div><div><span class="down">+3</span> <span class="up">−4</span></div><div><span class="down">+4</span> <span class="up">−4</span></div><div><span class="down">+0</span> <span class="up">−1</span></div><div><span class="down">+0</span> <span class="up">−1</span></div><div><span class="down">+1</span> <span class="up">−0</span></div><div><span class="down">+2</span> <span class="up">−4</span></div>
+        <div><span class="down">+16</span> <span class="up">−0</span></div><div><span class="down">+28</span> <span class="up">−5</span></div><div><span class="down">+3</span> <span class="up">−14</span></div><div><span class="down">+4</span> <span class="up">−12</span></div><div><span class="down">+1</span> <span class="oth">+27</span> <span class="up">−5</span></div><div><span class="down">+0</span> <span class="up">−21</span></div><div><span class="down">+1</span> <span class="oth">+0</span> <span class="up">−15</span></div><div><span class="down">+1</span> <span class="oth">+3</span> <span class="up">−2</span></div>
       </div>
     </section>
 

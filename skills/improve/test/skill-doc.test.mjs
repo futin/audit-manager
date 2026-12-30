@@ -283,3 +283,10 @@ test("step 1 trusts both scripts, and a dependency check that could not run ends
   assert.ok(trust.includes("census.mjs") && trust.includes("dependencies.mjs"), "the trust row does not name both scripts");
   assert.match(flat(audit), /`not checked: <cause>`[^.]*end without round\.json[^.]*cause/i);
 });
+
+test("specialists' tests section keeps tests-stamp out of the worklist and skips it, not as a judgment finding", () => {
+  const tests = flat(section(specialists, "tests"));
+  assert.match(tests, /`tests-stamp`[^.]*not passed to `worklist --findings`/);
+  assert.ok(tests.includes("a stamp, not a file: the next fresh measure settles it"));
+  assert.match(tests, /no `tests-sync:` key and is not `tests-stamp`/);
+});

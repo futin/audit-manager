@@ -113,6 +113,16 @@ describe('rows API', () => {
     expect((await get(`/api/rows/${id}/runs/20261129T090000-aaaaaaa`).expect(200)).body.regraded).toBeNull();
   });
 
+  it('a state card carries what its Minors weigh', async () => {
+    const run = measuredRun('20261129T090000-aaaaaaa', { tests: 24, docs: 90 });
+    Object.assign(run.dimensions.tests, { M: 1, minorsWeighed: 212 });
+    const p = makeRepo(root, 'a', [{ file: '2026-11-29-audit.json', run }]);
+    writeRegistry(home, [entry(p)]);
+    const { dims } = (await get(`/api/rows/${rowId(p)}/state`).expect(200)).body.state;
+    expect(dims.tests.minorsWeighed).toBe(212);
+    expect(dims.docs).not.toHaveProperty('minorsWeighed');
+  });
+
   it('prior score', async () => {
     const prior = capped('20261120T090000-aaaaaaa');
     prior.overall = { grade: 'C', bump: false, score: 65 };

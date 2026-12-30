@@ -94,6 +94,7 @@ a.st:hover{background:var(--strip-hi)}
 .rl-w{display:flex;flex-direction:column;gap:2px;min-width:0}
 .led{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
 .flist{display:flex;flex-direction:column}
+.split{padding:2px 8px 4px;line-height:1.5}
 .frow{align-items:flex-start;gap:12px;padding:12px 8px;border-radius:0}
 .frow:hover{background:var(--strip-hi);border-radius:10px;border-bottom-color:transparent}
 .frow .cl{font-size:13.5px;line-height:1.45;font-weight:500;display:flex;flex-direction:column;gap:7px}
@@ -118,6 +119,8 @@ a.st:hover{background:var(--strip-hi)}
 code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:rgba(19,19,19,.07);padding:1px 5px;border-radius:5px;color:var(--ink);white-space:nowrap}
 kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--hairline2);border-bottom-width:2px;border-radius:5px;padding:0 5px;color:var(--ink2);background:var(--strip)}
 .app{height:860px;min-height:0;overflow:hidden}html,body{min-height:0}
+.rcell{display:flex;flex-direction:column;gap:12px}.rcap{font-size:15px;font-weight:600}.rcap span{font-weight:500;color:var(--ink2)}.rframe{display:flex;justify-content:center}
+.cited{display:flex;flex-wrap:wrap;gap:6px}.cited .loc{background:var(--strip)}.cited .more{align-self:center}
 
 .rsw{position:relative;display:flex;align-items:center;gap:6px}
 .rsw>.ib{width:32px;height:32px;border-radius:10px}
@@ -210,11 +213,11 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
       <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
         <span class="gr big gG" style="align-self:center">B</span>
         <div class="stats sum">
-          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 4 measured dimensions is 88."><b>78</b><span>overall · this run</span></div>
+          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 5 measured dimensions is 87."><b>78</b><span>overall · this run</span></div>
           <a class="st" href="State.dc.html" data-tip="The repo's state once this run was applied: every dimension's latest measurement, whichever run made it."><b><span class="gr sm gG" style="font-size:11px;color:var(--green)">B</span>78</b><span>state after run ›</span></a>
           <div class="st" data-tip="Tier deep. Incremental: changed files, their importers and a ~15% re-check. security ran full — census unavailable."><b>deep</b><span>incremental</span></div>
           <div class="st" data-tip="66,683 lines of source · 189,949 lines in total"><b>66.7K</b><span>source LOC</span></div>
-          <div class="st"><b>4<i> of 8</i></b><span>dimensions</span></div>
+          <div class="st"><b>5<i> of 8</i></b><span>dimensions</span></div>
           <div class="st" data-tip="9 agents: auditors + skeptics"><b>17.3M</b><span>input tokens</span></div>
           <div class="st"><b>29 Nov<i> 11:26</i></b><span>prior run</span></div>
           <a class="st" href="Run.dc.html" data-tip="Opens the run's markdown report in a new tab"><b style="font-size:14px;height:20px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>Report</b><span>markdown ›</span></a>
@@ -235,7 +238,7 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
           <div class="n {{d.rowCls}}"><span class="{{d.imN}}">{{d.imTxt}}</span></div>
           <div class="n {{d.rowCls}}"><span class="{{d.reN}}">{{d.reTxt}}</span></div>
           <div class="{{d.rowCls}}"><sc-if value="{{d.hasLedger}}" hint-placeholder-val="{{true}}"><div class="led" title="{{d.ledTip}}"><div class="row xs" style="gap:6px"><b style="font-size:13px">{{d.readFiles}}</b><span class="muted">of {{d.total}} files</span><span class="sp"></span><b class="ink2">{{d.read}}%</b></div><span class="bar"><i class="bL" style="width:{{d.read}}%"></i></span></div></sc-if><sc-if value="{{d.noLedger}}" hint-placeholder-val="{{false}}"><span class="xs muted">no coverage ledger</span></sc-if></div>
-          <div class="{{d.rowCls}}"><sc-if value="{{d.ran}}" hint-placeholder-val="{{true}}"><button class="found" type="button" onClick="{{d.pick}}" title="Show this dimension's findings below"><span class="sev"><span class="{{d.cSv}}">{{d.C}} C</span><span class="{{d.iSv}}">{{d.I}} I</span><span class="{{d.mSv}}">{{d.M}} M</span></span><span class="sp"></span><span class="muted go">›</span></button></sc-if></div>
+          <div class="{{d.rowCls}}"><sc-if value="{{d.ran}}" hint-placeholder-val="{{true}}"><button class="found" type="button" onClick="{{d.pick}}" title="{{d.foundTip}}"><span class="sev"><span class="{{d.cSv}}">{{d.C}} C</span><span class="{{d.iSv}}">{{d.I}} I</span><span class="{{d.mSv}}">{{d.M}} M</span></span><span class="sp"></span><span class="muted go">›</span></button></sc-if></div>
         </sc-for>
       </div></div>
     </section>
@@ -251,13 +254,14 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
           <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4"><button class="{{t.cls}}" type="button" onClick="{{t.pick}}">{{t.label}}<span class="n">{{t.n}}</span></button></sc-for>
         </div>
       </div>
+      <sc-if value="{{hasSplit}}" hint-placeholder-val="{{true}}"><div class="sm muted split"><span class="ink2">{{splitIn}}</span>{{splitRest}}</div></sc-if>
       <sc-if value="{{noRows}}" hint-placeholder-val="{{false}}"><div class="sm muted" style="padding:18px 10px">No findings for {{dimLabel}} in this tab.</div></sc-if>
       <div class="flist">
         <sc-for list="{{rows}}" as="f" hint-placeholder-count="3">
           <button class="frow" type="button" onClick="{{f.open}}" title="Open the finding">
             <span class="sv lg {{f.sevSv}}">{{f.sev}}</span>
             <span class="cl"><span><sc-for list="{{f.claimSeg}}" as="s" hint-placeholder-count="3"><sc-if value="{{s.code}}" hint-placeholder-val="{{false}}"><code class="k">{{s.t}}</code></sc-if><sc-if value="{{s.plain}}" hint-placeholder-val="{{true}}"><span>{{s.t}}</span></sc-if></sc-for></span>
-              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>{{f.loc}}</span><sc-for list="{{f.dimList}}" as="x" hint-placeholder-count="1"><span class="tag">{{x}}</span></sc-for><span class="tag">{{f.statusShort}}</span><span class="vf {{f.vCls}}">{{f.vTxt}}</span><span class="xs muted">first seen {{f.first}}</span></span>
+              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>{{f.loc}}</span><sc-for list="{{f.dimList}}" as="x" hint-placeholder-count="1"><span class="tag">{{x}}</span></sc-for><sc-if value="{{f.isCov}}" hint-placeholder-val="{{false}}"><span class="tag">coverage</span><span class="tag">{{f.files}}</span></sc-if><span class="tag">{{f.statusShort}}</span><span class="vf {{f.vCls}}">{{f.vTxt}}</span><span class="xs muted">first seen {{f.first}}</span></span>
             </span>
             <span class="muted go" style="align-self:center">›</span>
           </button>
@@ -279,7 +283,7 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
       <div class="row" style="flex-wrap:wrap;gap:6px">
         <span class="sv lg {{sel.sevSv}}">{{sel.sev}}</span>
         <sc-for list="{{sel.dimList}}" as="x" hint-placeholder-count="1"><span class="tag">{{x}}</span></sc-for>
-        <span class="tag">{{sel.statusLong}}</span>
+        <sc-if value="{{sel.isCov}}" hint-placeholder-val="{{false}}"><span class="tag">coverage</span><span class="tag">{{sel.files}}</span></sc-if><span class="tag">{{sel.statusLong}}</span>
         <span class="sp"></span>
         <span class="sm muted" style="margin-right:4px"><b style="color:var(--ink)">{{pos}}</b> of {{count}}</span>
         <button class="{{prevCls}}" type="button" onClick="{{prev}}" aria-label="Previous finding"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
@@ -292,7 +296,7 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
         <div class="st"><b style="font-size:15px">{{sel.sev}}</b><span>severity</span></div>
         <div class="st"><b style="font-size:15px">{{sel.vBig}}</b><span>skeptic verdict</span></div>
         <div class="st"><b style="font-size:15px">{{sel.first}}</b><span>first seen</span></div>
-        <div class="st"><b style="font-size:15px">{{sel.statusShort}}</b><span>in this run</span></div>
+        <div class="st"><b style="font-size:15px">{{sel.statusTile}}</b><span>in this run</span></div>
       </div>
       <sc-if value="{{sel.hasEv}}" hint-placeholder-val="{{true}}"><div class="blk"><h4>Evidence</h4><p><sc-for list="{{sel.evSeg}}" as="s" hint-placeholder-count="3"><sc-if value="{{s.code}}" hint-placeholder-val="{{false}}"><code class="k">{{s.t}}</code></sc-if><sc-if value="{{s.plain}}" hint-placeholder-val="{{true}}"><span>{{s.t}}</span></sc-if></sc-for></p></div></sc-if>
       <sc-if value="{{sel.hasFs}}" hint-placeholder-val="{{true}}"><div class="blk warn"><h4><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3M8 11.2v.1"/></svg>Failure scenario</h4><p><sc-for list="{{sel.fsSeg}}" as="s" hint-placeholder-count="3"><sc-if value="{{s.code}}" hint-placeholder-val="{{false}}"><code class="k">{{s.t}}</code></sc-if><sc-if value="{{s.plain}}" hint-placeholder-val="{{true}}"><span>{{s.t}}</span></sc-if></sc-for></p></div></sc-if>
@@ -302,16 +306,44 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
   </div>
   </sc-if>
 </div>
+<section aria-label="The coverage stamp's dialog" style="padding:28px 24px 24px;background:var(--frame)">
+<div class="rcell"><div class="rcap">finding-tests-stamp <span>One finding for every file without a current coverage measurement: the first 20 cited files, then how many more.</span></div><div class="rframe" id="finding-tests-stamp">
+    <div class="modal" role="dialog" aria-label="Coverage finding">
+      <div class="row" style="flex-wrap:wrap;gap:6px">
+        <span class="sv lg">Minor</span><span class="tag">tests</span><span class="tag">coverage</span><span class="tag">212 files</span><span class="tag">new in this run</span>
+        <span class="sp"></span>
+        <span class="sm muted" style="margin-right:4px"><b style="color:var(--ink)">4</b> of 4</span>
+        <button class="ib" type="button" aria-label="Previous finding"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
+        <button class="ib off" type="button" aria-label="Next finding"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
+        <button class="ib" type="button" aria-label="Close"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="mtitle">212 source files have no current coverage: tests plan changed since 5d02b77 (212)</div>
+      <div class="row" style="flex-wrap:wrap"><span class="loc lg"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>.tests-sync/plan.json:1</span></div>
+      <div class="stats four">
+        <div class="st"><b style="font-size:15px">Minor</b><span>severity</span></div>
+        <div class="st"><b style="font-size:15px">Census-verified</b><span>skeptic verdict</span></div>
+        <div class="st"><b style="font-size:15px">29 Nov</b><span>first seen</span></div>
+        <div class="st"><b style="font-size:15px">new</b><span>in this run</span></div>
+      </div>
+      <div class="blk"><h4>Evidence</h4><p>tests-sync: stamp 5d02b77</p></div>
+      <div class="blk"><h4>Verification</h4><p>Measured by the census script, not an LLM claim.</p></div>
+      <div class="blk"><h4>Fix</h4><p>Run /tests-sync to measure and stamp again.</p></div>
+      <div class="blk"><h4>Cited files</h4><div class="cited"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>bin/ci-scope.js</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>bin/plugin-sync.js</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>bin/tailnet.js</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>client/src/App.tsx</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>client/src/lib/dates.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>client/src/lib/findings.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>client/src/lib/format.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>client/src/lib/score.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/api.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/ansi.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/auth.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/compact-window.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/config.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/events.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/hooks.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/management.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/scan-snapshot.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/sessions.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/spawn.ts</span><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/transcript.ts</span><span class="sm muted more">and 192 more</span></div></div>
+      <div class="row xs muted" style="flex-wrap:wrap"><span class="mono">F-20261129T101500-f791402-4</span><span class="sp"></span><span><kbd>←</kbd> <kbd>→</kbd> step through the list as filtered · <kbd>Esc</kbd> close</span></div>
+    </div>
+</div></div>
+</section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":860}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1640}}'>
 class Component extends DCLogic {
   constructor(props) { super(props); this.state = { tab: 'new', sel: 0, dim: 'all', run: 0, day: 29, pop: false, open: true }; }
   renderVals() {
     // Text fields keep the auditors' backticks; the board draws a backtick span as a code chip.
     const F = [
-      { id: 'F-20261129T101500-f791402-1', sev: 'Important', st: 'new', dims: 'fe-be', loc: 'server/lib/management.ts:1099', first: '29 Nov', v: 'upheld', claim: 'The server scrubs secrets from hook commands but sends the hook script file those commands point to unredacted.', ev: '`readHooksConfig` scrubs `HookInfo.command` (`management.ts:350`) but still resolves `scriptPath` (`:353`), and `servablePathsOf` adds that path to the servable set.', fs: 'A user hook script under `~/.claude/hooks/` holds a token; a LAN device with no `ANSWER_TOKEN` calls `GET /api/configs/file?path=<script>` and reads it.', ver: 'Skeptic upheld the claim: it holds up in the code.' },
-      { id: 'F-20261129T101500-f791402-2', sev: 'Minor', st: 'new', dims: 'runtime', loc: 'server/lib/compact-window.ts:52', first: '29 Nov', claim: 'The `frozen` map, which pins each transcript’s compact-window snapshot, is never pruned or capped.' },
-      { id: 'F-20261129T101500-f791402-3', sev: 'Minor', st: 'new', dims: 'docs', loc: 'docs/guides/learning/hooks/guide/fail-open.md:70', first: '29 Nov', claim: 'The guide gives `exit 0` counts that `grep -c` no longer returns.' },
+      { id: 'F-20261129T101500-f791402-1', sev: 'Important', st: 'new', origin: 'introduced', dims: 'fe-be', loc: 'server/lib/management.ts:1099', first: '29 Nov', v: 'upheld', claim: 'The server scrubs secrets from hook commands but sends the hook script file those commands point to unredacted.', ev: '`readHooksConfig` scrubs `HookInfo.command` (`management.ts:350`) but still resolves `scriptPath` (`:353`), and `servablePathsOf` adds that path to the servable set.', fs: 'A user hook script under `~/.claude/hooks/` holds a token; a LAN device with no `ANSWER_TOKEN` calls `GET /api/configs/file?path=<script>` and reads it.', ver: 'Skeptic upheld the claim: it holds up in the code.' },
+      { id: 'F-20261129T101500-f791402-2', sev: 'Minor', st: 'new', origin: 'older', dims: 'runtime', loc: 'server/lib/compact-window.ts:52', first: '29 Nov', claim: 'The `frozen` map, which pins each transcript’s compact-window snapshot, is never pruned or capped.' },
+      { id: 'F-20261129T101500-f791402-3', sev: 'Minor', st: 'new', origin: 'older', dims: 'docs', loc: 'docs/guides/learning/hooks/guide/fail-open.md:70', first: '29 Nov', claim: 'The guide gives `exit 0` counts that `grep -c` no longer returns.' },
+      { id: 'F-20261129T101500-f791402-4', sev: 'Minor', st: 'new', key: 'tests-stamp', standsFor: 212, dims: 'tests', loc: '.tests-sync/plan.json:1', first: '29 Nov', v: 'census', claim: '212 source files have no current coverage: tests plan changed since 5d02b77 (212)', ev: 'tests-sync: stamp 5d02b77', ver: 'Measured by the census script, not an LLM claim.' },
       { id: 'F-20261120T…-4', sev: 'Minor', st: 'still-open', dims: 'runtime', loc: 'server/lib/scan-snapshot.ts:91', first: '20 Nov', claim: 'Every `/api/sessions` poll (every 3 s per open tab) still runs a fresh `listTranscripts`.' },
       { id: 'F-20261127T…-5', sev: 'Minor', st: 'carried-unchanged', dims: 'docs', loc: 'docs/guides/tutor/usage/usage-3-inspector.html:230', first: '27 Nov', claim: 'The usage-3 deck still quotes code that has changed or moved, so 3 of its excerpts fail `verify-deck`.' },
       { id: 'F-20261127T…-6', sev: 'Minor', st: 'carried-not-run', dims: 'fe-be', loc: 'server/lib/transcript.ts:345', first: '27 Nov', claim: 'The client fix for subagent launches only went halfway.' },
@@ -324,17 +356,20 @@ class Component extends DCLogic {
     const long = { 'new': 'new in this run', 'still-open': 'still open · re-checked', 'carried-unchanged': 'still open · file unchanged', 'carried-not-run': 'still open · dimension not run', 'resolved': 'resolved since last audit', 'refuted': 'refuted by skeptic' };
     const short = { 'new': 'new', 'still-open': 're-checked', 'carried-unchanged': 'carried', 'carried-not-run': 'carried', 'resolved': 'resolved', 'refuted': 'refuted' };
     const sevSv = (s) => s === 'Critical' ? 'c' : s === 'Important' ? 'i' : '';
-    const verdict = { upheld: ['up', '✓ upheld', 'Upheld', 'ok'], refuted: ['ref', '✕ refuted', 'Refuted', 'no'] };
+    const verdict = { census: ['', 'census-verified', 'Census-verified', ''], upheld: ['up', '✓ upheld', 'Upheld', 'ok'], refuted: ['ref', '✕ refuted', 'Refuted', 'no'] };
     const tabDefs = [['new', 'New'], ['open', 'Still open'], ['resolved', 'Resolved'], ['refuted', 'Refuted']];
     const inDim = (f) => this.state.dim === 'all' || f.dims.split(', ').includes(this.state.dim);
     const tabs = tabDefs.map(([k, label]) => ({ label, n: F.filter((f) => group(f.st) === k && inDim(f)).length, cls: this.state.tab === k ? 'on' : '', pick: () => this.setState({ tab: k, sel: 0, open: false }) }));
     const list = F.filter((f) => group(f.st) === this.state.tab && inDim(f));
-    const dress = (f, i) => { const v = verdict[f.v] || ['', 'not verified', 'Not verified', '']; return { ...f, sevSv: sevSv(f.sev), statusShort: short[f.st], statusLong: long[f.st], dimList: f.dims.split(', '),
+    const dress = (f, i) => { const v = verdict[f.v] || ['', 'not verified', 'Not verified', '']; return { ...f, sevSv: sevSv(f.sev), statusTile: short[f.st],
+      statusShort: short[f.st] + (f.origin === 'introduced' ? ' · introduced' : f.origin === 'older' ? ' · older code' : ''),
+      statusLong: long[f.st] + (f.origin === 'introduced' ? ' · introduced since the last audit' : f.origin === 'older' ? ' · in older code' : ''),
+      isCov: f.key === 'tests-stamp', files: f.standsFor + ' files', dimList: f.dims.split(', '),
       vCls: v[0], vTxt: v[1], vBig: v[2], vBlk: v[3], claimSeg: seg(f.claim), evSeg: seg(f.ev), fsSeg: seg(f.fs), hasEv: !!f.ev, hasFs: !!f.fs,
       verSeg: seg(f.ver || 'Not verified — skeptics check Critical and Important findings only.'), open: () => this.setState({ sel: i, open: true }) }; };
     // Moving between runs. Sample: eight runs over five days, newest first; 29 Nov has three, 27 Nov two. A run is named by what it measured.
     const RUNS = [
-      { d: 29, t: '18:19', what: '4 of 8 dims', g: 'B', s: 78, sha: 'f791402' },
+      { d: 29, t: '18:19', what: '5 of 8 dims', g: 'B', s: 78, sha: 'f791402' },
       { d: 29, t: '11:26', what: 'fe-be · runtime', g: 'C', s: 74, sha: 'a31c9e0' },
       { d: 29, t: '09:41', what: 'docs', g: 'A', s: 90, sha: 'a31c9e0' },
       { d: 27, t: '16:30', what: 'tests · bugs', g: 'B', s: 84, sha: '5d02b77' },
@@ -362,6 +397,10 @@ class Component extends DCLogic {
       stepOlder: older ? go(ri + 1) : () => {}, stepNewer: newer ? go(ri - 1) : () => {},
       days, dayRuns, dayTitle: this.state.day + ' Nov', dayCount: dayRuns.length + (dayRuns.length === 1 ? ' run' : ' runs'),
       presets: [{ label: 'Latest run', at: '29 Nov 18:19', pick: go(0) }, { label: 'First run', at: '12 Nov 16:48', pick: go(RUNS.length - 1) }] };
+    // The parts of New, as filtered: introduced is always named, any other part only when it is not zero. A run with no origin on any finding has no line.
+    const part = (test) => list.filter(test).length, byScript = part((f) => f.key), inOlder = part((f) => f.origin === 'older');
+    const split = { hasSplit: this.state.tab === 'new' && list.length > 0 && F.some((f) => f.origin), splitIn: part((f) => f.origin === 'introduced') + ' introduced since the last audit',
+      splitRest: (inOlder ? ' · ' + inOlder + ' in older code' : '') + (byScript ? ' · ' + byScript + ' filed by a script' : '') };
     const rows = list.map(dress);
     const at = Math.min(this.state.sel, Math.max(rows.length - 1, 0));
     const sel = rows[at] || dress({ sev: '', st: 'new', dims: '', claim: '' }, 0);
@@ -374,7 +413,7 @@ class Component extends DCLogic {
       { name: 'fe-be', kind: 'ran', score: 63, mode: 'incremental', C: 0, I: 2, M: 0, changed: 10, importers: 5, rechecked: 15, read: 120, total: 300, summary: 'Hook script files are served unredacted to tokenless peers.' },
       { name: 'db', kind: 'skipped', note: 'no datastore in scope' },
       { name: 'runtime', kind: 'ran', score: 97, mode: 'incremental', C: 0, I: 0, M: 2, changed: 2, importers: 1, rechecked: 3, read: 180, total: 200, summary: 'An unpruned frozen map and a still-open full-corpus stat walk.' },
-      { name: 'tests', kind: 'out', score: 84, date: '27 Nov' },
+      { name: 'tests', kind: 'ran', score: 84, mode: 'incremental', C: 0, I: 0, M: 1, weighs: 212, changed: 9, importers: 4, rechecked: 11, read: 88, total: 96, summary: 'The tests plan changed, so no file has a current coverage measurement.' },
       { name: 'docs', kind: 'ran', score: 92, mode: 'incremental', C: 0, I: 0, M: 2, changed: 4, importers: 0, rechecked: 0, read: 35, total: 100, summary: 'Guide and deck excerpts drifted after #620.' },
       { name: 'bugs', kind: 'out', score: 83, date: '27 Nov' },
       { name: 'security', kind: 'ran', score: 100, mode: 'full', C: 0, I: 0, M: 0, read: null, total: 42, summary: 'One Important claim refuted; nothing upheld.' }
@@ -387,7 +426,7 @@ class Component extends DCLogic {
       const ch = num(d.changed, true), im = num(d.importers), re = num(d.rechecked);
       const share = ran && d.read !== null ? Math.round(100 * d.read / d.total) : 0;
       return { ...d, ran, out, skipped, g, cls: gcls(g), barCls: 'b' + gcls(g).slice(1), score: skipped ? '' : d.score, pct: ran ? d.score : 0,
-        rowCls: ran ? '' : 'dim', modeCls: full ? 'k' : '', modeTxt: ran ? d.mode : out ? 'not in run' : 'skipped',
+        rowCls: ran ? '' : 'dim', foundTip: d.weighs ? d.M + ' Minor finding, weighed as ' + d.weighs : 'Show this dimension\'s findings below', modeCls: full ? 'k' : '', modeTxt: ran ? d.mode : out ? 'not in run' : 'skipped',
         hasLedger: ran && d.read !== null, noLedger: ran && d.read === null, readFiles: d.read, read: share,
         ledTip: 'The auditors have read ' + d.read + ' of the ' + d.total + ' files in this dimension’s scope so far (' + share + '%), counting every run',
         line: ran ? d.summary : out ? 'on State · measured ' + d.date : d.note,
@@ -397,7 +436,7 @@ class Component extends DCLogic {
     });
     const dimNames = ['all', ...D.filter((d) => F.some((f) => f.dims.split(', ').includes(d.name))).map((d) => d.name)];
     const dimTabs = dimNames.map((n) => ({ label: n === 'all' ? 'All dimensions' : n, cls: this.state.dim === n ? 'on' : '', pick: () => this.setState({ dim: n, sel: 0, open: false }) }));
-    return { ...SWV, tabs, rows, sel, noRows: rows.length === 0, dimLabel: this.state.dim, dims, dimTabs,
+    return { ...SWV, ...split, tabs, rows, sel, noRows: rows.length === 0, dimLabel: this.state.dim, dims, dimTabs,
       open: this.state.open && rows.length > 0, mtop: '70px', pos: at + 1, count: rows.length,
       prevCls: 'ib' + (at === 0 ? ' off' : ''), nextCls: 'ib' + (at >= rows.length - 1 ? ' off' : ''),
       prev: () => this.setState({ sel: Math.max(at - 1, 0) }), next: () => this.setState({ sel: Math.min(at + 1, rows.length - 1) }), close: () => this.setState({ open: false }) };

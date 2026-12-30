@@ -89,8 +89,10 @@ const BREAKS = {
   "`dimensions`": {
     "<intro>": [(r) => { r.dimensions = null; }],
     score: [(r) => { firstOf(r.dimensions).score = 1.5; }],
+    minorsWeighed: [(r) => { firstOf(r.dimensions).minorsWeighed = 0; }],
   },
   "`state`": {
+    minorsWeighed: [(r) => { firstOf(r.state.dims).minorsWeighed = 1.5; }],
     "state.basis": [(r) => { r.state.basis = []; }, (r) => { r.state.basis.unshift(5); }, (r) => { r.state.basis.push("another-run"); }],
     "state.overall": [(r) => { r.state.overall = null; }, (r) => { r.state.overall.score = "80"; }],
     "state.asOf": [(r) => { r.state.asOf = "main"; }],
@@ -105,6 +107,8 @@ const BREAKS = {
     dimensions: [(r) => { r.findings[0].dimensions = []; }],
     status: [(r) => { r.findings[0].status = "open"; }],
     reason: [(r) => { r.findings[0].status = "carried-not-run"; delete r.findings[0].reason; }],
+    origin: [(r) => { r.findings[0].origin = "recent"; }],
+    standsFor: [(r) => { r.findings[0].standsFor = 0; }],
   },
 };
 
@@ -164,4 +168,17 @@ test("run-json.md names the dependency findings' keys, their resolved texts, the
   assert.ok(row("dims.skipped").includes("`not checked: <cause>`"));
   assert.ok(row("mode").includes("`script-filed`"));
   assert.match(doc, /`not checked: <cause>`[^.]*left as it was/);
+});
+
+test("run-json.md names the grouped coverage key, its settle texts and the weight the score uses", () => {
+  const row = (field) => runJsonMd.split("\n").find((l) => l.startsWith(`| \`${field}\` |`));
+  assert.ok(row("key").includes("`tests-stamp`"), "tests-stamp");
+  const settled = [
+    "`not re-checked — coverage is not current`", "`tests-sync: every source file measured`",
+    "`tests-sync: remaining files have their own findings`",
+  ];
+  for (const text of settled) {
+    assert.ok(row("verification").includes(text), text);
+  }
+  assert.ok(runJsonMd.includes("`minorsWeighed ?? M`"), "minorsWeighed ?? M");
 });

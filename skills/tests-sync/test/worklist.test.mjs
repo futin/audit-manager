@@ -284,3 +284,37 @@ test("an explicit path that is not a plan source is dropped with a message, the 
   assert.deepEqual(JSON.parse(cli.out).map((e) => e.path), ["b.mjs"]);
   assert.ok(cli.err.includes('worklist: dropped "README.md": not a plan source'), cli.err);
 });
+
+// The grouped finding on files whose coverage is not current: its `file` is the tests plan, the files it stands for are in `cited`.
+const stamp = (over = {}) =>
+  finding("F9", ".tests-sync/plan.json", ["src/a.ts", "src/b.ts"], { severity: "Minor", key: "tests-stamp", standsFor: 2, ...over });
+function stampFixture(findings) {
+  const f = fixture(["src/a.ts", "src/b.ts", "src/c.ts"], {
+    ".tests-sync/plan.json": PLAN.replace("*.mjs", "src/*.ts"),
+    "audits/2026-12-01-audit.json": record(findings),
+  });
+  // The uncited source has the most churn, so only the finding puts the others ahead of it.
+  fs.writeFileSync(path.join(f.repo, "src/c.ts"), "c2\n");
+  commitAll(f.repo, "c2");
+  return f;
+}
+const ids = (r) => Object.fromEntries(r.entries.map((e) => [e.path, e.findings]));
+
+test("default mode lists the files a tests-stamp finding cites, not the tests plan it is filed on", () => {
+  const f = stampFixture([stamp()]);
+  assert.deepEqual(ids(buildWorklist(f.repo, {})), { "src/a.ts": ["F9"], "src/b.ts": ["F9"], "src/c.ts": [] });
+  assert.deepEqual(paths(buildWorklist(f.repo, { limit: 2 })), ["src/a.ts", "src/b.ts"]);
+});
+
+test("default mode: a normal tests finding still contributes its file beside a stamp, and a resolved stamp adds nothing", () => {
+  const both = stampFixture([stamp(), finding("F2", "src/c.ts")]);
+  assert.deepEqual(ids(buildWorklist(both.repo, {})), { "src/a.ts": ["F9"], "src/b.ts": ["F9"], "src/c.ts": ["F2"] });
+  const done = stampFixture([stamp({ status: "resolved" })]);
+  assert.deepEqual(ids(buildWorklist(done.repo, {})), { "src/a.ts": [], "src/b.ts": [], "src/c.ts": [] });
+});
+
+test("--findings drops the tests-stamp key: it is not a tests-sync: key", () => {
+  const f = fixture(["a.mjs"]);
+  const r = buildWorklist(f.repo, { numbers: f.numbers([row("a.mjs")]), findings: tmpFile(["tests-stamp"]) });
+  assert.deepEqual(r, { entries: [], dropped: ['worklist: dropped "tests-stamp": not a tests-sync: key'] });
+});

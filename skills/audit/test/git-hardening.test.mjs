@@ -15,6 +15,7 @@ import { runCensus } from "../census.mjs";
 import { DIMENSIONS } from "../dimensions.mjs";
 import { gitSafe, hardening } from "../git.mjs";
 import { contentVersions, templateHash } from "../ledger.mjs";
+import { originsOf } from "../origin.mjs";
 import { computeScope } from "../scope-plan.mjs";
 import { cliEnv, makeTestsSyncRepo, makeTmpRepo, OTHER_OWNER, withEnv } from "./helpers.mjs";
 
@@ -449,6 +450,61 @@ test("neither tests-sync snapshot the census takes, stamped or fresh, runs the r
   }
 });
 
+/** Ten numbered lines, the `changed` ones rewritten. */
+const numbered = (tag, changed = []) =>
+  Array.from({ length: 10 }, (_, i) => `${tag} line ${i + 1}${changed.includes(i + 1) ? " changed" : ""}`).join("\n") + "\n";
+
+/** A repo with edits and two edited renames since its first commit, and what originsOf has to answer about it. */
+function originRepo() {
+  const repo = evilRepo({ "a.txt": numbered("a"), "one.txt": numbered("one"), "two.txt": numbered("two"), "same.txt": numbered("same") });
+  const { dir } = repo;
+  const base = git(dir, "rev-parse", "HEAD");
+  git(dir, "mv", "one.txt", "uno.txt");
+  git(dir, "mv", "two.txt", "dos.txt");
+  const edits = [["a.txt", "a", [2, 9]], ["uno.txt", "one", [4]], ["dos.txt", "two", [6]]];
+  for (const [rel, tag, lines] of edits) fs.writeFileSync(path.join(dir, rel), numbered(tag, lines));
+  const cited = [["a.txt", 2], ["a.txt", 3], ["a.txt", 9], ["uno.txt", 4], ["uno.txt", 5], ["dos.txt", 6], ["same.txt", 1], ["one.txt", 1]];
+  const findings = cited.map(([file, line]) => ({ status: "new", dimensions: ["bugs"], file, line }));
+  const ask = () => originsOf({ repo: dir, findings, baselines: { bugs: base } });
+  const expected = ["introduced", "older", "introduced", "introduced", "older", "introduced", "older", undefined];
+  return { ...repo, base, ask, expected };
+}
+
+test("the origin comparison runs no textconv, external diff program, filter driver or fsmonitor hook", () => {
+  const { dir, marker, hook, base, ask, expected } = originRepo();
+  fs.mkdirSync(path.join(dir, ".git", "info"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".git", "info", "attributes"), "*.txt diff=evil filter=evil\n");
+  for (const [key, value] of [
+    ["diff.evil.textconv", hook], ["diff.evil.command", hook], ["diff.external", hook], ["filter.evil.clean", hook], ["filter.evil.process", hook],
+    ["core.fsmonitor", hook],
+  ]) git(dir, "config", key, value);
+  // A changed mtime makes git read the file again, through the filter.
+  fs.utimesSync(path.join(dir, "same.txt"), new Date(0), new Date(0));
+  // Control: plain git does run the planted program.
+  execFileSync("git", ["diff", base], { cwd: dir, stdio: "ignore" });
+  assert.ok(fs.existsSync(marker), "fixture did not trigger anything through plain git diff");
+  fs.rmSync(marker);
+  assert.deepEqual(ask(), expected);
+  assert.equal(fs.existsSync(marker), false, "a program the repo names ran");
+});
+
+test("no diff setting of the repo changes what the origin comparison answers", () => {
+  const { dir, ask, expected } = originRepo();
+  const settings = [
+    ["diff.noprefix", "true"], ["diff.mnemonicPrefix", "true"], ["diff.context", "7"], ["diff.interHunkContext", "20"], ["diff.renames", "false"],
+    ["diff.renameLimit", "1"], ["diff.algorithm", "histogram"], ["diff.orderFile", path.join(dir, "no-such-file")], ["color.ui", "always"],
+    ["color.diff", "always"],
+    ["diff.relative", "false"], ["diff.suppressBlankEmpty", "true"], ["diff.srcPrefix", "x/"], ["diff.dstPrefix", "y/"], ["diff.bin.binary", "true"],
+    ["diff.bin.algorithm", "patience"], ["core.quotePath", "false"],
+  ];
+  fs.mkdirSync(path.join(dir, ".git", "info"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".git", "info", "attributes"), "*.txt diff=bin\n");
+  assert.deepEqual(ask(), expected, "without any of them");
+  for (const [key, value] of settings) git(dir, "config", key, value);
+  assert.deepEqual(ask(), expected, "with all of them");
+  assert.deepEqual(withEnv({ GIT_DIFF_OPTS: "--unified=9" }, ask), expected, "with GIT_DIFF_OPTS");
+});
+
 const DIRECT_GIT = /\b(execFileSync|spawnSync|execFile|spawn|execSync|exec)\(\s*["'`]git["'`]/g;
 
 test("no skill script runs git except through git.mjs", () => {
@@ -471,9 +527,10 @@ test("every git log, show or diff that asks for a patch turns off textconv and e
     .filter((rel) => rel.endsWith(".mjs") && !rel.endsWith(".test.mjs") && !rel.split(path.sep).includes("test"));
   const has = (call, flag) => new RegExp(String.raw`(["'\x60])${flag}\1`).test(call);
   const patching = scripts.flatMap((rel) => (fs.readFileSync(path.join(root, rel), "utf8").match(PATCH_CAPABLE) ?? [])
-    .filter((call) => ["-p", "-u", "--patch"].some((flag) => has(call, flag)))
+    .filter((call) => ["-p", "-u", "-U0", "--patch"].some((flag) => has(call, flag)))
     .map((call) => ({ rel, call })));
   assert.ok(patching.some((p) => p.rel === path.join("audit", "settle.mjs")), "the check no longer sees settle.mjs's patch call");
+  assert.ok(patching.some((p) => p.rel === path.join("audit", "origin.mjs")), "the check no longer sees origin.mjs's patch call");
   assert.deepEqual(patching.filter(({ call }) => !has(call, "--no-textconv") || !has(call, "--no-ext-diff")), []);
 });
 

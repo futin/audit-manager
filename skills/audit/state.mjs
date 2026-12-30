@@ -5,11 +5,11 @@
 import { DIMENSIONS } from "./dimensions.mjs";
 import { gradeDimension, overallOf } from "./grade.mjs";
 import { parseReportName } from "./report-name.mjs";
-import { isNotChecked, isNotRequested } from "./run-schema.mjs";
+import { isNotChecked, isNotRequested, isPositiveInt } from "./run-schema.mjs";
 
 /**
- * @typedef {{ status: "measured", depth: "audit", score: number, grade: string, C: number, I: number, M: number, runId: string, commit: string|null,
- *   tier: string|null, inScope: number|null, readShare: number|null, changedSince: number|null }} MeasuredEntry
+ * @typedef {{ status: "measured", depth: "audit", score: number, grade: string, C: number, I: number, M: number, minorsWeighed?: number, runId: string,
+ *   commit: string|null, tier: string|null, inScope: number|null, readShare: number|null, changedSince: number|null }} MeasuredEntry
  * @typedef {{ status: "not-applicable", reason: string, runId: string }} NotApplicableEntry
  * @typedef {MeasuredEntry | NotApplicableEntry} Entry
  * @typedef {{ basis: string[], overall: { grade: string|null, score: number|null, heldBy: string|null }, dims: Record<string, Entry> }} State
@@ -52,7 +52,7 @@ export function regradeRun(run) {
       dimensions[dim] = { ...rest, grade: null, score: null };
       continue;
     }
-    const { score, grade } = gradeDimension({ C: d.C, I: d.I, M: d.M, loc: denominator(run, dim) });
+    const { score, grade } = gradeDimension({ C: d.C, I: d.I, M: d.minorsWeighed ?? d.M, loc: denominator(run, dim) });
     const { note: _note, ...rest } = d;
     dimensions[dim] = { ...rest, score, grade };
     entries.push([dim, score]);
@@ -84,7 +84,8 @@ export function applyRun(previous, run) {
     const d = run.dimensions?.[dim];
     if (run.dims.run.includes(dim) && isNum(d?.score)) {
       dims[dim] = {
-        status: "measured", depth: "audit", score: d.score, grade: d.grade, C: d.C, I: d.I, M: d.M, runId: run.runId, commit: run.commit ?? null,
+        status: "measured", depth: "audit", score: d.score, grade: d.grade, C: d.C, I: d.I, M: d.M,
+        ...(d.minorsWeighed !== undefined ? { minorsWeighed: d.minorsWeighed } : {}), runId: run.runId, commit: run.commit ?? null,
         tier: run.tier ?? null, inScope: d.buckets?.inScope ?? null, readShare: d.buckets?.readShare ?? null, changedSince: 0,
       };
     }
@@ -236,6 +237,7 @@ export function validateState(run) {
       if (!Number.isInteger(e.score) || e.score < 0 || e.score > 100) errors.push(`${at}.score must be an integer from 0 to 100`);
       if (typeof e.grade !== "string") errors.push(`${at}.grade must be a letter`);
       for (const k of ["C", "I", "M"]) if (!isCount(e[k])) errors.push(`${at}.${k} must be a whole number of at least 0`);
+      if (e.minorsWeighed !== undefined && !isPositiveInt(e.minorsWeighed)) errors.push(`${at}.minorsWeighed must be a whole number of at least 1`);
       if (typeof e.runId !== "string") errors.push(`${at}.runId must be a run id`);
       if (e.depth !== "audit") errors.push(`${at}.depth must be "audit"`);
       for (const k of ["commit", "tier"]) if (!nullableStr(e[k])) errors.push(`${at}.${k} must be a string or null`);

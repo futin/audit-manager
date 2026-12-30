@@ -254,4 +254,44 @@ describe('buildTrends', () => {
     expect(aging[1].id).toBe('F-bare');
     for (const k of ['evidence', 'failureScenario', 'verification', 'fix', 'cited', 'key']) expect(k in aging[1]).toBe(false);
   });
+
+  it("splits a column's new findings into the four parts, leaving `added` the total", () => {
+    const run = runAt('20261130T090000-aaaaaaa');
+    const make = (n: number, over: Partial<Finding>, status: Finding['status'] = 'new') =>
+      Array.from({ length: n }, (_, i) => ({ ...finding(`${status}-${JSON.stringify(over)}-${i}`, status, 'Minor', '2026-11-30'), ...over }));
+    // `still-open` findings carry an origin here only to show that they are never counted.
+    run.findings = [
+      ...make(1, { origin: 'introduced' }),
+      ...make(26, { origin: 'older' }),
+      ...make(3, { key: 'tests-sync:server/src/x.ts' }),
+      ...make(2, {}),
+      ...make(5, { origin: 'introduced' }, 'still-open'),
+      ...make(4, { key: 'tests-stamp' }, 'still-open')
+    ];
+    const [column] = buildTrends([rec(run)], { last: 'all' }, skill, 0, 0).columns;
+    expect(column.added).toBe(32);
+    expect(column.addedParts).toEqual({ introduced: 1, older: 26, script: 3, undated: 2 });
+  });
+
+  it('gives no parts to a run whose new findings carry no origin', () => {
+    const keyed = runAt('20261101T090000-aaaaaaa');
+    keyed.findings = [{ ...finding('a', 'new', 'Minor', '2026-11-01'), key: 'tests-stamp' }];
+    const old = runAt('20261102T090000-bbbbbbb');
+    old.findings = [finding('b', 'new', 'Minor', '2026-11-02'), { ...finding('c', 'still-open', 'Minor', '2026-11-01'), origin: 'older' }];
+    const empty = runAt('20261103T090000-ccccccc', { findings: [] });
+    const { columns } = buildTrends([rec(keyed), rec(old), rec(empty)], { last: 'all' }, skill, 0, 0);
+    expect(columns.map((c) => [c.added, c.addedParts])).toEqual([
+      [1, null],
+      [1, null],
+      [0, null]
+    ]);
+  });
+
+  it('an aging item carries how many files a grouped finding stands for', () => {
+    const run = runAt('20261130T090000-aaaaaaa');
+    run.findings = [{ ...finding('a', 'still-open', 'Minor', '2026-11-20'), key: 'tests-stamp', standsFor: 212 }, finding('b', 'still-open', 'Minor', '2026-11-21')];
+    const { aging } = buildTrends([rec(run)], { last: 'all' }, skill, 0, 0);
+    expect(aging[0]).toMatchObject({ id: 'a', standsFor: 212 });
+    expect('standsFor' in aging[1]).toBe(false);
+  });
 });

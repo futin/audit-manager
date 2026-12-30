@@ -95,7 +95,8 @@ Before the findings, with HEAD at the base commit, run the tests-sync fix pass o
    naming the suites. With every finding skipped the round reports `needs-human`: a red suite is a bug for a person. Stop this section here.
 2. **Worklist.** Write the open `tests-sync:<path>` keys to a JSON array in a file outside the repo, then run
    `worklist --numbers <loopDir>/coverage-r<n>.json --findings <file of the open tests-sync: keys> --limit 3`: a batch is at most 3 files. A `tests-sync:`
-   finding whose file is not in that list is `skipped`, note `batch limit`.
+   finding whose file is not in that list is `skipped`, note `batch limit`. The `tests-stamp` finding (one for all the files whose coverage is not current)
+   is not passed to `worklist --findings`: it is `skipped`, note `a stamp, not a file: the next fresh measure settles it`.
 3. **Time.** Take the files in the order listed. Before each one, read `<loopDir>/session-r<n>.start` and `date -u +%s`: start no new file once 50 minutes
    have passed since the start (the session limit is 90 minutes, so the final measure and the commit still fit). Every file not started is `skipped`, note
    `time budget`.
@@ -113,9 +114,9 @@ Before the findings, with HEAD at the base commit, run the tests-sync fix pass o
    and to step 4, which commits the kept tests, the raised-but-still-`below` ones too. `needs-human` comes only from step 5's `stop` rule, when no finding
    ended `addressed` (the driver still lands the round's fix commits, stop.mjs): a round that raised files but closed none ends the loop `needs-human`,
    accepted, since a round that cannot close even the closest file needs a person. A round with no `tests-sync:` keys still tries its judgment findings.
-6. **Judgment findings** (a `tests` finding with no `tests-sync:` key: a missing assertion, a mirror case, a doc's promised test) are the generic fixer's
-   work, run after the tests pass, by the guides in tests-sync's `references/` and filter steps 1, 2 and 4 (builds and passes, not flaky, asserts); filter
-   step 3 (coverage gain) does not apply to them. Each ends `addressed`, or `skipped` with the reason.
+6. **Judgment findings** (a `tests` finding that has no `tests-sync:` key and is not `tests-stamp`: a missing assertion, a mirror case, a doc's promised test)
+   are the generic fixer's work, run after the tests pass, by the guides in tests-sync's `references/` and filter steps 1, 2 and 4 (builds and passes, not
+   flaky, asserts); filter step 3 (coverage gain) does not apply to them. Each ends `addressed`, or `skipped` with the reason.
 
 The tests pass runs before the generic fixer's judgment fixes, never after.
 

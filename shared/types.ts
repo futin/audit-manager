@@ -25,8 +25,15 @@ export type Finding = {
   firstSeen?: string;
   cited?: { path: string; v?: string }[];
   fix?: string;
-  /** Set only on a finding a script filed: `tests-sync:<source>`, `docs-sync:<doc>`, `docs-budget:<doc>`, `deps:<package>` or `deps-behind` (`run-json.md`). */
+  /**
+   * Set only on a finding a script filed: `tests-sync:<source>`, `tests-stamp`, `docs-sync:<doc>`, `docs-budget:<doc>`, `deps:<package>` or `deps-behind`
+   * (`run-json.md`).
+   */
   key?: string;
+  /** Only on a `new` finding without a `key`; absent when it cannot be told. */
+  origin?: 'introduced' | 'older';
+  /** How many files a grouped finding stands for. */
+  standsFor?: number;
 };
 
 export type Buckets = {
@@ -48,7 +55,18 @@ export type Buckets = {
   sampleOldest: string | null;
 };
 
-export type DimensionResult = { grade: Grade | null; score?: number | null; note?: string; C?: number; I?: number; M?: number; summary?: string; buckets?: Buckets };
+export type DimensionResult = {
+  grade: Grade | null;
+  score?: number | null;
+  note?: string;
+  C?: number;
+  I?: number;
+  M?: number;
+  /** The weight of the Minors in the score, only when it differs from `M`. */
+  minorsWeighed?: number;
+  summary?: string;
+  buckets?: Buckets;
+};
 
 export type AgentUsage = { inputTotal: number; input: number; cacheRead: number; cacheCreation: number; output: number; messages: number; toolCalls?: number; peakContext?: number; compacted?: number };
 
@@ -62,6 +80,8 @@ export type StateEntry =
       C: number;
       I: number;
       M: number;
+      /** The weight of the Minors in the score, only when it differs from `M`. */
+      minorsWeighed?: number;
       runId: string;
       commit: string | null;
       tier: 'quick' | 'deep' | null;
@@ -192,6 +212,8 @@ export type StateCard = DimCell & {
   inScope: number | null;
   readShare: number | null;
   open: Counts;
+  /** The weight of the Minors in the score, only when it differs from their count. */
+  minorsWeighed?: number;
   buckets: { dependents: number; sample: number; backfill: number } | null;
 };
 
@@ -270,6 +292,9 @@ export type RunDetail = {
   hasReport: boolean;
 };
 
+/** A run's `new` findings by where they come from. `script`: filed by a script (it has a `key`), so never dated; `undated`: no `key` and no `origin`. */
+export type NewParts = { introduced: number; older: number; script: number; undated: number };
+
 export type TrendColumn = {
   runId: string;
   runDay: string;
@@ -281,6 +306,8 @@ export type TrendColumn = {
   /** Findings with status `new` / `resolved` in this run's own record. */
   added: number;
   resolved: number;
+  /** `added` split into parts; null when no `new` finding of the run has an origin, as in every record from before origins. */
+  addedParts: NewParts | null;
   /** `carried`: the state's entry for the dimension came from an earlier run than this column's. `notApplicable`: the state holds it as not applicable. */
   grades: Record<string, { grade: string | null; score: number | null; carried: boolean; notApplicable?: { reason: string } }>;
   open: Counts;
@@ -306,6 +333,7 @@ export type AgingItem = {
   fix?: string;
   cited?: { path: string; v?: string }[];
   key?: string;
+  standsFor?: number;
   firstSeen: string;
 };
 

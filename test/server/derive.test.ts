@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadSkill } from '../../server/src/skill/skill';
-import { addDays, daysBetween, inputTokensOf, isDay, isNotRequested, modeNote, modeOf, OPEN_STATUSES, openCounts, openCountsFor, tierMode } from '../../shared/derive';
-import type { FindingStatus, Run } from '../../shared/types';
+import { addDays, countNewParts, daysBetween, inputTokensOf, isDay, isNotRequested, modeNote, modeOf, newParts, OPEN_STATUSES, openCounts, openCountsFor, tierMode } from '../../shared/derive';
+import type { Finding, FindingStatus, Run } from '../../shared/types';
 import { REPO_ROOT } from '../../server/src/skill/skill';
 import { baseRun, makeHome, makeRepo, strippedRun } from '../fixtures';
 import { readRow } from '../../server/src/records/reader';
@@ -139,5 +139,14 @@ describe('modeOf with a malformed mode map', () => {
     expect(inputTokensOf({ ...baseRun(), cost: null })).toBeNull();
     const { cost: _cost, ...noCost } = baseRun();
     expect(inputTokensOf(noCost as Run)).toBeNull();
+  });
+
+  it('countNewParts counts new findings only, a keyed one as script-filed and the rest by origin; newParts is null without any origin', () => {
+    const f = (over: Partial<Finding>): Finding => ({ id: 'x', status: 'new', severity: 'Minor', dimensions: ['docs'], ...over });
+    const findings = [f({ origin: 'introduced' }), f({ origin: 'older' }), f({ key: 'deps-behind' }), f({}), f({ status: 'still-open', origin: 'older' })];
+    expect(countNewParts(findings)).toEqual({ introduced: 1, older: 1, script: 1, undated: 1 });
+    expect(newParts(findings)).toEqual({ introduced: 1, older: 1, script: 1, undated: 1 });
+    expect(newParts([f({}), f({ key: 'deps-behind' }), f({ status: 'still-open', origin: 'older' })])).toBeNull();
+    expect(newParts([])).toBeNull();
   });
 });

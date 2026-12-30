@@ -132,6 +132,13 @@ A `tests-sync:` prior settles the same way against `tests` and its coverage: `ca
 unusable; `resolved` with `tests-sync: duplicate of <id>` when an earlier prior took its key; `still-open` when this run files the same key again;
 otherwise `resolved` with `tests-sync: verified covered` (its file is `covered` now), `tests-sync: no longer in scope` (its file is not in
 `tests.coverage` at all), or `tests-sync plan removed` once the plan file is gone.
+`tests-stamp` is the one finding for every file whose coverage is not current (`stale`, `unmeasured`, or a state the script does not know): filed on the tests
+plan, with those files in `cited` and their number in `standsFor`, which is what it weighs in the score. It settles the same way, except that once it is not
+filed it is `resolved` with `tests-sync: every source file measured`, or `tests-sync: remaining files have their own findings` when each file still not current
+has its gap carried. That carried gap: an open `tests-sync:` prior whose evidence says uncovered or never loaded, on a file that is no longer current, stays
+`carried-unchanged` with `not re-checked — coverage is not current`, and its file leaves `tests-stamp`'s `cited` and `standsFor`, so no file weighs twice. The
+other open `tests-sync:` priors on files `tests-stamp` counts are `resolved` with `tests-sync: duplicate of <id>`: of the `tests-stamp` prior, or with none, of
+the oldest of them, whose id and `firstSeen` `tests-stamp` takes over as `still-open`. A carried `tests-stamp` keeps its `standsFor` and `cited`.
 A `deps:` or `deps-behind` prior settles against `dependencies.json`: `carried-not-run` when `dependencies` did not run, a check that could not run included;
 `carried-unchanged` with `not re-checked — deps unavailable` when the dimension ran but that file holds no result; `resolved` with `deps: duplicate of <id>`
 when an earlier prior took its key; `still-open` when this run files the same key again; otherwise `resolved` with `deps: no longer vulnerable or deprecated`,
@@ -160,6 +167,9 @@ dimensions counts in each.
 can be a handful of files. With no denominator (0, or a census that could not produce it) the Minor term is 0 and the report-card Note says
 `severity only: no denominator`. A dimension that ran and found nothing scores 100. A dimension nobody audited gets **`—`** and is excluded from the
 overall.
+
+`Minor` there is a weight, not always the count: each counted Minor adds its `standsFor` when it has one (`tests-stamp` stands for that many files), else 1.
+The run record's `dimensions.<dim>` keeps `M` as the count, and holds that sum in `minorsWeighed` when the two differ.
 
 **Letter**
 

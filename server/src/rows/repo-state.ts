@@ -149,7 +149,8 @@ export function stateView(runs: RunRecord[], skill: Skill, plans: PlansView): St
     else if (e.status === 'not-applicable') dims[d] = { status: 'not-applicable', reason: e.reason };
     else {
       const open = openCountsFor(findings, d);
-      dims[d] = { ...r.measuredCell(e), runId: e.runId, tier: e.tier, inScope: e.inScope, readShare: e.readShare, open, buckets: r.deepBuckets(d, e) };
+      dims[d] = { ...r.measuredCell(e), runId: e.runId, tier: e.tier, inScope: e.inScope, readShare: e.readShare, open, buckets: r.deepBuckets(d, e),
+        ...(e.minorsWeighed !== undefined ? { minorsWeighed: e.minorsWeighed } : {}) };
     }
   }
   const measurements: Measurement[] = [];

@@ -1,5 +1,5 @@
 // Pure derived values shared by the server and the client: no Node imports.
-import type { Counts, Finding, FindingStatus, Mode, Run } from './types';
+import type { Counts, Finding, FindingStatus, Mode, NewParts, Run } from './types';
 
 /** Whether each status is still open. A `Record` so a new `FindingStatus` fails to compile until it is classified here. */
 const IS_OPEN: Record<FindingStatus, boolean> = {
@@ -42,6 +42,21 @@ export function openCounts(findings: readonly Finding[]): Counts {
 /** Open findings that name `dim`, by severity: a finding naming several dimensions counts for each of them, as `grade.mjs` counts it. */
 export function openCountsFor(findings: readonly Finding[], dim: string): Counts {
   return openCounts(findings.filter((f) => f.dimensions.includes(dim)));
+}
+
+/** The parts of the `new` findings, as the markdown report counts them (`skills/audit/render-report.mjs`): a keyed one is a script's, whatever else it has. */
+export function countNewParts(findings: readonly Finding[]): NewParts {
+  const parts: NewParts = { introduced: 0, older: 0, script: 0, undated: 0 };
+  for (const f of findings) {
+    if (f.status !== 'new') continue;
+    parts[f.key ? 'script' : (f.origin ?? 'undated')] += 1;
+  }
+  return parts;
+}
+
+/** `countNewParts`, or null when no `new` finding has an origin: the run cannot tell new from old, which is not the same as "0 introduced". */
+export function newParts(findings: readonly Finding[]): NewParts | null {
+  return findings.some((f) => f.status === 'new' && f.origin) ? countNewParts(findings) : null;
 }
 
 /** `order` is the skill's `DIMENSIONS`; `fullDims` follow it, not the record's key order. */

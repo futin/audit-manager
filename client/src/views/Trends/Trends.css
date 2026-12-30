@@ -74,7 +74,8 @@
 .tr-hc.tr-key-tile { width: 26px; height: 18px; border-radius: 6px; font-size: 10px }
 
 /* Open bars and Open the longest are two full-width panes, stacked (Trends.dc.html). The bars share the pane's width, one column each (the mock's
-   `.col { flex: 1 }`); a column never narrows under 52 px (OpenBars' COL_MIN sets .tr-bgrid's min-width), so a wide range scrolls the one .tr-bscroll. */
+   `.col { flex: 1 }`); a column never narrows under 52 px, or 84 px while the new findings are split in two (.split; OpenBars' COL_MIN and COL_MIN_SPLIT set
+   .tr-bgrid's min-width), so a wide range scrolls the one .tr-bscroll. */
 .tr-bscroll { overflow-x: auto }
 .tr-chart { display: flex; align-items: flex-end; min-height: 210px; padding: 0 8px; border-bottom: 1px solid var(--hairline2) }
 .tr-col { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 1 1 0; min-width: 52px }
@@ -87,7 +88,9 @@
 .tr-lbl > div > b { display: block; font-weight: 600; color: var(--ink2) }
 .tr-flow { display: flex; padding: 2px 8px 0 }
 .tr-flow > div { flex: 1 1 0; min-width: 52px; text-align: center; white-space: nowrap }
+.tr-bgrid.split .tr-col, .tr-bgrid.split .tr-lbl > div, .tr-bgrid.split .tr-flow > div { min-width: 84px }
 .tr-new { color: var(--red); font-weight: 600 }
+.tr-oth { color: var(--ink3); font-weight: 600 }
 .tr-res { color: var(--green); font-weight: 600 }
 .tr-key { display: inline-flex; align-items: center; gap: 6px }
 .tr-col.tl .tip-b { left: auto; right: 0 }

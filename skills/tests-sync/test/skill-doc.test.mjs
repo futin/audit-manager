@@ -34,3 +34,7 @@ test("the 'nothing writes tests yet' line is gone and no doc path is cited", () 
   assert.ok(!doc.includes("nothing in this skill writes tests yet"));
   assert.ok(!doc.includes("docs/superpowers"));
 });
+
+test("SKILL.md says the default worklist takes a tests-stamp finding's cited files", () => {
+  assert.match(doc, /`tests-stamp`[^.]*cited/);
+});
