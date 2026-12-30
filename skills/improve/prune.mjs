@@ -312,6 +312,7 @@ function worktreeOwner(wt) {
  */
 function removeUnit(unit, { runner, rm }) {
   for (const wt of unit.worktrees) {
+    // The one deletion that does not ask git first: no repo is left to ask, so the worktree goes dirty or not (improve-json.md, "Retention").
     if (isGone(unit.repo)) {
       rm(wt);
       continue;
