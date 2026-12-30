@@ -111,7 +111,11 @@ describe('validateLaunchBody', () => {
     ['improve on a 100 (target 100 would otherwise pass the bound)', improve({ dim: 'architecture', target: 100 }), 'architecture is already at 100'],
     ['target 0 fails the lower bound, not the score check', improve({ target: 0 }), 'target must be a whole number 1–100'],
     ['target at the score', improve({ target: 60 }), 'target must be above the current score 60'],
-    ['target below the score', improve({ target: 50 }), 'target must be above the current score 60']
+    ['target below the score', improve({ target: 50 }), 'target must be above the current score 60'],
+    ['a fractional target', improve({ target: 90.5 }), 'target must be a whole number 1–100'],
+    ['a numeric-string target', improve({ target: '90' }), 'target must be a whole number 1–100'],
+    ['fractional rounds', improve({ rounds: 2.5 }), 'rounds must be a whole number 1–5'],
+    ['numeric-string rounds', improve({ rounds: '3' }), 'rounds must be a whole number 1–5']
   ])('rejects %s with the exact message', (_n, body, error) => {
     expect(validateLaunchBody(body, ctx)).toEqual({ error });
   });
