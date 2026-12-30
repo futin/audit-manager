@@ -80,6 +80,7 @@ const NO_READS: Partial<Record<CoverageStatus, string>> = {
   missing: 'No local read history on this machine',
   pending: 'Evidence waiting to be ingested',
   rejected: 'Evidence rejected',
+  removed: 'Evidence removed to save space',
   'unsupported-schema': 'The evidence database has an unsupported schema',
   'range-too-large': 'Too much evidence to read at once'
 };

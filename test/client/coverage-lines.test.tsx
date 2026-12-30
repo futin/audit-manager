@@ -787,7 +787,13 @@ describe('the reader’s own copy', () => {
     expect(panel()).toContain('or pick the file. It is read in this browser and compared with what the auditors read. Nothing is uploaded.');
   });
 
-  it.each(['missing', 'pending', 'rejected', 'unsupported-schema'] as const)('offers none for a %s version', async (state) => {
+  it('says that the evidence of a removed version is gone, and why', async () => {
+    const frame = copyFrame();
+    fromReads({ ...frame, responses: { ...frame.responses, source: { state: 'removed' } } });
+    await waitFor(() => expect(panel()).toBe('The evidence of this version was removed to save space, so its code is not shown.'));
+  });
+
+  it.each(['missing', 'pending', 'rejected', 'removed', 'unsupported-schema'] as const)('offers none for a %s version', async (state) => {
     const frame = copyFrame();
     fromReads({ ...frame, responses: { ...frame.responses, source: { state } } });
     await waitFor(() => expect(panel()).not.toBeNull());
@@ -967,7 +973,7 @@ describe('the reader’s own copy', () => {
     expect(api.asked('/files')).toHaveLength(asked);
   });
 
-  it.each(['missing', 'pending', 'rejected', 'unsupported-schema'])('claims nothing about versions from a %s answer', async (status) => {
+  it.each(['missing', 'pending', 'rejected', 'removed', 'unsupported-schema'])('claims nothing about versions from a %s answer', async (status) => {
     fromReads(copyFrame(), '', { answer: listing([], { status }) });
     await pickOther();
     await says(UNCHECKED);

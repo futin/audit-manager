@@ -317,7 +317,7 @@ async function main() {
   const V1_E = V1.batch.runs[0].e;
   inDb("createdb", "-U", "audit_manager", "am_v1");
   psqlWrite("am_v1", [...V1.statements, ...V1.rows].map((statement) => `${statement};`).join("\n"));
-  const newer = ["pair_dim", "pair_k", "pair_accepted"];
+  const newer = ["pair_dim", "pair_k", "pair_accepted", "removed_at", "unregistered_since"];
   const v1Rows = fingerprint("am_v1", { schema: "public", without: newer });
   expectEq("the version 1 database holds its run and child rows", [v1Rows.runs.split(":")[0], Object.values(v1Rows).every((v) => !v.startsWith("0:"))], ["1", true]);
   inDb("pg_dump", "-U", "audit_manager", "-d", "am_v1", "-Fc", "-f", "/tmp/am-v1.dump");
@@ -326,7 +326,7 @@ async function main() {
   compose(["up", "-d", "server"], { stdio: ["ignore", "inherit", "inherit"] });
   await waitFor("the ingester to apply the skill's run on start", () => !pendingNames().includes(`run-${M.evidenceId}`) && counts(M.evidenceId).runs === 1);
   expectEq("the version 1 run and every child row moved into evidence unchanged", fingerprint("audit_manager", { where: `WHERE e = '${V1_E}'`, without: newer }), v1Rows);
-  expectEq("evidence is at version 5", psql("SELECT version FROM evidence.schema_version"), "5");
+  expectEq("evidence is at version 6", psql("SELECT version FROM evidence.schema_version"), "6");
   expectEq("public holds only the guard", guard("audit_manager"), GUARD);
 
   const api = `http://127.0.0.1:${env.AM_API_PORT}/api/settings`;

@@ -12,7 +12,7 @@ import v1 from '../evidence-v1/v1.json';
 /** The evidence subsystem against PGlite: a fresh database, the move of a version 1 database into `evidence`, and the state of `public` that is refused. */
 const silent = { log: () => undefined, warn: () => undefined, error: () => undefined };
 const V1_TABLES = Object.keys(v1.columns).sort();
-const INDEXES = ['assignments_by_file', 'spans_by_file', 'rounds_by_run', 'event_files_by_file'];
+const INDEXES = ['assignments_by_file', 'spans_by_file', 'rounds_by_run', 'event_files_by_file', 'decisions_by_file'];
 /** What version 5 drops. */
 const DROPPED = ['files_by_path', 'decisions_by_bucket', 'agents_by_shard', 'runs_by_project'];
 const BOARD: Subsystem = {
@@ -57,12 +57,18 @@ async function currentIndexes(): Promise<void> {
   expect(names).toEqual(expect.arrayContaining(INDEXES));
   expect(names.filter((name) => DROPPED.includes(name))).toEqual([]);
 }
-/** The subsystem as an older server had it: its migrations up to `v`, and before version 4 `agents` without the three pair columns that version adds. */
-const olderServer = (v: 2 | 3 | 4): Subsystem => ({
+/** The columns versions 4 and 6 add, null in every row stored before them. */
+const PAIR = { pair_dim: null, pair_k: null, pair_accepted: null };
+const RETENTION = { removed_at: null, unregistered_since: null };
+/** Rows a server of `v` stored, as the current version reads them. */
+const upgraded = (table: string, rows: unknown[], v: number) =>
+  rows.map((row) => ({ ...(row as object), ...(table === 'agents' && v < 4 ? PAIR : {}), ...(table === 'runs' ? RETENTION : {}) }));
+/** The subsystem as an older server had it: its migrations up to `v`, and the tables without the columns later versions add. */
+const olderServer = (v: 2 | 3 | 4 | 5): Subsystem => ({
   ...evidence, version: v, migrations: evidence.migrations.slice(0, v),
   expectedColumns: () => {
-    const { agents, ...rest } = evidence.expectedColumns();
-    return { ...rest, agents: v < 4 ? agents.slice(0, -3) : agents };
+    const { agents, runs, ...rest } = evidence.expectedColumns();
+    return { ...rest, agents: v < 4 ? agents.slice(0, -3) : agents, runs: runs.slice(0, -2) };
   }
 });
 
@@ -77,9 +83,9 @@ async function refused(...named: string[]): Promise<void> {
 }
 
 describe('a fresh database', () => {
-  it('is created at version 5 with every index, and only the guard in public', async () => {
+  it('is created at version 6 with every index, and only the guard in public', async () => {
     expect(await bringUp(sql, evidence)).toBe('created');
-    expect(await version('evidence.schema_version')).toEqual([{ version: 5 }]);
+    expect(await version('evidence.schema_version')).toEqual([{ version: 6 }]);
     await currentIndexes();
     expect((await relations()).filter((n) => n.startsWith('public.'))).toEqual(['public.schema_version']);
     expect(await version('public.schema_version')).toEqual([{ version: 2 }]);
@@ -94,30 +100,30 @@ describe('a fresh database', () => {
 });
 
 describe('a version 2 database', () => {
-  it('gains the event_files index on its way to version 5, its rows untouched', async () => {
+  it('gains the event_files index on its way to version 6, its rows untouched', async () => {
     await buildV1();
     await bringUp(sql, olderServer(2));
     expect(await version('evidence.schema_version')).toEqual([{ version: 2 }]);
     expect(await indexes()).not.toContain('event_files_by_file');
     const before = await stored('evidence.event_files');
     expect(await bringUp(sql, evidence)).toBe('migrated');
-    expect(await version('evidence.schema_version')).toEqual([{ version: 5 }]);
+    expect(await version('evidence.schema_version')).toEqual([{ version: 6 }]);
     await currentIndexes();
     expect(await stored('evidence.event_files')).toEqual(before);
     expect(await bringUp(sql, evidence)).toBe('ready');
   });
 
-  it('is not read again by a version 2 server once upgraded: version 5 is refused as newer', async () => {
+  it('is not read again by a version 2 server once upgraded: version 6 is refused as newer', async () => {
     await bringUp(sql, evidence);
     await expect(bringUp(sql, olderServer(2))).rejects.toMatchObject({ code: 'unsupported-schema', message: expect.stringContaining('newer') });
   });
 });
 
-describe('a version 3 database', () => {
-  const shape = async () =>
-    (await db.query("SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'evidence' ORDER BY table_name, ordinal_position")).rows;
+const shape = async () =>
+  (await db.query("SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'evidence' ORDER BY table_name, ordinal_position")).rows;
 
-  it('gains the pair columns of agents on its way to version 5: its rows untouched, the new columns null, the shape of a fresh database', async () => {
+describe('a version 3 database', () => {
+  it('gains the pair columns of agents on its way to version 6: its rows untouched, the new columns null, the shape of a fresh database', async () => {
     await bringUp(sql, evidence);
     const fresh = await shape();
     await resetDb(db);
@@ -128,10 +134,10 @@ describe('a version 3 database', () => {
     const before: Record<string, Record<string, unknown>[]> = {};
     for (const t of V1_TABLES.filter((name) => name !== 'schema_version')) before[t] = (await stored(`evidence.${t}`)) as Record<string, unknown>[];
     expect(await bringUp(sql, evidence)).toBe('migrated');
-    expect(await version('evidence.schema_version')).toEqual([{ version: 5 }]);
+    expect(await version('evidence.schema_version')).toEqual([{ version: 6 }]);
     expect(before.agents.length).toBeGreaterThan(0);
     for (const [t, rows] of Object.entries(before)) {
-      expect(await stored(`evidence.${t}`)).toEqual(t === 'agents' ? rows.map((r) => ({ ...r, pair_dim: null, pair_k: null, pair_accepted: null })) : rows);
+      expect(await stored(`evidence.${t}`)).toEqual(upgraded(t, rows, 3));
     }
     expect(await shape()).toEqual(fresh);
     expect(await bringUp(sql, evidence)).toBe('ready');
@@ -142,27 +148,56 @@ describe('a version 4 database', () => {
   it.each([
     ['with all eight indexes', undefined],
     ['with one of the four already dropped by hand', 'DROP INDEX evidence.agents_by_shard']
-  ])('%s loses the four redundant ones at version 5, its rows untouched', async (_what, byHand) => {
+  ])('%s loses the four redundant ones on its way to version 6, its rows untouched', async (_what, byHand) => {
     await buildV1();
     await bringUp(sql, olderServer(4));
     expect((await version('evidence.schema_version')).map((r) => r.version)).toEqual([4]);
-    expect(await indexes()).toEqual(expect.arrayContaining([...INDEXES, ...DROPPED]));
+    expect(await indexes()).toEqual(expect.arrayContaining([...INDEXES.filter((name) => name !== 'decisions_by_file'), ...DROPPED]));
     if (byHand) await db.exec(byHand);
     const before: Record<string, unknown[]> = {};
     for (const t of V1_TABLES.filter((name) => name !== 'schema_version')) before[t] = await stored(`evidence.${t}`);
     expect(await bringUp(sql, evidence)).toBe('migrated');
-    expect(await version('evidence.schema_version')).toEqual([{ version: 5 }]);
+    expect(await version('evidence.schema_version')).toEqual([{ version: 6 }]);
     await currentIndexes();
     for (const [t, rows] of Object.entries(before)) {
       expect(rows.length).toBeGreaterThan(0);
-      expect(await stored(`evidence.${t}`)).toEqual(rows);
+      expect(await stored(`evidence.${t}`)).toEqual(upgraded(t, rows, 4));
     }
     expect(await bringUp(sql, evidence)).toBe('ready');
   });
 
-  it('is not read again by a version 4 server once upgraded: version 5 is refused as newer', async () => {
+  it('is not read again by a version 4 server once upgraded: version 6 is refused as newer', async () => {
     await bringUp(sql, evidence);
     await expect(bringUp(sql, olderServer(4))).rejects.toMatchObject({ code: 'unsupported-schema', message: expect.stringContaining('newer') });
+  });
+});
+
+describe('a version 5 database', () => {
+  it('gains the retention columns and the decisions index at version 6: its rows untouched, both columns null, the shape of a fresh database', async () => {
+    await bringUp(sql, evidence);
+    const fresh = await shape();
+    await resetDb(db);
+
+    await buildV1();
+    await bringUp(sql, olderServer(5));
+    expect((await version('evidence.schema_version')).map((r) => r.version)).toEqual([5]);
+    expect(await indexes()).not.toContain('decisions_by_file');
+    const before: Record<string, unknown[]> = {};
+    for (const t of V1_TABLES.filter((name) => name !== 'schema_version')) before[t] = await stored(`evidence.${t}`);
+    expect(await bringUp(sql, evidence)).toBe('migrated');
+    expect(await version('evidence.schema_version')).toEqual([{ version: 6 }]);
+    await currentIndexes();
+    for (const [t, rows] of Object.entries(before)) {
+      expect(rows.length).toBeGreaterThan(0);
+      expect(await stored(`evidence.${t}`)).toEqual(upgraded(t, rows, 5));
+    }
+    expect(await shape()).toEqual(fresh);
+    expect(await bringUp(sql, evidence)).toBe('ready');
+  });
+
+  it('is not read again by a version 5 server once upgraded: version 6 is refused as newer', async () => {
+    await bringUp(sql, evidence);
+    await expect(bringUp(sql, olderServer(5))).rejects.toMatchObject({ code: 'unsupported-schema', message: expect.stringContaining('newer') });
   });
 });
 
@@ -179,10 +214,9 @@ describe('adoption of a version 1 database', () => {
     expect(await bringUp(sql, evidence)).toBe('adopted');
     for (const t of tables) {
       expect(before[t].length).toBeGreaterThan(0);
-      const added = t === 'agents' ? { pair_dim: null, pair_k: null, pair_accepted: null } : {};
-      expect(await stored(`evidence.${t}`)).toEqual(before[t].map((row) => ({ ...(row as object), ...added })));
+      expect(await stored(`evidence.${t}`)).toEqual(upgraded(t, before[t], 1));
     }
-    expect(await version('evidence.schema_version')).toEqual([{ version: 5 }]);
+    expect(await version('evidence.schema_version')).toEqual([{ version: 6 }]);
     expect((await relations()).filter((n) => n.startsWith('public.'))).toEqual(['public.schema_version']);
     expect(await version('public.schema_version')).toEqual([{ version: 2 }]);
     await currentIndexes();

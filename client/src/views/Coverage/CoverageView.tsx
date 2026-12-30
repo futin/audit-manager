@@ -14,7 +14,7 @@ import { LineExplorer } from './LineExplorer';
 import { NextPlan } from './NextPlan';
 import { useListScroll } from './useListScroll';
 import { atLeast, count, percent, previewReasonsText, runName } from './words';
-import { CoverageLoadError, Notice, UNAFFECTED, UnsupportedSchema } from './Notice';
+import { CoverageLoadError, Notice, removalDay, RETENTION, UNAFFECTED, UnsupportedSchema } from './Notice';
 import './Coverage.css';
 
 export type CoverageViewProps = {
@@ -54,6 +54,13 @@ function unreadableNotice(current: CoverageCurrent, retry: () => void): ReactNod
   if (status === 'rejected')
     return (
       <Notice red title={<>The evidence was rejected (<code className="cv-code">{code}</code>).</>}>
+        {UNAFFECTED}
+      </Notice>
+    );
+  if (status === 'removed')
+    return (
+      <Notice title="The evidence of these audits was removed">
+        {RETENTION} {current.removedAt && `The last of it was removed on ${removalDay(current.removedAt)}. `}
         {UNAFFECTED}
       </Notice>
     );
@@ -116,6 +123,7 @@ function ReadSoFar({ current, runs, rowId, today }: { current: CoverageCurrent; 
                 )}
                 {m.state === 'pending' && ' · waiting'}
                 {m.state === 'rejected' && ' · rejected'}
+                {m.state === 'removed' && ' · removed'}
               </span>
             );
           })}

@@ -11,7 +11,7 @@ import { IngestService } from '../../server/src/coverage/ingest';
 import { pgliteSql, type Sql } from '../../server/src/db/sql';
 import { rowId } from '../../server/src/registry/row-id';
 import { resetDb } from '../db';
-import { batch, type Batch, COMMIT, later, loadStage, previewed, type StageModule, uuid } from '../coverage-seed';
+import { batch, type Batch, COMMIT, later, loadStage, removeEvidence, previewed, type StageModule, uuid } from '../coverage-seed';
 import { bootApp, makeHome, makeRepo, runAt, writeRegistry } from '../fixtures';
 
 /** The row limit of the coverage reads: a read whose evidence is larger is refused before any of it is loaded. */
@@ -162,6 +162,16 @@ describe('the row limit', () => {
       status: 'range-too-large', tooLarge: { runs: 3, fit: 2 },
       runs: { included: [], missing: [{ runId: runId(2), round: null, file: null, state: 'missing', code: null }] }
     });
+  });
+
+  it('counts no row for a removed run, and a refusal gives no time of removal', async () => {
+    for (const n of [1, 2]) stageRun(n);
+    await boot(R);
+    await removeEvidence(pgliteSql(db), uuid(2), '2026-12-28T10:00:00.000Z');
+    expect(await answer(2, '?last=2')).toMatchObject({ status: 'removed', runs: { included: [runId(1)], missing: [{ runId: runId(2), state: 'removed' }] } });
+    await boot(R - 1);
+    const refused = await answer(2, '?last=2');
+    expect([refused.status, refused.removedAt]).toEqual(['range-too-large', undefined]);
   });
 
   it('counts no row for a waiting run, and keeps the waiting update of a refused one', async () => {

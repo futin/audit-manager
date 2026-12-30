@@ -1616,6 +1616,13 @@ describe('the reads tile', () => {
     expect(api.coverage()).toEqual([]);
   });
 
+  it('reads “–” for a run whose evidence was removed, and says so', async () => {
+    const { responses } = loadFrame('run-reads-missing');
+    openTile('run-reads-missing', () => json({ ...responses.summary, status: 'removed', removedAt: '2026-12-28T10:00:00.000Z' }));
+    await waitFor(async () => expect(tipOf(await tile())).toBe('Evidence removed to save space'));
+    expect((await tile()).textContent).toBe('–reads ›');
+  });
+
   it('lets the page draw first and reads “–” until the summary answers', async () => {
     const api = openTile('run-reads-loading');
     expect((await tile()).textContent).toBe('–reads ›');

@@ -8,9 +8,12 @@ import { DbService } from '../db/db.service';
 import { reason } from '../db/errors';
 import type { Sql } from '../db/sql';
 import { amHome } from '../paths';
+import { RegistryService } from '../registry/registry.service';
 import { type EvidenceSchemaModule, SKILL, type Skill } from '../skill/skill';
 import { evidenceSubsystem, loadContract } from './evidence-db';
 import { SummaryMemo } from './memo';
+import { projectKeyOf } from './project-key';
+import { retain, RETENTION_INTERVAL_MS } from './retention';
 
 /**
  * The evidence ingester, the only writer of the evidence database (audit-observability spec §2 "Ingester"). The host skill stages each finished run
@@ -18,6 +21,8 @@ import { SummaryMemo } from './memo';
  * the manifest's `stagedAt` (ties by name), each in one transaction with bound parameters, and removes it after COMMIT. A crash between COMMIT and
  * the removal is an identical no-op on the next scan. A package that cannot be trusted moves to `coverage/rejected/<name>/` (`<name>-2`, … when
  * taken) with a `reason.json` (code and digests, never a path) and is never deleted; moving it back to pending/ re-queues it.
+ *
+ * After a scan, at most once an hour, it also runs the retention pass (retention.ts), which deletes the detail rows of old runs.
  */
 
 export type IngestResult = 'inserted' | 'upgraded' | 'unchanged' | 'rejected' | 'incomplete' | 'skipped';
@@ -368,6 +373,9 @@ export class IngestService implements OnModuleInit, OnApplicationBootstrap, OnMo
   private running?: Promise<void>;
   /** The scan failures logged since the last scan that succeeded. */
   private readonly logged = new Set<string>();
+  /** The same for the retention pass, and when it last succeeded. */
+  private readonly retentionLogged = new Set<string>();
+  private retainedAt = Number.NEGATIVE_INFINITY;
   private readonly env: NodeJS.ProcessEnv;
   private readonly log: Log;
 
@@ -375,7 +383,8 @@ export class IngestService implements OnModuleInit, OnApplicationBootstrap, OnMo
     private readonly db: DbService,
     @Inject(SKILL) private readonly skill: Skill,
     @Optional() @Inject(INGEST_DEPS) private readonly deps: IngestDeps = {},
-    @Optional() private readonly memo?: SummaryMemo
+    @Optional() private readonly memo?: SummaryMemo,
+    @Optional() private readonly registry?: RegistryService
   ) {
     this.env = deps.env ?? process.env;
     this.log = deps.log ?? new Logger('IngestService');
@@ -392,7 +401,7 @@ export class IngestService implements OnModuleInit, OnApplicationBootstrap, OnMo
     void this.tick();
   }
 
-  /** One schema check and scan; a call while one is running joins it. Never throws. */
+  /** One schema check, scan and, when it is due, retention pass; a call while one is running joins it. Never throws. */
   tick(): Promise<void> {
     this.running ??= this.scanOnce().finally(() => (this.running = undefined));
     return this.running;
@@ -419,7 +428,39 @@ export class IngestService implements OnModuleInit, OnApplicationBootstrap, OnMo
       if (this.logged.has(message)) return;
       this.logged.add(message);
       this.log.warn(`evidence ingest paused, will retry: ${message}`);
+      return;
     }
+    await this.retainOnce(sql);
+  }
+
+  /** The retention pass, in the scan's turn so that it never overlaps an ingest. A failed one is retried on the next scan. */
+  private async retainOnce(sql: Sql): Promise<void> {
+    const now = (this.deps.now ?? (() => new Date()))();
+    if (now.getTime() - this.retainedAt < RETENTION_INTERVAL_MS) return;
+    let removed = 0;
+    try {
+      await retain(sql, this.skill.evidence, this.registered(), now, (e) => {
+        removed += 1;
+        this.memo?.applied({ kind: 'run', e });
+      });
+      this.retainedAt = now.getTime();
+      this.retentionLogged.clear();
+    } catch (err) {
+      const message = reason(err);
+      if (!this.retentionLogged.has(message)) this.log.warn(`evidence retention failed, will retry: ${message}`);
+      this.retentionLogged.add(message);
+    }
+    if (removed > 0) this.log.log(`evidence retention removed the detail rows of ${removed} ${removed === 1 ? 'run' : 'runs'}`);
+  }
+
+  /**
+   * The project keys on the board, or null when the registry cannot say: an unreadable one, and an empty one too, because a missing registry.json reads as
+   * empty and must not pass for every repo having left.
+   */
+  private registered(): string[] | null {
+    const read = this.registry?.read();
+    if (!read?.readable || !read.entries.length) return null;
+    return read.entries.map((entry) => projectKeyOf(entry.path, entry.scope));
   }
 
   async onModuleDestroy(): Promise<void> {

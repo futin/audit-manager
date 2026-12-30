@@ -16,6 +16,7 @@ const SOURCE_WORDS: Record<string, (commit: string | null) => ReactNode> = {
   missing: () => 'The evidence of this version is no longer there, so its code cannot be shown.',
   pending: () => 'The evidence of this version is waiting to be ingested, so its code is not shown yet.',
   rejected: () => 'The evidence of this version was rejected, so its code is not shown.',
+  removed: () => 'The evidence of this version was removed to save space, so its code is not shown.',
   'unsupported-schema': () => 'The evidence database has an unsupported schema, so no code is shown.'
 };
 

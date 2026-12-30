@@ -9,15 +9,17 @@ import type { Run } from '../../shared/types';
 import { AGGREGATOR, type Aggregator, inProcess } from '../../server/src/coverage/aggregator';
 import { ReadGate } from '../../server/src/coverage/gate';
 import { IngestService } from '../../server/src/coverage/ingest';
+import { KEEP_RUNS } from '../../server/src/coverage/retention';
 import { DbService } from '../../server/src/db/db.service';
 import { pgliteSql, type Sql } from '../../server/src/db/sql';
 import { rowId } from '../../server/src/registry/row-id';
 import { resetDb } from '../db';
-import { batch, type Batch, COMMIT, loadStage, type StageModule, uuid } from '../coverage-seed';
+import { batch, type Batch, COMMIT, loadStage, removeEvidence, type StageModule, uuid } from '../coverage-seed';
 import { bootApp, makeHome, makeRepo, runAt, writeRegistry } from '../fixtures';
 
 const runId = (n: number) => `2026120${n}T090000-abc1234`;
 const day = (n: number) => `2026-12-0${n}`;
+const REMOVED_AT = '2026-12-28T10:00:00.000Z';
 const deep = (n: number, over: Partial<Run> = {}): Run => runAt(runId(n), { tier: 'deep', scope: '.', commit: COMMIT, evidenceId: uuid(n), ...over });
 
 let db: PGlite;
@@ -129,6 +131,28 @@ describe('GET rows/:id/coverage/:runId', () => {
       runs: { included: [runId(1)], missing: [{ runId: runId(2), round: null, file: null, state: 'missing', code: null }] }
     });
     expect((await summary(2, '?last=2&versions=all')).totals).not.toBeNull();
+  });
+
+  it('says of a removed anchor that its evidence was removed and when, with no totals', async () => {
+    stageRun(1);
+    await boot();
+    await removeEvidence(sql, uuid(1), REMOVED_AT);
+    expect(await summary(1)).toMatchObject({
+      status: 'removed', code: null, removedAt: REMOVED_AT, update: null, comparison: 'anchor-unavailable', totals: null, preview: null, dimensions: [],
+      verificationCommand: null, runs: { included: [], missing: [{ runId: runId(1), round: null, file: null, state: 'removed', code: null, removedAt: REMOVED_AT }] }
+    });
+  });
+
+  it('counts a range whose oldest run was removed as partial, naming that run', async () => {
+    for (const n of [1, 2, 3]) stageRun(n);
+    await boot();
+    await removeEvidence(sql, uuid(1), REMOVED_AT);
+    const found = await summary(3, '?last=3');
+    expect(found).toMatchObject({
+      status: 'partial', comparison: 'available', totals: { lowerBound: true },
+      runs: { included: [runId(2), runId(3)], missing: [{ runId: runId(1), state: 'removed', removedAt: REMOVED_AT }] }
+    });
+    expect(found.removedAt).toBeUndefined();
   });
 
   it('selects a loop through the anchor from loop.json, and refuses one that does not hold it', async () => {
@@ -286,6 +310,21 @@ describe('summary memo', () => {
     await ingest();
     expect((await summary(1)).loops).toEqual([{ loopId, rounds: 1 }]);
     expect(reads).toBe(3);
+  });
+
+  it('does not serve a summary kept from before the retention pass removed the run', async () => {
+    stageRun(1);
+    await boot();
+    expect((await summary(1)).status).toBe('ok');
+    // Fifty newer runs of the repo put this one past the limit, and the next pass is due.
+    await sql.query(
+      'INSERT INTO evidence.runs (e, project_key, revision, run_id, scope, captured_at, observed_at, facts_digest) ' +
+        "SELECT '00000000-0000-4000-9000-' || lpad(i::text, 12, '0'), $1, 1, 'newer-' || i, '.', '2099-01-01', now(), $2 FROM generate_series(1, $3::int) AS i",
+      [stage.projectKey(repo, '.'), 'f'.repeat(64), KEEP_RUNS]
+    );
+    Object.assign(app!.get(IngestService), { retainedAt: Number.NEGATIVE_INFINITY });
+    await ingest();
+    expect(await summary(1)).toMatchObject({ status: 'removed', totals: null });
   });
 
   it('never keeps a filtered, ranged, missing or failed answer', async () => {
