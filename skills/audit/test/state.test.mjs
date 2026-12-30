@@ -468,3 +468,21 @@ test("compareRunAge: oldest first by run id; a record without one is older than 
   assert.deepEqual([...ordered].reverse().sort(compareRunAge), ordered);
   assert.ok(compareRunAge({ file: "2026-12-10-audit.json", run: null }, ordered[2]) < 0, "a file that holds null has no run id");
 });
+
+test("regradeRun scores the weighed Minors of a record without scores", () => {
+  const rec = (more) => ({ dims: { run: ["tests"], skipped: [] }, census: { loc: { source: 31660 } }, dimensions: { tests: { C: 0, I: 1, M: 73, ...more } } });
+  assert.equal(regradeRun(rec({ minorsWeighed: 284 })).run.dimensions.tests.score, 10);
+  assert.equal(regradeRun(rec({})).run.dimensions.tests.score, 28);
+});
+
+test("applyRun copies minorsWeighed with the measurement and keeps it until the dimension is measured again", () => {
+  const a = first();
+  a.dimensions.tests.minorsWeighed = 284;
+  const s1 = applyRun(null, a);
+  assert.equal(s1.dims.tests.minorsWeighed, 284);
+  assert.ok(!("minorsWeighed" in s1.dims.docs));
+  const s2 = applyRun(s1, run("20261202T100000Z-bbbb", { docs: [95, "A"] }));
+  assert.equal(s2.dims.tests.minorsWeighed, 284);
+  const s3 = applyRun(s2, run("20261203T100000Z-cccc", { tests: [90, "A"] }));
+  assert.ok(!("minorsWeighed" in s3.dims.tests));
+});

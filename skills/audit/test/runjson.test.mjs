@@ -872,3 +872,28 @@ test("freshness: a current checkout, a missing file and one that is no check's a
   assert.deepEqual(freshnessBullets(undefined), []);
   for (const broken of ["{", "null", "[]", "7", '"behind"', "{}", '{"status":"stale"}', '{"reason":"no remote"}']) assert.deepEqual(freshnessBullets(broken), [], broken);
 });
+
+const groupedRun = (standsFor) => {
+  const minor = (o) => ({ dimensions: ["tests"], severity: "Minor", file: "a.ts", line: 1, claim: "c", status: "new", ...o });
+  return buildRun({
+    scope: {
+      runId: "20261130T090503-abc1234", commit: "abc1234def", date: "2026-11-30", scopePath: ".", versions: {},
+      dims: { tests: { mode: "full", changed: [], dependents: [], sample: [], skipped: [], shards: null } },
+    },
+    stats: {}, routed: [], grades: {}, census: {}, manifest: { repo: "/repos/demo", tier: "deep" }, extras: {}, cost: {},
+    findings: [
+      minor({ severity: "Important" }), ...Array.from({ length: 72 }, (_, i) => minor({ line: i + 2 })), minor({ line: 100, ...(standsFor ? { standsFor } : {}) }),
+    ],
+  });
+};
+
+test("buildRun: standsFor is copied to the record and minorsWeighed is written only when it differs from M", () => {
+  const grouped = groupedRun(212);
+  assert.equal(grouped.dimensions.tests.M, 73);
+  assert.equal(grouped.dimensions.tests.minorsWeighed, 284);
+  assert.deepEqual(grouped.findings.filter((x) => "standsFor" in x).map((x) => x.standsFor), [212]);
+  const plain = groupedRun();
+  assert.equal(plain.dimensions.tests.M, 73);
+  assert.ok(!("minorsWeighed" in plain.dimensions.tests));
+  assert.ok(plain.findings.every((x) => !("standsFor" in x)));
+});

@@ -17,7 +17,7 @@ import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { freshnessBullet } from "./freshness.mjs";
 import { gitSafe, isCommitId } from "./git.mjs";
-import { countSeverities } from "./grade.mjs";
+import { countSeverities, minorsWeighed } from "./grade.mjs";
 import { identityOf } from "./identity.mjs";
 import { transcriptUsage } from "./reads.mjs";
 import { dimUniverse } from "./record.mjs";
@@ -73,7 +73,7 @@ function runFinding(f, { versions, firstSeenOf, date }) {
     id: f.id, severity: f.severity, dimensions: f.dimensions, file: f.file, line: f.line, claim: f.claim, evidence: f.evidence ?? "",
     failureScenario: f.failureScenario ?? "", verification: f.verification ?? "", status: f.status, ...(f.reason ? { reason: f.reason } : {}),
     firstSeen: f.firstSeen ?? firstSeenOf.get(f.id) ?? date, cited, ...(f.fix !== undefined ? { fix: f.fix } : {}),
-    ...(f.key !== undefined ? { key: f.key } : {}),
+    ...(f.key !== undefined ? { key: f.key } : {}), ...(f.standsFor !== undefined ? { standsFor: f.standsFor } : {}),
   };
 }
 
@@ -92,8 +92,11 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
     if (deferred.length) notCovered.push(`${dim} deferred (read budget) — ${deferred.map(pathSpan).join(", ")}`);
     const s = stats[dim] ?? {};
     const g = grades[dim] ?? {};
+    const counts = countSeverities(runFindings, dim);
+    const weighed = minorsWeighed(runFindings, dim);
     dimensions[dim] = {
-      grade: g.grade ?? null, ...(typeof g.score === "number" ? { score: g.score } : {}), ...(g.note ? { note: g.note } : {}), ...countSeverities(runFindings, dim),
+      grade: g.grade ?? null, ...(typeof g.score === "number" ? { score: g.score } : {}), ...(g.note ? { note: g.note } : {}), ...counts,
+      ...(weighed !== counts.M ? { minorsWeighed: weighed } : {}),
       ...(extras.cardNotes?.[dim] ? { summary: extras.cardNotes[dim] } : {}),
       buckets: {
         inScope: dimUniverse(scope, dim).size,

@@ -167,3 +167,26 @@ test("dependencies on a 22,000-line repo: 1 Important and 4 Minors → penalty 4
   assert.equal(g.dimensionPenalty(counts).toFixed(2), "4.82");
   assert.deepEqual(gradeDimension(counts), { score: 67, grade: "C" });
 });
+
+// 72 plain Minors and one that stands for 212 files, beside one Important: the input the score tests of a grouped Minor share.
+const grouped = (standsFor) => [
+  f(["tests"], "Important"), ...Array.from({ length: 72 }, () => f(["tests"], "Minor")), { ...f(["tests"], "Minor"), ...(standsFor ? { standsFor } : {}) },
+];
+
+test("minorsWeighed: a graded Minor weighs standsFor files, else one; counts are unchanged", () => {
+  const findings = [
+    f(["tests"], "Minor"), f(["tests"], "Minor"), { ...f(["tests"], "Minor"), standsFor: 212 },
+    { ...f(["tests"], "Minor", "carried-not-run"), standsFor: 50 }, { ...f(["tests"], "Minor", "resolved"), standsFor: 50 },
+    { ...f(["tests"], "Important"), standsFor: 50 }, f(["docs"], "Minor"),
+  ];
+  assert.equal(g.minorsWeighed(findings, "tests"), 214);
+  assert.equal(g.countSeverities(findings, "tests").M, 3);
+  assert.equal(g.minorsWeighed(findings, "docs"), 1);
+});
+
+test("gradeRun: a grouped Minor scores like the per-file findings it replaces", () => {
+  const score = (findings) => gradeRun({ findings, dims: ["tests"], loc: { source: 31660 } }).tests.score;
+  assert.equal(score(grouped(212)), 10);
+  assert.equal(score([f(["tests"], "Important"), ...Array.from({ length: 284 }, () => f(["tests"], "Minor"))]), 10);
+  assert.equal(score(grouped()), 28);
+});

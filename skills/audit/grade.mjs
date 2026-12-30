@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Health score (spec 2026-11-30): per dimension penalty = 10·C + 3·I + Minors per 10 KLOC, score = round(1000 / (10 + penalty)) on 0–100, lettered
+// Health score (spec 2026-11-30): per dimension penalty = 10·C + 3·I + Minor weight per 10 KLOC, score = round(1000 / (10 + penalty)) on 0–100, lettered
 // A 90 · B 75 · C 60 · D 45 · E 30 · F 0. Overall = min(round(mean of the scores that ran), lowest + 15); heldBy names the lowest dimension when the
-// cap strictly decided it (tie: first in DIMENSIONS order).
+// cap strictly decided it (tie: first in DIMENSIONS order). A Minor weighs one, or `standsFor` files when it is one finding about many.
 //
 // CLI: node grade.mjs --state <dir>   reads <dir>/findings.json, <dir>/census.json (loc) and <dir>/scope.json (the dimensions that ran),
 //                                     writes <dir>/grades.json = { [dim]: { score, grade, note? }, overall, overallScore, heldBy? }.
@@ -20,7 +20,7 @@ export const CAP_ABOVE_WEAKEST = 15;
 /** Letter bands, best first: [letter, lowest score in the band]. */
 export const BANDS = Object.freeze([["A", 90], ["B", 75], ["C", 60], ["D", 45], ["E", 30], ["F", 0]].map((b) => Object.freeze(b)));
 
-/** 10·C + 3·I + Minors per 10 KLOC; the Minor term is 0 when loc is not a finite number above 0. */
+/** 10·C + 3·I + Minors per 10 KLOC, `M` being their weight (`minorsWeighed`); the Minor term is 0 when loc is not a finite number above 0. */
 export function dimensionPenalty({ C, I, M, loc }) {
   const minors = Number.isFinite(loc) && loc > 0 ? (M * 10000) / loc : 0;
   return WEIGHT_CRITICAL * C + WEIGHT_IMPORTANT * I + minors;
@@ -61,12 +61,19 @@ export function countSeverities(findings, dim) {
   return counts;
 }
 
+/** The Minor weight one dimension is scored with: each graded Minor counts the files it stands for, one without `standsFor`. */
+export function minorsWeighed(findings, dim) {
+  let weight = 0;
+  for (const f of findings) if (GRADED_STATUSES.has(f.status) && f.dimensions.includes(dim) && f.severity === "Minor") weight += f.standsFor ?? 1;
+  return weight;
+}
+
 /** grades.json for `dims` from the merged findings. */
 export function gradeRun({ findings, dims, loc }) {
   const out = {};
   for (const dim of dims) {
-    const { C, I, M } = countSeverities(findings, dim);
-    out[dim] = gradeDimension({ C, I, M, loc: loc?.source });
+    const { C, I } = countSeverities(findings, dim);
+    out[dim] = gradeDimension({ C, I, M: minorsWeighed(findings, dim), loc: loc?.source });
   }
   const rank = (d) => (DIMENSIONS.includes(d) ? DIMENSIONS.indexOf(d) : DIMENSIONS.length);
   const ordered = [...dims].sort((a, b) => rank(a) - rank(b));
