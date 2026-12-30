@@ -173,7 +173,7 @@ describe('schema', () => {
     stageRun(E1);
     expect(await ingest(`run-${E1}`)).toBe('inserted');
     expect(await createSchema()).toBe('ready');
-    expect((await sql.query('SELECT version FROM evidence.schema_version')).rows).toEqual([{ version: 6 }]);
+    expect((await sql.query('SELECT version FROM evidence.schema_version')).rows).toEqual([{ version: 7 }]);
     expect(await count('evidence.runs')).toBe(1);
 
     const runColumns = (
