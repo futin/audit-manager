@@ -134,7 +134,9 @@ test("the report strings the renderer emits are documented", () => {
   assert.ok(program.includes("changed, not read"));
   for (const text of ["Minor (census-verified)", "not re-checked — docs-sync unavailable", "left docs scope (docs-sync plan)", "docs-sync plan removed",
     "no planned docs in", "not re-checked — tests-sync unavailable", "tests-sync plan removed", "tests-sync: verified covered",
-    "tests-sync: no longer in scope", "--tests-coverage"]) {
+    "tests-sync: no longer in scope", "--tests-coverage",
+    "tests-stamp", "standsFor", "tests-sync: every source file measured", "tests-sync: remaining files have their own findings",
+    "not re-checked — coverage is not current"]) {
     assert.ok(program.includes(text), `the skill does not mention ${text}`);
   }
 });

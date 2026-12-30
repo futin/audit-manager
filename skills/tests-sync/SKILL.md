@@ -128,7 +128,8 @@ measure and refuse. The two modes below differ in where they run and what they e
    node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" worklist --numbers <baseline file> [--limit <n> | <path>...]
    ```
    Always pass `--numbers`: the committed stamp may be stale or `plan-changed`. Without paths it lists every `below`/`stale`/`unmeasured` file plus the
-   paths an open `tests` finding of the newest audit record cites (`--audit <record>` picks another; none is fine), findings first, then churn, then
+   paths an open `tests` finding of the newest audit record cites (`--audit <record>` picks another; none is fine; of a `tests-stamp` finding, on files whose
+   coverage is not current, it takes the cited files and not the plan it is filed on), findings first, then churn, then
    lowest branch %; `--limit` defaults to 5. Findings come first by design, so a covered file an open finding cites can take a `--limit` slot. Paths given
    restrict it to those paths in the order given, all of them (`--limit` does not cut explicit paths). `/tests-sync fix 5` is `--limit 5`;
    `/tests-sync fix a.mjs b.mjs` is the paths. A `finding-only` entry (no numbers: usually a test file an audit cites) is skipped and reported.

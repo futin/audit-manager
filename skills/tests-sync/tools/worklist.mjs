@@ -12,6 +12,7 @@ import { freshSnapshot, git as runGit, loadPlan, pct, snapshot } from "./tests-s
 const DEFAULT_LIMIT = 5;
 const CHURN_WINDOW = 500;
 const KEY_PREFIX = "tests-sync:";
+const STAMP_KEY = "tests-stamp";
 const SHAPE = "{ schema: 1, commit, suites, files }";
 export const WORKLIST_USAGE = "usage: tests-sync.mjs worklist [--numbers <file>] [--audit <record>] [--findings <file>] [--limit <n>] [<path>...]";
 
@@ -89,7 +90,8 @@ function findingsMode(root, files, opts) {
   return { entries: sorted.slice(0, limit).map((f) => ({ ...f, findings: [] })), dropped };
 }
 
-// Open `tests` findings of the newest (or the given) audit record: path -> finding ids, over `file` and every `cited[].path`.
+// Open `tests` findings of the newest (or the given) audit record: path -> finding ids, over `file` and every `cited[].path`. A `tests-stamp` finding gives
+// its `cited` only: its `file` is the tests plan, which is no work for a fix pass.
 function auditFindings(root, audit) {
   let run;
   if (audit !== undefined) run = readJson(audit, "--audit");
@@ -97,7 +99,7 @@ function auditFindings(root, audit) {
   const out = new Map();
   for (const f of Array.isArray(run?.findings) ? run.findings : []) {
     if (!Array.isArray(f.dimensions) || !f.dimensions.includes("tests") || !OPEN_STATUSES.has(f.status)) continue;
-    const cited = [f.file, ...(Array.isArray(f.cited) ? f.cited.map((c) => c?.path) : [])];
+    const cited = [...(f.key === STAMP_KEY ? [] : [f.file]), ...(Array.isArray(f.cited) ? f.cited.map((c) => c?.path) : [])];
     for (const p of new Set(cited.filter((x) => typeof x === "string" && x !== ""))) {
       const clean = p.replace(/^\.\//, "");
       out.set(clean, [...(out.get(clean) ?? []), f.id]);

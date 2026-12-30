@@ -385,7 +385,8 @@ It writes `$STATE/census-findings.json`: one keyed Minor (`key` `docs-sync:<doc 
 verified-current — unstamped, untracked, stale, baseline-missing, bad-sources, no-sources, or current with dead links — and one (`key`
 `docs-budget:<doc path>`) for each planned doc over its prose-line budget, plus the *Not covered* bullets for the docs
 scope, when `docs` runs; and, when `tests` runs, one keyed Minor (`key` `tests-sync:<path>`) for every in-scope source file whose `tests.coverage` state
-is not `covered` — `below`, `stale` or `unmeasured` — plus the tests coverage bullet for *Not covered*; and, when `dependencies` runs, what
+is `below`, and one grouped Minor (`key` `tests-stamp`, `standsFor` their number) for all whose coverage is not current — plus the tests coverage bullet
+for *Not covered*; and, when `dependencies` runs, what
 `dependencies.json` holds: one finding (`key` `deps:<package>`) per vulnerable or deprecated package, at the severity the script gave it, one grouped Minor
 (`key` `deps-behind`) for the direct dependencies that are merely behind, and its *Not covered* bullets. Those findings are the script's: never append them
 to `findings-raw.md`, never hand them to an auditor or a skeptic, never re-word them. Step 4's
@@ -548,7 +549,7 @@ It writes `$STATE/priors-routed.json`: one `{id, route, dim, shard?, firstSeen?}
 
 | route | Means | Goes to |
 |---|---|---|
-| `census` | a prior with a `key` (`docs-sync:`, `docs-budget:`, `tests-sync:`, `deps:` or `deps-behind`) — filed by a script, decided before every other route, whatever ran, also under `full` and on the quick tier | nobody — step 4's merge command settles it |
+| `census` | a prior with a `key` (`docs-sync:`, `docs-budget:`, `tests-sync:`, `tests-stamp`, `deps:` or `deps-behind`) — filed by a script, decided before every other route, whatever ran, also under `full` and on the quick tier | nobody — step 4's merge command settles it |
 | `left-scope` | an unkeyed prior whose only dimension is `docs`, on a doc file the docs-sync plan does not list, while `docs` runs with a plan | nobody — step 4's merge command writes it `resolved`, `left docs scope (docs-sync plan)` |
 | `carried-deferred` | a running dimension deferred a citation, none dispatches any citation and none has null shards, even under `full` or with missing versions | nobody — keep open and graded |
 | `auditor` | a cited file is in *changed*, *dependents*, *unread*, *stale* or *sample* of a dimension that runs (or that dimension has no shards, or the prior stored no versions, or `full`) | the *known findings* splice of dispatch `dim` (shard `shard` when sharded) |
