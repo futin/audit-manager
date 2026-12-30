@@ -243,6 +243,8 @@ export type CoverageSummary = {
   status: CoverageStatus;
   /** The rejection or schema code. */
   code: string | null;
+  /** As `CoverageFiles.snapshot`: a list with another one was counted from other evidence. */
+  snapshot?: string;
   update: PackageState | null;
   anchorRunId: string | null;
   runs: { included: string[]; missing: MissingRun[] };
@@ -437,6 +439,8 @@ export type CoverageCurrent = {
   status: CoverageStatus;
   /** The schema code, or the newest rejected audit's code. */
   code: string | null;
+  /** As `CoverageSummary.snapshot`. */
+  snapshot?: string;
   /** The newest audit with evidence, whose saved plan `preview` is. Null when none has evidence. */
   newestRunId: string | null;
   /** The window, newest first, without the audits `leftOut` counts. */

@@ -17,6 +17,8 @@ type EventsProps = {
   partial: boolean;
   runs: RunListItem[];
   refresh: string;
+  /** The `snapshot` of the page's summary (`useCoverage`). */
+  evidence?: string;
   today: string;
   onClear(): void;
 };
@@ -25,9 +27,9 @@ type EventsProps = {
 const why = ({ role, reason }: FileEvent) => (role === 'skeptic' ? '–' : reason === null ? 'not assigned to this shard' : `assigned · ${planReasonText(reason)}`);
 
 /** The reads behind the selected lines, asked for only now, in the server's order: audit by audit from the oldest, each agent's calls in turn. */
-export function Events({ rowId, runId, filters, v, selection, partial, runs, refresh, today, onClear }: EventsProps) {
+export function Events({ rowId, runId, filters, v, selection, partial, runs, refresh, evidence, today, onClear }: EventsProps) {
   const { lo, hi } = selection;
-  const load: CoverageLoad<CoverageFile> = useCoverage('file', rowId, runId, { ...filters, file: v, lo, hi }, { refresh });
+  const load: CoverageLoad<CoverageFile> = useCoverage('file', rowId, runId, { ...filters, file: v, lo, hi }, { refresh, evidence });
   // A typed state in place of the answer has no events to speak of: its empty list is not “no reads”.
   const refused = load.data && !isReadable(load.data.status) ? load.data : null;
   const events = refused ? undefined : load.data?.events;

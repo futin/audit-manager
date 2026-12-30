@@ -425,6 +425,14 @@ describe('the snapshot', () => {
     expect(new Set(found).size).toBe(4);
   });
 
+  it.each<[string, CoverageFilters]>([['no filter', {}], ['a dimension', { dim: 'bugs' }]])('of the summary is the files list’s over the same evidence, under %s', (_, filters) => {
+    const selections = [[first()], [waiting, first()], [second(), first()], [second(2), first()], [waiting]];
+    const summaries = selections.map((runs) => summarize(facts(...runs), filters).snapshot);
+    for (const one of summaries) expect(one).toMatch(HEX);
+    expect(summaries).toEqual(selections.map((runs) => filesPage(facts(...runs), {}, at).snapshot));
+    expect(new Set(summaries).size).toBe(selections.length);
+  });
+
   it('tells rounds of a loop without evidence apart by round and file', () => {
     const of = (round: number, file: string) => filesPage(facts({ runId: null, round, file, state: 'missing' }, first()), {}, at).snapshot;
     expect(new Set([of(1, 'a.md'), of(2, 'a.md'), of(1, 'b.md')]).size).toBe(3);

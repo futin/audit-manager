@@ -8,24 +8,24 @@ const setTab = (state: DocumentVisibilityState) => {
 };
 afterEach(() => setTab('visible'));
 
-const use = (failed: boolean, retry: () => void) =>
-  renderHook((p: { failed: boolean; retry: () => void }) => useRetryWhenVisible(p.failed, p.retry), { initialProps: { failed, retry } });
+const use = (answered: boolean, retry: () => void) =>
+  renderHook((p: { answered: boolean; retry: () => void }) => useRetryWhenVisible(p.answered, p.retry), { initialProps: { answered, retry } });
 
 describe('useRetryWhenVisible', () => {
-  it('calls the newest retry once when the tab becomes visible after a failure', () => {
+  it('calls the newest retry once when the tab becomes visible after an answer', () => {
     const [old, newest] = [jest.fn(), jest.fn()];
     const { rerender } = use(true, old);
-    rerender({ failed: true, retry: newest });
+    rerender({ answered: true, retry: newest });
     setTab('visible');
     expect(old).not.toHaveBeenCalled();
     expect(newest).toHaveBeenCalledTimes(1);
   });
 
-  it('does nothing when the tab is hidden, or when nothing failed', () => {
+  it('does nothing when the tab is hidden, or when there is no answer yet', () => {
     const retry = jest.fn();
     const { rerender } = use(true, retry);
     setTab('hidden');
-    rerender({ failed: false, retry });
+    rerender({ answered: false, retry });
     setTab('visible');
     expect(retry).not.toHaveBeenCalled();
   });

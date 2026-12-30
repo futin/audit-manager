@@ -281,6 +281,7 @@ export function CoverageView({ rows, rowId, query, next = false, plan = {}, file
   const files = useCoverage('files', rowId, null, { dim, q, signal, sort }, {
     enabled: enabled && listed !== undefined,
     refresh: runSet,
+    evidence: summary.data?.snapshot,
     // The numbers above the list are of the evidence it was counted from before.
     onRestart: summary.retry
   });
@@ -360,6 +361,7 @@ export function CoverageView({ rows, rowId, query, next = false, plan = {}, file
             </a>
           }
           refresh={runSet}
+          evidence={current.snapshot}
           today={today}
         />
       )
@@ -377,6 +379,7 @@ export function CoverageView({ rows, rowId, query, next = false, plan = {}, file
         back={address({})}
         runs={list}
         refresh={runSet}
+        evidence={current.snapshot}
         today={today}
       />
     );

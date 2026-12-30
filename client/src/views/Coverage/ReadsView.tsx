@@ -69,6 +69,11 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   const wide = useCoverage('summary', rowId, runId, base, { enabled: enabled && scoped, refresh: runSet });
   // What stays on screen while a new filter's answer is on its way. Two rows of one repository can hold the same run id.
   const audit = `${rowId}|${runId}`;
+  // The summary's place while a new filter's answer is on its way, so the page does not jump and the open metric stays open.
+  const last = useRef<{ audit: string; summary: CoverageSummary } | undefined>(undefined);
+  if (summary.data && isReadable(summary.data.status) && summary.data.totals) last.current = { audit, summary: summary.data };
+  // The filters change what is counted, not the evidence it is counted from.
+  const evidence = last.current?.audit === audit ? last.current.summary.snapshot : undefined;
   // The list stays asked for behind the plan and behind a file, as it was left, so the way back finds its loaded pages and a filter changed on a file's page
   // asks for no list nobody sees. A link straight to either asks for no list.
   const left = useRef<{ audit: string; query: CoverageParams } | undefined>(undefined);
@@ -77,6 +82,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   const files = useCoverage('files', rowId, runId, listed ?? {}, {
     enabled: enabled && listed !== undefined,
     refresh: runSet,
+    evidence,
     // The numbers above the list are of the evidence it was counted from before.
     onRestart: () => {
       summary.retry();
@@ -90,9 +96,6 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   if (cards && isReadable(cards.status) && cards.totals)
     held.current = { audit, counted, dimensions: cards.dimensions, verificationAgents: cards.verificationAgents, parentSession: cards.parentSession };
   const shown = held.current?.audit === audit ? held.current : undefined;
-  // The summary's place while a new filter's answer is on its way, so the page does not jump and the open metric stays open.
-  const last = useRef<{ audit: string; summary: CoverageSummary } | undefined>(undefined);
-  if (summary.data && isReadable(summary.data.status) && summary.data.totals) last.current = { audit, summary: summary.data };
   const listAddress = (patch: ReadsQuery = {}) => routeHref({ view: 'reads', rowId, runId, ...filters, signal, sort, q, ...patch });
   useListScroll(file ? 'file' : next ? 'other' : 'list', listAddress());
   const fileAddress = (at: FileAt, patch: ReadsQuery = {}) => routeHref({ view: 'reads-file', rowId, runId, ...filters, signal, sort, q, ...patch, ...at });
@@ -209,6 +212,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
           compare
           report={report}
           refresh={runSet}
+          evidence={evidence}
           today={today}
         />
       </>,
@@ -273,6 +277,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
           back={listAddress()}
           runs={runs}
           refresh={runSet}
+          evidence={evidence}
           today={today}
         />
       </>,

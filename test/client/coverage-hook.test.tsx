@@ -1,12 +1,17 @@
 /** @jest-environment jsdom */
-import { act, fireEvent, renderHook } from '@testing-library/react';
+import { act, cleanup, fireEvent, renderHook } from '@testing-library/react';
 import { COVERAGE_REASK_MAX_MS, COVERAGE_REASK_MS, useCoverage, type CoverageKind } from '../../client/src/hooks/useCoverage';
 import type { CoverageStatus } from '../../shared/coverage';
 
 const BASE = '/api/rows/cad/coverage/current';
 type Reply = { status: number; body: unknown };
 const busy: Reply = { status: 503, body: { message: 'The database is busy.', code: 'busy' } };
-const answer = (status: CoverageStatus): Reply => ({ status: 200, body: { status, code: null } });
+const answer = (status: CoverageStatus): Reply => ({ status: 200, body: { status, code: null, runs: { included: [], missing: [] } } });
+/** A summary that names one audit without evidence. */
+const naming = (state: 'pending' | 'missing' | 'rejected'): Reply =>
+  ({ status: 200, body: { status: 'partial', code: null, runs: { included: ['r1'], missing: [{ runId: 'r2', state }] } } });
+/** A run's summary whose newer package is in this state. */
+const updating = (state: 'pending' | 'rejected'): Reply => ({ status: 200, body: { ...(answer('ok').body as object), update: { state } } });
 /** One page of a files list of three. */
 const files = (offset: number, ...paths: string[]): Reply => ({
   status: 200,
@@ -205,13 +210,17 @@ describe('useCoverage asks again by itself', () => {
     expect(load.current.data).toMatchObject({ status: 'pending' });
   });
 
-  it.each(['missing', 'rejected', 'unsupported-schema', 'range-too-large', 'ok', 'partial'] as CoverageStatus[])('never after “%s”', async (status) => {
+  it.each(['missing', 'rejected', 'unsupported-schema', 'range-too-large', 'ok', 'partial'] as CoverageStatus[])('not by the clock after “%s”, but once when the tab is shown', async (status) => {
     const calls = requests();
     use();
     await calls[0].reply(answer(status));
     await pass(60_000);
-    setTab('visible');
     expect(calls).toHaveLength(1);
+    setTab('visible');
+    expect(calls).toHaveLength(2);
+    await calls[1].reply(answer(status));
+    await pass(60_000);
+    expect(calls).toHaveLength(2);
   });
 
   it.each([
@@ -321,8 +330,10 @@ describe('useCoverage under the reader’s hand', () => {
     await calls[3].reply(files(2, 'z'));
     expect(paths(load)).toEqual(['x', 'y', 'z']);
     await pass(60_000);
-    setTab('visible');
     expect(calls).toHaveLength(4);
+    setTab('visible');
+    expect(calls).toHaveLength(5);
+    expect(calls[4].url).toBe(FIRST);
   });
 
   it('“Show more” after a failed refresh that fails again keeps the rows, the error and what asks again', async () => {
@@ -509,5 +520,275 @@ describe('useCoverage joins only pages of the same evidence', () => {
     expect(load.current.data).toMatchObject({ status: 'range-too-large' });
     expect(calls).toHaveLength(2);
     expect(onRestart).not.toHaveBeenCalled();
+  });
+});
+
+describe('useCoverage asks again for a summary that names what is still on its way', () => {
+  it('an audit waiting to be ingested, though the others give numbers: after 5 s, then 10 s, until none waits', async () => {
+    const calls = requests();
+    const load = use();
+    await calls[0].reply(naming('pending'));
+    await pass(COVERAGE_REASK_MS - 1);
+    expect(calls).toHaveLength(1);
+    await pass(1);
+    expect(calls).toHaveLength(2);
+    expect(load.current.data).toMatchObject({ status: 'partial' });
+    await calls[1].reply(naming('pending'));
+    await pass(COVERAGE_REASK_MS * 2 - 1);
+    expect(calls).toHaveLength(2);
+    await pass(1);
+    expect(calls).toHaveLength(3);
+    await calls[2].reply(answer('ok'));
+    await pass(120_000);
+    expect(calls).toHaveLength(3);
+  });
+
+  it('a newer package of the run itself', async () => {
+    const calls = requests();
+    use();
+    await calls[0].reply(updating('pending'));
+    await pass(COVERAGE_REASK_MS);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('goes on after a re-ask that failed without being refused', async () => {
+    const calls = requests();
+    const load = use();
+    await calls[0].reply(naming('pending'));
+    await pass(COVERAGE_REASK_MS);
+    await calls[1].reply({ status: 500, body: { message: 'It broke.' } });
+    expect(load.current).toMatchObject({ data: { status: 'partial' }, error: { message: 'It broke.' } });
+    await pass(COVERAGE_REASK_MS * 2);
+    expect(calls).toHaveLength(3);
+  });
+
+  it.each([
+    ['an audit that is missing', 'summary', naming('missing')],
+    ['an audit that was rejected', 'summary', naming('rejected')],
+    ['an update that was rejected', 'summary', updating('rejected')],
+    ['a files list, which names none', 'files', { status: 200, body: { ...(files(0, 'a').body as object), status: 'partial' } }]
+  ] as [string, CoverageKind, Reply][])('but not for %s: nothing is on its way', async (_, kind, reply) => {
+    const calls = requests();
+    use(kind);
+    await calls[0].reply(reply);
+    await pass(120_000);
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe('useCoverage when the tab comes back', () => {
+  const FIRST = `${BASE}/files`;
+  const FURTHER = `${BASE}/files?offset=2`;
+  const paths = (load: { current: { data: { items: { path: string }[] } | null } }) => load.current.data!.items.map((f) => f.path);
+  const broke: Reply = { status: 500, body: { message: 'It broke.' } };
+  /** `a, b` and the further page `c` of evidence `s1` are held, and a tab return has asked again, as `calls[2]`. `more` is every `loadingMore` drawn since. */
+  const returned = async () => {
+    const calls = requests();
+    const more: boolean[] = [];
+    const { result: load } = renderHook(() => {
+      const answer = useCoverage('files', 'cad', null);
+      more.push(answer.loadingMore);
+      return answer;
+    });
+    await calls[0].reply(of('s1', files(0, 'a', 'b')));
+    act(() => load.current.loadMore());
+    await calls[1].reply(of('s1', files(2, 'c')));
+    more.length = 0;
+    setTab('visible');
+    expect(calls.map((c) => c.url)).toEqual([FIRST, FURTHER, FIRST]);
+    return { calls, load, more };
+  };
+
+  it('keeps every loaded page while the evidence is the same', async () => {
+    const { calls, load, more } = await returned();
+    await calls[2].reply(of('s1', files(0, 'a', 'b')));
+    expect(paths(load)).toEqual(['a', 'b', 'c']);
+    expect(load.current.error).toBeNull();
+    expect(more).not.toContain(true);
+    expect(calls).toHaveLength(3);
+  });
+
+  it('takes what else the answer says, over the pages it keeps', async () => {
+    const { calls, load } = await returned();
+    const reply = of('s1', files(0, 'a', 'b'));
+    await calls[2].reply({ ...reply, body: { ...(reply.body as object), sort: 'path' } });
+    expect(load.current.data).toMatchObject({ sort: 'path' });
+    expect(paths(load)).toEqual(['a', 'b', 'c']);
+  });
+
+  it.each([
+    ['is of other evidence', of('s2', files(0, 'x', 'y'))],
+    ['names no evidence', files(0, 'x', 'y')]
+  ])('starts the list again when the answer %s', async (_, reply) => {
+    const { calls, load } = await returned();
+    await calls[2].reply(reply);
+    expect(paths(load)).toEqual(['x', 'y']);
+  });
+
+  it('takes the new summary though its evidence is the same: what waits is no part of that', async () => {
+    const calls = requests();
+    const load = use();
+    await calls[0].reply(of('s1', updating('rejected')));
+    setTab('visible');
+    await calls[1].reply(of('s1', updating('pending')));
+    expect(load.current.data).toMatchObject({ update: { state: 'pending' } });
+  });
+
+  it('leaves the page alone after a 503, and asks again by the clock until it is answered', async () => {
+    const { calls, load } = await returned();
+    await calls[2].reply(busy);
+    expect(paths(load)).toEqual(['a', 'b', 'c']);
+    expect(load.current.error).toBeNull();
+    await pass(COVERAGE_REASK_MS);
+    expect(calls).toHaveLength(4);
+    await calls[3].reply(busy);
+    expect(load.current.error).toBeNull();
+    await pass(COVERAGE_REASK_MS * 2 - 1);
+    expect(calls).toHaveLength(4);
+    await pass(1);
+    expect(calls).toHaveLength(5);
+    await calls[4].reply(of('s2', files(0, 'x', 'y')));
+    expect(paths(load)).toEqual(['x', 'y']);
+    await pass(120_000);
+    expect(calls).toHaveLength(5);
+  });
+
+  it('leaves it alone too when the server has no database any more, with no clock', async () => {
+    const { calls, load } = await returned();
+    await calls[2].reply({ status: 503, body: { message: 'No database is configured.', code: 'not-configured' } });
+    expect(paths(load)).toEqual(['a', 'b', 'c']);
+    expect(load.current.error).toBeNull();
+    await pass(120_000);
+    expect(calls).toHaveLength(3);
+  });
+
+  it('shows any other failure over the rows', async () => {
+    const { calls, load } = await returned();
+    await calls[2].reply(broke);
+    expect(paths(load)).toEqual(['a', 'b', 'c']);
+    expect(load.current.error?.message).toBe('It broke.');
+  });
+
+  it.each([
+    ['a list', 'files', files(0, 'a')],
+    ['a summary that names what is on its way', 'summary', naming('pending')]
+  ] as const)('leaves %s in place when a 503 follows a failure, as while the board restarts, and goes on asking', async (_, kind, good) => {
+    const calls = requests();
+    const result = use(kind);
+    await calls[0].reply(good);
+    const { data } = result.current;
+    setTab('visible');
+    await calls[1].reply({ status: 500, body: { message: 'It broke.' } });
+    setTab('visible');
+    await calls[2].reply(busy);
+    expect(result.current.data).toBe(data);
+    expect(result.current.error?.message).toBe('It broke.');
+    await pass(COVERAGE_REASK_MS);
+    expect(calls).toHaveLength(4);
+    await calls[3].reply(good);
+    expect(result.current.error).toBeNull();
+  });
+
+  it('shows a 503 to a refresh and to Retry', async () => {
+    const calls = requests();
+    const { result: load, rerender } = renderHook(({ refresh }) => useCoverage('files', 'cad', null, {}, { refresh }), { initialProps: { refresh: '1' } });
+    await calls[0].reply(files(0, 'a', 'b'));
+    rerender({ refresh: '2' });
+    await calls[1].reply(busy);
+    expect(load.current.error?.message).toBe('The database is busy.');
+    act(() => load.current.retry());
+    await calls[2].reply(busy);
+    expect(load.current.error?.message).toBe('The database is busy.');
+  });
+
+  it('“Show more” pressed meanwhile gets its page once the list turns out to be the same', async () => {
+    const calls = requests();
+    const load = use('files');
+    await calls[0].reply(of('s1', files(0, 'a', 'b')));
+    setTab('visible');
+    act(() => load.current.loadMore());
+    expect(load.current.loadingMore).toBe(true);
+    await calls[1].reply(of('s1', files(0, 'a', 'b')));
+    expect(calls.map((c) => c.url)).toEqual([FIRST, FIRST, FURTHER]);
+    expect(load.current.loadingMore).toBe(true);
+    await calls[2].reply(of('s1', files(2, 'c')));
+    expect(paths(load)).toEqual(['a', 'b', 'c']);
+    expect(load.current.loadingMore).toBe(false);
+  });
+
+  it('“Show more” pressed meanwhile is told of a 503, and starts from a list of other evidence', async () => {
+    const calls = requests();
+    const load = use('files');
+    await calls[0].reply(of('s1', files(0, 'a', 'b')));
+    setTab('visible');
+    act(() => load.current.loadMore());
+    await calls[1].reply(busy);
+    expect(load.current).toMatchObject({ error: { message: 'The database is busy.' }, loadingMore: false });
+    setTab('visible');
+    act(() => load.current.loadMore());
+    await calls.at(-1)!.reply(of('s2', files(0, 'x', 'y')));
+    expect(load.current).toMatchObject({ error: null, loadingMore: false });
+    expect(paths(load)).toEqual(['x', 'y']);
+  });
+});
+
+describe('useCoverage follows the evidence of the page’s summary', () => {
+  const FIRST = `${BASE}/files`;
+  const paths = (load: { current: { data: { items: { path: string }[] } | null } }) => load.current.data!.items.map((f) => f.path);
+  const following = (evidence?: string) => {
+    const calls = requests();
+    const hook = renderHook((p: { evidence?: string }) => useCoverage('files', 'cad', null, {}, { evidence: p.evidence }), { initialProps: { evidence } });
+    return { calls, load: hook.result, tell: (next?: string) => hook.rerender({ evidence: next }) };
+  };
+
+  it('asks again quietly once for each evidence that is not the list’s, even when the answer is still of the old one', async () => {
+    const { calls, load, tell } = following();
+    await calls[0].reply(of('s1', files(0, 'a', 'b')));
+    tell('s1');
+    expect(calls).toHaveLength(1);
+    tell('s2');
+    expect(calls.map((c) => c.url)).toEqual([FIRST, FIRST]);
+    expect(load.current).toMatchObject({ error: null, loadingMore: false });
+    expect(paths(load)).toEqual(['a', 'b']);
+    await calls[1].reply(of('s1', files(0, 'a', 'b')));
+    await pass(120_000);
+    expect(calls).toHaveLength(2);
+    tell('s3');
+    expect(calls).toHaveLength(3);
+    await calls[2].reply(of('s3', files(0, 'x', 'y')));
+    expect(paths(load)).toEqual(['x', 'y']);
+    await pass(120_000);
+    expect(calls).toHaveLength(3);
+  });
+
+  it('asks nothing while no evidence is known, nor of a list that names none', async () => {
+    const { calls, tell } = following('s1');
+    await calls[0].reply(of('s1', files(0, 'a', 'b')));
+    tell(undefined);
+    tell('s1');
+    expect(calls).toHaveLength(1);
+    cleanup();
+    const other = following();
+    await other.calls[0].reply(files(0, 'a', 'b'));
+    other.tell('s1');
+    expect(other.calls).toHaveLength(1);
+  });
+
+  it('waits for a request in flight, and asks again when that one began before the evidence was known', async () => {
+    const { calls, load, tell } = following('s1');
+    tell('s2');
+    expect(calls).toHaveLength(1);
+    await calls[0].reply(of('s1', files(0, 'a', 'b')));
+    expect(calls).toHaveLength(2);
+    await calls[1].reply(of('s2', files(0, 'x', 'y')));
+    expect(paths(load)).toEqual(['x', 'y']);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('asks nothing of an answer requested once the evidence was known: a plan is of one audit, and its summary of them all', async () => {
+    const { calls } = following('all');
+    await calls[0].reply(of('one', files(0, 'a', 'b')));
+    await pass(120_000);
+    expect(calls).toHaveLength(1);
   });
 });

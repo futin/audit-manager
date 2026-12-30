@@ -946,6 +946,33 @@ describe('StateView missing sync plan', () => {
     expect(anyLine()).toHaveLength(0);
   });
 
+  const showTab = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+
+  it('goes away once the plan is there when the tab comes back', async () => {
+    const data = withPlans({ tests: false, docs: true });
+    await renderState(data);
+    expect(within(dimCard('tests')).getByText(TESTS_LINE)).toBeInTheDocument();
+    data.plans = { tests: true, docs: true };
+    await showTab();
+    await waitFor(() => expect(anyLine()).toHaveLength(0));
+  });
+
+  it('coming back leaves the open Run dialog and what was picked in it', async () => {
+    const data = withPlans({ tests: false, docs: true });
+    await renderState(data);
+    fireEvent.click(within(dimCard('tests')).getByRole('button', { name: /^Run/ }));
+    const dialog = await screen.findByRole('dialog');
+    const quick = within(dialog).getByRole('button', { name: /^Quick/ });
+    fireEvent.click(quick);
+    expect(quick).toHaveClass('on');
+    data.plans = { tests: true, docs: true };
+    await showTab();
+    await waitFor(() => expect(anyLine()).toHaveLength(0));
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(quick).toBeInTheDocument();
+    expect(quick).toHaveClass('on');
+  });
+
   it('sits under the provisional line', async () => {
     const data = withPlans({ tests: false, docs: true });
     data.dims.tests = card('B', 84, '2026-12-01', { readShare: 0.35, inScope: 120 });

@@ -29,6 +29,8 @@ export type LineExplorerProps = {
   /** The repo's runs, to name an audit by its day and time. */
   runs: RunListItem[];
   refresh: string;
+  /** The `snapshot` of the page's summary (`useCoverage`). */
+  evidence?: string;
   today: string;
 };
 
@@ -47,8 +49,8 @@ const tintOf = (band: Band | undefined) => TINT[bucketOf(band ? band.occurrences
 
 /** One file version, whole: every line with how often the auditors read it. One component under Coverage's header and under Reads'. */
 export function LineExplorer(props: LineExplorerProps) {
-  const { rowId, runId, filters, at, back, refresh } = props;
-  const load = useCoverage('file', rowId, runId, { ...filters, file: at.v }, { enabled: at.v !== undefined, refresh });
+  const { rowId, runId, filters, at, back, refresh, evidence } = props;
+  const load = useCoverage('file', rowId, runId, { ...filters, file: at.v }, { enabled: at.v !== undefined, refresh, evidence });
   const file = load.data;
   // The last counts of this version (the parents remount on another one). Under another filter they keep the viewer, its scroll and its code in place
   // while the new ones load; none of their numbers are drawn.
@@ -129,7 +131,7 @@ function useStill(selection: Selection | null): Selection | null {
   return still;
 }
 
-function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, loading, stale, retry, backLink }: ViewerProps) {
+function Viewer({ rowId, runId, filters, at, href, runs, refresh, evidence, today, file, loading, stale, retry, backLink }: ViewerProps) {
   const bands = loading ? NO_BANDS : file.bands;
   const uncertain = file.evidence.state === 'uncertain' || file.version === null;
   const partial = !loading && (file.evidence.state === 'partial' || bands.some((b) => b.occurrences === null));
@@ -553,6 +555,7 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, today, file, l
           partial={partial || loading}
           runs={runs}
           refresh={refresh}
+          evidence={evidence}
           today={today}
           onClear={clear}
         />

@@ -122,6 +122,79 @@ describe('useRowLoad', () => {
     expect(calls[0].signal.aborted).toBe(true);
   });
 
+  describe('when the tab comes back', () => {
+    const renderLoad = (load: (signal: AbortSignal) => Promise<string>, isFinal?: (loaded: string) => boolean, enabled = true) =>
+      renderHook((p: Props) => useRowLoad(p.k, p.enabled, p.runSet, load, isFinal), { initialProps: { k: 'a', enabled, runSet: 'r1' } });
+
+    it('loads again behind a good answer, which stays until the new one lands', async () => {
+      const { load, calls } = deferredLoads<string>();
+      const { result } = renderLoad(load);
+      await act(async () => calls[0].resolve('A1'));
+
+      showTab();
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(result.current).toEqual({ loaded: 'A1' });
+      showTab();
+      expect(load).toHaveBeenCalledTimes(2);
+      await act(async () => calls[1].resolve('A2'));
+
+      expect(result.current).toEqual({ loaded: 'A2' });
+    });
+
+    it('does nothing when the tab was hidden, not shown', async () => {
+      const { load, calls } = deferredLoads<string>();
+      renderLoad(load);
+      await act(async () => calls[0].resolve('A'));
+
+      showTab('hidden');
+      expect(load).toHaveBeenCalledTimes(1);
+      showTab();
+      expect(load).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks nothing while disabled, though it holds an answer from before', async () => {
+      const { load, calls } = deferredLoads<string>();
+      const { rerender } = renderLoad(load);
+      await act(async () => calls[0].resolve('A'));
+
+      rerender({ k: 'a', enabled: false, runSet: 'r1' });
+      showTab();
+      expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the answer as stale when the repeat fails', async () => {
+      const { load, calls } = deferredLoads<string>();
+      const { result } = renderLoad(load);
+      await act(async () => calls[0].resolve('A1'));
+
+      showTab();
+      await act(async () => calls[1].reject(new Error('boom')));
+
+      expect(result.current).toEqual({ loaded: 'A1', stale: { error: new Error('boom'), retry: expect.any(Function) } });
+    });
+
+    it('never repeats a load whose answer is final, and does one whose answer is not', async () => {
+      const { load, calls } = deferredLoads<string>();
+      renderLoad(load, (loaded) => loaded === 'last');
+      await act(async () => calls[0].resolve('pending'));
+      showTab();
+      expect(load).toHaveBeenCalledTimes(2);
+      await act(async () => calls[1].resolve('last'));
+
+      showTab();
+      expect(load).toHaveBeenCalledTimes(2);
+    });
+
+    it('repeats a load that failed, whatever would be final', async () => {
+      const { load, calls } = deferredLoads<string>();
+      renderLoad(load, () => true);
+      await act(async () => calls[0].reject(new Error('boom')));
+
+      showTab();
+      expect(load).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('after a failed load', () => {
     const renderLoad = (load: (signal: AbortSignal) => Promise<string>) =>
       renderHook(({ k, enabled, runSet }: Props) => useRowLoad(k, enabled, runSet, load), { initialProps: { k: 'a', enabled: true, runSet: 'r1' } });
@@ -222,7 +295,7 @@ describe('useRowLoad', () => {
       expect(result.current).toEqual({ loaded: 'A2' });
     });
 
-    it('the tab becoming visible repeats neither a load that succeeded nor one in flight', async () => {
+    it('the tab becoming visible repeats a load that was answered, never one in flight', async () => {
       const { load, calls } = deferredLoads<string>();
       const { result } = renderLoad(load);
       showTab();
@@ -235,7 +308,7 @@ describe('useRowLoad', () => {
 
       await act(async () => calls[1].resolve('A'));
       showTab();
-      expect(load).toHaveBeenCalledTimes(2);
+      expect(load).toHaveBeenCalledTimes(3);
     });
 
     it('a retry superseded by a new key is aborted and never lands', async () => {

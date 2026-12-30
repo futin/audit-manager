@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../../client/src/App';
+import { COVERAGE_REASK_MS } from '../../client/src/hooks/useCoverage';
 import { useRoute } from '../../client/src/lib/route';
 import { CoverageView } from '../../client/src/views/Coverage/CoverageView';
 import { ReadsView } from '../../client/src/views/Coverage/ReadsView';
@@ -598,6 +599,31 @@ describe('the tab and the dimension in the address', () => {
     const api = open('next-match', { hash: `#/r/${ID}/run/${RUN}/reads/next?dim=bugs` });
     await rows();
     expect(api.nexts()).toEqual(['bucket=picked']);
+  });
+});
+
+describe('while an audit waits to be ingested', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it.each([['Coverage', 'next-available'], ['Reads', 'next-match']])('the plan follows the summary’s evidence, from %s', async (_, id) => {
+    jest.useFakeTimers();
+    const { current, summary, next } = loadFrame(id).responses;
+    const waiting = { runId: OLDER, round: null, file: null, state: 'pending' as const, code: null };
+    let done = false;
+    const api = open(id, {
+      answer: (url) => {
+        const snapshot = done ? 's2' : 's1';
+        const path = url.split('?')[0];
+        if (path.endsWith('/next')) return ok({ ...next!, snapshot });
+        const page = path.endsWith('/coverage/current') ? current! : path.endsWith(`/coverage/${RUN}`) ? summary! : undefined;
+        return page && ok({ ...page, snapshot, runs: { ...page.runs, missing: done ? [] : [waiting] } });
+      }
+    });
+    await act(() => jest.advanceTimersByTimeAsync(1000));
+    expect(api.nexts()).toHaveLength(1);
+    done = true;
+    await act(() => jest.advanceTimersByTimeAsync(COVERAGE_REASK_MS * 20));
+    expect(api.nexts()).toHaveLength(2);
   });
 });
 

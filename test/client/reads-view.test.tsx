@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../../client/src/App';
+import { COVERAGE_REASK_MS } from '../../client/src/hooks/useCoverage';
 import { useRoute } from '../../client/src/lib/route';
 import { ReadsView } from '../../client/src/views/Coverage/ReadsView';
 import type { CoverageFiles, CoverageSummary, FileRow } from '../../shared/coverage';
@@ -645,6 +646,33 @@ describe('a failed run load', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('No such run.');
     expect(screen.getByRole('link', { name: 'Latest run' })).toHaveAttribute('href', `#/r/${ID}/run`);
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+});
+
+describe('while an evidence update waits to be ingested', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it.each([['with no filter', ''], ['under a dimension', 'dim=bugs']])('the files list follows the summary’s evidence, %s', async (_, query) => {
+    jest.useFakeTimers();
+    const { summary, files } = loadFrame('reads-update-pending').responses;
+    let done = false;
+    const api = open('reads-update-pending', {
+      query,
+      answer: (url) => {
+        const snapshot = done ? 's2' : 's1';
+        const path = url.split('?')[0];
+        if (path.endsWith('/files')) return ok({ ...files![0], snapshot });
+        return path.endsWith(`/coverage/${RUN}`) ? ok({ ...summary!, snapshot, update: done ? null : summary!.update }) : undefined;
+      }
+    });
+    const lists = () => api.coverage().filter((url) => url.split('?')[0].endsWith('/files'));
+    await act(() => jest.advanceTimersByTimeAsync(1000));
+    expect(screen.getByText('An evidence update for this run is waiting to be ingested.')).toBeInTheDocument();
+    expect(lists()).toHaveLength(1);
+    done = true;
+    await act(() => jest.advanceTimersByTimeAsync(COVERAGE_REASK_MS * 20));
+    expect(screen.queryByText('An evidence update for this run is waiting to be ingested.')).not.toBeInTheDocument();
+    expect(lists()).toHaveLength(2);
   });
 });
 

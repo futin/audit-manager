@@ -175,8 +175,8 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   stopped, the runs selected and `fit`: how many of the newest selected runs are within the limit. For a `?last=` range `?last=<fit>` answers; for a loop it
   is only a count, because `last` selects other runs than a loop's rounds. How many fit depends on each run's size. `/file` with a key that names no file
   version stays a 404, and `/file/source` is never refused for size.
-  `/files`, `/file` and `/next` also carry `snapshot`, a text that is the same exactly while the evidence behind the answer is. Two pages with different ones
-  are not of one list: start again from the first.
+  Every one of them but `/file/source` also carries `snapshot` when it has numbers, a text that is the same exactly while the evidence behind the answer is.
+  Two pages with different ones are not of one list: start again from the first. A list whose `snapshot` is not the summary's was counted from other evidence.
   `/coverage/current`, with `/files`, `/file` and `/file/source` below it, answers for the last 10 deep audits together and takes no run, `last` or `loop`
   (each is a 400). Past the 200,000 rows it does not refuse: it adds up the newest audits that fit and says in `leftOut` how many older ones it left out. A
   file version only those hold is a 404 there. Only when not even the newest audit with evidence fits does it answer `range-too-large`.
