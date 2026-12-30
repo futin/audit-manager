@@ -49,9 +49,9 @@ export function launchGate(home, launchId) {
 }
 
 /**
- * The `prune` subcommand: worktrees go too, when git agrees they are clean. Prints every removed run, and the kept ones a person can do something about (a run
- * that is only too recent, or newer than a kept one, is counted alone). A directory with a worktree and no readable loop.json is no run: it gets a line of its
- * own, a kept one with the command that removes it by hand, and is not counted.
+ * The `prune` subcommand: worktrees go too, when git agrees they are clean or their repo no longer has them. Prints every removed run, and the kept ones a
+ * person can do something about (a run that is only too recent, or newer than a kept one, is counted alone). A directory with a worktree and no readable
+ * loop.json is no run: it gets a line of its own, a kept one with the command that removes it by hand, and is not counted.
  */
 function pruneCli(v, { home, runner, now, log }) {
   const days = v.days === undefined ? RETENTION_DAYS : Number(v.days);

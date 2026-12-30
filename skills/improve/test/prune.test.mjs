@@ -11,7 +11,7 @@ import "../../audit/test/tmp-cleanup.mjs";
 import { launchFile, writeLaunch } from "../../audit/launch-record.mjs";
 import { loopDir } from "../loop-state.mjs";
 import { realRunner } from "../loop.mjs";
-import { applyPrune, planPrune } from "../prune.mjs";
+import { applyPrune, planPrune, strayCommand } from "../prune.mjs";
 
 const NOW = new Date("2026-12-11T00:00:00Z");
 const OLD = "2026-10-01T00:00:00Z";
@@ -501,6 +501,159 @@ test("a repo that cannot be read for any other reason than being gone goes to gi
   assert.deepEqual(removed, []);
   assert.deepEqual(reasons(kept), { A: "git worktree remove refused: fatal: cannot change to the repo" });
   assert.ok(fs.existsSync(wt));
+});
+
+/** Deletes `w.repo` and makes a new repo with one commit at the same path: what cloning it again leaves an old worktree with. */
+function cloneAgain(w, git) {
+  fs.rmSync(w.repo, { recursive: true });
+  fs.mkdirSync(w.repo);
+  git("init", "-q");
+  fs.writeFileSync(path.join(w.repo, "b.txt"), "b\n");
+  git("add", ".");
+  git("commit", "-qm", "new");
+}
+
+/** A worktree of the new clone, in a folder of its own, that git stores under the entry name `wt` had in the old one. */
+function reuseName(w, git, wt) {
+  const entry = path.basename(/^gitdir: (.+)$/m.exec(fs.readFileSync(path.join(wt, ".git"), "utf8"))[1]);
+  const live = path.join(w.root, "live", entry);
+  git("worktree", "add", "-q", "--detach", live);
+  assert.ok(fs.existsSync(path.join(w.repo, ".git", "worktrees", entry)), "the new worktree took the old entry's name");
+  return live;
+}
+
+const pruneAll = (w, runner = realRunner, over = {}) => applyPrune(w.plan({ withWorktrees: true, ...over }), { runner });
+const refuses = () => ({ status: 128, stdout: "", stderr: "fatal: refused\n" });
+const REFUSED = "git worktree remove refused: fatal: refused";
+
+test("a run whose repo was cloned again goes with its worktree, and no longer holds the later run that wins its box", () => {
+  const w = world();
+  const { file, dir, wt, git } = withWorktree(w);
+  w.launch("B", { status: "refused", startedAt: "2026-10-02T00:00:00Z" });
+  cloneAgain(w, git);
+  const { removed, kept } = pruneAll(w);
+  assert.deepEqual(kept, []);
+  assert.deepEqual(removed.map((u) => u.id), ["A", "B"]);
+  for (const f of [file, dir, wt]) assert.ok(!fs.existsSync(f), f);
+});
+
+test("a worktree whose repo was cloned again goes with its untracked files: git can no longer say what is in it", () => {
+  const w = world();
+  const { dir, wt, git } = withWorktree(w);
+  fs.writeFileSync(path.join(wt, "evidence.txt"), "x");
+  cloneAgain(w, git);
+  assert.deepEqual(pruneAll(w).kept, []);
+  assert.ok(!fs.existsSync(dir));
+});
+
+test("a run whose repo was cloned again goes when the new clone reused its worktree's name, and the new worktree stays", () => {
+  const w = world();
+  const { dir, wt, git } = withWorktree(w);
+  cloneAgain(w, git);
+  const live = reuseName(w, git, wt);
+  assert.deepEqual(pruneAll(w).kept, []);
+  assert.ok(!fs.existsSync(dir));
+  assert.ok(fs.existsSync(path.join(live, "b.txt")));
+  assert.ok(git("worktree", "list", "--porcelain").includes(fs.realpathSync(live)));
+});
+
+test("a worktree whose entry alone is gone from its repo goes: git does not know it", () => {
+  const w = world();
+  const { dir } = withWorktree(w);
+  fs.rmSync(path.join(w.repo, ".git", "worktrees", "wt-r1"), { recursive: true });
+  assert.deepEqual(pruneAll(w).kept, []);
+  assert.ok(!fs.existsSync(dir));
+});
+
+test("a locked worktree of a live repo stays, clean or not", () => {
+  const w = world();
+  const { wt, git } = withWorktree(w);
+  git("worktree", "lock", wt);
+  const { removed, kept } = pruneAll(w);
+  assert.deepEqual(removed, []);
+  assert.match(reasons(kept).A, /^git worktree remove refused: /);
+  assert.ok(fs.existsSync(path.join(wt, "a.txt")));
+});
+
+test("a run's worktree of a git directory that is not there stays, though the run's repo is: its disk may not be mounted", () => {
+  const w = world();
+  const { wt } = withWorktree(w);
+  fs.writeFileSync(path.join(wt, ".git"), `gitdir: ${path.join(w.root, "unmounted", ".git", "worktrees", "wt-r1")}\n`);
+  const { removed, kept } = pruneAll(w);
+  assert.deepEqual(removed, []);
+  assert.match(reasons(kept).A, /^git worktree remove refused: /);
+  assert.ok(fs.existsSync(path.join(wt, "a.txt")));
+});
+
+test("a worktree git refuses stays while its entry names no other worktree: a path that is not there, or no gitdir file", () => {
+  const w = world();
+  const { wt } = withWorktree(w);
+  const back = path.join(w.repo, ".git", "worktrees", "wt-r1", "gitdir");
+  fs.writeFileSync(back, `${path.join(w.root, "moved", ".git")}\n`);
+  assert.deepEqual(reasons(pruneAll(w, refuses).kept), { A: REFUSED });
+  fs.rmSync(back);
+  assert.deepEqual(reasons(pruneAll(w, refuses).kept), { A: REFUSED });
+  assert.ok(fs.existsSync(path.join(wt, "a.txt")));
+});
+
+/** Asserts the manual prune keeps the live worktree `wt` with its untracked file while the file `damaged` holds each of `texts`, asking real git. */
+function staysWhile(w, wt, damaged, texts) {
+  const evidence = path.join(wt, "untracked.txt");
+  fs.writeFileSync(evidence, "x");
+  for (const text of texts) {
+    fs.writeFileSync(damaged, text);
+    for (const f of [wt, path.dirname(wt)]) fs.utimesSync(f, new Date(OLD), new Date(OLD));
+    pruneAll(w);
+    assert.ok(fs.existsSync(evidence), `${path.basename(damaged)} holding ${JSON.stringify(text)}`);
+  }
+}
+
+for (const [what, setup] of [["run", withWorktree], ["stray", strayMeasure]]) {
+  test(`a ${what}'s live worktree stays when its entry's gitdir file is damaged: empty, or cut to a path that is no worktree's .git file`, () => {
+    const w = world();
+    const { wt } = setup(w);
+    const entry = /^gitdir: (.+)$/m.exec(fs.readFileSync(path.join(wt, ".git"), "utf8"))[1];
+    const elsewhere = [path.dirname(wt), path.join(w.repo, ".git"), path.join(w.repo, "a.txt")];
+    staysWhile(w, wt, path.join(entry, "gitdir"), ["", "\n", ...elsewhere.map((p) => `${p}\n`)]);
+  });
+
+  test(`a ${what}'s live worktree stays when its own .git file is cut short: what it names is no worktree entry`, () => {
+    const w = world();
+    const { wt } = setup(w);
+    staysWhile(w, wt, path.join(wt, ".git"), ["", "gitdir: ", `gitdir: ${w.repo.slice(0, -1)}`, `gitdir: ${path.join(w.repo, ".git", "workt")}`]);
+  });
+}
+
+test("a linked AM_HOME and relative worktree paths do not make a live worktree look like another's, nor hide one cloned again", () => {
+  const w = world();
+  const { dir, wt, git } = withWorktree(w);
+  // The link sits deeper than the home, so a relative path resolved from the linked spelling lands somewhere else.
+  const home = path.join(w.root, "deep", "er", "am");
+  fs.mkdirSync(path.dirname(home), { recursive: true });
+  fs.symlinkSync(w.home, home);
+  assert.deepEqual(reasons(pruneAll(w, refuses, { home }).kept), { A: REFUSED });
+  const entry = fs.realpathSync(path.join(w.repo, ".git", "worktrees", "wt-r1"));
+  const real = fs.realpathSync(wt);
+  fs.writeFileSync(path.join(wt, ".git"), `gitdir: ${path.relative(real, entry)}\n`);
+  fs.writeFileSync(path.join(entry, "gitdir"), `${path.relative(entry, path.join(real, ".git"))}\n`);
+  assert.deepEqual(reasons(pruneAll(w, refuses, { home }).kept), { A: REFUSED });
+  assert.ok(fs.existsSync(path.join(wt, "a.txt")));
+  cloneAgain(w, git);
+  assert.deepEqual(pruneAll(w, refuses, { home }).kept, []);
+  assert.ok(!fs.existsSync(dir));
+});
+
+test("a stray whose repo was cloned again goes when a live worktree reused its name, which stays; its command is rm alone", () => {
+  const w = world();
+  const { dir, wt, git } = strayMeasure(w);
+  cloneAgain(w, git);
+  const live = reuseName(w, git, wt);
+  assert.equal(strayCommand({ dir, worktrees: [wt] }, realRunner), `rm -r ${dir}`);
+  const { strays } = pruneAll(w);
+  assert.deepEqual([strays.removed.map((s) => s.dir), strays.kept], [[dir], []]);
+  assert.ok(!fs.existsSync(dir));
+  assert.ok(fs.existsSync(path.join(live, "b.txt")));
+  assert.ok(git("worktree", "list", "--porcelain").includes(fs.realpathSync(live)));
 });
 
 test("a record's lock file goes with it", () => {
