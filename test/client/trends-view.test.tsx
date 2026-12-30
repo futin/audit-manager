@@ -28,7 +28,7 @@ function col(runId: string, runDay: string, tier: string, open: { C: number; I: 
   const grades: TrendColumn['grades'] = {};
   for (const d of DIMS) grades[d] = { grade: 'B', score: null, carried: false };
   Object.assign(grades, over);
-  return { runId, runDay, tier, overall: 'B', overallScore: null, regraded: false, added: 0, resolved: 0, grades, open, inputTokens: null, imported: false };
+  return { runId, runDay, tier, overall: 'B', overallScore: null, regraded: false, added: 0, resolved: 0, addedParts: null, grades, open, inputTokens: null, imported: false };
 }
 const aging = (id: string, firstSeen: string, over: Partial<AgingItem> = {}): AgingItem => ({
   id, runId: 'r3', severity: 'Minor', dimensions: ['docs'], status: 'still-open', claim: `claim ${id}`, file: 'a.ts', line: 3, firstSeen, ...over
@@ -333,7 +333,7 @@ function column(runId: string, runDay: string, over: Partial<TrendColumn> = {}, 
   const grades: TrendColumn['grades'] = {};
   for (const d of DIMS) grades[d] = cell();
   Object.assign(grades, cells);
-  return { runId, runDay, tier: 'deep', overall: 'B', overallScore: 80, regraded: false, added: 0, resolved: 0, grades, open: { C: 0, I: 0, M: 0 }, inputTokens: null, imported: false, ...over };
+  return { runId, runDay, tier: 'deep', overall: 'B', overallScore: 80, regraded: false, added: 0, resolved: 0, addedParts: null, grades, open: { C: 0, I: 0, M: 0 }, inputTokens: null, imported: false, ...over };
 }
 const colR1 = (over: Partial<TrendColumn> = {}, cells: Partial<TrendColumn['grades']> = {}) =>
   column(R1, '2026-11-12', { overallScore: 70, added: 4, resolved: 0, inputTokens: 1000, open: { C: 1, I: 2, M: 3 }, ...over }, cells);

@@ -290,6 +290,9 @@ export type RunDetail = {
   hasReport: boolean;
 };
 
+/** A run's `new` findings by where they come from. `script`: filed by a script (it has a `key`), so never dated; `undated`: no `key` and no `origin`. */
+export type NewParts = { introduced: number; older: number; script: number; undated: number };
+
 export type TrendColumn = {
   runId: string;
   runDay: string;
@@ -301,6 +304,8 @@ export type TrendColumn = {
   /** Findings with status `new` / `resolved` in this run's own record. */
   added: number;
   resolved: number;
+  /** `added` split into parts; null when no `new` finding of the run has an origin, as in every record from before origins. */
+  addedParts: NewParts | null;
   /** `carried`: the state's entry for the dimension came from an earlier run than this column's. `notApplicable`: the state holds it as not applicable. */
   grades: Record<string, { grade: string | null; score: number | null; carried: boolean; notApplicable?: { reason: string } }>;
   open: Counts;
