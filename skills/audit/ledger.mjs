@@ -10,6 +10,12 @@ import { gitSafe } from "./git.mjs";
 export const SCHEMA = 1;
 const TIER_RANK = { quick: 0, deep: 1 };
 
+/** `p` as a C-quoted string, which `--stdin-paths` reads back as one path: a raw newline in a file name would end the line and make two paths of it. */
+function quotedPath(p) {
+  const named = { "\n": "\\n", "\r": "\\r", "\t": "\\t", '"': '\\"', "\\": "\\\\" };
+  return `"${p.replace(/["\\\x00-\x1f\x7f]/g, (ch) => named[ch] ?? `\\${ch.charCodeAt(0).toString(8).padStart(3, "0")}`)}"`;
+}
+
 /** `{ rel → version }` for the files in `rels` that exist: git blob sha of the working-tree bytes when `git`, else sha1 hex of the bytes. */
 export function contentVersions(repoRoot, rels, { git }) {
   const present = [...new Set(rels)].filter((rel) => {
@@ -23,7 +29,7 @@ export function contentVersions(repoRoot, rels, { git }) {
   if (present.length === 0) return out;
   if (git) {
     const shas = gitSafe(repoRoot, ["hash-object", "--stdin-paths"], {
-      input: present.map((rel) => path.join(repoRoot, rel)).join("\n") + "\n", encoding: "utf8", maxBuffer: 256 * 1024 * 1024,
+      input: present.map((rel) => quotedPath(path.join(repoRoot, rel))).join("\n") + "\n", encoding: "utf8", maxBuffer: 256 * 1024 * 1024,
     }).trim().split("\n");
     present.forEach((rel, i) => out.set(rel, shas[i]));
     return out;

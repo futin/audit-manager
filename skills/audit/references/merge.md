@@ -152,7 +152,7 @@ Run, after `findings.json` is written:
 
 It writes `$STATE/grades.json` — per dimension `{score, grade, note?}`, plus `overall`, `overallScore` and `heldBy` — from `findings.json`, the
 census `loc` denominators and the dimensions in `scope.json`. Never grade by hand — `grade.mjs` writes `grades.json`; this section says what it
-computes, so you can explain a score.
+computes, so you can explain a score. Without `findings.json` it exits 1 and writes nothing: step 4 did not finish, so finish it first.
 
 Counted, per dimension, are `new` (including `census-verified`), `still-open` at its restored severity, `carried-unchanged` and `carried-deferred`.
 The grade describes the repo. Exclude `refuted` and `carried-not-run`. A finding with two

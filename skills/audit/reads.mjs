@@ -550,23 +550,16 @@ function unionSpans(spans) {
 
 /**
  * True when Claude Code persisted the tool's output to a file and showed the agent only a short preview (output over ~30 KB). The result still has
- * `is_error: false`, so without this check a `cat` of a large file would be credited in full although the agent saw its first 2 KB.
+ * `is_error: false`, so without this check a `cat` of a large file would be credited in full although the agent saw its first 2 KB. The tag opens such a
+ * result; further in, it is only text of a file that was shown in full.
  */
 export function outputPersisted(result) {
-  const content = result?.content;
-  const text = typeof content === "string" ? content
-    : Array.isArray(content) ? content.map((b) => (typeof b?.text === "string" ? b.text : "")).join("\n")
-    : "";
-  return text.includes("<persisted-output>");
+  return resultText(result).startsWith("<persisted-output>");
 }
 
 /** The tool-results path a persisted output was saved to, or null. */
 function persistedPath(result) {
-  const content = result?.content;
-  const text = typeof content === "string" ? content
-    : Array.isArray(content) ? content.map((b) => (typeof b?.text === "string" ? b.text : "")).join("\n")
-    : "";
-  const m = text.match(/Full output saved to: (.+)$/m);
+  const m = resultText(result).match(/Full output saved to: (.+)$/m);
   return m ? m[1].trim() : null;
 }
 

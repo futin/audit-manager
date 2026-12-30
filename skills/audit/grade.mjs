@@ -5,6 +5,7 @@
 //
 // CLI: node grade.mjs --state <dir>   reads <dir>/findings.json, <dir>/census.json (loc) and <dir>/scope.json (the dimensions that ran),
 //                                     writes <dir>/grades.json = { [dim]: { score, grade, note? }, overall, overallScore, heldBy? }.
+//                                     Without findings.json it writes nothing and exits 1.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -82,6 +83,11 @@ export function gradeRun({ findings, dims, loc }) {
 
 const readJson = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : undefined);
 
+export const findingsPath = (state) => path.join(state, "findings.json");
+
+/** The findings step 4 settled, or undefined when the file is absent. Step 4 writes it even when empty, so absent means it did not finish, never "none". */
+export const readFindings = (state) => readJson(findingsPath(state));
+
 function main(argv) {
   const args = parseCli(argv, { state: { type: "string" } });
   const state = args?.values.state;
@@ -89,7 +95,11 @@ function main(argv) {
     process.stderr.write("usage: grade.mjs --state <dir>\n");
     return 2;
   }
-  const findings = readJson(path.join(state, "findings.json")) ?? [];
+  const findings = readFindings(state);
+  if (findings === undefined) {
+    process.stderr.write(`grade: ${findingsPath(state)} is missing\n`);
+    return 1;
+  }
   const loc = readJson(path.join(state, "census.json"))?.loc;
   const scope = readJson(path.join(state, "scope.json"));
   const dims = scope ? Object.keys(scope.dims) : [...new Set(findings.flatMap((f) => f.dimensions))];

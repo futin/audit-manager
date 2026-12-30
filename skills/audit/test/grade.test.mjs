@@ -149,6 +149,29 @@ test("CLI: no scope.json → grades exactly the dimensions the findings name", (
   assert.deepEqual(grades.db, { score: 100, grade: "A" });
 });
 
+test("CLI: no findings.json → exit 1, names the missing file, writes no grades.json", () => {
+  const dir = stateWith([]);
+  fs.rmSync(path.join(dir, "findings.json"));
+  const r = spawnSync(process.execPath, [CLI, "--state", dir], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, `grade: ${path.join(dir, "findings.json")} is missing\n`);
+  assert.equal(fs.existsSync(path.join(dir, "grades.json")), false);
+});
+
+test("CLI: no findings.json → an older grades.json keeps its bytes", () => {
+  const dir = stateWith([]);
+  fs.rmSync(path.join(dir, "findings.json"));
+  fs.writeFileSync(path.join(dir, "grades.json"), '{"old":  true}');
+  const r = spawnSync(process.execPath, [CLI, "--state", dir], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.equal(fs.readFileSync(path.join(dir, "grades.json"), "utf8"), '{"old":  true}');
+});
+
+test("CLI: an empty findings.json is a clean audit → 100 A for each dimension in scope", () => {
+  const A = { score: 100, grade: "A" };
+  assert.deepEqual(runCli(stateWith([], { dims: ["bugs", "docs"] })), { bugs: A, docs: A, overall: "A", overallScore: 100 });
+});
+
 test("CLI: an unknown flag → exit 2 with usage, writes nothing", () => {
   const dir = stateWith([]);
   const r = spawnSync(process.execPath, [CLI, "--state", dir, "--bogus", "x"], { encoding: "utf8" });
