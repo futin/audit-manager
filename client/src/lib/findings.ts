@@ -57,10 +57,15 @@ export const filesText = (f: Pick<Finding, 'standsFor'>): string | null =>
 const ORIGIN_SHORT = { introduced: ' · introduced', older: ' · older code' } as const;
 const ORIGIN_LONG = { introduced: ' · introduced since the last audit', older: ' · in older code' } as const;
 
+/** The parts of New other than introduced, as the board words them; a part of zero is not named. */
+export function otherNewWords(p: NewParts): string[] {
+  const others: [number, string][] = [[p.older, 'in older code'], [p.script, 'filed by a script'], [p.undated, 'not dated']];
+  return others.filter(([n]) => n > 0).map(([n, words]) => `${n} ${words}`);
+}
+
 /** The parts of New as the line under the tabs says them: introduced always, in the stronger ink; any other part only when it is not zero. */
 export function newSplitText(p: NewParts): { introduced: string; rest: string } {
-  const others: [number, string][] = [[p.older, 'in older code'], [p.script, 'filed by a script'], [p.undated, 'not dated']];
-  return { introduced: `${p.introduced} introduced since the last audit`, rest: others.filter(([n]) => n > 0).map(([n, words]) => ` · ${n} ${words}`).join('') };
+  return { introduced: `${p.introduced} introduced since the last audit`, rest: otherNewWords(p).map((words) => ` · ${words}`).join('') };
 }
 
 /** The Verification block's text. */
