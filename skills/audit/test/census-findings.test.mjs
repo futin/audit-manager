@@ -8,6 +8,9 @@ import { fileURLToPath } from "node:url";
 
 import { runCensus } from "../census.mjs";
 import { dimOfKey, fileFindings, mergeFindings } from "../census-findings.mjs";
+import { gradeRun } from "../grade.mjs";
+import { routePriors } from "../reconcile.mjs";
+import { validateRun } from "../run-schema.mjs";
 import { buildRun } from "../runjson.mjs";
 import { makeDocsSyncRepo, N9_DOCS } from "./helpers.mjs";
 
@@ -493,66 +496,131 @@ const fresh = (plan = {}) => ({ source: "fresh", measured: SHA_F, ...plan });
 const rows = (findings) => findings.map((f) => [f.file, f.line, f.claim, f.evidence]);
 const unmeasured = (p, why) => ({ path: p, state: "unmeasured", why });
 
-test("tests rows: one finding per state", () => {
+const perFile = (findings) => findings.filter((f) => f.key !== "tests-stamp");
+
+test("tests rows: one finding per below row, and one stamp for every row neither covered nor below", () => {
   const coverage = [
     { path: "src/a.js", state: "below", loaded: true, lines: [70, 100], branches: [6, 10], uncovered: "12-15,20,31-33,40,41,50-52,60" },
     { path: "src/b.js", state: "below", loaded: false, lines: [0, 10], branches: [0, 2], uncovered: "1-10" },
     { path: "src/c.js", state: "covered", loaded: true, lines: [10, 10], branches: [4, 4], uncovered: "" },
-    unmeasured("src/d.js", "no-snapshot"),
-    unmeasured("src/e.js", "suites-failed"),
-    unmeasured("src/f.js", "plan-changed"),
-    unmeasured("src/g.js", "new"),
-    unmeasured("src/h.js", "snapshot-unreadable"),
+    unmeasured("src/d.js", "new"),
     { path: "src/i.js", state: "stale", why: "inputs", lines: [9, 10], branches: [4, 5] },
     { path: "src/n.js", state: "below", loaded: true, lines: [796, 1000], branches: [0, 0], uncovered: "5" },
-    { path: "src/s.js", state: "stale", why: "source", lines: [50, 100], branches: [1, 4] },
     { path: "src/w.js", state: "weird" },
   ];
-  const inputsChanged = ["t/1.test.js", "t/2.test.js", "t/3.test.js", "t/4.test.js", "t/5.test.js"];
-  const census = testsCensus(coverage, {
-    suitesFailed: ["unit", "e2e"], inputsChanged, inputsChangedCount: 7, snapshotError: "snapshot.json is not valid JSON: x",
-  });
-  const { findings } = fileFindings({ census, scopePath: "." });
-  assert.deepEqual(rows(findings), [
+  const { findings } = fileFindings({ census: testsCensus(coverage), scopePath: "." });
+  assert.deepEqual(rows(perFile(findings)), [
     ["src/a.js", 12, "coverage below threshold: lines 70%, branches 60%", "tests-sync: abc1234; uncovered 12-15,20,31-33,40,41 (+2 more)"],
     ["src/b.js", 1, "never loaded by any suite", "tests-sync: abc1234; never loaded"],
-    ["src/d.js", 1, "coverage never measured", "tests-sync: no snapshot"],
-    ["src/e.js", 1, "coverage not measured: the snapshot records a failed suite", "tests-sync: suites failed in abc1234: unit, e2e"],
-    ["src/f.js", 1, "coverage not measured since the plan changed", "tests-sync: plan changed since abc1234"],
-    ["src/g.js", 1, "added since coverage was last measured", "tests-sync: not in snapshot abc1234"],
-    ["src/h.js", 1, "coverage not measured: the snapshot cannot be read", "tests-sync: snapshot unreadable — snapshot.json is not valid JSON: x"],
-    ["src/i.js", 1, "tests or runner config changed since coverage was measured at abc1234",
-      "tests-sync: stale; inputs changed: t/1.test.js, t/2.test.js, t/3.test.js, t/4.test.js, t/5.test.js (+2 more); last lines 90%, branches 80%"],
     ["src/n.js", 5, "coverage below threshold: lines 79%, branches n/a", "tests-sync: abc1234; uncovered 5"],
-    ["src/s.js", 1, "changed since coverage was measured at abc1234", "tests-sync: stale; last lines 50%, branches 25%"],
-    ["src/w.js", 1, "tests-sync reports it weird", "tests-sync: weird"],
   ]);
-  for (const f of findings) assert.deepEqual([f.key, f.severity], [`tests-sync:${f.file}`, "Minor"]);
+  for (const f of perFile(findings)) assert.deepEqual([f.key, f.severity], [`tests-sync:${f.file}`, "Minor"]);
+  const [stamp] = findings.filter((f) => f.key === "tests-stamp");
+  assert.deepEqual([stamp.standsFor, stamp.cited], [3, [{ path: "src/d.js" }, { path: "src/i.js" }, { path: "src/w.js" }]]);
 });
 
-test("tests rows: a known state with a why the script does not know falls back to the generic row", () => {
-  const coverage = [unmeasured("src/u.js", "bogus"), { path: "src/t.js", state: "stale", why: "bogus" }];
-  const { findings } = fileFindings({ census: testsCensus(coverage), scopePath: "." });
-  assert.deepEqual(rows(findings), [
-    ["src/t.js", 1, "tests-sync reports it stale", "tests-sync: stale"],
-    ["src/u.js", 1, "tests-sync reports it unmeasured", "tests-sync: unmeasured"],
-  ]);
-});
-
-test("tests rows: fresh wording", () => {
+test("tests rows: fresh wording of a below row", () => {
   const coverage = [
     { path: "src/a.js", state: "below", loaded: true, lines: [70, 100], branches: [6, 10], uncovered: "12-15" },
     { path: "src/b.js", state: "below", loaded: false, lines: [0, 10], branches: [0, 2], uncovered: "1-10" },
-    unmeasured("src/e.js", "suites-failed"),
-    unmeasured("src/g.js", "new"),
   ];
-  const { findings } = fileFindings({ census: testsCensus(coverage, fresh({ suitesFailed: ["unit", "e2e"] })), scopePath: "." });
+  const { findings } = fileFindings({ census: testsCensus(coverage, fresh()), scopePath: "." });
   assert.deepEqual(rows(findings), [
     ["src/a.js", 12, "coverage below threshold: lines 70%, branches 60%", "tests-sync: fresh def5678; uncovered 12-15"],
     ["src/b.js", 1, "never loaded by any suite", "tests-sync: fresh def5678; never loaded"],
-    ["src/e.js", 1, "coverage not measured: a suite failed at def5678", "tests-sync: fresh measure at def5678, suites failed: unit, e2e"],
-    ["src/g.js", 1, "not in the fresh coverage measure", "tests-sync: fresh measure at def5678 has no row"],
   ]);
+});
+
+// --- the stamp: one finding for every source file whose coverage is not current ----------------------------------------------------------------------
+
+const SHA_S = "1a2b3c4".padEnd(40, "0");
+const stale = (p, why) => ({ path: p, state: "stale", why, lines: [9, 10], branches: [4, 5] });
+const numbered = (prefix, n, row) => Array.from({ length: n }, (_, i) => row(`${prefix}${String(i).padStart(3, "0")}.js`));
+const stampIn = (census, scopePath = ".") => fileFindings({ census, scopePath }).findings.filter((f) => f.key === "tests-stamp");
+const stampFor = (coverage, plan = {}, scopePath = ".") => {
+  const found = stampIn(testsCensus(coverage, plan), scopePath);
+  assert.equal(found.length, 1);
+  return found[0];
+};
+const NO_CURRENT = "1 source file has no current coverage: ";
+
+for (const [name, row, plan, phrase] of [
+  ["stale, inputs", stale("src/a.js", "inputs"), {}, "tests or runner config changed since abc1234"],
+  ["stale, source", stale("src/a.js", "source"), {}, "changed since it was measured"],
+  ["unmeasured, plan changed", unmeasured("src/a.js", "plan-changed"), {}, "tests plan changed since abc1234"],
+  ["unmeasured, new in the stamp", unmeasured("src/a.js", "new"), {}, "added since"],
+  ["unmeasured, new in a fresh measure", unmeasured("src/a.js", "new"), fresh(), "not in the fresh measure"],
+  ["unmeasured, suites failed", unmeasured("src/a.js", "suites-failed"), {}, "a suite failed when it was measured"],
+  ["unmeasured, no snapshot", unmeasured("src/a.js", "no-snapshot"), { measured: null }, "never measured"],
+  ["unmeasured, snapshot unreadable", unmeasured("src/a.js", "snapshot-unreadable"), { measured: null, snapshotError: "x" }, "the snapshot cannot be read"],
+  ["inputs without a measured commit", stale("src/a.js", "inputs"), { measured: null }, "tests or runner config changed since the last measure"],
+  ["plan changed without a measured commit", unmeasured("src/a.js", "plan-changed"), { measured: "" }, "tests plan changed since the last measure"],
+  ["an unknown state", { path: "src/a.js", state: "odd" }, {}, "reported odd by tests-sync"],
+  ["a known state with an unknown why", unmeasured("src/a.js", "bogus"), {}, "reported unmeasured by tests-sync"],
+  ["a stale row with an unknown why", stale("src/a.js", "bogus"), {}, "reported stale by tests-sync"],
+]) {
+  test(`stamp phrase: ${name}`, () => {
+    assert.equal(stampFor([row], plan).claim, `${NO_CURRENT}${phrase} (1)`);
+  });
+}
+
+test("stamp: the three-reason mix is one Minor that stands for every file, cited in path order", () => {
+  const coverage = [
+    ...numbered("src/new", 2, (p) => unmeasured(p, "new")),
+    ...numbered("src/src", 16, (p) => stale(p, "source")),
+    ...numbered("src/in", 129, (p) => stale(p, "inputs")),
+  ];
+  const found = stampFor(coverage, { measured: SHA_S });
+  assert.equal(found.claim, "147 source files have no current coverage: tests or runner config changed since 1a2b3c4 (129), "
+    + "changed since it was measured (16), added since (2)");
+  assert.equal(found.standsFor, 147);
+  assert.deepEqual(found.cited, coverage.map((r) => r.path).sort().map((path) => ({ path })));
+  assert.deepEqual([found.file, found.line, found.severity, found.key, found.fix],
+    [".tests-sync/plan.json", 1, "Minor", "tests-stamp", "Run /tests-sync to measure and stamp again."]);
+});
+
+test("stamp: equal counts keep the phrase table's order", () => {
+  const coverage = [
+    { path: "a.js", state: "odd" },
+    unmeasured("b.js", "snapshot-unreadable"),
+    unmeasured("c.js", "no-snapshot"),
+    unmeasured("d.js", "suites-failed"),
+    unmeasured("e.js", "new"),
+    unmeasured("f.js", "plan-changed"),
+    stale("g.js", "source"),
+    stale("h.js", "inputs"),
+  ];
+  assert.equal(stampFor(coverage).claim, "8 source files have no current coverage: tests or runner config changed since abc1234 (1), "
+    + "changed since it was measured (1), tests plan changed since abc1234 (1), added since (1), a suite failed when it was measured (1), "
+    + "never measured (1), the snapshot cannot be read (1), reported odd by tests-sync (1)");
+});
+
+test("stamp evidence: the measure, the changed inputs, the failed suites and the unreadable snapshot", () => {
+  const row = [stale("src/a.js", "inputs")];
+  const evidence = (plan) => stampFor(row, plan).evidence;
+  const inputsChanged = ["t/1.test.js", "t/2.test.js", "t/3.test.js", "t/4.test.js", "t/5.test.js"];
+  assert.equal(evidence({}), "tests-sync: stamp abc1234");
+  assert.equal(evidence({ inputsChanged, inputsChangedCount: 7 }),
+    "tests-sync: stamp abc1234; inputs changed: t/1.test.js, t/2.test.js, t/3.test.js, t/4.test.js, t/5.test.js (+2 more)");
+  assert.equal(evidence({ inputsChanged: ["t/1.test.js"], inputsChangedCount: 1, suitesFailed: ["unit", "e2e"] }),
+    "tests-sync: stamp abc1234; inputs changed: t/1.test.js; suites failed: unit, e2e");
+  assert.equal(evidence({ measured: null, snapshotError: "snapshot.json is not valid JSON: x" }),
+    "tests-sync: snapshot unreadable — snapshot.json is not valid JSON: x");
+  assert.equal(evidence({ measured: null }), "tests-sync: no snapshot");
+  assert.equal(evidence(fresh({ suitesFailed: ["unit"] })), "tests-sync: fresh measure at def5678; suites failed: unit");
+});
+
+test("stamp: only below rows file no stamp; all covered files nothing", () => {
+  const covered = { path: "src/c.js", state: "covered", loaded: true, lines: [1, 1], branches: [0, 0], uncovered: "" };
+  const below = { path: "src/a.js", state: "below", loaded: true, lines: [70, 100], branches: [6, 10], uncovered: "12-15" };
+  assert.deepEqual(fileFindings({ census: testsCensus([below, covered]) }).findings.map((f) => f.key), ["tests-sync:src/a.js"]);
+  assert.deepEqual(fileFindings({ census: testsCensus([covered]) }).findings, []);
+});
+
+test("stamp: the file is the tests plan, relative to the audited folder", () => {
+  const row = [unmeasured("src/a.js", "new")];
+  assert.equal(stampFor(row, {}, ".").file, ".tests-sync/plan.json");
+  assert.equal(stampFor(row, {}, "packages/a").file, "../../.tests-sync/plan.json");
 });
 
 test("tests bullets", () => {
@@ -656,8 +724,260 @@ test("merge: with no census-findings.json and tests run, the tests entries are c
 });
 
 test("dimOfKey maps a key's prefix to its dimension", () => {
-  assert.deepEqual(["tests-sync:x", "docs-sync:x", "other:x"].map(dimOfKey), ["tests", "docs", "docs"]);
+  assert.deepEqual(["tests-sync:x", "tests-stamp", "docs-sync:x", "docs-budget:x", "other:x"].map(dimOfKey), ["tests", "tests", "docs", "docs", "docs"]);
+  assert.deepEqual(["tests-stampx", "tests-stamp:x"].map(dimOfKey), ["docs", "docs"]);
   assert.deepEqual(["deps:x", "deps:@a/b", "deps-behind", "deps-behindx", "depsx"].map(dimOfKey), ["dependencies", "dependencies", "dependencies", "docs", "docs"]);
+});
+
+// --- the stamp in the merge, where the priors are known -------------------------------------------------------------------------------------------
+
+const testsScope = (dims = ["tests"]) => scopeWith(dims);
+/** The pipeline's three script steps over one census: route the priors, file, merge. */
+const pass = ({ census, priorRun = null, findings = [], scope = testsScope(), filed }) => {
+  const routed = routePriors({ priorRun, scope, full: false, census });
+  const entries = filed === undefined ? fileFindings({ census, scopePath: scope.scopePath, dims: scope.dims }) : filed;
+  return { routed, merged: mergeFindings({ findings, filed: entries, census, scope, routed, priorRun }) };
+};
+/** The run.json `pass` leads to: graded and recorded as the pipeline does it, and accepted by the schema. */
+const record = (options) => {
+  const { census, scope = testsScope() } = options;
+  const { routed, merged } = pass({ ...options, scope });
+  const grades = gradeRun({ findings: merged, dims: Object.keys(scope.dims), loc: census.loc });
+  const run = buildRun({ scope, stats: {}, routed, findings: merged, grades, census, manifest: {}, extras: {}, cost: null });
+  assert.deepEqual(validateRun(run), []);
+  return run;
+};
+const stampPrior = (id, paths, extra = {}) => prior(id, ".tests-sync/plan.json", { dimensions: ["tests"], key: "tests-stamp", standsFor: paths.length,
+  claim: "old claim", evidence: "tests-sync: stamp abc1234", cited: paths.map((path) => ({ path, v: "v1" })), ...extra });
+const stalePrior = (id, file, extra = {}) => tPrior(id, file, { claim: `changed since coverage was measured at abc1234`,
+  evidence: "tests-sync: stale; last lines 90%, branches 80%", ...extra });
+const gapPrior = (id, file, extra = {}) => tPrior(id, file, { claim: "coverage below threshold: lines 70%, branches 60%",
+  evidence: "tests-sync: abc1234; uncovered 12-15", line: 12, ...extra });
+const priorsOf = (...findings) => ({ date: "2026-12-06", findings });
+const stampOut = (out) => {
+  const found = out.filter((f) => f.key === "tests-stamp");
+  assert.equal(found.length, 1);
+  return found[0];
+};
+const outcomeOf = (out, id) => {
+  const f = priorOut(out, id);
+  return [f.status, f.verification];
+};
+const NOT_CURRENT = "not re-checked — coverage is not current";
+const TESTS_UNAVAILABLE = "not re-checked — tests-sync unavailable";
+const coveredRow = (p) => ({ path: p, state: "covered", loaded: true, lines: [1, 1], branches: [0, 0], uncovered: "" });
+const belowRow = (p) => ({ path: p, state: "below", loaded: true, lines: [70, 100], branches: [6, 10], uncovered: "12-15" });
+
+test("merge stamp: a filed stamp with no prior is new and census-verified, with its fix, count and every cited file", () => {
+  const census = testsCensus([stale("src/a.js", "source"), unmeasured("src/b.js", "new")]);
+  const f = stampOut(pass({ census }).merged);
+  assert.deepEqual([f.status, f.verification, f.priorId, f.standsFor, f.cited, f.fix, f.dimensions, f.failureScenario],
+    ["new", "census-verified", undefined, 2, [{ path: "src/a.js" }, { path: "src/b.js" }], "Run /tests-sync to measure and stamp again.", ["tests"], ""]);
+  assert.equal(record({ census }).findings[0].standsFor, 2);
+});
+
+test("merge stamp: a stamp prior is still open under its id, with this run's claim", () => {
+  const census = testsCensus([stale("src/a.js", "source"), unmeasured("src/b.js", "new")]);
+  const f = stampOut(pass({ census, priorRun: priorsOf(stampPrior("F-1", ["src/a.js"])) }).merged);
+  assert.deepEqual([f.status, f.priorId, f.standsFor], ["still-open", "F-1", 2]);
+  assert.match(f.claim, /^2 source files have no current coverage: /);
+});
+
+const OLD = () => [
+  stalePrior("F-a", "src/a.js", { firstSeen: "2026-12-05" }),
+  stalePrior("F-b", "src/b.js", { firstSeen: "2026-12-01" }),
+  stalePrior("F-c", "src/c.js", { firstSeen: "2026-12-01" }),
+];
+const THREE = () => testsCensus(["src/a.js", "src/b.js", "src/c.js"].map((p) => stale(p, "source")));
+
+test("merge stamp: old per-file stale priors fold into one — the oldest, then the first in the record, keeps its id and firstSeen", () => {
+  const priorRun = priorsOf(...OLD());
+  const out = pass({ census: THREE(), priorRun }).merged;
+  const f = stampOut(out);
+  assert.deepEqual([f.status, f.priorId, f.standsFor], ["still-open", "F-b", 3]);
+  assert.deepEqual(outcomeOf(out, "F-a"), ["resolved", "tests-sync: duplicate of F-b"]);
+  assert.deepEqual(outcomeOf(out, "F-c"), ["resolved", "tests-sync: duplicate of F-b"]);
+  const [kept] = record({ census: THREE(), priorRun }).findings.filter((x) => x.key === "tests-stamp");
+  assert.deepEqual([kept.id, kept.firstSeen], ["F-b", "2026-12-01"]);
+});
+
+test("merge stamp: a stamp prior beside old per-file stale priors keeps the id", () => {
+  const priorRun = priorsOf(...OLD(), stampPrior("F-s", ["src/d.js"], { firstSeen: "2026-12-06" }));
+  const out = pass({ census: THREE(), priorRun }).merged;
+  assert.deepEqual([stampOut(out).status, stampOut(out).priorId], ["still-open", "F-s"]);
+  for (const id of ["F-a", "F-b", "F-c"]) assert.deepEqual(outcomeOf(out, id), ["resolved", "tests-sync: duplicate of F-s"]);
+});
+
+test("merge stamp: a second stamp prior is a duplicate of the first", () => {
+  const out = pass({ census: THREE(), priorRun: priorsOf(stampPrior("F-1", ["src/a.js"]), stampPrior("F-2", ["src/a.js"])) }).merged;
+  assert.equal(stampOut(out.filter((f) => f.status !== "resolved")).priorId, "F-1");
+  assert.deepEqual(outcomeOf(out, "F-2"), ["resolved", "tests-sync: duplicate of F-1"]);
+});
+
+test("merge stamp: a gap whose file goes stale is carried outside the stamp, returns under its id, and is carried again", () => {
+  const staleCensus = testsCensus([stale("src/x.ts", "source"), stale("src/y.ts", "source")]);
+  const first = record({ census: testsCensus([belowRow("src/x.ts"), stale("src/y.ts", "source")]) });
+  const [gap] = first.findings.filter((f) => f.key === "tests-sync:src/x.ts");
+
+  const second = record({ census: staleCensus, priorRun: first });
+  const carried = second.findings.find((f) => f.id === gap.id);
+  assert.deepEqual([carried.status, carried.verification, carried.claim, carried.evidence, carried.line],
+    ["carried-unchanged", NOT_CURRENT, gap.claim, gap.evidence, gap.line]);
+  const stamp = stampOut(second.findings);
+  assert.deepEqual([stamp.standsFor, stamp.cited], [1, [{ path: "src/y.ts" }]]);
+  assert.match(stamp.claim, /^1 source file has no current coverage: /);
+  assert.equal(second.dimensions.tests.minorsWeighed, undefined, "one gap and a stamp for one file weigh as two findings");
+
+  const third = record({ census: testsCensus([belowRow("src/x.ts"), stale("src/y.ts", "source")]), priorRun: second });
+  assert.deepEqual([third.findings.find((f) => f.id === gap.id).status, stampOut(third.findings).standsFor], ["still-open", 1]);
+  const fourth = record({ census: staleCensus, priorRun: third });
+  assert.deepEqual([fourth.findings.find((f) => f.id === gap.id).verification, stampOut(fourth.findings).standsFor], [NOT_CURRENT, 1]);
+});
+
+for (const [name, evidence] of [
+  ["a fresh gap", "tests-sync: fresh def5678; uncovered 12-15"],
+  ["a gap never loaded", "tests-sync: abc1234; never loaded"],
+  ["a fresh gap never loaded", "tests-sync: fresh def5678; never loaded"],
+]) {
+  test(`merge stamp: ${name} is carried too`, () => {
+    const out = pass({ census: testsCensus([stale("src/x.ts", "source")]), priorRun: priorsOf(gapPrior("F-1", "src/x.ts", { evidence })) }).merged;
+    assert.deepEqual(outcomeOf(out, "F-1"), ["carried-unchanged", NOT_CURRENT]);
+    assert.equal(out.length, 1);
+  });
+}
+
+test("merge stamp: a gap on a measured row in a state the script does not know is carried", () => {
+  const row = { path: "src/x.ts", state: "odd", lines: [9, 10], branches: [4, 5] };
+  const out = pass({ census: testsCensus([row]), priorRun: priorsOf(gapPrior("F-1", "src/x.ts")) }).merged;
+  assert.deepEqual(outcomeOf(out, "F-1"), ["carried-unchanged", NOT_CURRENT]);
+  assert.equal(out.length, 1);
+});
+
+test("merge stamp: a second prior on a carried gap's file is a duplicate of the gap, never part of the stamp", () => {
+  const priorRun = priorsOf(stalePrior("F-0", "src/x.ts"), gapPrior("F-1", "src/x.ts"), gapPrior("F-2", "src/x.ts"));
+  const out = pass({ census: testsCensus([stale("src/x.ts", "source")]), priorRun }).merged;
+  assert.deepEqual(outcomeOf(out, "F-1"), ["carried-unchanged", NOT_CURRENT]);
+  for (const id of ["F-0", "F-2"]) assert.deepEqual(outcomeOf(out, id), ["resolved", "tests-sync: duplicate of F-1"]);
+  assert.equal(out.length, 3);
+});
+
+test("merge stamp: when every file that is not current has its own gap, no stamp is filed and the stamp prior resolves", () => {
+  const census = testsCensus([stale("src/x.ts", "source"), stale("src/y.ts", "inputs")]);
+  const priorRun = priorsOf(gapPrior("F-x", "src/x.ts"), gapPrior("F-y", "src/y.ts"), stampPrior("F-s", ["src/z.ts"]));
+  const out = pass({ census, priorRun }).merged;
+  assert.deepEqual(outcomeOf(out, "F-x"), ["carried-unchanged", NOT_CURRENT]);
+  assert.deepEqual(outcomeOf(out, "F-y"), ["carried-unchanged", NOT_CURRENT]);
+  assert.deepEqual(outcomeOf(out, "F-s"), ["resolved", "tests-sync: remaining files have their own findings"]);
+  assert.equal(out.filter((f) => f.status === "new").length, 0);
+});
+
+test("merge stamp: it resolves when every file is measured, and with the plan gone", () => {
+  const priorRun = priorsOf(stampPrior("F-s", ["src/a.js", "src/b.js"]));
+  const measured = pass({ census: testsCensus([coveredRow("src/a.js"), belowRow("src/b.js")]), priorRun }).merged;
+  assert.deepEqual(outcomeOf(measured, "F-s"), ["resolved", "tests-sync: every source file measured"]);
+  assert.deepEqual(measured.filter((f) => f.status === "new").map((f) => f.key), ["tests-sync:src/b.js"]);
+  const gone = pass({ census: { scope: {}, tests: { runners: [] } }, priorRun }).merged;
+  assert.deepEqual(outcomeOf(gone, "F-s"), ["resolved", "tests-sync plan removed"]);
+});
+
+test("merge stamp: an old stale prior whose file is measured now settles on its own row", () => {
+  const priorRun = priorsOf(stalePrior("F-a", "src/a.js"), stalePrior("F-b", "src/b.js"), stalePrior("F-g", "src/gone.js"));
+  const out = pass({ census: testsCensus([coveredRow("src/a.js"), stale("src/c.js", "source"), belowRow("src/b.js")]), priorRun }).merged;
+  assert.deepEqual(outcomeOf(out, "F-a"), ["resolved", "tests-sync: verified covered"]);
+  assert.deepEqual(outcomeOf(out, "F-b"), ["still-open", "census-verified"]);
+  assert.deepEqual(outcomeOf(out, "F-g"), ["resolved", "tests-sync: no longer in scope"]);
+  assert.equal(stampOut(out).status, "new");
+});
+
+const CARRIED_OVER = [
+  ["the plan is unreadable", { scope: {}, tests: { planError: "plan.json: not valid JSON" } }],
+  ["the tests section is missing", { scope: {} }],
+  ["the census errored on tests", { scope: {}, errors: { tests: "boom" } }],
+];
+const PATHS = ["src/a.js", "src/b.js", "src/c.js"];
+for (const [name, census] of CARRIED_OVER) {
+  test(`merge stamp: carried with its count and cited files when ${name}`, () => {
+    const priorRun = priorsOf(stampPrior("F-s", PATHS, { fix: "Run /tests-sync to measure and stamp again." }));
+    const f = stampOut(pass({ census, priorRun }).merged);
+    assert.deepEqual([f.status, f.verification, f.standsFor, f.cited, f.fix, f.claim],
+      ["carried-unchanged", TESTS_UNAVAILABLE, 3, PATHS.map((path) => ({ path })), "Run /tests-sync to measure and stamp again.", "old claim"]);
+    const run = record({ census, priorRun });
+    assert.deepEqual([stampOut(run.findings).standsFor, run.dimensions.tests.minorsWeighed], [3, 3]);
+  });
+}
+
+test("merge stamp: carried-not-run keeps the count and cited files, and they weigh again once a later run carries it", () => {
+  const priorRun = priorsOf(stampPrior("F-s", PATHS));
+  const skipped = record({ census: { scope: {} }, priorRun, scope: testsScope(["bugs"]) });
+  const f = stampOut(skipped.findings);
+  assert.deepEqual([f.status, f.reason, f.standsFor, f.cited], ["carried-not-run", "dimension not run", 3, PATHS.map((path) => ({ path }))]);
+  const next = record({ census: CARRIED_OVER[0][1], priorRun: skipped });
+  assert.deepEqual([stampOut(next.findings).status, next.dimensions.tests.minorsWeighed], ["carried-unchanged", 3]);
+});
+
+test("merge stamp: without census-findings.json the result is the same as with it", () => {
+  const census = testsCensus([stale("src/x.ts", "source"), stale("src/y.ts", "source"), belowRow("src/z.ts")]);
+  const priorRun = priorsOf(gapPrior("F-x", "src/x.ts"), stalePrior("F-y", "src/y.ts"));
+  const withFile = pass({ census, priorRun }).merged;
+  assert.deepEqual(pass({ census, priorRun, filed: null }).merged, withFile);
+  assert.equal(withFile.length, 3);
+});
+
+test("merge stamp: a second run over its own output gives the same array", () => {
+  const census = testsCensus([stale("src/x.ts", "source"), stale("src/y.ts", "source"), stale("src/w.ts", "source"), belowRow("src/z.ts")]);
+  const priorRun = priorsOf(gapPrior("F-x", "src/x.ts"), stalePrior("F-y", "src/y.ts"), stalePrior("F-w", "src/w.ts"));
+  const once = pass({ census, priorRun, findings: [BUGS] }).merged;
+  assert.deepEqual(pass({ census, priorRun, findings: once }).merged, once);
+});
+
+// --- the anti-goal: a stale stamp never raises a grade ------------------------------------------------------------------------------------------------
+
+test("score: for the same census, grouping changes no dimension score and no overall score", () => {
+  const scope = testsScope(["tests", "bugs"]);
+  const critical = { ...BUGS, severity: "Critical" };
+  const bugs = [critical, { ...critical, file: "src/y.ts" }];
+  const auditor = (severity, i) => ({ ...BUGS, dimensions: ["tests"], severity, file: `test/${i}.js`, cited: [{ path: `test/${i}.js` }] });
+  const withLoc = (census, source) => ({ ...census, loc: { source } });
+  const gradesOf = (findings, census) => gradeRun({ findings, dims: ["tests", "bugs"], loc: census.loc });
+  const plain = (census, others) => gradesOf([
+    ...others,
+    ...census.tests.coverage.filter((r) => r.state !== "covered").map((r) => ({ severity: "Minor", dimensions: ["tests"], file: r.path, status: "new" })),
+  ], census);
+  const check = (name, census, { others = bugs, priorRun = null, score } = {}) => {
+    const run = record({ census, scope, priorRun, findings: others });
+    const expected = plain(census, others);
+    assert.deepEqual([run.dimensions.tests.score, run.dimensions.bugs.score, run.overall.score],
+      [expected.tests.score, expected.bugs.score, expected.overallScore], name);
+    assert.notEqual(run.dimensions.tests.score, run.dimensions.bugs.score, name);
+    if (score !== undefined) assert.equal(run.dimensions.tests.score, score, name);
+    return run;
+  };
+
+  const planChanged = withLoc(testsCensus(numbered("src/p", 212, (p) => unmeasured(p, "plan-changed"))), 31660);
+  const many = [...bugs, auditor("Important", "i"), ...Array.from({ length: 72 }, (_, i) => auditor("Minor", i))];
+  const first = check("212 plan-changed beside 72 Minors and an Important", planChanged, { others: many, score: 10 });
+  assert.deepEqual([first.dimensions.tests.M, first.dimensions.tests.minorsWeighed], [73, 284]);
+
+  const mixed = withLoc(testsCensus([
+    ...numbered("src/in", 129, (p) => stale(p, "inputs")),
+    ...numbered("src/src", 16, (p) => stale(p, "source")),
+    ...numbered("src/new", 2, (p) => unmeasured(p, "new")),
+  ]), 30000);
+  check("129 inputs, 16 source, 2 new", mixed, { score: 17 });
+
+  const three = withLoc(testsCensus([stale("src/x.ts", "source"), stale("src/y.ts", "source"), stale("src/z.ts", "source")]), 3000);
+  check("three stale rows, one with a gap prior", three, { priorRun: priorsOf(gapPrior("F-x", "src/x.ts")) });
+  check("three stale rows with old per-file priors", three, { priorRun: priorsOf(stalePrior("F-x", "src/x.ts"), stalePrior("F-y", "src/y.ts")) });
+
+  check("an unknown state", withLoc(testsCensus([{ path: "src/a.js", state: "odd" }, { path: "src/b.js", state: "odd" }, belowRow("src/c.js")]), 3000));
+
+  const before = record({ census: mixed, scope, findings: bugs });
+  const priorRun = { date: before.date, findings: before.findings.filter((f) => f.key) };
+  for (const [name, census] of CARRIED_OVER) {
+    const after = record({ census: withLoc(census, 30000), scope, priorRun, findings: bugs });
+    assert.deepEqual([after.dimensions.tests.score, after.dimensions.bugs.score, after.overall.score],
+      [before.dimensions.tests.score, before.dimensions.bugs.score, before.overall.score], `a stamp carried when ${name}`);
+  }
 });
 
 // --- docs-budget priors settle apart from docs-sync priors ---------------------------------------------------------------------------------------
