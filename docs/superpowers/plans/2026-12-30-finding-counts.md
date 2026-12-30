@@ -71,7 +71,7 @@ Done by the session that holds the artifact tools, not by a subagent. Independen
     `and 192 more`. If the board has no room for a second state, record it in `00-mock-audit.md` instead.
   - `State`: the tests card's Open row ends with muted `weighs 212`.
   - `Trends`: `+1 +27 −5` under the bars that have a split, `+28 −5` under at least one older bar; the caption `+introduced +other new −resolved`; the tooltip
-    text of the spec.
+    text of the spec; columns at least 84 px wide (room for `+12 +342 −211`).
 - [ ] Publish the boards to the same canvas (no second canvas, no extra page), copy them into `docs/design/mockups/`, run `node docs/design/render-mocks.mjs`,
   and look at the four renders.
 - [ ] Add `finding-counts` rows to `00-mock-audit.md` for what the boards do not draw: old records without a split, *not dated* findings, the `older` dialog
@@ -92,8 +92,9 @@ number`, `AgingItem.standsFor?: number` in `shared/types.ts`; the same fields ac
   have their own findings`. Say that the score uses `minorsWeighed ?? M`.
 - [ ] Failing tests for `validateRun`: a record without the fields is valid; `origin: "introduced"` and `"older"` on a `new` unkeyed finding are valid; errors
   for `origin: "recent"`, for an origin on a `still-open` finding, for an origin on a keyed `new` finding; `standsFor` 1 and 212 valid, 0, -1, 1.5 and `"2"`
-  errors; `dimensions.tests.minorsWeighed` 284 valid, 0, 1.5, null errors. For `validateState`: the same for `state.dims.tests.minorsWeighed`. Each error
-  names the finding or the dimension, in the style of its neighbours.
+  errors; `dimensions.tests.minorsWeighed` 284 valid, 0, 1.5, null errors. For `validateState`: the same for `state.dims.tests.minorsWeighed`. Each error names
+  the finding or the dimension, in the style of its neighbours. In `contract-docs.test.mjs`, `tests-stamp` and the three new texts join the existing pin of keys
+  and settle texts (near line 157).
 - [ ] Implement, add the types (update the `key` comment in `shared/types.ts` to name `tests-stamp`), run the suites and `pnpm typecheck`.
 - [ ] Commit: `feat(audit): record contract for origin and grouped coverage`.
 
@@ -111,7 +112,7 @@ unchanged.
     `standsFor` removed it is 28 (this pins the anti-goal's size).
   - `buildRun`: that input gives `dimensions.tests` `M: 73`, `minorsWeighed: 284`; with only plain Minors the key is absent; `standsFor` on a finding is
     copied to the record, and absent when absent.
-  - `regradeRun` on a record without scores: with `minorsWeighed: 284` and `M: 73` it scores 10, without it 28.
+  - `regradeRun` on a record without scores: (source LOC 31 660, C 0, I 1) with `minorsWeighed: 284` and `M: 73` it scores 10, without it 28.
   - `applyRun`: the measured entry copies `minorsWeighed` when there and has no such key otherwise; after a later run that did not measure tests, the entry
     still has it.
 - [ ] Implement. `gradeDimension` keeps its signature: callers pass the weighed number as `M`. Refresh the header comments that say what the Minor term counts.
@@ -119,8 +120,8 @@ unchanged.
 
 ### Task 3: One finding for coverage that is not current
 
-**Files:** `census-findings.mjs`. **Tests:** `census-findings.test.mjs` (existing cases from line 496 on change with the wording), and wherever
-`reconcile.test.mjs` pins `dimOfKey`. Spec §2 is the contract, including its phrase table.
+**Files:** `census-findings.mjs`. **Tests:** `census-findings.test.mjs` (existing cases from line 496 on change with the wording; `dimOfKey` is pinned at line
+658). Spec §2 is the contract, including its phrase table.
 
 **Consumes:** `standsFor` weighing from Task 2.
 
@@ -191,8 +192,8 @@ space ends in a tab.
   and `é`: right answer on both sides; an added line `++ b/evil` in a file followed by another changed file: neither is misread; two dimensions with
   baselines that disagree `older`; both new `introduced`; one baseline undefined: the other decides; one baseline not in the clone and the other `introduced`:
   undefined, the other `older`: `older`; no baseline, `HEAD~1`, `--output=x`, a hex id not in the clone: undefined; no line: new file `introduced`, untouched
-  file `older`, changed
-  file undefined; same commit and clean tree `older`; a cited file that is nowhere: undefined; `repo` a subfolder with paths relative to it; `repo` a linked
+  file `older`, changed file undefined, renamed file undefined; `repo` undefined: undefined; same commit and clean tree `older`; a cited file that is nowhere:
+  undefined; `repo` a subfolder with paths relative to it; `repo` a linked
   worktree
   whose tree differs from the main checkout; no git: undefined; a pure deletion before the line: `older`.
 - [ ] Failing hardening tests: textconv, `diff.external`, a filter driver and fsmonitor set in the checkout write no marker; `diff.noprefix`,
@@ -214,9 +215,11 @@ space ends in a tab.
 
 - [ ] Failing tests: 1 introduced, 26 older, 1 keyed → the line
   `New: 28 — 1 introduced since the dimension's last audit, 26 in older code, 1 filed by a script.` directly
-  under the report card's table and overall line; with 2 undated `, 2 not dated` last; 0 introduced and 3 older →
-  `New: 3 — 0 introduced since …, 3 in older code.`;
-  Important entry has `**Origin:** introduced` (or `older`), none when undated; the Minor table has a last column `Origin` with `introduced`, `older`, `–`; the
+  under the report card's table and overall line; four distinct parts →
+  `New: 35 — 2 introduced since the dimension's last audit, 26 in older code, 3 filed by a script, 4 not dated.`; 0 introduced and 3 older →
+  `New: 3 — 0 introduced since the dimension's last audit, 3 in older code.`;
+  a Critical and an Important entry each have `**Origin:** introduced` (or `older`), none when undated; the Minor table has a last column `Origin` with
+  `introduced`, `older`, `–`; the
   card's cell
   `0 / 1 / 73 (weighs 284)`; a record with no origin (keyed `new` findings only included) renders byte for byte as before: no line, no column.
 - [ ] Implement, commit: `feat(audit): show new versus older findings in the report`.
@@ -230,7 +233,7 @@ tests-sync and improve.
   the finding's id, the plan
   file is not, and `--limit 2` returns the two sources; a normal tests finding still contributes its `file`; a `tests-stamp` whose status is `resolved` adds
   nothing;
-  `--findings` with `["tests-stamp"]` drops it with the existing message.
+  a pin that passes already: `--findings` with `["tests-stamp"]` drops it with the existing message.
 - [ ] Implement, then the texts: `skills/audit/SKILL.md` (one keyed Minor per `below` file; one `tests-stamp` for all others, with `standsFor`; the `census`
   route's key list),
   `references/merge.md` (the `tests-stamp` settle texts and the carried gap), `skills/tests-sync/SKILL.md` (default worklist takes the cited files of
@@ -247,7 +250,8 @@ tests-sync and improve.
 **Produces:** `type NewParts = { introduced: number; older: number; script: number; undated: number }` in `shared/types.ts`; in `shared/derive.ts`
 `countNewParts(findings): NewParts` (status `new` only; a `key` → script, else by origin) and `newParts(findings): NewParts | null` (null when no finding has an
 origin);
-`TrendColumn.addedParts: NewParts | null`.
+`TrendColumn.addedParts: NewParts | null` (required; the two column builders in `test/client/trends-view.test.tsx`, near lines 31 and 336, get
+`addedParts: null` in this task so `pnpm typecheck` passes).
 
 - [ ] Failing tests: a run with all four parts, distinct numbers 1, 26, 3, 2 → `added` 32 and those parts; a run with only keyed new findings → null; a run
   without
@@ -260,15 +264,20 @@ origin);
 them first.
 **Files:** see the map. **Tests:** `test/client/findings.test.ts`, `run-view.test.tsx`, `finding-modal.test.tsx`, `state-view.test.tsx`.
 
-**Consumes:** `countNewParts`, `newParts`, `NewParts` (Task 7).
+**Consumes:** `countNewParts`, `newParts`, `NewParts` (Task 7); `origin`, `standsFor`, `minorsWeighed` in `shared/types.ts` (Task 1).
 
 - [ ] Failing tests:
   - `isCoverageRow` is true for `tests-stamp`. `statusShort`: `new · introduced`, `new · older code`, `new`. `statusLong`:
     `new in this run · introduced since the last audit`,
     `new in this run · in older code`, `new in this run`. The dialog's `in this run` tile stays `new`.
   - Count line: `1 introduced since the last audit · 26 in older code · 1 filed by a script · 2 not dated`; zero parts left out except introduced; New tab only;
-    under a dimension
-    filter it counts the filtered rows, a two-dimension finding in each; absent for a run without any origin and for an empty filtered tab.
+    absent for a run without any
+    origin and for an empty filtered tab.
+  - Count line with four distinct parts and the filter: new findings are one introduced in `["db", "bugs"]`, one introduced in `db`, three older in `bugs`, four
+    keyed in `tests`, five undated in `bugs`. All: `2 introduced since the last audit · 3 in older code · 4 filed by a script · 5 not dated`; `db`:
+    `2 introduced since the
+    last audit`; `bugs`: `1 introduced since the last audit · 3 in older code · 5 not dated`; `tests`: `0 introduced since the last audit · 4 filed by a
+    script`.
   - A `standsFor: 212` finding: row tag `212 files` (`1 file` for 1); dialog lists 20 cited files, then `and 192 more`; exactly 20 → no such line; a finding
     without
     `standsFor` with 25 cited files lists all 25, as today.
@@ -278,13 +287,17 @@ them first.
 
 ### Task 9: Trends page
 
-**Mock:** `docs/design/mockups/Trends.dc.html` (as edited by Task 0). **Files:** `OpenBars.tsx`, `Trends.css`. **Tests:** `test/client/trends-view.test.tsx`.
+**Mock:** `docs/design/mockups/Trends.dc.html` (as edited by Task 0). **Consumes:** `TrendColumn.addedParts`, `NewParts` (Task 7). **Files:** `OpenBars.tsx`,
+`Trends.css`. **Tests:** `test/client/trends-view.test.tsx`.
 
-- [ ] Failing tests: a column with parts 1, 26, 1, 0 and 5 resolved shows `+1`, `+27` (muted class), `−5`; a column with null parts shows `+28 −5`; the tooltip
+- [ ] Failing tests: a column with introduced 2, older 26, script 3, undated 4 and 5 resolved shows `+2`, `+33` (muted class), `−5`, and its tooltip has
+  `+35 new (2 introduced, 26 in older code, 3 filed by a script, 4 not dated), −5 resolved`; with parts 1, 26, 1, 0 it shows `+1 +27 −5`; a column with null
+  parts shows `+28 −5`; the tooltip
   has `+28 new (1 introduced, 26 in
   older code, 1 filed by a script), −5 resolved`, and `+28 new, −5
   resolved` for null; the chart's `aria-label` carries the same words; the caption reads `+introduced +other
-  new −resolved` when any shown column has parts, else today's; the `found` tile keeps the total; three numbers fit a 52 px column or the column minimum grows.
+  new −resolved` when any shown column has parts, else today's; the `found` tile keeps the total; the grid's `minWidth` is `columns × 52 +
+  16` px when no shown column has parts and `columns × 84 + 16` px when one has (`.tr-col`'s css minimum follows).
 - [ ] Implement, commit: `feat(board): split new findings under the Trends bars`.
 
 ### Task 10: `/ui-verify`
@@ -293,3 +306,5 @@ them first.
   `tests-stamp` standing for 212
   files, `minorsWeighed` beside other Minors, an old record without origins, and a narrow and a wide Trends range. Fix defects on the branch and re-check them.
 - [ ] Run every suite the branch touched once more, plus `pnpm typecheck`. Commit fixes as `fix(board): …`.
+- [ ] Write the PR body from `.github/pull_request_template.md` to the scratchpad and quote its `## What's new` in the final report. It must say that on the
+  first tests audit after this lands open Minors drop sharply while the score does not move, and that this is the counting change, not work done.
