@@ -173,7 +173,11 @@ test("run-json.md names the dependency findings' keys, their resolved texts, the
 test("run-json.md names the grouped coverage key, its settle texts and the weight the score uses", () => {
   const row = (field) => runJsonMd.split("\n").find((l) => l.startsWith(`| \`${field}\` |`));
   assert.ok(row("key").includes("`tests-stamp`"), "tests-stamp");
-  for (const text of ["`not re-checked — coverage is not current`", "`tests-sync: every source file measured`", "`tests-sync: remaining files have their own findings`"]) {
+  const settled = [
+    "`not re-checked — coverage is not current`", "`tests-sync: every source file measured`",
+    "`tests-sync: remaining files have their own findings`",
+  ];
+  for (const text of settled) {
     assert.ok(row("verification").includes(text), text);
   }
   assert.ok(runJsonMd.includes("`minorsWeighed ?? M`"), "minorsWeighed ?? M");

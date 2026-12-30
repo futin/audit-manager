@@ -19,6 +19,7 @@ import { freshnessBullet } from "./freshness.mjs";
 import { gitSafe, isCommitId } from "./git.mjs";
 import { countSeverities, minorsWeighed } from "./grade.mjs";
 import { identityOf } from "./identity.mjs";
+import { originsOf } from "./origin.mjs";
 import { transcriptUsage } from "./reads.mjs";
 import { dimUniverse } from "./record.mjs";
 import { parseReportName } from "./report-name.mjs";
@@ -276,14 +277,21 @@ function main(argv) {
     return 1;
   }
   const rawCensus = read("census.json", {});
+  const manifest = read("manifest.json", {});
   const run = buildRun({
     scope, stats: read("coverage-stats.json", {}), routed: read("priors-routed.json", []), findings: read("findings.json", []),
-    grades: read("grades.json", {}), census: rawCensus, manifest: read("manifest.json", {}), extras: read("report-extras.json", {}),
+    grades: read("grades.json", {}), census: rawCensus, manifest, extras: read("report-extras.json", {}),
     cost: agentCost(read("agents.json", {})),
-    evidenceId: evidenceIdOfState(state, read("manifest.json", {})), paired: pairedAuditors(state), freshness: freshnessOfState(state),
+    evidenceId: evidenceIdOfState(state, manifest), paired: pairedAuditors(state), freshness: freshnessOfState(state),
   });
   // A retry that wrote another report path leaves its earlier self in the folder: that record is the same run, so it never counts as a sibling.
-  const repoState = applyRun(stateOf(siblingRecords(out).filter((s) => s.run.runId !== run.runId)), regradeRun(run).run);
+  const before = stateOf(siblingRecords(out).filter((s) => s.run.runId !== run.runId));
+  const baselines = Object.fromEntries(Object.entries(before?.dims ?? {}).filter(([, e]) => e.status === "measured").map(([dim, e]) => [dim, e.commit]));
+  // The audited checkout itself: `run.repo` names the main one even when a linked worktree was audited.
+  originsOf({ repo: manifest.repo, findings: run.findings, baselines }).forEach((origin, i) => {
+    if (origin) run.findings[i].origin = origin;
+  });
+  const repoState = applyRun(before, regradeRun(run).run);
   for (const [dim, entry] of Object.entries(repoState.dims)) {
     if (entry.status !== "measured" || entry.runId === run.runId) continue;
     repoState.dims[dim] = { ...entry, changedSince: changedSinceOf(run.repo, entry.commit, run.commit, rawCensus?.scope?.[dim]?.files ?? null) };

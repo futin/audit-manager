@@ -16,8 +16,8 @@
 // a promisor remote, and ran each argv this skill uses: nothing else fired. The keys that stayed silent (core.pager, pager.*, diff.<d>.textconv and
 // .command, diff.external, merge.<d>.driver, core.editor, core.askPass, credential.helper, core.alternateRefsCommand, …) are only read by output
 // to a terminal, patch output, merges, editors or network commands, none of which these calls make, with two exceptions.
-// One is settle.mjs's `deletion`, which makes patch output: it passes `--no-textconv` and `--no-ext-diff`, so neither diff.<d>.textconv nor an external diff
-// program runs, and any new call that prints a patch must pass both too.
+// One is patch output, which settle.mjs's `deletion` and origin.mjs's comparison make: both pass `--no-textconv` and `--no-ext-diff`, so neither
+// diff.<d>.textconv nor an external diff program runs, and any new call that prints a patch must pass both too.
 // The other is freshness.mjs, whose `ls-remote` and `fetch` (through spawnGitSafe) contact the remote. Nothing here closes what those read:
 // `core.sshCommand`, `remote.<name>.uploadpack` and an `ext::` URL once `protocol.ext.allow` is set all had git run a program the repo's config names. They
 // cannot be overridden either, because the user's own remote may need them. So that script is safe only on a trusted checkout, and contacts no remote
@@ -54,9 +54,9 @@
 //
 // Submodules: a command that checks a submodule's work tree (status, diff, `add` of a gitlink path) runs a child git inside it. That child inherits
 // these overrides, so the fixed ones hold there too, but it also reads the submodule's own config (.git/modules/<name>/config), and a driver named
-// only there gets no override. So no caller may let git look inside a submodule's work tree: scope-plan.mjs passes `--ignore-submodules=dirty` to its
-// status and diff, and merge-ledger.mjs only ever `add`s a path it has just written a regular file to. ls-files, log, show, hash-object, rev-parse
-// and cat-file never recurse.
+// only there gets no override. So no caller may let git look inside a submodule's work tree: scope-plan.mjs passes `--ignore-submodules=dirty` to its status
+// and diff, origin.mjs to its diff, and merge-ledger.mjs only ever `add`s a path it has just written a regular file to. ls-files, log, show, hash-object,
+// rev-parse and cat-file never recurse.
 //
 // Revisions: a value read from the checkout (a record, a ledger) is never passed to git as a revision unless `isCommitId` accepts it, because gitSafe
 // checks only the options before the subcommand, and git reads some text after it as an option.

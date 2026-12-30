@@ -505,6 +505,77 @@ test("state: a ran dimension with C/I/M but no score is scored in the state exac
   assert.deepEqual(validateState(run), []);
 });
 
+// --- origin: a new finding's line against the last run that measured its dimension ---------------------------------------------------------------
+
+/** A repo with three commits, and a run at the last with one `new` finding per entry of `findings`. */
+function originRun(findings) {
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "runjson-origin-")));
+  git(repo, "init", "-q");
+  const commits = ["one\ntwo\nthree\n", "one\nsecond\nthree\n", "one\nsecond\nthird\n"].map((body) => {
+    fs.writeFileSync(path.join(repo, "f.js"), body);
+    git(repo, "add", "-A"); git(repo, "commit", "-qm", "c");
+    return git(repo, "rev-parse", "HEAD");
+  });
+  const fx = docsRun({ repo, commit: commits[2] });
+  const entry = ([dim, line, extra]) => ({ severity: "Minor", dimensions: [dim], file: "f.js", line, claim: `${dim} ${line}`, status: "new", ...extra });
+  patch(fx, "findings.json", () => findings.map(entry));
+  return { fx, commits };
+}
+const originsIn = (fx) => readOut(fx).findings.map((f) => f.origin);
+
+test("origin: each dimension is compared with the sibling that last measured it", () => {
+  const { fx, commits: [first, second] } = originRun([["bugs", 3], ["bugs", 2], ["db", 2], ["db", 1], ["tests", 3]]);
+  sibling(fx, { day: "2026-11-28", dims: { db: 80 }, commit: first });
+  sibling(fx, { day: "2026-11-29", dims: { bugs: 80 }, commit: second });
+  assert.equal(runCli(fx).status, 0);
+  assert.deepEqual(originsIn(fx), ["introduced", "older", "introduced", "older", undefined]);
+});
+
+test("origin: a retry's own earlier record is not a baseline", () => {
+  const { fx, commits: [first, , third] } = originRun([["bugs", 3]]);
+  sibling(fx, { day: "2026-11-28", dims: { bugs: 80 }, commit: first });
+  const earlier = sibling(fx, { day: "2026-11-29", dims: { bugs: 80 }, commit: third });
+  const { runId } = JSON.parse(fs.readFileSync(path.join(fx.state, "scope.json"), "utf8"));
+  fs.writeFileSync(earlier.file, JSON.stringify({ ...earlier.run, runId, state: { ...earlier.run.state, basis: [runId] } }));
+  assert.equal(runCli(fx).status, 0);
+  assert.deepEqual(originsIn(fx), ["introduced"]);
+});
+
+test("origin: with no earlier record no finding has one", () => {
+  const { fx } = originRun([["bugs", 3], ["bugs", 1]]);
+  assert.equal(runCli(fx).status, 0);
+  assert.deepEqual(originsIn(fx), [undefined, undefined]);
+});
+
+test("origin: a still-open finding and a keyed one have none, whatever findings.json says", () => {
+  const { fx, commits } = originRun([
+    ["bugs", 3, { status: "still-open", priorId: "F-old-1" }], ["bugs", 3, { key: "deps:x" }], ["bugs", 1, { origin: "introduced" }],
+  ]);
+  sibling(fx, { dims: { bugs: 80 }, commit: commits[0] });
+  assert.equal(runCli(fx).status, 0);
+  assert.deepEqual(originsIn(fx), [undefined, undefined, "older"]);
+});
+
+test("origin: a baseline missing from the clone still writes the record, without one", () => {
+  const { fx } = originRun([["bugs", 3]]);
+  sibling(fx, { dims: { bugs: 80 }, commit: "f".repeat(40) });
+  assert.equal(runCli(fx).status, 0);
+  assert.deepEqual(originsIn(fx), [undefined]);
+});
+
+test("origin: a linked worktree that was audited is compared by its own tree, though the record names the main checkout", () => {
+  const { fx, commits: [, , third] } = originRun([["bugs", 1]]);
+  const { repo } = JSON.parse(fs.readFileSync(path.join(fx.state, "manifest.json"), "utf8"));
+  const wt = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "runjson-wt-"))), "wt");
+  git(repo, "worktree", "add", "-q", wt, "-b", "side");
+  fs.writeFileSync(path.join(wt, "f.js"), "edited\nsecond\nthird\n");
+  patch(fx, "manifest.json", (m) => ({ ...m, repo: wt }));
+  sibling(fx, { dims: { bugs: 80 }, commit: third });
+  assert.equal(runCli(fx).status, 0);
+  assert.equal(readOut(fx).repo, repo);
+  assert.deepEqual(originsIn(fx), ["introduced"]);
+});
+
 test("state: a retry writing the same --out path leaves its earlier self out of the basis", () => {
   const fx = docsRun();
   sibling(fx, { day: "2026-11-20", dims: { tests: 70 }, commit: "1111111" });
