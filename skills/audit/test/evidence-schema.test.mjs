@@ -22,11 +22,11 @@ test("digestInput is unmoved: a run's and a round's digest are what schema versi
   assert.equal(sha("round", round), "c08389e21a1250fa2f045a20c301f3b026c0655596c323ad0f3df3e810b74464");
 });
 
-test("versions: schema 4 with one migration per version, the second empty; package and batch shape stay 1", () => {
-  assert.equal(SCHEMA_VERSION, 4);
+test("versions: schema 5 with one migration per version, the second empty; package and batch shape stay 1", () => {
+  assert.equal(SCHEMA_VERSION, 5);
+  assert.equal(MIGRATIONS.length, 5);
   assert.equal(PACKAGE_SCHEMA, 1);
   assert.equal(BATCH_SHAPE, 1);
-  assert.equal(MIGRATIONS.length, SCHEMA_VERSION);
   assert.deepEqual(MIGRATIONS[1], []);
   assert.equal(EVIDENCE_SCHEMA, "evidence");
   assert.equal(qualified("runs"), "evidence.runs");
@@ -37,10 +37,13 @@ test("migration 1 is frozen: its statements hash to what version 1 databases wer
   assert.equal(hash, "7d57e46d42a9fa46307251127776aea720125b88320ff7e5c3cf731cc5237125");
 });
 
-test("migration 3 creates the event_files index and nothing else, and INDEXES lists every index the migrations create", () => {
+test("migration 3 creates the event_files index and nothing else, and INDEXES lists every index the migrations create and do not drop", () => {
   assert.deepEqual(MIGRATIONS[2], ['CREATE INDEX event_files_by_file ON evidence.event_files ("e", "file_id")']);
   const created = MIGRATIONS.flat().flatMap((s) => [...s.matchAll(/^CREATE INDEX (\w+)/g)].map((m) => m[1]));
-  assert.deepEqual(created, INDEXES.map(([name]) => name));
+  const dropped = MIGRATIONS.flat().filter((s) => s.startsWith("DROP INDEX")).flatMap((s) => [...s.matchAll(/evidence\.(\w+)/g)].map((m) => m[1]));
+  const names = INDEXES.map(([name]) => name);
+  assert.deepEqual(created.filter((name) => !dropped.includes(name)), names);
+  assert.deepEqual(names, ["assignments_by_file", "spans_by_file", "rounds_by_run", "event_files_by_file"]);
 });
 
 test("migration 4 adds the three pair columns to agents, last and in order, and nothing else", () => {
@@ -48,6 +51,12 @@ test("migration 4 adds the three pair columns to agents, last and in order, and 
     'ALTER TABLE evidence.agents ADD COLUMN "pair_dim" text, ADD COLUMN "pair_k" integer CHECK ("pair_k" >= 1), ADD COLUMN "pair_accepted" boolean',
   ]);
   assert.deepEqual(tableOf("agents").columns.slice(-3).map((c) => c.name), ["pair_dim", "pair_k", "pair_accepted"]);
+});
+
+test("migration 5 drops the four indexes a primary or unique key already serves, and nothing else", () => {
+  assert.deepEqual(MIGRATIONS[4], [
+    "DROP INDEX IF EXISTS evidence.files_by_path, evidence.decisions_by_bucket, evidence.agents_by_shard, evidence.runs_by_project",
+  ]);
 });
 
 const PAIR = { pair_dim: "bugs", pair_k: 2, pair_accepted: true };

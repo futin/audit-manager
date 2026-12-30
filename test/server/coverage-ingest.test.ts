@@ -170,7 +170,7 @@ describe('schema', () => {
     stageRun(E1);
     expect(await ingest(`run-${E1}`)).toBe('inserted');
     expect(await createSchema()).toBe('ready');
-    expect((await sql.query('SELECT version FROM evidence.schema_version')).rows).toEqual([{ version: 4 }]);
+    expect((await sql.query('SELECT version FROM evidence.schema_version')).rows).toEqual([{ version: 5 }]);
     expect(await count('evidence.runs')).toBe(1);
 
     const runColumns = (
@@ -691,7 +691,7 @@ describe('IngestService', () => {
 
   it('a newer schema stops ingestion with unsupported-schema and leaves the queue alone', async () => {
     await createSchema();
-    await db.exec('UPDATE evidence.schema_version SET version = 5');
+    await db.exec('UPDATE evidence.schema_version SET version = 99');
     const name = stageRun(E1);
     const before = snapshot(pendingDir(name));
     const error = jest.fn();
