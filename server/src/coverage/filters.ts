@@ -108,6 +108,7 @@ export function versionKeyQuery(params: Record<string, string>) {
   return { e: key[1], fileId: Number(key[2]) };
 }
 
+/** `lo` and `hi` select the events whose ranges intersect them. */
 export function fileQuery(params: Record<string, string>) {
   const key = versionKeyQuery(params);
   const lo = integer(params.lo, 'lo', 1, MAX_LINE);
