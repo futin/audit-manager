@@ -273,7 +273,40 @@ test("reusableRecord: a source file renamed into audits/ is null, its old path c
   assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), null);
 });
 
-test("reusableRecord: quick tier, unmeasured dim, orphan commit and no records are null", () => {
+test("reusableRecord: a commit that exists but is not an ancestor of HEAD is null, though the trees differ only under audits/", () => {
+  const f = fixture();
+  const base = f.head();
+  git(f.dir, "commit", "-q", "--allow-empty", "-m", "amended away");
+  const side = f.head();
+  git(f.dir, "reset", "-q", "--hard", base);
+  f.write(N, record({ commit: side }));
+  git(f.dir, "add", "-A");
+  git(f.dir, "commit", "-q", "-m", "audits");
+  assert.equal(git(f.dir, "diff", "--name-only", side), `audits/${N}`);
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), null);
+  // Control: the same tree with an ancestor recorded is reused, so the null above is the ancestor rule's.
+  f.write(N, record({ commit: base }));
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), N);
+});
+
+test("reusableRecord: a submodule's own dirty work tree does not block reuse; a submodule moved to another commit does", () => {
+  const f = fixture();
+  const { dir: src } = makeTmpRepo({ git: true });
+  git(f.dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", src, "vendor");
+  git(f.dir, "commit", "-q", "-m", "submodule");
+  f.write(N, record({ commit: f.head() }));
+  git(f.dir, "add", "-A");
+  git(f.dir, "commit", "-q", "-m", "audits");
+  const vendor = path.join(f.dir, "vendor");
+  fs.writeFileSync(path.join(vendor, "README.md"), "edited in the submodule\n");
+  fs.writeFileSync(path.join(vendor, "untracked.md"), "new in the submodule\n");
+  assert.equal(git(f.dir, "diff", "--name-only", "--ignore-submodules=none"), "vendor", "git sees the submodule as dirty");
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), N);
+  git(vendor, "commit", "-q", "-a", "-m", "moved");
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), null);
+});
+
+test("reusableRecord: quick tier, unmeasured dim, unknown commit and no records are null", () => {
   const f = fixture();
   assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), null);
   f.write(N, record({ commit: f.head(), tier: "quick" }));
