@@ -246,12 +246,13 @@ It runs in two ways:
   is older than 30 days, one more line names it.
 - **By hand**, `node skills/improve/loop.mjs prune [--days <N>] [--dry-run]`, over every repo. `--days` (1–3650, default 30) moves the window for that run.
   Worktrees go too, through `git worktree remove` without `--force`: one with modified or untracked files keeps its run, and the line says so. When the repo
-  itself no longer exists, the worktree directory is deleted directly. Each kept directory with a worktree and no readable `loop.json` gets a line with the
-  command that removes it.
+  itself no longer exists, the worktree directory is deleted directly. So is one that the repo at that path no longer knows, because it was deleted and cloned
+  again, uncommitted changes included: git can no longer say whether there are any. Each kept directory with a worktree and no readable `loop.json` gets a
+  line with the command that removes it.
 
 To remove one failed or stopped loop's worktree sooner, take its path from `reason` and run `git -C <repo> worktree remove <loop dir>/wt-r<n>` (add `--force`
 to give up uncommitted changes), then delete the loop directory. The loop's local `improve/<loopId>/…` or `measure/<loopId>` branches stay in the repo
-either way.
+either way. When git answers `is not a working tree`, the repo was cloned again and those branches went with the old one: delete the loop directory only.
 
 ## Failure reasons of parallel runs
 

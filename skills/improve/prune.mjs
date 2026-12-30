@@ -267,7 +267,42 @@ function isGone(dir) {
   }
 }
 
-/** Removes one run's worktrees, loop directory, records and their locks, in that order; the reason it stays when git refuses a worktree, else null. */
+/**
+ * Who owns the worktree directory `wt`, read from files alone. A linked worktree and its repo point at each other: `<wt>/.git` names an entry,
+ * `<git dir>/worktrees/<name>`, whose `gitdir` file names `<wt>/.git`. A repo deleted and cloned again has no such entry, or has one of the same name for
+ * another folder, and git then refuses the old worktree for good.
+ * - `no git file`: there is no `<wt>/.git`;
+ * - `repo gone`: neither the entry nor its git directory is there;
+ * - `forgotten`: the git directory is there, and the entry is not, or it names the `.git` of another worktree that exists;
+ * - `owned or unknown`: anything else, so whatever cannot be read counts as somebody's.
+ * @returns {"no git file" | "repo gone" | "forgotten" | "owned or unknown"}
+ */
+function worktreeOwner(wt) {
+  try {
+    const dotGit = path.join(wt, ".git");
+    let text;
+    try {
+      text = fs.readFileSync(dotGit, "utf8");
+    } catch (e) {
+      return e.code === "ENOENT" ? "no git file" : "owned or unknown";
+    }
+    const named = /^gitdir: (.+)$/m.exec(text)?.[1];
+    if (named === undefined) return "owned or unknown";
+    // Git may write both paths relative to the real place of the file that holds them, so a linked AM_HOME must not shift them.
+    const entry = path.resolve(fs.realpathSync(wt), named);
+    if (isGone(entry)) return isGone(path.dirname(path.dirname(entry))) ? "repo gone" : "forgotten";
+    const back = fs.readFileSync(path.join(entry, "gitdir"), "utf8").trimEnd();
+    // realpathSync throws for a path that is not there: a worktree moved by hand looks like that, and is not another's.
+    return fs.realpathSync(path.resolve(fs.realpathSync(entry), back)) === fs.realpathSync(dotGit) ? "owned or unknown" : "forgotten";
+  } catch {
+    return "owned or unknown";
+  }
+}
+
+/**
+ * Removes one run's worktrees, loop directory, records and their locks, in that order; the reason it stays when git refuses a worktree the repo has not
+ * forgotten, else null.
+ */
 function removeUnit(unit, { runner, rm }) {
   for (const wt of unit.worktrees) {
     if (isGone(unit.repo)) {
@@ -276,7 +311,10 @@ function removeUnit(unit, { runner, rm }) {
     }
     // Never --force: a worktree git calls dirty is a failed loop's evidence.
     const r = runner("git", ["-C", unit.repo, "worktree", "remove", wt]);
-    if (r.status !== 0) return `git worktree remove refused: ${lastLine(r.stderr) || `exit ${r.status}`}`;
+    if (r.status === 0) continue;
+    // Only a repo that no longer knows the worktree: without a git file, or with its repo gone, it may belong to one on a disk that is not mounted.
+    if (worktreeOwner(wt) !== "forgotten") return `git worktree remove refused: ${lastLine(r.stderr) || `exit ${r.status}`}`;
+    rm(wt);
   }
   if (unit.loopDir) rm(unit.loopDir);
   for (const file of unit.launchFiles) {
@@ -284,18 +322,6 @@ function removeUnit(unit, { runner, rm }) {
     rm(`${file}.lock`);
   }
   return null;
-}
-
-/** True when `wt` belongs to no repo any more: it has no `.git` file, or the one it has points at a git directory that is gone. */
-function isDetached(wt) {
-  let text;
-  try {
-    text = fs.readFileSync(path.join(wt, ".git"), "utf8");
-  } catch (e) {
-    return e.code === "ENOENT";
-  }
-  const gitdir = /^gitdir: (.+)$/m.exec(text)?.[1];
-  return gitdir !== undefined && isGone(path.resolve(wt, gitdir));
 }
 
 /** The git arguments that remove a stray's worktree through its own repo, which no loop.json names; `{ error }` when git cannot say which repo that is. */
@@ -309,7 +335,7 @@ function worktreeRemoval(wt, runner) {
 /** Removes a stray's worktrees, then its directory; the reason it stays when git refuses, else null. */
 function removeStray(stray, { runner, rm }) {
   for (const wt of stray.worktrees) {
-    if (isDetached(wt)) {
+    if (worktreeOwner(wt) !== "owned or unknown") {
       rm(wt);
       continue;
     }
@@ -322,19 +348,19 @@ function removeStray(stray, { runner, rm }) {
   return null;
 }
 
-/** The shell command that removes a stray by hand; a worktree git cannot place goes with the directory. */
+/** The shell command that removes a stray by hand; a worktree git cannot place, or no longer knows, goes with the directory. */
 export function strayCommand({ dir, worktrees }, runner) {
-  const removals = worktrees.map((wt) => (isDetached(wt) ? undefined : worktreeRemoval(wt, runner).args)).filter(Boolean);
+  const removals = worktrees.map((wt) => (worktreeOwner(wt) === "owned or unknown" ? worktreeRemoval(wt, runner).args : undefined)).filter(Boolean);
   return [...removals.map((args) => ["git", ...args]), ["rm", "-r", dir]].map((words) => words.map(shellWord).join(" ")).join(" && ");
 }
 
 /**
- * Carries out a plan. A run whose worktree git refuses to remove, or whose deletion throws, stays with that reason, and so do the later runs planPrune's
- * closure would now keep for it: the possible winners of each box it claims, and of theirs in turn. Those newer than it come later in `plan.remove` (oldest
- * first), so none has gone yet. A possible winner can also be older: a summary Measure the repo box would fall back to, or the newest run that names a
- * dimension an unknown Measure may claim. When the repo had no kept run that one may be gone already, and then only runs newer than it remain, so no
- * older box comes back. Every other run is still removed. A stray
- * whose worktree git refuses to remove, or whose deletion throws, stays with that reason too.
+ * Carries out a plan. A run whose worktree git refuses to remove (unless its repo has forgotten it), or whose deletion throws, stays with that reason, and
+ * so do the later runs planPrune's closure would now keep for it: the possible winners of each box it claims, and of theirs in turn. Those newer than it come
+ * later in `plan.remove` (oldest first), so none has gone yet. A possible winner can also be older: a summary Measure the repo box would fall back to, or the
+ * newest run that names a dimension an unknown Measure may claim. When the repo had no kept run that one may be gone already, and then only runs newer than it
+ * remain, so no older box comes back. Every other run is still removed. A stray whose worktree git refuses to remove, or whose deletion throws, stays with
+ * that reason too.
  * @param {Plan} plan
  * @param {{ runner: (cmd: string, args: string[]) => { status: number | null, stdout?: string, stderr?: string }, rm?: (target: string) => void }} deps
  * @returns {{ removed: Unit[], kept: Kept[], strays: { removed: Stray[], kept: Stray[] } }}
