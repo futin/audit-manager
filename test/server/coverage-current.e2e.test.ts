@@ -13,7 +13,7 @@ import { IngestService } from '../../server/src/coverage/ingest';
 import { pgliteSql, type Sql } from '../../server/src/db/sql';
 import { rowId } from '../../server/src/registry/row-id';
 import { resetDb } from '../db';
-import { batch, type Batch, COMMIT, loadStage, previewed, type StageModule, uuid } from '../coverage-seed';
+import { type Batch, batch, COMMIT, loadStage, previewed, removeEvidence, type StageModule, uuid } from '../coverage-seed';
 import { bootApp, makeHome, makeRepo, runAt, writeRegistry } from '../fixtures';
 
 /** `GET rows/:id/coverage/current` and its files: the window, how its evidence states and the row limit show, and what each route answers and refuses. */
@@ -188,6 +188,21 @@ describe('evidence', () => {
       runs: { included: [runId(3), runId(1)], missing: [{ runId: runId(2), round: null, file: null, state, code }] },
       totals: { lines: 30, uniqueLines: 10, lowerBound: true }
     });
+  });
+
+  it('names a removed audit of three, and says removed once every one is', async () => {
+    const removedAt = '2026-12-28T10:00:00.000Z';
+    upTo(3);
+    for (const n of [1, 2, 3]) stageRun(n);
+    await boot();
+    await removeEvidence(sql, uuid(1), removedAt);
+    expect(await current()).toMatchObject({
+      status: 'partial', code: null, newestRunId: runId(3), totals: { lowerBound: true },
+      runs: { included: [runId(3), runId(2)], missing: [{ runId: runId(1), state: 'removed', removedAt }] }
+    });
+    for (const n of [2, 3]) await removeEvidence(sql, uuid(n), removedAt);
+    expect(await current()).toMatchObject({ status: 'removed', code: null, removedAt, newestRunId: null, totals: null, dimensions: [], preview: null });
+    expect((await get('/files')).body).toMatchObject({ status: 'removed', items: [], total: 0 });
   });
 
   it('counts the files of a lost shard, with no audit to name', async () => {

@@ -1,12 +1,12 @@
 import {
   type AgentRow as AgentDto, type Band, type Bucket, bucketOf, type CoverageFilters, type CoverageStatus, type CoverageSummary,
-  type DimensionRow as DimensionDto, type Effort, type MissingRun, PLAN_BUCKETS, type PlanBucket, type PreviewSummary, type ShardRow as ShardDto,
+  type DimensionRow as DimensionDto, type Effort, PLAN_BUCKETS, type PlanBucket, type PreviewSummary, type ShardRow as ShardDto,
   type Signal, SIGNAL_CODES, type SignalCode, type Totals, type Usage,
 } from '../../../shared/coverage';
 import { eligible, eligibleSlots, type Ingested, inSelection, measure, type Reads, select } from './selection';
 import {
   type AgentRow, type AgentSlot, agentTrace, distinctRuns, type EvidenceRows, expectedEvidence, expectedShards, groupBy, isConfirmed, isPicked,
-  lengthOf, merged, namedSlots, readCounts, readsOf, type RunFacts, type SelectedFacts, signals, slot, slotIn, slotsOf, type SpanRow, suppressedDims,
+  lengthOf, merged, missingRun, namedSlots, readCounts, readsOf, type RunFacts, type SelectedFacts, signals, slot, slotIn, slotsOf, type SpanRow, suppressedDims,
   versionKey,
 } from './signals';
 import { snapshotOf } from './snapshot';
@@ -359,18 +359,15 @@ export function frame(facts: SelectedFacts, filters: CoverageFilters) {
   const anchor = last?.state === 'ingested' ? last : null;
   const comparable = anchor !== null || (filters.versions === 'all' && ingested.length > 0);
   const complete = isComplete(runs, filters);
-  const missing: MissingRun[] = runs.flatMap((r) =>
-    r.state === 'ingested'
-      ? []
-      : [{ runId: r.runId, round: r.round ?? null, file: r.file ?? null, state: r.state, code: r.state === 'rejected' ? r.code : null }],
-  );
+  const missing = runs.flatMap((r) => (r.state === 'ingested' ? [] : [missingRun(r)]));
   const status: CoverageStatus = anchor ? (complete ? 'ok' : 'partial') : last && last.state !== 'ingested' ? last.state : 'missing';
   const code = last?.state === 'rejected' ? last.code : null;
-  return { runs, ingested, anchor, comparable, complete, missing, status, code };
+  const removedAt = last?.state === 'removed' ? last.removedAt : undefined;
+  return { runs, ingested, anchor, comparable, complete, missing, status, code, removedAt };
 }
 
 export function summarize(facts: SelectedFacts, filters: CoverageFilters): CoverageSummary {
-  const { runs, ingested, anchor, comparable, complete, missing, status, code } = frame(facts, filters);
+  const { runs, ingested, anchor, comparable, complete, missing, status, code, removedAt } = frame(facts, filters);
   const last = runs[runs.length - 1];
   const selection = select(comparable ? ingested : [], anchor, filters);
   const listed = listedBy(filters, anchor);
@@ -386,6 +383,7 @@ export function summarize(facts: SelectedFacts, filters: CoverageFilters): Cover
   return {
     status,
     code,
+    ...(removedAt && { removedAt }),
     snapshot: snapshotOf(facts.runs),
     update: anchor?.update ?? null,
     anchorRunId: last?.runId ?? null,

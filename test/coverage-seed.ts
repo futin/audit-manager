@@ -1,7 +1,9 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { REPO_ROOT } from '../server/src/skill/skill';
+import { retain } from '../server/src/coverage/retention';
+import type { Sql } from '../server/src/db/sql';
+import { loadSkill, REPO_ROOT } from '../server/src/skill/skill';
 
 /** What the coverage suites seed with: packages staged by the host's real `stagePackage`, for the real ingester to apply. */
 export type StageModule = {
@@ -45,6 +47,14 @@ export function batch(e: string, runId: string, run: Record<string, unknown> = {
     spans: [{ agent_id: 'agent-1', tool_id: 't1', fragment: 1, file_id: 1, lo: 1, hi: 10, confidence: 'observed' }],
     issues: [],
   };
+}
+
+/** Removes the evidence of one stored run as the retention pass does, its repo long gone from the board; the other runs keep theirs. */
+export async function removeEvidence(sql: Sql, e: string, at: string): Promise<void> {
+  await sql.query("UPDATE evidence.runs SET unregistered_since = '2020-01-01' WHERE e = $1", [e]);
+  const { removed } = await retain(sql, (await loadSkill()).evidence, [], new Date(at));
+  if (removed.join() !== e) throw new Error(`removed ${removed.join() || 'nothing'} instead of ${e}`);
+  await sql.query('UPDATE evidence.runs SET unregistered_since = NULL');
 }
 
 export const INPUTS = 'a'.repeat(64);

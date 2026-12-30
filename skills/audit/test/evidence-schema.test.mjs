@@ -22,9 +22,9 @@ test("digestInput is unmoved: a run's and a round's digest are what schema versi
   assert.equal(sha("round", round), "c08389e21a1250fa2f045a20c301f3b026c0655596c323ad0f3df3e810b74464");
 });
 
-test("versions: schema 5 with one migration per version, the second empty; package and batch shape stay 1", () => {
-  assert.equal(SCHEMA_VERSION, 5);
-  assert.equal(MIGRATIONS.length, 5);
+test("versions: schema 6 with one migration per version, the second empty; package and batch shape stay 1", () => {
+  assert.equal(SCHEMA_VERSION, 6);
+  assert.equal(MIGRATIONS.length, 6);
   assert.equal(PACKAGE_SCHEMA, 1);
   assert.equal(BATCH_SHAPE, 1);
   assert.deepEqual(MIGRATIONS[1], []);
@@ -43,7 +43,7 @@ test("migration 3 creates the event_files index and nothing else, and INDEXES li
   const dropped = MIGRATIONS.flat().filter((s) => s.startsWith("DROP INDEX")).flatMap((s) => [...s.matchAll(/evidence\.(\w+)/g)].map((m) => m[1]));
   const names = INDEXES.map(([name]) => name);
   assert.deepEqual(created.filter((name) => !dropped.includes(name)), names);
-  assert.deepEqual(names, ["assignments_by_file", "spans_by_file", "rounds_by_run", "event_files_by_file"]);
+  assert.deepEqual(names, ["assignments_by_file", "spans_by_file", "rounds_by_run", "event_files_by_file", "decisions_by_file"]);
 });
 
 test("migration 4 adds the three pair columns to agents, last and in order, and nothing else", () => {
@@ -57,6 +57,21 @@ test("migration 5 drops the four indexes a primary or unique key already serves,
   assert.deepEqual(MIGRATIONS[4], [
     "DROP INDEX IF EXISTS evidence.files_by_path, evidence.decisions_by_bucket, evidence.agents_by_shard, evidence.runs_by_project",
   ]);
+});
+
+test("migration 6 creates the index a file's decisions are found by and adds the two retention columns to runs, last, and nothing else", () => {
+  assert.deepEqual(MIGRATIONS[5], [
+    'CREATE INDEX decisions_by_file ON evidence.decisions ("e", "file_id")',
+    'ALTER TABLE evidence.runs ADD COLUMN "removed_at" timestamp with time zone, ADD COLUMN "unregistered_since" timestamp with time zone',
+  ]);
+  assert.deepEqual(tableOf("runs").columns.slice(-2).map((c) => c.name), ["removed_at", "unregistered_since"]);
+});
+
+test("a Batch cannot carry the retention columns: each is refused as an unknown column", () => {
+  for (const column of ["removed_at", "unregistered_since"]) {
+    const batch = { runs: [{ e: E, run_id: "2026-12-01-1", scope: ".", [column]: "2026-12-01T09:30:00.000Z" }] };
+    assert.throws(() => validateBatch(batch), { name: "BatchError", message: new RegExp(`runs\\[0\\] has unknown column "${column}"$`) }, column);
+  }
 });
 
 const PAIR = { pair_dim: "bugs", pair_k: 2, pair_accepted: true };

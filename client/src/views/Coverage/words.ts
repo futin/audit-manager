@@ -30,6 +30,7 @@ const SIGNAL_REASONS: Record<string, string> = {
   run_missing: 'the run has no evidence',
   run_pending: 'the run’s evidence is waiting',
   run_rejected: 'the run’s evidence was rejected',
+  run_removed: 'the run’s evidence was removed',
   no_observed_read: 'no read in its trace',
   assigned: 'given to more than one shard',
   read: 'read by more than one shard',

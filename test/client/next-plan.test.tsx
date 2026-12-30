@@ -542,7 +542,8 @@ describe('states of the plan', () => {
     ['range-too-large', unread('range-too-large', null, { tooLarge: TOO_LARGE }),
       'This plan holds too much evidence to read at once.' +
         'The audit, together with any later plan it is compared with, holds over 200,000 evidence rows.', false],
-    ['missing', unread('missing'), 'No local read history', false]
+    ['missing', unread('missing'), 'No local read history', false],
+    ['removed', unread('removed', null, { removedAt: '2026-12-28T10:00:00.000Z' }), 'This run’s was removed on 28 Dec 2026.', false]
   ])('shows the %s notice and no totals', async (_status, reply, words, retry) => {
     open('next-available', { answer: nextOnly(reply) });
     await waitFor(() => expect(text(document.body)).toContain(words));

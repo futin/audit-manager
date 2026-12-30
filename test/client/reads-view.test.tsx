@@ -7,6 +7,7 @@ import { App } from '../../client/src/App';
 import { COVERAGE_REASK_MS } from '../../client/src/hooks/useCoverage';
 import { useRoute } from '../../client/src/lib/route';
 import { ReadsView } from '../../client/src/views/Coverage/ReadsView';
+import { signalReasonText } from '../../client/src/views/Coverage/words';
 import type { CoverageFiles, CoverageSummary, FileRow } from '../../shared/coverage';
 import type { Meta, RowSummary, RunListItem } from '../../shared/types';
 import { DEFAULT_BOARD_SETTINGS } from '../../shared/settings';
@@ -560,6 +561,25 @@ describe('the other states of one audit’s page', () => {
     expect(screen.getByRole('button', { name: /^17 Dec 2026 · / })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Summary' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Files' })).not.toBeInTheDocument();
+  });
+
+  it('a removed run says so, when, and that its report stays, with no totals and no Retry', async () => {
+    const frame = loadFrame('reads-no-history');
+    const removed = { ...frame.responses.summary!, status: 'removed', removedAt: '2026-12-28T10:00:00.000Z' };
+    open('reads-no-history', { answer: (url) => (url.split('?')[0].endsWith(`/coverage/${RUN}`) ? ok(removed) : undefined) });
+    expect(await screen.findByRole('heading', { name: 'This run’s evidence was removed' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'The board keeps the detailed evidence of each repo’s newest 50 deep audits, and drops a repo’s evidence 30 days after it leaves the board. ' +
+        'This run’s was removed on 28 Dec 2026. Its report and grades are unaffected.'
+    );
+    expect(screen.getByRole('link', { name: 'Open its report ›' })).toHaveAttribute('href', `#/r/${ID}/run/${RUN}`);
+    expect(screen.queryByText('No local read history')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Summary' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('has words for a signal whose run’s evidence was removed', () => {
+    expect(signalReasonText('run_removed')).toBe('the run’s evidence was removed');
   });
 
   it('reads-pending: offers Retry, which asks again', async () => {

@@ -10,7 +10,7 @@ import { IngestService } from '../../server/src/coverage/ingest';
 import { pgliteSql, type Sql } from '../../server/src/db/sql';
 import { rowId } from '../../server/src/registry/row-id';
 import { resetDb } from '../db';
-import { batch, type Batch, COMMIT, later, loadStage, previewed, type StageModule, uuid } from '../coverage-seed';
+import { batch, type Batch, COMMIT, later, loadStage, previewed, removeEvidence, type StageModule, uuid } from '../coverage-seed';
 import { bootApp, makeHome, makeRepo, runAt, writeRegistry } from '../fixtures';
 import { dependencyPlans, realPlans } from '../coverage-plans';
 
@@ -279,6 +279,17 @@ describe('GET …/next', () => {
     expect((await next(2)).comparison).toBeNull();
   });
 
+  it('compares with no removed run, whose plan is gone, but with the next one planned from the same inputs', async () => {
+    stageRun(1, previewed(uuid(1), runId(1)));
+    stageRun(2, later(uuid(2), runId(2)));
+    stageRun(3, later(uuid(3), runId(3)));
+    await boot();
+    await removeEvidence(sql, uuid(2), '2026-12-28T10:00:00.000Z');
+    expect((await next(1)).comparison).toEqual({ runId: runId(3), result: 'match', differingFiles: 0 });
+    await removeEvidence(sql, uuid(3), '2026-12-28T10:00:00.000Z');
+    expect((await next(1)).comparison).toBeNull();
+  });
+
   it('counts the files whose plan differs', async () => {
     stageRun(1, previewed(uuid(1), runId(1)));
     stageRun(3, later(uuid(3), runId(3), undefined, (plan) => {
@@ -319,6 +330,17 @@ describe('statuses of the three routes', () => {
     for (const suffix of suffixes) expect(await answer(1, suffix)).toMatchObject({ status: 'rejected', code: 'invalid-facts' });
     expect((await files(1)).total).toBe(0);
     expect(await next(1)).toMatchObject({ totals: null, comparison: null });
+  });
+
+  it('a removed run is 200 typed on every route, its source included, and the plan says when', async () => {
+    const removedAt = '2026-12-28T10:00:00.000Z';
+    stageRun(1, previewed(uuid(1), runId(1)));
+    await boot();
+    await removeEvidence(sql, uuid(1), removedAt);
+    for (const suffix of suffixes) expect(await answer(1, suffix)).toMatchObject({ status: 'removed', code: null });
+    expect((await files(1)).total).toBe(0);
+    expect(await answer(1, `/file/source?file=${uuid(1)}:1`)).toEqual({ state: 'removed' });
+    expect(await next(1)).toMatchObject({ removedAt, totals: null, comparison: null, verificationCommand: null });
   });
 
   it('a schema this server does not read is 200 typed', async () => {

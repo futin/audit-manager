@@ -17,11 +17,12 @@ import { badFilter } from './filters';
 import { BusyError, Cancelled, DbFailure, ReadGate } from './gate';
 import { SummaryMemo } from './memo';
 import type { LaterRun, NextPageQuery } from './next';
+import { projectKeyOf } from './project-key';
 import {
   countRows, evidenceRows, ofFile, previewInputs, RUNS_ONLY, runsPlannedFrom, storedFile, type StoredFile, type StoredRun
 } from './queries';
 import {
-  type Cap, type CoverageContext, type Load, type LocalLoop, packageStates, projectKeyOf, readFacts, readWindow, type ReportRef, roundsOf, type Size,
+  type Cap, type CoverageContext, type Load, type LocalLoop, packageStates, readFacts, readWindow, type ReportRef, roundsOf, type Size,
   type WindowContext
 } from './reader';
 import { type FileRow, isConfirmed, type SelectedFacts } from './signals';
@@ -102,7 +103,7 @@ export class CoverageService {
       // Never memoized, and no usage that reads as a measured zero.
       const { tooLarge, update, parentSession } = facts.refused;
       return {
-        ...summary, ...tooLargeAnswer(tooLarge), update, parentSession, anchorRunId: context.runId,
+        ...summary, ...tooLargeAnswer(tooLarge), removedAt: undefined, update, parentSession, anchorRunId: context.runId,
         usage: { ...summary.usage, partial: true }, allAttemptUsage: { ...summary.allAttemptUsage, partial: true }
       };
     }

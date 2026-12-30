@@ -203,6 +203,28 @@ describe('counting', () => {
     });
     expect(dimOf(gap, 'bugs').lowerBound).toBe(true);
   });
+
+  const removed = (n: number, removedAt: string): RunFacts => ({ runId: `r${n}`, state: 'removed', removedAt });
+
+  it('is removed, since the newest removal, when every audit of the window lost its evidence', () => {
+    const found = current(removed(1, '2026-12-01T00:00:00.000Z'), removed(2, '2026-12-20T00:00:00.000Z'));
+    expect(found).toMatchObject({ status: 'removed', code: null, removedAt: '2026-12-20T00:00:00.000Z', totals: null, dimensions: [], newestRunId: null });
+    expect(found.runs.missing.map((r) => [r.runId, r.state, r.removedAt])).toEqual([
+      ['r2', 'removed', '2026-12-20T00:00:00.000Z'], ['r1', 'removed', '2026-12-01T00:00:00.000Z']
+    ]);
+  });
+
+  it('is partial with one audit of three removed, and says removed before missing but after waiting and rejected', () => {
+    const at = '2026-12-01T00:00:00.000Z';
+    const some = current(removed(1, at), first(), first());
+    expect(some).toMatchObject({ status: 'partial', totals: { lowerBound: true }, runs: { missing: [{ runId: 'r1', state: 'removed', code: null, removedAt: at }] } });
+    expect(some.removedAt).toBeUndefined();
+    expect(current(removed(1, at), missing(2)).status).toBe('removed');
+    const rejected = current(removed(1, at), { runId: 'r2', state: 'rejected', code: 'conflict' });
+    expect([rejected.status, rejected.removedAt]).toEqual(['rejected', undefined]);
+    const pending = current(removed(1, at), { runId: 'r2', state: 'pending' });
+    expect([pending.status, pending.removedAt]).toEqual(['pending', undefined]);
+  });
 });
 
 describe('signals', () => {
