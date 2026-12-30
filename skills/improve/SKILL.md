@@ -135,9 +135,9 @@ node $CLAUDE_SKILL_DIR/loop.mjs status --repo <repo>
 
 Ended runs older than 30 days leave `AM_HOME` by themselves when a loop starts, except those that still have a worktree: a failed or stopped loop's worktree
 stays until the user runs `node $CLAUDE_SKILL_DIR/loop.mjs prune [--days <N>] [--dry-run]`, which covers every repo and keeps any run whose worktree has
-uncommitted changes. It also removes, uncommitted changes included, the worktree of a Measure that stopped before its loop started, once that is older than
-`<N>` days. Never run it unasked; offer `--dry-run` first. A younger one is removed by hand: `docs/subsystems/improve-json.md`, "Retention", in the audit-manager
-repo.
+uncommitted changes, unless the repo was deleted or cloned again. It also removes, uncommitted changes included, the worktree of a Measure that stopped before
+its loop started, once that is older than `<N>` days. Never run it unasked; offer `--dry-run` first. A younger one is removed by hand:
+`docs/subsystems/improve-json.md`, "Retention", in the audit-manager repo.
 
 ## Rules
 
