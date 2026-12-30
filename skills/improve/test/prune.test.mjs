@@ -596,6 +596,34 @@ test("a worktree git refuses stays while its entry names no other worktree: a pa
   assert.ok(fs.existsSync(path.join(wt, "a.txt")));
 });
 
+/** Asserts the manual prune keeps the live worktree `wt` with its untracked file while the file `damaged` holds each of `texts`, asking real git. */
+function staysWhile(w, wt, damaged, texts) {
+  const evidence = path.join(wt, "untracked.txt");
+  fs.writeFileSync(evidence, "x");
+  for (const text of texts) {
+    fs.writeFileSync(damaged, text);
+    for (const f of [wt, path.dirname(wt)]) fs.utimesSync(f, new Date(OLD), new Date(OLD));
+    pruneAll(w);
+    assert.ok(fs.existsSync(evidence), `${path.basename(damaged)} holding ${JSON.stringify(text)}`);
+  }
+}
+
+for (const [what, setup] of [["run", withWorktree], ["stray", strayMeasure]]) {
+  test(`a ${what}'s live worktree stays when its entry's gitdir file is damaged: empty, or cut to a path that is no worktree's .git file`, () => {
+    const w = world();
+    const { wt } = setup(w);
+    const entry = /^gitdir: (.+)$/m.exec(fs.readFileSync(path.join(wt, ".git"), "utf8"))[1];
+    const elsewhere = [path.dirname(wt), path.join(w.repo, ".git"), path.join(w.repo, "a.txt")];
+    staysWhile(w, wt, path.join(entry, "gitdir"), ["", "\n", ...elsewhere.map((p) => `${p}\n`)]);
+  });
+
+  test(`a ${what}'s live worktree stays when its own .git file is cut short: what it names is no worktree entry`, () => {
+    const w = world();
+    const { wt } = setup(w);
+    staysWhile(w, wt, path.join(wt, ".git"), ["", "gitdir: ", `gitdir: ${w.repo.slice(0, -1)}`, `gitdir: ${path.join(w.repo, ".git", "workt")}`]);
+  });
+}
+
 test("a linked AM_HOME and relative worktree paths do not make a live worktree look like another's, nor hide one cloned again", () => {
   const w = world();
   const { dir, wt, git } = withWorktree(w);

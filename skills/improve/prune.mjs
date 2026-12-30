@@ -290,10 +290,17 @@ function worktreeOwner(wt) {
     if (named === undefined) return "owned or unknown";
     // Git may write both paths relative to the real place of the file that holds them, so a linked AM_HOME must not shift them.
     const entry = path.resolve(fs.realpathSync(wt), named);
-    if (isGone(entry)) return isGone(path.dirname(path.dirname(entry))) ? "repo gone" : "forgotten";
+    if (isGone(entry)) {
+      if (isGone(path.dirname(path.dirname(entry)))) return "repo gone";
+      // A path cut short names no entry, so nothing says its repo forgot it.
+      return path.basename(path.dirname(entry)) === "worktrees" ? "forgotten" : "owned or unknown";
+    }
     const back = fs.readFileSync(path.join(entry, "gitdir"), "utf8").trimEnd();
     // realpathSync throws for a path that is not there: a worktree moved by hand looks like that, and is not another's.
-    return fs.realpathSync(path.resolve(fs.realpathSync(entry), back)) === fs.realpathSync(dotGit) ? "owned or unknown" : "forgotten";
+    const other = fs.realpathSync(path.resolve(fs.realpathSync(entry), back));
+    // An empty or cut-off gitdir file can still name something that exists; only another worktree's `.git` file proves the entry is not this one's.
+    const another = other !== fs.realpathSync(dotGit) && path.basename(other) === ".git" && fs.statSync(other).isFile();
+    return another ? "forgotten" : "owned or unknown";
   } catch {
     return "owned or unknown";
   }
