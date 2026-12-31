@@ -49,22 +49,29 @@ async function removeRun(sql: Sql, contract: EvidenceSchemaModule, e: string, no
 
 /**
  * One retention pass: removes the detail rows of at most MAX_REMOVED_PER_PASS runs that are past their project's newest KEEP_RUNS, or whose project has been
- * unregistered for UNREGISTERED_GRACE_MS. Each run goes in a transaction of its own, so a failure, which is thrown, leaves the ones before it removed;
- * `onRemoved` is called after each COMMIT.
+ * unregistered for UNREGISTERED_GRACE_MS. Each run goes in a transaction of its own, so a failure, which is thrown, leaves the ones before it removed.
+ *
+ * `onTried` is called once for each run whose removal was tried, after its transaction ended: `removed` is false when it threw. That run is reported too
+ * because it may be gone all the same, its COMMIT stored and only the answer lost, and no later pass would name it: it is not due any more.
  *
  * `registered` holds the project keys on the board. Null means that the registry cannot be trusted: then no run is marked, cleared or removed for its
  * registration, and only the limit applies.
  */
 export async function retain(
-  sql: Sql, contract: EvidenceSchemaModule, registered: string[] | null, now: Date, onRemoved?: (e: string) => void
+  sql: Sql, contract: EvidenceSchemaModule, registered: string[] | null, now: Date, onTried?: (e: string, removed: boolean) => void
 ): Promise<{ removed: string[] }> {
   const runs = contract.qualified('runs');
   if (registered) await markUnregistered(sql, runs, registered, now);
   const removed: string[] = [];
   for (const e of await dueRuns(sql, runs, registered && new Date(now.getTime() - UNREGISTERED_GRACE_MS))) {
-    await removeRun(sql, contract, e, now);
+    try {
+      await removeRun(sql, contract, e, now);
+    } catch (err) {
+      onTried?.(e, false);
+      throw err;
+    }
     removed.push(e);
-    onRemoved?.(e);
+    onTried?.(e, true);
   }
   return { removed };
 }

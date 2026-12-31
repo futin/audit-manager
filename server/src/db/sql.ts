@@ -11,7 +11,12 @@ export type Row = Record<string, unknown>;
  */
 export interface Sql {
   query<T extends Row = Row>(text: string, params?: unknown[]): Promise<{ rows: T[] }>;
-  /** Runs `fn` in one transaction: COMMIT when it resolves, ROLLBACK when it throws (and the error is rethrown). Not re-entrant. */
+  /**
+   * Runs `fn` in one transaction: COMMIT when it resolves, ROLLBACK when it throws (and the error is rethrown). Not re-entrant.
+   *
+   * A rejection does not prove a rollback: the answer to COMMIT can be lost after PostgreSQL stored it. A caller that keeps a copy of what it writes must
+   * drop or re-read the copy on a rejection too. `test/server/tx-outcome.test.ts` lists every caller and why it is safe.
+   */
   tx<R>(fn: (sql: Sql) => Promise<R>): Promise<R>;
   /** Closes what the adapter opened, when it owns it. */
   end?(): Promise<void>;

@@ -185,14 +185,31 @@ it('a delete that fails part way leaves that run whole, and the runs removed bef
         })
       )
   };
-  const removed: string[] = [];
-  await expect(retain(failing, contract, null, NOW, (e) => removed.push(e))).rejects.toThrow('connection lost');
-  expect(removed).toEqual([uuid(1)]);
+  const tried: [string, boolean][] = [];
+  await expect(retain(failing, contract, null, NOW, (e, removed) => tried.push([e, removed]))).rejects.toThrow('connection lost');
+  expect(tried).toEqual([[uuid(1), true], [uuid(2), false]]);
   expect(await rowsOf(uuid(1))).toEqual(GONE);
   expect((await runOf(uuid(1))).removed_at).toEqual(NOW);
   expect(await rowsOf(uuid(2))).toEqual(WHOLE);
   expect((await runOf(uuid(2))).removed_at).toBeNull();
   expect(await pass()).toEqual({ removed: [uuid(2), uuid(3)] });
+});
+
+it('a removal that is committed and then throws, its answer lost, is reported as tried and not as removed, and the next pass has nothing to do', async () => {
+  await storeMany(1, 51);
+  const unanswered: Sql = {
+    query: sql.query,
+    tx: async (fn) => {
+      await sql.tx(fn);
+      throw new Error('connection lost');
+    }
+  };
+  const tried: [string, boolean][] = [];
+  await expect(retain(unanswered, contract, null, NOW, (e, removed) => tried.push([e, removed]))).rejects.toThrow('connection lost');
+  expect(tried).toEqual([[uuid(1), false]]);
+  expect((await runOf(uuid(1))).removed_at).toEqual(NOW);
+  expect(await rowsOf(uuid(1))).toEqual(GONE);
+  expect(await pass()).toEqual({ removed: [] });
 });
 
 it('the round links of a removed run stay', async () => {

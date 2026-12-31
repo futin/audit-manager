@@ -33,13 +33,16 @@ let reads = 0;
 let failure: unknown;
 /** Makes every read answer a shape the server does not expect: a bug, not a database failure. */
 let broken = false;
+/** Makes the next transaction that removes a run commit and then throw, as when the connection drops before COMMIT is answered. */
+let loseRemovalAnswer = false;
 
 /** PGlite, counting coverage transactions and able to fail them: PGlite enforces no statement timeout. */
 function watched(): Sql {
   return {
     query: (text, params) => sql.query(text, params),
-    tx: (fn) =>
-      sql.tx((t) =>
+    tx: async (fn) => {
+      let removal = false;
+      const out = await sql.tx((t) =>
         fn({
           tx: t.tx,
           query: (text, params) => {
@@ -47,11 +50,18 @@ function watched(): Sql {
               reads += 1;
               if (failure) return Promise.reject(failure);
             }
+            if (text.startsWith('DELETE FROM evidence.')) removal = true;
             if (broken && text.startsWith('SELECT')) return Promise.resolve({ rows: null as never });
             return t.query(text, params);
           }
         })
-      )
+      );
+      if (removal && loseRemovalAnswer) {
+        loseRemovalAnswer = false;
+        throw new Error('connection lost');
+      }
+      return out;
+    }
   };
 }
 
@@ -67,6 +77,7 @@ beforeEach(async () => {
   reads = 0;
   failure = undefined;
   broken = false;
+  loseRemovalAnswer = false;
   repo = makeRepo(home, 'repo', [1, 2, 3].map((n) => ({ file: `${day(n)}-audit.json`, run: deep(n) })));
   writeRegistry(home, [{ path: repo, scope: '.', name: 'repo', registeredAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-02T00:00:00.000Z' }]);
 });
@@ -286,6 +297,16 @@ describe('GET rows/:id/coverage/:runId', () => {
 });
 
 describe('summary memo', () => {
+  /** Fifty newer runs of the repo put every staged one past the limit, and the next retention pass is due. */
+  async function pastTheLimit(): Promise<void> {
+    await sql.query(
+      'INSERT INTO evidence.runs (e, project_key, revision, run_id, scope, captured_at, observed_at, facts_digest) ' +
+        "SELECT '00000000-0000-4000-9000-' || lpad(i::text, 12, '0'), $1, 1, 'newer-' || i, '.', '2099-01-01', now(), $2 FROM generate_series(1, $3::int) AS i",
+      [stage.projectKey(repo, '.'), 'f'.repeat(64), KEEP_RUNS]
+    );
+    Object.assign(app!.get(IngestService), { retainedAt: Number.NEGATIVE_INFINITY });
+  }
+
   it('serves a second default single-run request without a query, until the ingester applies a package naming the run', async () => {
     stageRun(1, batch(uuid(1), runId(1), { ledger_status: 'failed', attempt_digest: 'a'.repeat(64) }));
     await boot();
@@ -316,14 +337,19 @@ describe('summary memo', () => {
     stageRun(1);
     await boot();
     expect((await summary(1)).status).toBe('ok');
-    // Fifty newer runs of the repo put this one past the limit, and the next pass is due.
-    await sql.query(
-      'INSERT INTO evidence.runs (e, project_key, revision, run_id, scope, captured_at, observed_at, facts_digest) ' +
-        "SELECT '00000000-0000-4000-9000-' || lpad(i::text, 12, '0'), $1, 1, 'newer-' || i, '.', '2099-01-01', now(), $2 FROM generate_series(1, $3::int) AS i",
-      [stage.projectKey(repo, '.'), 'f'.repeat(64), KEEP_RUNS]
-    );
-    Object.assign(app!.get(IngestService), { retainedAt: Number.NEGATIVE_INFINITY });
+    await pastTheLimit();
     await ingest();
+    expect(await summary(1)).toMatchObject({ status: 'removed', totals: null });
+  });
+
+  it('does not serve a summary kept from before a removal that committed and lost its answer', async () => {
+    stageRun(1);
+    await boot();
+    expect((await summary(1)).status).toBe('ok');
+    await pastTheLimit();
+    loseRemovalAnswer = true;
+    await ingest();
+    expect(loseRemovalAnswer).toBe(false);
     expect(await summary(1)).toMatchObject({ status: 'removed', totals: null });
   });
 
