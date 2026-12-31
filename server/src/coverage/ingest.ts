@@ -239,7 +239,8 @@ async function applyUpgrade(sql: Sql, c: EvidenceSchemaModule, m: Manifest, up: 
  * - "rejected": moved to rejected/ with its reason (incomplete-package, unknown-package-schema, unknown-kind, bad-manifest, link-entry,
  *   non-regular-entry, unexpected-entry, facts-missing, digest-mismatch, bad-facts, invalid-facts, name-mismatch, conflict, constraint,
  *   attempt-mismatch).
- * A database failure that is not the package's fault (connection, shutdown, the `afterInsert` seam) rolls back and is thrown; the package stays.
+ * A database failure that is not the package's fault (connection, shutdown, the `afterInsert` seam) is thrown and the package stays. If only the
+ * answer to COMMIT was lost, its facts are stored, and the next scan finds them "unchanged".
  */
 export async function ingestOne(sql: Sql, home: string, name: string, opts: IngestOptions = {}): Promise<IngestResult> {
   const c = opts.contract ?? (await loadContract());
@@ -439,8 +440,9 @@ export class IngestService implements OnModuleInit, OnApplicationBootstrap, OnMo
     if (now.getTime() - this.retainedAt < RETENTION_INTERVAL_MS) return;
     let removed = 0;
     try {
-      await retain(sql, this.skill.evidence, this.registered(), now, (e) => {
-        removed += 1;
+      await retain(sql, this.skill.evidence, this.registered(), now, (e, confirmed) => {
+        if (confirmed) removed += 1;
+        // Unconfirmed too: the run may be removed, and an eviction that was not needed costs one read.
         this.memo?.applied({ kind: 'run', e });
       });
       this.retainedAt = now.getTime();

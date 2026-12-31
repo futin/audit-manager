@@ -898,9 +898,10 @@ describe('the retention pass of the ingester', () => {
     await stop();
   });
 
-  it('a failing pass is logged once and retried on each scan, does not stop ingestion, and forgets the summaries of the runs it did remove', async () => {
+  it('a failing pass is logged once and retried on each scan, does not stop ingestion, and forgets the summary of every run it tried to remove', async () => {
     register('/repos/demo');
     await olderRuns(KEEP_RUNS + 2);
+    const log = jest.fn();
     const warn = jest.fn();
     const memo = new SummaryMemo();
     const forgotten = jest.spyOn(memo, 'applied');
@@ -918,14 +919,17 @@ describe('the retention pass of the ingester', () => {
           })
         )
     };
-    const { service, stop } = start({ ...over(), makeSql: () => failing }, { now: () => clock, log: { ...silent, warn } }, memo);
+    const { service, stop } = start({ ...over(), makeSql: () => failing }, { now: () => clock, log: { ...silent, log, warn } }, memo);
     await service.tick();
-    expect(forgotten.mock.calls).toEqual([[{ kind: 'run', e: uuid(1) }]]);
+    expect(forgotten.mock.calls).toEqual([[{ kind: 'run', e: uuid(1) }], [{ kind: 'run', e: uuid(2) }]]);
+    // The second run's outcome is unknown, so it is not counted.
+    expect(log.mock.calls).toEqual([[expect.stringMatching(/\b1 run\b/)]]);
     const name = stageRun(E1);
     await service.tick();
     expect(existsSync(pendingDir(name))).toBe(false);
     expect(warn.mock.calls).toEqual([[expect.stringContaining('retention broke')]]);
     broken = false;
+    forgotten.mockClear();
     await service.tick();
     expect((await retained(uuid(2))).removed_at).toEqual(NOW);
     expect(forgotten).toHaveBeenCalledWith({ kind: 'run', e: uuid(2) });

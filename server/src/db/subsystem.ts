@@ -141,8 +141,8 @@ async function change(t: Sql, s: Subsystem): Promise<'created' | 'adopted' | 'mi
 }
 
 /**
- * Brings the subsystem's schema to its version and verifies it, all in one transaction: whatever throws leaves the database as it was. SchemaError for
- * a database the server cannot trust; the adapter's own errors are rethrown as they are.
+ * Brings the subsystem's schema to its version and verifies it, all in one transaction: a step that throws leaves the database as it was. SchemaError
+ * for a database the server cannot trust; the adapter's own errors are rethrown as they are, and after one of those only the next pass can tell what is stored.
  */
 export async function bringUp(sql: Sql, s: Subsystem): Promise<'created' | 'adopted' | 'migrated' | 'ready'> {
   // The name is spliced into SQL.
