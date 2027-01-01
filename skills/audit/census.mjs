@@ -145,7 +145,11 @@ const DATA_FILE_CAP = 20;
 // tool indexes and nested checkouts, whose .db files say nothing about app data.
 const DATA_DIR_SKIP = new Set([...NEVER_SOURCE_DIRS, ...OUTPUT_DIRS, ".codegraph", ".worktrees"]);
 // A SELECT looks for its FROM only up to the next SELECT: read to the end of the line from each one, a long line of them is quadratic.
-const QUERY_HIT_PATTERNS = [/\bSELECT\s(?:(?!\bSELECT\s).)+?\sFROM\s/gi, /\.aggregate\(/g, /\.find\(\{/g];
+// The second half reads a SELECT over several lines. There FROM must open its line, before any `;`: a FROM anywhere would also take a JSX `<select …>` or a
+// wrapped comment, up to the next "from" in the text, for a query.
+const QUERY_HIT_PATTERNS = [
+  /\bSELECT\s(?:(?:(?!\bSELECT\s).)+?\sFROM\s|(?:(?!\bSELECT\s)[^;])+?\n[ \t]*FROM\s)/gi, /\.aggregate\(/g, /\.find\(\{/g,
+];
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
