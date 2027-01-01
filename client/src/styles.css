@@ -172,10 +172,26 @@ svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-widt
   background: var(--strip); color: var(--ink); font-size: 13px; font-weight: 500; cursor: pointer;
 }
 
-/* Phone: the rail lies down above the page. */
+/* Phone, as backlog-manager draws it: the rail lies down into a bar that stays at the top (brand left, ☰ right), its menu drops out of it full width, and the
+   page runs edge to edge under it. SideRail writes `data-hidden` on a downward scroll. */
 @media (max-width: 700px) {
-  .shell { flex-direction: column }
-  .rail { flex: none; width: 100% }
+  .shell { flex-direction: column; gap: 0; padding: 0 }
+  /* Over the page's own layers (7 at most) and under the dialogs (20). An open menu taller than the screen scrolls inside the bar. */
+  .rail {
+    position: sticky; top: 0; z-index: 10;
+    flex: none; padding: 8px 12px; background: var(--frame); border-bottom: 1px solid var(--hairline);
+    max-height: calc(100dvh / var(--font-scale, 1)); overflow: hidden auto; overscroll-behavior: contain;
+    transition: transform .2s ease;
+  }
+  .rail[data-hidden="true"] { transform: translateY(-100%) }
+  .rail-bar { display: flex; align-items: center; gap: 8px }
+  .rail-brand { padding: 0 }
+  .rail-menu { flex: none; margin-left: auto; width: 36px; height: 36px; border: 0; border-radius: 16px; background: none; color: var(--ink); font-size: 15px; cursor: pointer }
+  /* Thumb-sized rows. */
+  .rail-link { min-height: 44px }
+  .rail-sublink { min-height: 40px }
+  .rail-foot { margin: 12px 0 8px }
+  .main { border-radius: 0 }
 }
 
 /* Wider than a phone the shell is exactly one window tall: the rail and its footer stay put and only the well scrolls, instead of the whole page. */

@@ -316,6 +316,8 @@ test("readPlan holds the globs of sources, exclude, config and every suite's tes
 const TOO_MANY_STEPS = "PlanError: the globs take too many steps to match";
 
 // Runs `body` with plan.mjs's exports in a child, so a matcher with no bound fails the test instead of stopping the suite; returns what it wrote.
+// The child records no coverage: under `--experimental-test-coverage` it would inherit NODE_V8_COVERAGE, which makes these 70 million steps about seven
+// times slower and runs them into the timeout on a CI machine. The key is set to undefined, not left out, because spawnSync copies a missing one back in.
 function inChild(body) {
   const code = `import { inScopeSources, isConfig } from ${JSON.stringify(new URL("../tools/plan.mjs", import.meta.url).href)};
 const glob = "*".repeat(19990);
@@ -326,7 +328,8 @@ try {
 } catch (err) {
   process.stdout.write(err.name + ": " + err.message);
 }`;
-  const run = spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL" });
+  const env = { ...process.env, NODE_V8_COVERAGE: undefined };
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL", env });
   assert.equal(run.signal, null, "the match did not finish");
   assert.equal(run.status, 0, run.stderr);
   return run.stdout;

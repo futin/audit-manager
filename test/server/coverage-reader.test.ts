@@ -5,7 +5,9 @@ import { PGlite } from '@electric-sql/pglite';
 
 import { evidenceSubsystem } from '../../server/src/coverage/evidence-db';
 import { ingestOne } from '../../server/src/coverage/ingest';
-import { type CoverageContext, packageStates, readFacts, readWindow, type ReportRef, resolveLoops } from '../../server/src/coverage/reader';
+import {
+  type CoverageContext, packageStates, readFacts, readWindow, type ReportRef, resolveLoops, STATEMENT_TIMEOUT_MS
+} from '../../server/src/coverage/reader';
 import { pgliteSql, type Sql } from '../../server/src/db/sql';
 import { bringUp } from '../../server/src/db/subsystem';
 import { loadSkill, type Skill } from '../../server/src/skill/skill';
@@ -89,6 +91,20 @@ describe('evidence rows', () => {
     const logged: Sql = { query: sql.query, tx: (fn) => sql.tx((t) => fn({ tx: t.tx, query: (text, params) => (texts.push(text), t.query(text, params)) })) };
     await readFacts(logged, context('run-1', [report(1)]), {}, packageStates(home, skill.evidence), []);
     expect(texts[0]).toBe('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+  });
+
+  it('runs its statements under the coverage timeout, and leaves the connection its own', async () => {
+    const setting = "SELECT setting::int AS ms FROM pg_settings WHERE name = 'statement_timeout'";
+    const timeout = async (t: Pick<Sql, 'query'>) => (await t.query<{ ms: number }>(setting)).rows[0].ms;
+    const before = await timeout(sql);
+    expect(before).not.toBe(STATEMENT_TIMEOUT_MS);
+    const during: number[] = [];
+    await readFacts(sql, context('run-1', [report(1)]), {}, packageStates(home, skill.evidence), [], async (t) => {
+      during.push(await timeout(t));
+      return new Map();
+    });
+    expect(during).toEqual([STATEMENT_TIMEOUT_MS]);
+    expect(await timeout(sql)).toBe(before);
   });
 
   it('joins evidence only on the same project, scope, run id and commit', async () => {
@@ -192,8 +208,11 @@ describe('resolveLoops', () => {
     expect(resolved([{ n: 1, run: '2026-12-09-audit.json' }])).toEqual([[1, null, '2026-12-09-audit.json']]);
     // The file the round names carries another evidence id.
     expect(resolved([{ n: 1, run: reports[1].file, evidenceId: uuid(9) }])).toEqual([[1, null, reports[1].file]]);
-    // loop.json and the stored link disagree.
+    // The file the round names carries another evidence id than the stored link.
     expect(resolved([{ n: 1, run: reports[0].file }], [{ loop_id: LOOP, n: 1, e: uuid(2) }])).toEqual([[1, null, reports[0].file]]);
+    // loop.json and the stored link name two evidence ids, each of a visible report: with no file, and with the file of the first.
+    expect(resolved([{ n: 1, evidenceId: uuid(1) }], [{ loop_id: LOOP, n: 1, e: uuid(2) }])).toEqual([[1, null, null]]);
+    expect(resolved([{ n: 1, run: reports[0].file, evidenceId: uuid(1) }], [{ loop_id: LOOP, n: 1, e: uuid(2) }])).toEqual([[1, null, reports[0].file]]);
     expect(resolved([], [{ loop_id: LOOP, n: 2, e: uuid(9) }])).toEqual([[2, null, null]]);
   });
 
@@ -307,6 +326,18 @@ describe('package states', () => {
     await ingest(failedRun());
     rejected(`run-${uuid(1)}`, 'conflict', '2000-01-01T00:00:00.000Z');
     expect(await only()).toMatchObject({ update: null });
+  });
+
+  it.each<[string, string | null, string]>([
+    ['a reason with no time', JSON.stringify({ code: 'conflict' }), 'conflict'],
+    ['no reason file', null, 'unknown'],
+    ['a reason file too large to read', JSON.stringify({ code: 'conflict', rejectedAt: '2000-01-01T00:00:00.000Z', pad: 'x'.repeat(64 * 1024) }), 'unknown']
+  ])('keeps a rejection of a stored run that cannot be dated: %s', async (_name, reason, code) => {
+    await ingest(failedRun());
+    const dir = join(home, 'coverage', 'rejected', `upgrade-${uuid(1)}-1`);
+    mkdirSync(dir, { recursive: true });
+    if (reason !== null) writeFileSync(join(dir, 'reason.json'), reason);
+    expect(await only()).toMatchObject({ state: 'ingested', update: { state: 'rejected', code } });
   });
 
   it('never repeats a reason that is not a code', async () => {

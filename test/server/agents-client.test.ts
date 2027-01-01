@@ -135,13 +135,14 @@ describe('AgentsClient', () => {
     await stub.close();
   });
 
-  it('spawn posts the body and returns the session id', async () => {
+  it('spawn posts the body as JSON and returns the session id', async () => {
     const stub = await startStub({ 'POST /api/spawn': { body: { sessionId: 's-1' } } });
     process.env.AM_AGENTS_URL = stub.url;
     process.env.AM_AGENTS_TOKEN = 'secret';
     const out = await client.spawn({ project: '-a', prompt: '/improve tests to 90 max 3', model: 'opus', effort: 'high', surface: 'dashboard', permissionMode: 'auto', oneShot: true });
     expect(out).toEqual({ sessionId: 's-1' });
     expect(stub.seen[0].auth).toBe('Bearer secret');
+    expect(stub.seen[0].contentType).toBe('application/json');
     expect(stub.seen[0].body).toEqual({ project: '-a', prompt: '/improve tests to 90 max 3', model: 'opus', effort: 'high', surface: 'dashboard', permissionMode: 'auto', oneShot: true });
     await stub.close();
   });
