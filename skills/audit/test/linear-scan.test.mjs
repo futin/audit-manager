@@ -203,6 +203,10 @@ test("linear: census: files of SELECTs over many lines with no FROM", () => {
     "backticks-open.ts": "select `a ".repeat(100_000),
     "placeholders.ts": `select ${"${a}\n".repeat(200_000)}`,
     "quotes-open.ts": "select 'a ".repeat(100_000),
+    "quotes-apart.ts": "select 'a \n".repeat(90_000),
+    "placeholders-around.ts": "select '}\" 'a''a'${".repeat(50_000),
+    "strings.ts": `select ${`'a' +\n`.repeat(160_000)}`,
+    "apostrophes.ts": `select ${"a's b\n".repeat(160_000)}`,
     "quotes.ts": `select ${`'a' "b"\n`.repeat(125_000)}`,
   };
   const census = runChild([CENSUS, repoWith(files)]);

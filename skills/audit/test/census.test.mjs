@@ -484,6 +484,12 @@ for (const [name, source, count, file = "server/store.ts"] of [
   ["a SELECT with no FROM, then a multi-line comment that says from, is none", "q(`SELECT 1 `)\n// taken from the list\n", 0],
   ["a quoted SELECT with no FROM, then a multi-line comment that says from, is none", "q('SELECT 1')\n// taken from the list\n", 0],
   ["a double-quoted SELECT with no FROM, then a multi-line comment that says from, is none", 'cur.execute("SELECT 1")\n# read from the cache\n', 0, "server/store.py"],
+  ["a quoted SELECT with no FROM that ends its line, then a multi-line comment that says from, is none", "const q = 'SELECT 1'\n// taken from the list\n", 0],
+  ["a quoted SELECT with no FROM in a multi-line list is none", "const names = ['select one',\n  'pick from the list'];\n", 0],
+  ["a multi-line SELECT with an apostrophe in a comment is one hit", "const q = `SELECT id, -- the user's id\n  name\nFROM t`;\n", 1],
+  ["a multi-line SELECT with an apostrophe before a space is one hit", "const q = `SELECT id, -- the users' id\n  name\nFROM t`;\n", 1],
+  ["a multi-line SELECT joined from strings with + is one hit", "const q = 'SELECT id,' +\n  ' name' +\n  ' FROM t';\n", 1],
+  ["a multi-line SELECT of strings side by side is one hit", 'q = ("SELECT id,"\n     " name"\n     " FROM t")\n', 1, "server/store.py"],
   ["a multi-line SELECT with quoted values and names is one hit", "const q = `SELECT coalesce(a, '') AS \"n\",\n  'it''s; {b}'\nFROM t`;\n", 1],
 ]) {
   test(`db.queryHits: ${name}`, () => {

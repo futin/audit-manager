@@ -144,11 +144,23 @@ const DATA_FILE_CAP = 20;
 // Folders the data-file search never enters, at any depth: large output trees (it looks for data, never for source, so their place does not matter), and
 // tool indexes and nested checkouts, whose .db files say nothing about app data.
 const DATA_DIR_SKIP = new Set([...NEVER_SOURCE_DIRS, ...OUTPUT_DIRS, ".codegraph", ".worktrees"]);
+// A quote inside a multi-line query, in three cases that never overlap, so the scan has one way through any text. With a partner on its line, the two are
+// crossed as a unit. With only whitespace and a joining `+`, `.` or `\` before the next quote, it is a query in several strings, and the gap is crossed. Any
+// other quote is an apostrophe, unless it ends its line or a closing bracket, a comma or a colon follows: then it closed the string the query is in.
+const QUOTE_PARTNER = String.raw`(?:(?!\1|\bSELECT\s)[^\n])*\1`;
+const STRING_GAP = String.raw`[\s+.\\]*["']`;
+const STRING_END = String.raw`[^\S\n]*(?:[)\],:]|\n)`;
+const SQL_QUOTE = `(["'])(?:${QUOTE_PARTNER}|(?!${QUOTE_PARTNER})(?:${STRING_GAP}|(?!${STRING_GAP}|${STRING_END})))`;
 // A SELECT looks for its FROM in two ways. The first body stays on one line and takes any character. The second may cross lines, so it has to stop where the
-// statement does, or it runs into the code after it: at a `;`, at a backtick that does not quote a name, at a quote with no partner on its line, and at a brace
-// outside a `${…}` placeholder. Both stop at the next SELECT: read on from each one, a long run of them is quadratic.
+// statement does, or it runs into the code after it: at a `;`, at a backtick that does not quote a name, at a quote that closes the query's string, and at a
+// brace outside a `${…}` placeholder. Both stop at the next SELECT: read on from each one, a long run of them is quadratic.
+const PLACEHOLDER = /\$\{(?:(?!\bSELECT\s)[^{}])*\}/.source;
+const QUOTED_NAME = /`[^`\s]+`/.source;
+const OTHER_CHAR = /[^;`{}"']/.source;
+const ONE_LINE_BODY = String.raw`(?:(?!\bSELECT\s).)+?`;
+const MULTI_LINE_BODY = String.raw`(?:(?!\bSELECT\s)(?:${PLACEHOLDER}|${QUOTED_NAME}|${SQL_QUOTE}|${OTHER_CHAR}))+?`;
 const QUERY_HIT_PATTERNS = [
-  /\bSELECT\s(?:(?:(?!\bSELECT\s).)+?|(?:(?!\bSELECT\s)(?:\$\{[^{}]*\}|`[^`\s]+`|(["'])(?:(?!\1|\bSELECT\s)[^\n])*\1|[^;`{}"']))+?)\sFROM\s/gi,
+  new RegExp(String.raw`\bSELECT\s(?:${ONE_LINE_BODY}|${MULTI_LINE_BODY})\sFROM\s`, "gi"),
   /\.aggregate\(/g,
   /\.find\(\{/g,
 ];
