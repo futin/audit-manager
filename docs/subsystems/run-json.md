@@ -1,8 +1,10 @@
 # run.json — schema 1
 
 One file per /audit run, written beside its markdown report as `audits/<date>-audit[-N].json`. `skills/audit/runjson.mjs` assembles it from the run's
-`$STATE`; `skills/audit/render-report.mjs` renders the markdown report from it alone. Every writer of a record or report — `runjson.mjs`,
-`render-report.mjs --out`, `import-legacy.mjs` — goes through `skills/audit/audits-write.mjs`, which refuses a symlinked `audits` folder or target.
+`$STATE`; `skills/audit/render-report.mjs` (`--out`) renders the markdown report from it alone. `import-legacy.mjs` writes a record from an older markdown
+report, and two scripts rewrite both files to settle a git merge: `merge-ledger.mjs` (the newest record's `state`, prior links that moved, reports that need
+another name) and `reconcile-land.mjs` (the landing run's record and report, see *Reconcile*). All five write through `skills/audit/audits-write.mjs`, which refuses a symlinked
+`audits` folder or target.
 The board reads this file, the registry (`~/.audit-manager/registry.json`) and, from the same `audits/` folder, the `.md` report beside each record
 (served as is, never parsed) and the count of markdown reports that have no record beside them. Outside `audits/` it looks whether the repo's git root has
 the two sync plans, `.tests-sync/plan.json` and `docs/.docs-sync.yml` (`shared/plans.ts`), and a file's coverage page reads that file from git at the audited
@@ -107,7 +109,7 @@ A **measured** entry, `status: "measured"`:
 | `minorsWeighed` | *checked* when present: a whole number of at least 1. Copied from the measuring run's `dimensions[dim].minorsWeighed`; absent when that had none. |
 | `runId`, `commit`, `tier` | The measuring run's. The entry stores no date: a reader takes the measuring record's file day, or the digits of `runId` when that record is gone. |
 | `inScope`, `readShare` | The measuring run's `dimensions[dim].buckets.inScope` and `.readShare`; null when that run had no buckets. |
-| `changedSince` | Files in the dimension's census scope that differ between `commit` and the commit of the run that wrote the block (`git diff --name-only`, through `gitSafe`); 0 for a dimension this run measured; null when it cannot be known (no git, a null commit, no census file list, or a git failure). |
+| `changedSince` | Files in the dimension's census scope that differ between `commit` and the commit of the run that wrote the block (`git diff --name-only`, through `gitSafe`); 0 for a dimension this run measured; null when it cannot be known (no git, a `commit` that is null or no commit id, no census file list, or a git failure). |
 
 A **not-applicable** entry is `{ status: "not-applicable", reason, runId }`, the reason being the census reason from `dims.skipped`.
 
@@ -231,6 +233,7 @@ Five optional fields, absent on records written before them:
     - skills/audit/render-report.mjs
     - skills/audit/import-legacy.mjs
     - skills/audit/reconcile-land.mjs
+    - skills/audit/merge-ledger.mjs
     - skills/audit/merge-rules.mjs
     - skills/audit/state.mjs
     - server/src/records/
@@ -238,5 +241,5 @@ Five optional fields, absent on records written before them:
     - shared/types.ts
     - shared/plans.ts
   kind: subsystem
-  verified: 79f0384384f6d2a3c42e2d50fae4b740f3d02f1d
+  verified: 117a3ee60fa68d65bc2a86bdd4c73a088e4b945f
 -->
