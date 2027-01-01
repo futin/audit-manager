@@ -134,6 +134,20 @@ test("a | in a claim is escaped in the Minor, Still-open and Resolved table rows
   }
 });
 
+test("a | is escaped in the Report card's note, summary and skip reason", () => {
+  const run = fixture();
+  run.dimensions.docs.note = "note `a | b`";
+  run.dimensions.runtime.note = undefined;
+  run.dimensions.runtime.summary = "summary `a | b`";
+  run.dims.skipped[0].reason = "no `a | b`";
+  const md = renderReport(run);
+  for (const [dim, text] of [["docs", "note"], ["runtime", "summary"], ["db", "no"]]) {
+    const row = cardRow(md, dim);
+    assert.ok(row.includes(`${text} \`a \\| b\``), row);
+    assert.equal(row.split(/(?<!\\)\|/).length, 6, `four cells: ${row}`);
+  }
+});
+
 test("fixture extras land where SKILL.md §6 puts them: stamp, dead-code line, Not covered bullet, unparsed line", () => {
   const md = renderReport(fixture());
   const header = md.slice(0, md.indexOf("\n## "));
@@ -384,6 +398,12 @@ test("state section: capped line, table rows, not-applicable row, null tier", ()
   assert.ok(body.includes("| db | — | — | not applicable: no datastore in scope | — |"));
   assert.ok(body.indexOf("| architecture |") < body.indexOf("| fe-be |") && body.indexOf("| fe-be |") < body.indexOf("| db |"));
   assert.ok(!body.includes("| runtime |"));
+});
+
+test("state section: a | in a not-applicable reason is escaped", () => {
+  const db = { status: "not-applicable", reason: "no `a | b`", runId: "20261101T000000-b" };
+  const body = stateBody(withState({ architecture: meas(80), db }, 2, { grade: "B", score: 80, heldBy: null }));
+  assert.ok(body.split("\n").includes("| db | — | — | not applicable: no `a \\| b` | — |"), body);
 });
 
 test("state section: not capped, singular and none-scored lines", () => {

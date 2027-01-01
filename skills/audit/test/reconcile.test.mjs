@@ -274,7 +274,9 @@ test("docs-sync: an unkeyed docs prior on an unplanned doc is carried-not-run wh
   assert.deepEqual(routesOf(routeWith([docsPrior("docs/superpowers/specs/x.md")], scope, planCensus())), [{ route: "carried-not-run", dim: "docs" }]);
 });
 
-test("docs-sync: left-scope works on the quick tier", () => {
+test("docs-sync: left-scope works under --full and on the quick tier", () => {
+  const unplanned = docsRuns(["docs/DESIGN.md", "docs/overview.md"]);
+  assert.deepEqual(routesOf(routeWith([docsPrior("docs/DESIGN.md")], unplanned, planCensus(), true)), [{ route: "left-scope", dim: "docs" }]);
   assert.deepEqual(routesOf(routeWith([docsPrior("docs/DESIGN.md")], quickDocs(["docs/DESIGN.md"]), planCensus())), [{ route: "left-scope", dim: "docs" }]);
 });
 

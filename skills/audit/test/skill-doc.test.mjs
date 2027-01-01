@@ -216,8 +216,18 @@ test("§6 registers the repo after the ledger", () => {
   assert.ok(s.indexOf(register) > ledger, "register.mjs is not after the ledger command");
 });
 
-test("§0's finished-run resume runs ledger and registration", () => {
-  assert.ok(squash(stepFile("resume.md")).includes("step 6's fifth and sixth"));
+test("§0's finished-run resume runs ledger and registration, and its ordinals name those commands in §6's list", () => {
+  const resume = squash(stepFile("resume.md"));
+  for (const text of ["run the ledger and registration commands (step 6's fifth and sixth;", "close the trace (its seventh)",
+    "step 6's fifth command). Re-run only that command, `node \"$CLAUDE_SKILL_DIR/record.mjs\" <repo> --state \"$STATE\"`"]) {
+    assert.ok(resume.includes(text), text);
+  }
+  const steps = section("6. Write the report").split(/^(?=\d+\. )/m).slice(1);
+  assert.deepEqual(steps.map((s) => parseInt(s, 10)), steps.map((_, i) => i + 1), "§6's commands are not numbered 1, 2, 3, …");
+  const [fifth, sixth, seventh] = steps.slice(4, 7);
+  assert.match(fifth, /^5\. \*\*The ledger:\*\* `node "\$CLAUDE_SKILL_DIR\/record\.mjs" <repo> --state "\$STATE"`/);
+  assert.match(sixth, /^6\. \*\*Register the repo with the board:\*\* `node "\$CLAUDE_SKILL_DIR\/register\.mjs" /);
+  assert.match(seventh, /^7\. \*\*Close the trace\*\*[\s\S]*`node "\$CLAUDE_SKILL_DIR\/trace\.mjs" end /);
 });
 
 test("§6 names the registry as the one write outside the repo", () => {
