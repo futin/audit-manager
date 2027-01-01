@@ -1,5 +1,6 @@
 import fs, { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { Logger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -15,6 +16,14 @@ import { startStub, type Reply } from './agents-stub';
 const MIN = 60_000;
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security', 'dependencies'];
 const iso = (agoMin: number) => new Date(Date.now() - agoMin * MIN).toISOString();
+
+/** How old a lock must be before a writer takes it for a crashed one's. */
+const lockStaleMs = async (): Promise<number> => {
+  const root = join(__dirname, '../..');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const importEsm = require(join(root, 'server/src/skill/import-esm.cjs')) as (url: string) => Promise<{ LOCK_STALE_MS: number }>;
+  return (await importEsm(pathToFileURL(join(root, 'skills/audit/file-lock.mjs')).href)).LOCK_STALE_MS;
+};
 
 /** Every path under `dir` with its type, size and mtime, so any create, write or touch shows as a difference. */
 function listing(dir: string): string[] {
@@ -56,6 +65,7 @@ describe('launch routes', () => {
     app = await bootApp({ AM_HOME: home, AM_PROJECTS_ROOT: root });
   });
   afterEach(async () => {
+    jest.restoreAllMocks();
     delete process.env.AM_AGENTS_URL;
     await app.close();
     await stub.close();
@@ -75,6 +85,20 @@ describe('launch routes', () => {
   const writeLoop = (loopId: string, extra: object) => {
     mkdirSync(join(home, 'improve', loopId), { recursive: true });
     writeFileSync(join(home, 'improve', loopId, 'loop.json'), JSON.stringify({ schema: 1, loopId, repo, kind: 'improve', dimension: 'tests', maxRounds: 3, target: { score: 100 }, status: 'round', rounds: [], startedAt: iso(30), beat: iso(1), ...extra }));
+  };
+
+  /** Runs `fn` while the repo's `audits/` cannot be listed. */
+  const withAuditsUnlistable = async (fn: () => Promise<void>) => {
+    const real = fs.readdirSync as (...args: unknown[]) => unknown;
+    const spy = jest.spyOn(fs, 'readdirSync').mockImplementation(((...args: unknown[]) => {
+      if (args[0] === join(repo, 'audits')) throw Object.assign(new Error('EMFILE: planted'), { code: 'EMFILE' });
+      return real.apply(fs, args);
+    }) as never);
+    try {
+      await fn();
+    } finally {
+      spy.mockRestore();
+    }
   };
 
   describe('POST launches', () => {
@@ -268,23 +292,15 @@ describe('launch routes', () => {
       expect(stub.seen.filter((s) => s.url === '/api/spawn')).toEqual([]);
     });
 
-    it('a repo whose audits/ cannot be listed: a launch is a 500 that names the cause, not "no score yet", and the run view still answers', async () => {
+    it('a repo whose audits/ cannot be listed: a launch is a 500 that names the cause, not "no score yet"', async () => {
       const improve = { kind: 'improve', surface: 'dashboard', dim: 'tests', target: 90, rounds: 2 };
-      const real = fs.readdirSync as (...args: unknown[]) => unknown;
-      const spy = jest.spyOn(fs, 'readdirSync').mockImplementation(((...args: unknown[]) => {
-        if (args[0] === join(repo, 'audits')) throw Object.assign(new Error('EMFILE: planted'), { code: 'EMFILE' });
-        return real.apply(fs, args);
-      }) as never);
-      try {
+      await withAuditsUnlistable(async () => {
         const res = await http().post(`/api/rows/${id}/launches`).send(improve);
         expect({ status: res.status, body: res.body }).toEqual({
           status: 500,
           body: { message: "This repo's run records could not be read (audits/: could not read the folder — EMFILE).", code: 'records-unreadable' }
         });
-        await http().get(`/api/rows/${id}/live`).expect(200);
-      } finally {
-        spy.mockRestore();
-      }
+      });
       expect(() => launches()).toThrow();
       await http().post(`/api/rows/${id}/launches`).send(improve).expect(200);
     });
@@ -339,6 +355,10 @@ describe('launch routes', () => {
         const deadline = Date.now() + 3_000;
         while (warn.mock.calls.length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
         expect(update.mock.calls.map((c) => c[2])).toEqual([patch, patch]);
+        // The request awaits the first try, so that one keeps the lock's default wait; the second must outlast a crashed writer's lock.
+        const [first, second] = update.mock.calls.map((c) => (c[4] as { waitMs?: number }).waitMs);
+        expect(first).toBeUndefined();
+        expect(second).toBeGreaterThan(await lockStaleMs());
         expect(warn.mock.calls).toEqual([[`launch ${launchId}: ${field} not saved: locked, second`]]);
       } finally {
         warn.mockRestore();
@@ -347,12 +367,14 @@ describe('launch routes', () => {
     });
 
     it('a spawn whose outcome is unknown answers 200 and leaves the record starting, so the skill can still start it', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       routes['POST /api/spawn'] = { status: 200, body: {} };
       const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
       const [record] = launches();
       expect(res.body).toEqual({ launchId: record.launchId });
       expect(record.status).toBe('starting');
       expect(record.reason).toBeUndefined();
+      expect(warn.mock.calls).toEqual([[`launch ${record.launchId}: the dashboard returned no session id; left starting`]]);
       expect(record.sessionId).toBeUndefined();
       const lib = (await loadSkill()).launch;
       lib.updateLaunch(join(home, 'launches', `${record.launchId}.json`), 'skill', { status: 'started', loopId: 'M1' }, new Date());
@@ -362,21 +384,25 @@ describe('launch routes', () => {
     });
 
     it('a spawn whose 200 reply is cut off answers 200 and leaves the record starting, not failed', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       routes['POST /api/spawn'] = { status: 200, cut: true };
       const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
       const [record] = launches();
       expect(res.body).toEqual({ launchId: record.launchId });
       expect(record.status).toBe('starting');
       expect(record.reason).toBeUndefined();
+      expect(warn.mock.calls).toEqual([[`launch ${record.launchId}: the dashboard took the spawn but its reply was cut off; left starting`]]);
     });
 
     it('a spawn whose socket drops before any headers answers 200 and leaves the record starting, not failed', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       routes['POST /api/spawn'] = { drop: true };
       const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
       const [record] = launches();
       expect(res.body).toEqual({ launchId: record.launchId });
       expect(record.status).toBe('starting');
       expect(record.reason).toBeUndefined();
+      expect(warn.mock.calls).toEqual([[`launch ${record.launchId}: the connection to the dashboard dropped before it answered; left starting`]]);
     });
 
     it('hostile or out-of-vocabulary bodies are 400, an unknown row 404, a foreign Host 403', async () => {
@@ -394,6 +420,26 @@ describe('launch routes', () => {
     it('no records', async () => {
       expect((await live().expect(200)).body).toEqual({ live: false, repo: null, dims: {}, allowAutoMerge: null, busy: { repo: null, dims: {}, several: null } });
       await http().get('/api/rows/nope/live').expect(404, { message: 'No such repo.', code: 'no-such-repo' });
+    });
+
+    it('a repo whose audits/ cannot be listed still draws its runs and keeps the busy gate, with every dimension applicable', async () => {
+      const next = measuredRun('20261201T090000-bbbbbbb', { tests: 60 }, [{ dim: 'db', reason: 'no database' }]);
+      writeFileSync(join(repo, 'audits', '2026-12-01-audit.json'), JSON.stringify(next));
+      writeRecord('L1', { kind: 'improve', dim: 'tests', loopId: 'lp' });
+      writeLoop('lp', { launch: 'L1' });
+      const readable = (await live().expect(200)).body;
+      expect(readable).toMatchObject({ live: true, dims: { tests: { state: 'improving', launchId: 'L1' } } });
+      await withAuditsUnlistable(async () => expect((await live().expect(200)).body).toEqual(readable));
+
+      // A live whole-repo Measure claims every dimension, so `busy.dims` names exactly the applicable ones.
+      rmSync(join(home, 'improve'), { recursive: true });
+      writeRecord('L1', { dims: null });
+      expect(Object.keys((await live().expect(200)).body.busy.dims)).toEqual(DIMS.filter((d) => d !== 'db'));
+      await withAuditsUnlistable(async () => {
+        const body = (await live().expect(200)).body;
+        expect(body).toMatchObject({ live: true, repo: { state: 'auditing', launchId: 'L1' } });
+        expect(Object.keys(body.busy.dims)).toEqual(DIMS);
+      });
     });
 
     it('a record changed on disk between two polls shows on the second, and a deleted one draws nothing', async () => {
