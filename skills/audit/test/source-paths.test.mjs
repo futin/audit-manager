@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  extractRelativeSpecifiers, hasLineBreak, importCandidates, isDocFile, isDocPath, isRelativeSpecifier, oneLine, resolveRelativeImport, sourceStem,
-  testStem,
+  extractRelativeSpecifiers, hasLineBreak, importCandidates, isDocFile, isDocPath, isRelativeSpecifier, isSourceFile, oneLine, resolveRelativeImport,
+  sourceStem, testStem,
 } from "../source-paths.mjs";
 
 test("isDocPath: a README at any depth or markdown under a docs/ dir, ignored doc dirs included", () => {
@@ -65,4 +65,20 @@ test("oneLine writes each line break visibly and hasLineBreak finds each one", (
   }
   assert.equal(oneLine("a b"), "a b");
   assert.equal(hasLineBreak("a b\tc"), false);
+});
+
+test("isSourceFile: .mts and .cts files are source, their tests are not", () => {
+  for (const p of ["src/index.mts", "src/c.cts"]) assert.equal(isSourceFile(p), true, p);
+  assert.equal(isSourceFile("src/a.test.mts"), false);
+});
+
+test("resolveRelativeImport: an emitted .mjs or .cjs name finds its .mts or .cts source, and a real file with that name wins", () => {
+  assert.equal(resolveRelativeImport("src/a.mts", "./b.mjs", new Set(["src/b.mts"])), "src/b.mts");
+  assert.equal(resolveRelativeImport("src/a.cts", "./b.cjs", new Set(["src/b.cts"])), "src/b.cts");
+  assert.equal(resolveRelativeImport("src/a.mts", "./b.mjs", new Set(["src/b.mts", "src/b.mjs"])), "src/b.mjs");
+});
+
+test("resolveRelativeImport: .cjs, .mts and .cts are tried last for a specifier with no extension", () => {
+  for (const ext of [".cjs", ".mts", ".cts"]) assert.equal(resolveRelativeImport("src/a.ts", "./b", new Set([`src/b${ext}`])), `src/b${ext}`, ext);
+  assert.equal(resolveRelativeImport("src/a.ts", "./b", new Set(["src/b.cjs", "src/b.mts", "src/b.cts", "src/b.mjs"])), "src/b.mjs");
 });

@@ -799,3 +799,12 @@ test("a bare .js package import with no matching file is still dropped under bas
   });
   assert.equal(m.edges.length, 0);
 });
+
+test("an import of an emitted .mjs or .cjs name is still an edge when its .mts or .cts source is on disk", () => {
+  const m = scan(tree({
+    "components/a.ts": "import '../lib/x.mjs'\nimport '../lib/y.cjs'\nimport '../lib/x.mts'\n",
+    "lib/x.mts": "",
+    "lib/y.cts": "",
+  }));
+  assert.equal(edge(m, "components/(root)", "lib").count, 3);
+});

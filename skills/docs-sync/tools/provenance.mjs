@@ -213,7 +213,7 @@ export function stripFrontmatterStamp(source) {
 }
 
 function appendStamp(text, meta) {
-  const body = text.replace(/\s+$/, '')
+  const body = text.trimEnd()
   return body ? `${body}\n\n${renderStamp(meta)}` : renderStamp(meta)
 }
 
@@ -276,9 +276,9 @@ function isInside(repo, abs) {
 // (core.quotePath), and it lists index entries, not files: a doc deleted but not committed is still listed, and planDrift's `planned-missing` is
 // what reports a planned one gone missing, so every reader here sees only files it can open.
 // A symlink whose target is outside the repo is left out too: the checkout is untrusted, and that text is not the repo's.
+// The index holds an unmerged path once per stage, and the Set lists it once: `--deduplicate` needs git 2.31, and an older git would fail the listing.
 export function lsFiles(repo, pathspecs, run = git) {
-  return (run(repo, ['ls-files', '-z', '--', ...pathspecs]) ?? '')
-    .split('\0')
+  return [...new Set((run(repo, ['ls-files', '-z', '--', ...pathspecs]) ?? '').split('\0'))]
     .filter((rel) => rel && fs.statSync(path.join(repo, rel), { throwIfNoEntry: false })?.isFile() && isInside(repo, path.join(repo, rel)))
 }
 
@@ -338,13 +338,16 @@ export function parsePlan(text) {
     if (/^\s*#/.test(line) || /^\s*$/.test(line)) continue
     if (/\t/.test(line)) fail(n, 'tabs are not allowed')
 
+    // The two value lines match the key only and trim the rest in code: a pattern that looks for the spaces at the line's end rescans every run of them, and
+    // this text comes from an untrusted checkout.
     let m
-    if ((m = /^(docs-sync-plan|layout|docs|out-of-scope|overlap-ok):\s*(\S*)\s*$/.exec(line))) {
+    let value
+    if ((m = /^(docs-sync-plan|layout|docs|out-of-scope|overlap-ok):/.exec(line)) && !/\s/.test((value = line.slice(m[0].length).trim()))) {
       item = null
       list = null
-      if (m[1] === 'docs-sync-plan') plan.version = m[2]
-      else if (m[1] === 'layout') plan.layout = m[2]
-      else if (m[2]) fail(n, `${m[1]}: takes no inline value`)
+      if (m[1] === 'docs-sync-plan') plan.version = value
+      else if (m[1] === 'layout') plan.layout = value
+      else if (value) fail(n, `${m[1]}: takes no inline value`)
       else list = m[1]
       continue
     }
@@ -364,12 +367,12 @@ export function parsePlan(text) {
       plan.overlapOk.push(item)
       continue
     }
-    if ((m = /^    (kind|note|reason|budget|budget-reason):\s*(.+?)\s*$/.exec(line))) {
+    if ((m = /^    (kind|note|reason|budget|budget-reason):/.exec(line)) && /^[^\r\u2028\u2029]+$/.test((value = line.slice(m[0].length).trim()))) {
       if (!item) fail(n, `${m[1]}: outside a list item`)
       if (list === 'docs' && m[1] === 'reason') fail(n, 'reason: belongs to out-of-scope items')
       if (list === 'out-of-scope' && m[1] !== 'reason') fail(n, `${m[1]}: belongs to docs items`)
       if (list === 'overlap-ok' && m[1] !== 'reason') fail(n, `${m[1]}: belongs to docs items`)
-      item[m[1] === 'budget-reason' ? 'budgetReason' : m[1]] = m[2]
+      item[m[1] === 'budget-reason' ? 'budgetReason' : m[1]] = value
       continue
     }
     fail(n, `unrecognized line: ${line.trim()}`)

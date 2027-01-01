@@ -124,7 +124,7 @@ export function plannedPair(state, dim) {
 /** The one part of an unpaired auditor's reply. @returns {ReplyPart} */
 export function wholePart(reply, { agentId, header, key }) {
   return {
-    key, header, text: reply.replace(/\s+$/, ""), name: `${agentId}.json`, skip: new Set(), note: `appended ${reply.split("\n").length} lines from ${agentId}`,
+    key, header, text: reply.trimEnd(), name: `${agentId}.json`, skip: new Set(), note: `appended ${reply.split("\n").length} lines from ${agentId}`,
   };
 }
 

@@ -38,6 +38,7 @@ function repoWith(files) {
 const MD_LINKS = "docs-sync/tools/md-links.mjs";
 const PROVENANCE = "docs-sync/tools/provenance.mjs";
 const HISTORY = "recurring/tools/history.mjs";
+const LEGACY = "audit/legacy-parse.mjs";
 
 const filesOfIssue = (body) => `
   const issue = { number: 1, title: "t", body: ${body}, state: "OPEN", stateReason: null, createdAt: "2026-12-01T10:00:00Z", closedAt: null };
@@ -175,6 +176,53 @@ for (const { name, module, body, files = {}, expected } of [
       const doc = (path, source) => ({ path, meta: { sources: [source], verified: null, kind: "subsystem" } });
       return m.overlapWarnings([doc("docs/a.md", "/".repeat(1_000_000) + "x"), doc("docs/b.md", "src/b.ts")]);`,
     expected: [],
+  },
+  {
+    name: "parsePlan: a field value with a long run of spaces",
+    module: PROVENANCE,
+    body: `
+      const head = "docs-sync-plan: 1\\nlayout: standard-1\\ndocs:\\n  - path: a.md\\n    kind: overview\\n";
+      return m.parsePlan(head + "    note: a" + " ".repeat(1_000_000) + "b\\n").docs.map((doc) => doc.note.length);`,
+    expected: [1_000_002],
+  },
+  {
+    name: "parsePlan: a top-level key with a long run of spaces",
+    module: PROVENANCE,
+    body: `
+      try { m.parsePlan("docs:" + " ".repeat(1_000_000) + "b c\\n"); } catch (err) { return err.message.slice(0, 25); }`,
+    expected: "plan:1: unrecognized line",
+  },
+  {
+    name: "migrateStamp: a doc with a long run of spaces",
+    module: PROVENANCE,
+    body: 'return m.migrateStamp("---\\ndocs-sync:\\n  sources:\\n    - a\\n---\\na" + " ".repeat(1_000_000) + "b\\n").indexOf("b");',
+    expected: 1_000_001,
+  },
+  {
+    name: "wholePart: a reply with a long run of spaces",
+    module: "audit/checkpoint.mjs",
+    body: 'return m.wholePart("a" + " ".repeat(1_000_000) + "b \\n", { agentId: "x", header: null, key: "bugs" }).text.length;',
+    expected: 1_000_002,
+  },
+  {
+    name: "sections: a heading with a long run of spaces",
+    module: LEGACY,
+    body: 'return [...m.sections("## Minor" + " ".repeat(1_000_000) + "b\\nx").keys()];',
+    expected: ["minor"],
+  },
+  {
+    name: "parseHeader: a value with a long run of separators",
+    module: LEGACY,
+    body: 'return m.parseHeader("# T\\n\\nTier: deep" + "·".repeat(1_000_000) + "b\\n\\n## Report card\\n").tier;',
+    expected: "deep",
+  },
+  {
+    name: "parseFindings: a bullet with a long run of dashes",
+    module: LEGACY,
+    body: `
+      const md = "## Still open from last audit\\n\\n- \`a.ts:3\` — claim" + " —".repeat(500_000) + "b (bugs, Minor)\\n";
+      return m.parseFindings(md).rows.map((row) => row.claim.length);`,
+    expected: [1_000_006],
   },
   { name: "buildEntries: a run of closing brackets", module: HISTORY, body: filesOfIssue('")".repeat(1_000_000) + "a"'), expected: [[]] },
   { name: "buildEntries: a run that could be a URL scheme", module: HISTORY, body: filesOfIssue('"a.".repeat(500_000)'), expected: [[]] },

@@ -77,6 +77,18 @@ test("resolveLinkTarget: leading / is the repo root, anything else is doc-relati
   for (const [docRel, target, want] of cases) assert.equal(resolveLinkTarget(docRel, target), want, `${docRel} → ${target}`);
 });
 
+test("resolveLinkTarget with the audited folder: a leading / is answered relative to that folder, a doc-relative target does not change", () => {
+  const cases = [
+    ["/docs/guide.md", "../../docs/guide.md"],
+    ["/packages/a/src/x.ts", "src/x.ts"],
+    ["/packages/b/x.ts", "../b/x.ts"],
+    ["src/x.ts", "docs/src/x.ts"],
+    ["../../b/x.ts", "../b/x.ts"],
+  ];
+  for (const [target, want] of cases) assert.equal(resolveLinkTarget("docs/g.md", target, "packages/a"), want, target);
+  assert.equal(resolveLinkTarget("docs/g.md", "/docs/guide.md", ""), "docs/guide.md");
+});
+
 test("cleanTarget: a trailing :<digits> editor hint is dropped (src/a.ts:12 → src/a.ts)", () => {
   assert.equal(cleanTarget("src/a.ts:12"), "src/a.ts");
   assert.equal(cleanTarget("src/a.ts:12#h"), "src/a.ts");

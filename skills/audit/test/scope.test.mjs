@@ -821,3 +821,24 @@ test("CLI: a script dimension that was not measured is refused, so a check that 
   const without = scope(null, ["--dims", "bugs"]);
   assert.equal(without.status, 0, without.stderr);
 });
+
+test("an unreadable file stops no scope: it stays in the dimension's unread", { skip: process.getuid?.() === 0 }, () => {
+  const { dir } = makeRepo({ "a.ts": "1\n", "b.ts": "1\n" });
+  fs.chmodSync(path.join(dir, "a.ts"), 0o000);
+  const s = scopeOf(dir, { missing: true }, { dims: ["bugs"] });
+  assert.deepEqual(s.dims.bugs.unread, ["a.ts", "b.ts"]);
+  assert.deepEqual(Object.keys(s.versions), ["b.ts"]);
+});
+
+test("package scope: a doc's root-relative link names a path from the git root, not from the package", () => {
+  const { dir: root, head } = makeRepo({
+    "packages/a/src/x.ts": "export const x = 1;\n",
+    "packages/a/docs/whole.md": "[x](/packages/a/src/x.ts)\n",
+    "packages/a/docs/short.md": "[x](/src/x.ts)\n",
+  });
+  const pkg = path.join(root, "packages", "a");
+  const entries = cover(pkg, ["docs/whole.md", "docs/short.md"], ["docs"], { run: "r" });
+  const ledger = ledgerOf({ r: { date: "2026-11-01", commit: head, dirty: false } }, entries, "packages/a");
+  fs.writeFileSync(path.join(pkg, "src", "x.ts"), "export const x = 2;\n");
+  assert.deepEqual(scopeOf(pkg, ledger, { dims: ["docs"] }).dims.docs.dependents, ["docs/whole.md"]);
+});

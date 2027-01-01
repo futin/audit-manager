@@ -177,10 +177,14 @@ export function linkTargets(content) {
 /**
  * The normalized repo-relative POSIX path a cleaned `target` names from the doc at repo-relative `docRel`: a leading `/` is the repo root, anything else is
  * relative to the doc's directory. It may start with `../` (a link out of the repo); the caller decides what that means.
+ *
+ * `folder` is for a caller whose paths start at a folder inside the repo (an audited package), not at its root: that folder's path from the git root. A
+ * leading `/` still names the git root, and the answer is relative to the folder: in `packages/a`, `/docs/g.md` is `../../docs/g.md`.
  */
-export function resolveLinkTarget(docRel, target) {
-  const joined = target.startsWith("/") ? target.slice(1) : path.posix.join(path.posix.dirname(docRel), target);
-  return path.posix.normalize(joined);
+export function resolveLinkTarget(docRel, target, folder = "") {
+  if (!target.startsWith("/")) return path.posix.normalize(path.posix.join(path.posix.dirname(docRel), target));
+  const fromRoot = path.posix.normalize(target.slice(1));
+  return folder === "" ? fromRoot : path.posix.relative(folder, fromRoot) || ".";
 }
 
 // ---------------------------------------------------------------------------

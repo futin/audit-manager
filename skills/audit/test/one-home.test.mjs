@@ -83,8 +83,14 @@ const RULES = [
     home: "docs-sync/tools/md-links.mjs",
     allowed: {
       "audit/legacy-parse.mjs": "reads this repo's own old report format, not arbitrary Markdown",
-      "audit/dispatch.mjs": "cuts this plugin's own reference files at their ## lines",
     },
+  },
+  {
+    // Two readers of dimensions.md once cut it each in its own way, and only one of them knew CRLF.
+    what: "a cut of a document at its ## lines",
+    pattern: /\.startsWith\(\s*["'`]## ["'`]\s*\)/,
+    home: "audit/template-section.mjs",
+    allowed: { "recurring/tools/history.mjs": "reads GitHub issue bodies, not this plugin's own template" },
   },
   {
     // The short form takes a name such as `..cov.json` for a path outside. A test for "../" on a specifier or a normalised link asks something else.
@@ -129,4 +135,17 @@ test("a shell word is quoted only in audit/shell-quote.mjs", () => {
   for (const bad of ["run: node ${SELF} x", 'node "${SELF}" x', "--state ${JSON.stringify(dir)}", '--loop "${shellWord(dir)}"']) assert.match(bad, unquoted);
   assert.doesNotMatch("node ${shellWord(SELF)} abandon --loop ${shellWord(dir)}", unquoted);
   assert.deepEqual(files.filter((f) => unquoted.test(text.get(f))), [], "a path in a printed command goes through shellWord");
+});
+
+// A pattern that looks for the spaces at the end of a text tries again from every space of a run that ends elsewhere, so its work grows with the square of
+// the run. trimEnd(), or a loop from the end, does not. This has no home to import, so it is a ban.
+test("no script trims the end of a text with a pattern that rescans a run of spaces", () => {
+  const rescans = /[+*]\?\)\\s\*\$|\.replace\(\s*\/[^\n]*(?:\\s|\[[^\]\n]*\\s[^\]\n]*\])\+\$/;
+  for (const bad of ["/^a:\\s*(.+?)\\s*$/", "/^##\\s+(.*?)\\s*$/", 's.replace(/\\s+$/, "")', 's.replace(/[\\s·]+$/, "")', 's.replace(/^[\\s:]+|[\\s;-]+$/g, "")']) {
+    assert.match(bad, rescans);
+  }
+  for (const good of ["s.trimEnd()", "/^\\s*$/", "/^- (\\S+)\\s*$/", 's.replace(/^\\s+/, "")', 's.replace(/\\s+/g, " ")']) assert.doesNotMatch(good, rescans);
+  const allowed = { "recurring/tools/history.mjs": "a comment that names the shape to warn about it" };
+  for (const f of Object.keys(allowed)) assert.match(text.get(f), rescans, `${f} no longer needs its exception`);
+  assert.deepEqual(files.filter((f) => !(f in allowed) && rescans.test(text.get(f))), [], "use trimEnd(), or a loop from the end");
 });
