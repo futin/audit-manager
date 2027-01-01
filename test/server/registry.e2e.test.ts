@@ -119,6 +119,20 @@ describe('registry API', () => {
     expect(readFileSync(`${regFile()}.lock`, 'utf8')).toBe('1 now other\n');
   });
 
+  it('answers while a DELETE waits on the lock another writer holds: the wait does not block the server', async () => {
+    writeRegistry(home, [entry('/x/a')]);
+    writeFileSync(`${regFile()}.lock`, '1 now other\n');
+    const started = Date.now();
+    let deletedAt = 0;
+    const deleting = request(app.getHttpServer()).delete(`/api/registry/${rowId('/x/a')}`).then((r) => ((deletedAt = Date.now()), r));
+    await new Promise((r) => setTimeout(r, 200));
+    await request(app.getHttpServer()).get('/api/registry').expect(200);
+    const answeredAt = Date.now();
+    expect((await deleting).status).toBe(409);
+    expect(answeredAt - started).toBeLessThan(1_500);
+    expect(deletedAt).toBeGreaterThan(answeredAt);
+  });
+
   (asRoot ? it.skip : it)('DELETE with an unwritable home is 500', async () => {
     writeRegistry(home, [entry('/x/a')]);
     const before = readFileSync(regFile(), 'utf8');
