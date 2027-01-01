@@ -17,6 +17,12 @@ const SECTION_KEYS = [
 ];
 
 const strip = (s) => s.replace(/[*`]/g, "");
+/** `s` without the white space and the characters of `extra` at its end: a loop, because a pattern for it rescans every run of them. */
+function trimEndOf(s, extra) {
+  let end = s.length;
+  while (end > 0 && (extra.includes(s[end - 1]) || /\s/.test(s[end - 1]))) end--;
+  return s.slice(0, end);
+}
 const num = (s) => Number(s.replace(/,/g, ""));
 
 /** `sections(md)`: section key → body lines, for each `## ` section whose title names a known section. Fenced code is not scanned for headings. */
@@ -26,9 +32,9 @@ export function sections(md) {
   let fenced = false;
   for (const line of md.split("\n")) {
     if (/^\s*```/.test(line)) fenced = !fenced;
-    const h = !fenced && /^##\s+(.*?)\s*$/.exec(line);
-    if (h) {
-      const hit = SECTION_KEYS.find(([, re]) => re.test(strip(h[1])));
+    if (!fenced && /^##\s/.test(line)) {
+      const title = strip(line.slice(2).trim());
+      const hit = SECTION_KEYS.find(([, re]) => re.test(title));
       current = hit ? hit[0] : null;
       if (current && !out.has(current)) out.set(current, []);
     } else if (current) out.get(current).push(line);
@@ -52,7 +58,7 @@ function headerFields(md) {
   const fields = {};
   hits.forEach((h, i) => {
     const raw = text.slice(h.end, i + 1 < hits.length ? hits[i + 1].at : text.length);
-    if (!(h.label in fields)) fields[h.label] = raw.replace(/[\s·]+$/, "").trim();
+    if (!(h.label in fields)) fields[h.label] = trimEndOf(raw, "·").trim();
   });
   return fields;
 }
@@ -256,7 +262,7 @@ function bulletRow(section, text) {
   const tail = /\s[—–-]\s*([a-z-]+(?:\+[a-z-]+)*)\s*\(\s*(critical|important|minor)\b[^)]*\)\s*\.?\s*$/i.exec(rest)
     ?? /\(\s*([a-z-]+(?:\s*\+\s*[a-z-]+)*)\s*(?:,\s*(critical|important|minor)\b[^)]*)?\)\s*\.?\s*$/i.exec(rest);
   if (!tail) return null;
-  const claim = rest.slice(0, tail.index).replace(/^[\s—–:-]+|[\s—–:;-]+$/g, "");
+  const claim = trimEndOf(rest.slice(0, tail.index).replace(/^[\s—–:-]+/, ""), "—–:;-");
   const row = makeRow(section, { sev: tail[2] ?? SECTION_SEVERITY[section] ?? MINOR, dims: tail[1], loc: loc[1] ?? loc[2], claim });
   return row && was && !row.was ? { ...row, was } : row;
 }

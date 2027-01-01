@@ -457,3 +457,9 @@ test("a second `## ` section of the same kind appends its body instead of replac
   assert.match(body, /first body/);
   assert.match(body, /second body/);
 });
+
+test("the ends of a heading, a header value and a bullet's claim are trimmed of what separates them from the next part", () => {
+  assert.deepEqual([...sections("##  Minor findings \t\r\nx\n").keys()], ["minor"]);
+  assert.equal(parseHeader("# T\n\nTier: deep · · \nCensus: 3 files\n\n## Report card\n").tier, "deep");
+  assert.deepEqual(one("Still open from last audit", "- `a.ts:3` — : claim - b —: ; (bugs, Minor)").claim, "claim - b");
+});

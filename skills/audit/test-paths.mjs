@@ -7,7 +7,7 @@ const TEST_FILE_BASENAME_RE = /\.(test|spec)\.[^.]+$/;
 export const TEST_DIR_SEGMENTS = new Set(["test", "tests", "__tests__"]);
 
 export const CODE_EXTENSIONS = new Set([
-  "js", "jsx", "ts", "tsx", "mjs", "cjs",
+  "js", "jsx", "ts", "tsx", "mjs", "cjs", "mts", "cts",
   "py", "rb", "go", "rs", "java", "kt", "kts",
   "c", "h", "cc", "cpp", "hpp", "cs", "php", "swift",
   "scala", "sql", "sh", "bash", "vue", "svelte",

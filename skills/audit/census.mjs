@@ -193,15 +193,20 @@ const FULL_STACK_DEP_RE = /^(?:next|nuxt|@sveltejs\/kit|astro|@remix-run\/.+)$/;
 // trick as FE_DEP_RE/BE_DEP_RE above, deliberately not a real package.json
 // field parse. Node's built-in runner has neither a config nor a dependency, so
 // it is `node:test` when a package.json holds a `node … --test` invocation
-// (NODE_TEST_RE). Every runner check skips files under a fixture dir
-// (isFixturePath): `tests.runners` is path-less, so neither SKILL.md step 2 nor
-// the tests auditor can discount a fixture's config after the fact.
+// (NODE_TEST_RE). Every runner check reads `ctx.ownFiles`, which has no file
+// under a fixture dir: `tests.runners` is path-less, so neither SKILL.md step 2
+// nor the tests auditor can discount a fixture's config after the fact.
 const RUNNER_CONFIG_PATTERNS = [
   { name: "vitest", re: /^vitest\.config\.[^.]+$/ },
   { name: "jest", re: /^jest\.config\.[^.]+$/ },
   { name: "playwright", re: /^playwright\.config\.[^.]+$/ },
   { name: "mocha", re: /^\.mocharc(\.[^.]+)?$/ },
 ];
+/** True when `base`, a file's own name, is a test runner's config file. */
+function isRunnerConfig(base) {
+  return RUNNER_CONFIG_PATTERNS.some(({ re }) => re.test(base)) || isPytestConfig(base);
+}
+const isPytestConfig = (base) => base === "pytest.ini" || base === "conftest.py";
 const RUNNER_DEP_NAMES = ["vitest", "jest", "playwright", "mocha"];
 // `node`, then any flags, then `--test` as a whole flag: not `--test-reporter=…`, `--testPathPattern`, nor a `nodemon`/`node_modules` prefix. Only the
 // common value-taking flags (NODE_VALUE_FLAGS) may carry a space-separated value (`--import tsx`); any other flag followed by a bare word ends the match,
@@ -341,18 +346,18 @@ function isRegularFile(abs) {
  * File source for a git work tree: the regular files on disk that git tracks, skip list still applied. `ls-files` lists the index, which also names what
  * is no such file: one removed with plain `rm`, one a sparse checkout left out, a submodule's folder, a path that is now a directory. Staged additions
  * stay, untracked files stay out. A tracked symlink is not listed, as in the walk below: the checkout is untrusted, and its link could show a file
- * outside the repo, or an untracked one inside it, as repo content.
+ * outside the repo, or an untracked one inside it, as repo content. In a stopped merge the index holds a conflicted path once per stage; the Set lists it
+ * once (`--deduplicate` needs git 2.31, and an older git would fail the whole listing).
  *
  * Git lists only what somebody committed, so a tracked `src/coverage/` is source. Tracked build output or vendored code is left out by its place, beside a
  * tracked manifest (skip-dirs.mjs); `skippedDirs` names each such folder that held a file this list would otherwise have.
  * @returns {{ files: string[], skippedDirs: string[] }}
  */
 function listFilesGit(repoPath) {
-  const tracked = gitSafe(repoPath, ["ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\0").filter((p) => p.length > 0);
-  const names = new Set(tracked);
+  const names = new Set(gitSafe(repoPath, ["ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\0").filter((p) => p.length > 0));
   const isTracked = (rel) => names.has(rel);
   const skipped = new Set();
-  const files = tracked.filter((rel) => {
+  const files = [...names].filter((rel) => {
     if (shouldSkipFile(rel)) return false;
     const dir = skippedDir(rel, isTracked);
     if (skipped.has(dir) || !isRegularFile(path.join(repoPath, ...rel.split("/")))) return false;
@@ -455,7 +460,7 @@ function depth2DirOf(relPath) {
  */
 function containedPackages(ctx) {
   const hasManifest = (dir) => readFileIfSmall(ctx.repoPath, `${dir}/package.json`) !== null;
-  const dirs = new Set(ctx.files.map(depth2DirOf).filter((dir) => dir !== null));
+  const dirs = new Set(ctx.ownFiles.map(depth2DirOf).filter((dir) => dir !== null));
   return new Set([...dirs].filter((dir) => !hasManifest(rootOf(dir)) && hasManifest(dir)));
 }
 
@@ -485,7 +490,7 @@ function isInSharedFolder(rel, packageOf) {
  * repo has no FE/BE seam" rather than "the detector could not see it".
  */
 function detectFeBeDirs(ctx) {
-  const depth1Dirs = new Set(ctx.files.filter((rel) => rel.includes("/")).map(rootOf));
+  const depth1Dirs = new Set(ctx.ownFiles.filter((rel) => rel.includes("/")).map(rootOf));
   const candidates = [...depth1Dirs, ...containedPackages(ctx)];
 
   const feDirs = [];
@@ -514,7 +519,7 @@ function buildBoundary(ctx) {
   const packageOf = packageLookup(ctx);
 
   const sharedTypeFiles = new Set();
-  for (const rel of ctx.files) {
+  for (const rel of ctx.ownFiles) {
     if (isInSharedFolder(rel, packageOf)) {
       const content = readFileIfSmall(ctx.repoPath, rel);
       if (content !== null && EXPORT_TYPE_RE.test(content)) {
@@ -530,7 +535,7 @@ function buildBoundary(ctx) {
   }
 
   const crossImports = [];
-  for (const rel of ctx.files) {
+  for (const rel of ctx.ownFiles) {
     if (!IMPORT_RESOLUTION_EXTS.includes(path.posix.extname(rel))) continue;
     const content = readFileIfSmall(ctx.repoPath, rel);
     if (content === null) continue;
@@ -562,7 +567,7 @@ function buildBoundary(ctx) {
  */
 function buildDb(ctx) {
   const deps = new Set();
-  for (const rel of ctx.files) {
+  for (const rel of ctx.ownFiles) {
     const base = rel.slice(rel.lastIndexOf("/") + 1);
     if (!DB_MANIFEST_BASENAME_RE.test(base)) continue;
     const content = readFileIfSmall(ctx.repoPath, rel);
@@ -574,7 +579,7 @@ function buildDb(ctx) {
 
   const schemaPaths = new Set();
   const sqlFiles = [];
-  for (const rel of ctx.files) {
+  for (const rel of ctx.ownFiles) {
     const base = rel.slice(rel.lastIndexOf("/") + 1);
     if (SCHEMA_FILE_BASENAME_RE.test(base)) schemaPaths.add(rel);
     if (rel.endsWith(".sql")) sqlFiles.push(rel);
@@ -587,7 +592,7 @@ function buildDb(ctx) {
   }
 
   const queryHits = [];
-  for (const rel of ctx.files) {
+  for (const rel of ctx.ownFiles) {
     if (isTestFile(rel)) continue;
     const ext = path.posix.extname(rel).slice(1).toLowerCase();
     if (!CODE_EXTENSIONS.has(ext)) continue;
@@ -664,8 +669,7 @@ function buildTests(ctx) {
   const sourceFileCount = ctx.files.filter(isSourceFile).length;
 
   const runners = new Set();
-  const runnerFiles = ctx.files.filter((rel) => !isFixturePath(rel));
-  for (const rel of runnerFiles) {
+  for (const rel of ctx.ownFiles) {
     const base = rel.slice(rel.lastIndexOf("/") + 1);
 
     for (const { name, re } of RUNNER_CONFIG_PATTERNS) {
@@ -680,10 +684,10 @@ function buildTests(ctx) {
       if (NODE_TEST_RE.test(content)) runners.add("node:test");
     }
 
-    if (base === "pytest.ini" || base === "conftest.py") runners.add("pytest");
+    if (isPytestConfig(base)) runners.add("pytest");
   }
-  const hasGoMod = runnerFiles.some((rel) => rel.slice(rel.lastIndexOf("/") + 1) === "go.mod");
-  const hasGoTest = runnerFiles.some((rel) => rel.endsWith("_test.go"));
+  const hasGoMod = ctx.ownFiles.some((rel) => rel.slice(rel.lastIndexOf("/") + 1) === "go.mod");
+  const hasGoTest = ctx.ownFiles.some((rel) => rel.endsWith("_test.go"));
   if (hasGoMod && hasGoTest) runners.add("go");
 
   // Directories using the test/tests/__tests__ naming convention (the
@@ -773,12 +777,10 @@ function buildTests(ctx) {
  */
 function testsSyncState(ctx) {
   if (!ctx.git) return {};
+  const prefix = ctx.folder === "" ? "" : `${ctx.folder}/`;
   let root;
-  let prefix;
   try {
-    const opts = { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] };
-    root = gitSafe(ctx.repoPath, ["rev-parse", "--show-toplevel"], opts).trim();
-    prefix = gitSafe(ctx.repoPath, ["rev-parse", "--show-prefix"], opts).trim();
+    root = gitSafe(ctx.repoPath, ["rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return {};
   }
@@ -867,6 +869,15 @@ function docsGitBudgetMs() {
   return Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : DOCS_GIT_BUDGET_MS;
 }
 
+/** The audited folder's path from the git root, without the trailing slash; "" at the root, or when git cannot say. */
+function folderInRepo(repoPath) {
+  try {
+    return gitSafe(repoPath, ["rev-parse", "--show-prefix"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().replace(/\/$/, "");
+  } catch {
+    return "";
+  }
+}
+
 /** Trips the docs-pass git breaker; the stderr line is written once per run. */
 function tripDocsGitBreaker(ctx) {
   if (ctx.docsGitTripped) return;
@@ -880,7 +891,7 @@ function tripDocsGitBreaker(ctx) {
  * staleness hint — the doc may not reflect what it links to any more).
  * Targets come from the shared `linkTargets` parser, which reads the links GitHub renders: a definition that references use counts once, `<a href>` and
  * `<img src>` count, and a link in code or in a comment does not. Links with a scheme (`https:`, `mailto:`, …) or a leading `//` and anchor-only links are
- * not counted, and a leading `/` is the repo root. */
+ * not counted. A leading `/` is the git root, also when the audited folder is a package inside it: such a target is listed relative to that folder. */
 function analyzeDoc(ctx, relPath) {
   const content = readFileIfSmall(ctx.repoPath, relPath) || "";
   const docAbs = path.join(ctx.repoPath, ...relPath.split("/"));
@@ -899,7 +910,7 @@ function analyzeDoc(ctx, relPath) {
   const docCommitMs = ctx.git ? lastCommitMs(ctx, relPath) : null;
 
   for (const target of targets) {
-    const resolvedRel = resolveLinkTarget(relPath, target);
+    const resolvedRel = resolveLinkTarget(relPath, target, ctx.folder);
     const resolvedAbs = path.join(ctx.repoPath, ...resolvedRel.split("/"));
 
     let stat;
@@ -961,12 +972,10 @@ function buildDocs(ctx) {
  */
 function docsSyncState(ctx) {
   if (!ctx.git) return null;
+  const prefix = ctx.folder === "" ? "" : `${ctx.folder}/`;
   let root;
-  let prefix;
   try {
-    const opts = { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] };
-    root = gitSafe(ctx.repoPath, ["rev-parse", "--show-toplevel"], opts).trim();
-    prefix = gitSafe(ctx.repoPath, ["rev-parse", "--show-prefix"], opts).trim();
+    root = gitSafe(ctx.repoPath, ["rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return null;
   }
@@ -1085,7 +1094,7 @@ function buildSecurity(ctx) {
 }
 
 /**
- * The files the main/module/bin values of every package.json in the repo name. `bin` may be a string or an object mapping command names to paths; both
+ * The files the main/module/bin values of every package.json outside the fixtures name. `bin` may be a string or an object mapping command names to paths; both
  * shapes are handled. A value resolves as an import written in that manifest would (an extension may be left out, a directory means its index file), and
  * only against `ctx.files`: the manifest of an audited repo is not trusted input, and this way a value outside the repo, a symlink, an ignored bundle or a
  * name the listing leaves out is no entry point, by the listing's own rules.
@@ -1094,7 +1103,7 @@ function manifestEntryPoints(ctx) {
   const found = [];
   const fileSet = new Set(ctx.files);
 
-  for (const rel of ctx.files) {
+  for (const rel of ctx.ownFiles) {
     const base = rel.slice(rel.lastIndexOf("/") + 1);
     if (base !== "package.json") continue;
 
@@ -1126,7 +1135,7 @@ function scanEntryPointFiles(ctx, roots) {
   const found = [];
   for (const root of roots) {
     const prefix = `${root}/`;
-    for (const rel of ctx.files) {
+    for (const rel of ctx.ownFiles) {
       if (!rel.startsWith(prefix)) continue;
       const segments = rel.slice(prefix.length).split("/");
       if (segments.length > ENTRY_POINT_MAX_DEPTH) continue;
@@ -1764,10 +1773,7 @@ const SCOPE_BUILDERS = {
   },
   tests: (ctx, census, source) => {
     const files = new Set(ctx.files.filter(isTestCodeFile));
-    for (const rel of ctx.files) {
-      const base = rel.slice(rel.lastIndexOf("/") + 1);
-      if (RUNNER_CONFIG_PATTERNS.some(({ re }) => re.test(base)) || base === "pytest.ini" || base === "conftest.py") files.add(rel);
-    }
+    for (const rel of ctx.ownFiles) if (isRunnerConfig(path.posix.basename(rel))) files.add(rel);
     for (const dir of census.tests.zeroTestDirs) for (const rel of source) if (rel.startsWith(`${dir}/`)) files.add(rel);
     const stems = new Set(ctx.files.map(testStem).filter((x) => x !== null));
     for (const rel of source) if (stems.has(sourceStem(rel))) files.add(rel);
@@ -1777,11 +1783,11 @@ const SCOPE_BUILDERS = {
   docs: (ctx, census) => (census.docs?.plan ? { files: census.docs.docs.map((d) => d.path) } : { files: sorted(ctx.files.filter(isDocFile)) }),
   db: (ctx, census, source) => {
     const { sqlFiles, schemaPaths, queryHits } = census.db;
-    const hits = new Set([...sqlFiles, ...expandDirs(schemaPaths, ctx.files), ...queryHits.map((h) => h.path)]);
+    const hits = new Set([...sqlFiles, ...expandDirs(schemaPaths, ctx.ownFiles), ...queryHits.map((h) => h.path)]);
     return { files: sorted(new Set([...source, ...hits])), hits: sorted(hits) };
   },
   runtime: (ctx, census, source) => {
-    const schemaFiles = expandDirs(census.db.schemaPaths, ctx.files);
+    const schemaFiles = expandDirs(census.db.schemaPaths, ctx.ownFiles);
     return { files: sorted(new Set([...source, ...census.meta.entryPoints, ...schemaFiles])) };
   },
   security: (ctx, census, source) => {
@@ -1792,7 +1798,7 @@ const SCOPE_BUILDERS = {
   // lockfiles, so this looks on disk.
   dependencies: (ctx) => {
     const hasLock = fs.existsSync(path.join(ctx.repoPath, "pnpm-lock.yaml"));
-    return { files: hasLock ? sorted(ctx.files.filter((f) => path.posix.basename(f) === "package.json")) : [] };
+    return { files: hasLock ? sorted(ctx.ownFiles.filter((f) => path.posix.basename(f) === "package.json")) : [] };
   },
 };
 
@@ -1876,7 +1882,12 @@ export function runCensus(repoPath, { trusted = false, docsSync, testsSync, test
   const ctx = {
     repoPath: absRepoPath,
     files,
+    // `files` without the fixtures, which hold another repo's files. A section that says how this repo is built (runners, entry points, boundary, db,
+    // dependencies) lists its files from here. One that counts or searches what is committed (inventory, loc, docs, env files, grep hits) lists `files`, and
+    // so does a lookup that asks whether an import's target exists.
+    ownFiles: files.filter((rel) => !isFixturePath(rel)),
     git,
+    folder: git ? folderInRepo(absRepoPath) : "",
     trusted,
     docsSync: docsSync === undefined ? docsSyncSnapshot : docsSync,
     testsSync: testsSync === undefined ? testsSyncChecker : testsSync,

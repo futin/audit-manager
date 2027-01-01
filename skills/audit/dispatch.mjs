@@ -9,6 +9,7 @@ import { dispatchEntry, dispatchStates, listIdentity, loadDispatch, saveDispatch
 import { PAIR_MAX_LINES, blockHeader, pairShards } from "./pairs.mjs";
 import { checkFindingIds } from "./reconcile.mjs";
 import { hasLineBreak, oneLine } from "./source-paths.mjs";
+import { templateSection } from "./template-section.mjs";
 import { isTestCodeFile } from "./test-paths.mjs";
 
 export const EXCERPT_FIELDS = {
@@ -129,9 +130,9 @@ export function ledgerFileList(scope, k, tier) {
 }
 
 function section(md, name) {
-  const text = md.replaceAll("\r\n", "\n").split(/^## /m).slice(1).find((part) => part.startsWith(name + "\n"));
-  if (!text) throw new Error(`dimensions.md has no ## ${name} section`);
-  return "## " + text.trimEnd();
+  const text = templateSection(md, name);
+  if (text === "") throw new Error(`dimensions.md has no ## ${name} section`);
+  return text.trimEnd();
 }
 
 const placeholders = {

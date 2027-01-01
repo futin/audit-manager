@@ -61,9 +61,10 @@ function emptyDim(mode, reason, ledger, hits) {
 /**
  * Candidate repo-relative paths a markdown doc at `docRel` names: link targets (`linkTargets`, shared with the census) and path-shaped backtick spans,
  * cleaned by the same rules (`cleanTarget`).
- * A leading `/` names the repo root; any other target is read both repo-relative and doc-relative.
+ * A leading `/` names the git root, and `folder` is the audited folder's path from there ("" at the root); any other target is read both repo-relative and
+ * doc-relative.
  */
-function docReferences(docRel, content) {
+function docReferences(docRel, content, folder) {
   const targets = linkTargets(content);
   for (const m of content.matchAll(BACKTICK_RE)) {
     const target = cleanTarget(m[1]);
@@ -72,7 +73,7 @@ function docReferences(docRel, content) {
   const out = new Set();
   for (const target of targets) {
     if (!/[./]/.test(target)) continue;
-    const resolved = resolveLinkTarget(docRel, target);
+    const resolved = resolveLinkTarget(docRel, target, folder);
     const candidates = target.startsWith("/") ? [resolved] : [path.posix.normalize(target), resolved];
     for (const norm of candidates) {
       if (norm && !norm.startsWith("../") && norm !== "." && norm !== "..") out.add(norm);
@@ -84,6 +85,8 @@ function docReferences(docRel, content) {
 /** Per-file dependency edges, read once: relative import specifiers, the test/source pairing stem, and a doc's named paths. */
 function makeEdgeReader(repoRoot) {
   const cache = new Map();
+  const scopePath = scopePathOf(repoRoot);
+  const folder = scopePath === "." ? "" : scopePath;
   return (rel) => {
     if (cache.has(rel)) return cache.get(rel);
     let content = "";
@@ -97,7 +100,7 @@ function makeEdgeReader(repoRoot) {
       specifiers: isDoc ? [] : extractRelativeSpecifiers(content),
       testOf: testStem(rel),
       sourceOf: isSourceFile(rel) ? sourceStem(rel) : null,
-      docRefs: isDoc ? docReferences(rel, content) : new Set(),
+      docRefs: isDoc ? docReferences(rel, content, folder) : new Set(),
     };
     cache.set(rel, edges);
     return edges;

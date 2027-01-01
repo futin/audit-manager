@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import "./tmp-cleanup.mjs";
-import { isFixturePath, isTestFile, isTestSide } from "../test-paths.mjs";
+import { isFixturePath, isTestCodeFile, isTestFile, isTestSide } from "../test-paths.mjs";
 
 const TEST_SIDE = [
   "skills/audit/test/fixture-tools/fake-git.mjs",
@@ -35,6 +35,10 @@ test("isTestSide equals isTestFile || isFixturePath || snapshot/fixture-* segmen
     const expected = isTestFile(p) || isFixturePath(p) || dirs.some((s) => s === "__snapshots__" || /^fixtures?-/.test(s));
     assert.equal(isTestSide(p), expected, p);
   }
+});
+
+test("isTestCodeFile: a .mts or .cts helper in a test folder is test code", () => {
+  for (const p of ["test/helpers.mts", "test/setup.cts"]) assert.equal(isTestCodeFile(p), true, p);
 });
 
 // PR 2: the census will `await import()` tests-sync, so tests-sync reaching census.mjs back would deadlock the module graph.

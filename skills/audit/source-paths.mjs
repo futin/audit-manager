@@ -8,9 +8,9 @@ import path from "node:path";
 import { CODE_EXTENSIONS, isTestFile } from "./test-paths.mjs";
 
 // Extensions the cross-import resolver will both scan for import/require statements and, in this order, append to a specifier when resolving it to a file.
-export const IMPORT_RESOLUTION_EXTS = [".ts", ".tsx", ".js", ".jsx", ".mjs"];
+export const IMPORT_RESOLUTION_EXTS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];
 // What a specifier naming TypeScript's emitted file may stand for on disk.
-const EMITTED_EXT_SOURCES = { ".js": [".ts", ".tsx"], ".jsx": [".tsx"] };
+const EMITTED_EXT_SOURCES = { ".js": [".ts", ".tsx"], ".jsx": [".tsx"], ".mjs": [".mts"], ".cjs": [".cts"] };
 const IMPORT_SPECIFIER_PATTERNS = [
   /\bfrom\s+['"]([^'"]+)['"]/g, // import ... from "..."; export ... from "..."
   /\bimport\s+['"]([^'"]+)['"]/g, // side-effect import "..."
@@ -91,9 +91,10 @@ export function extractRelativeSpecifiers(content) {
 
 /**
  * The paths an import of `specifier` may stand for, best first, where `base` is the path the specifier names: `base` exactly as written; TypeScript's
- * emitted-extension substitution (`./foo.js` for a `foo.ts` or `foo.tsx`, `./foo.jsx` for a `foo.tsx`); each of `exts` appended to the full path; then
- * `index` with each. No other extension is ever cut: in `./agents.client` the `.client` is part of the name. A specifier that ends in `/`, or whose last
- * segment is `.` or `..`, names a directory, so only the index files are candidates: `..` is never the `src.ts` beside `src/`.
+ * emitted-extension substitution (`./foo.js` for a `foo.ts` or `foo.tsx`, `./foo.jsx` for a `foo.tsx`, `./foo.mjs` for a `foo.mts`, `./foo.cjs` for a
+ * `foo.cts`); each of `exts` appended to the full path; then `index` with each. No other extension is ever cut: in `./agents.client` the `.client` is part
+ * of the name. A specifier that ends in `/`, or whose last segment is `.` or `..`, names a directory, so only the index files are candidates: `..` is never
+ * the `src.ts` beside `src/`.
  * @param {string} base
  * @param {string} specifier
  * @param {string[]} [exts]

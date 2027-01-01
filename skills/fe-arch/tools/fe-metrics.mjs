@@ -13,7 +13,7 @@ import { skippedDir } from "../../audit/skip-dirs.mjs";
 import { importCandidates, isRelativeSpecifier } from "../../audit/source-paths.mjs";
 
 const SOURCE_EXTS = [".ts", ".tsx", ".js", ".jsx"];
-const EDGE_EXTS = new Set(["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
+const EDGE_EXTS = new Set(["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"]);
 // Dependencies and tests; directories starting with "." (.next, .turbo, .git, …) are skipped too.
 const NEVER_ENTERED = new Set(["node_modules", "__tests__"]);
 // Build output by name, unless git tracks a file in it and no manifest stands beside it: then it is a source folder that happens to have the name.
@@ -229,8 +229,9 @@ function walk(root, isFile) {
 
 /**
  * The file an import of `spec` lands on, where `base` is the absolute path it names: the first of `importCandidates` that exists. The exact file comes
- * first there, so a real `.js` file still wins over its `.ts` namesake in an allowJs tree. `.mjs`/`.cjs` are not mapped to a source: `walk` never lists
- * `.mts`/`.cts`. `found` is false when nothing exists, and `abs` is then `base` itself (the layer is still taken from it).
+ * first there, so a real `.js` file still wins over its `.ts` namesake in an allowJs tree. A `.mjs`/`.cjs` name lands on its `.mts`/`.cts` source, which
+ * `walk` never lists: the import counts as an edge, the file itself is not measured. `found` is false when nothing exists, and `abs` is then `base` itself
+ * (the layer is still taken from it).
  */
 function resolveFile(base, spec, isFile) {
   const abs = importCandidates(base, spec, SOURCE_EXTS).find(isFile);

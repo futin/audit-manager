@@ -1276,6 +1276,22 @@ test('parsePlan throws on each misplaced line, naming the rule', () => {
   for (const [name, text, re] of cases) assert.throws(() => parsePlan(text), re, name)
 })
 
+test('parsePlan reads a CRLF plan, spaces around its values included, as its LF copy', () => {
+  const text = PLAN_FULL.replace('layout: standard-1', 'layout:   standard-1  ').replace('kind: overview', 'kind:  overview  ')
+  assert.deepEqual(parsePlan(text), parsePlan(PLAN_FULL))
+  assert.deepEqual(parsePlan(text.replaceAll('\n', '\r\n')), parsePlan(PLAN_FULL))
+})
+
+test('parsePlan takes no field value of spaces alone and no top-level value with a space or a line break inside', () => {
+  const ITEM = 'docs-sync-plan: 1\nlayout: standard-1\ndocs:\n  - path: a.md\n'
+  for (const [name, text, at] of [
+    ['a note of spaces', `${ITEM}    note:${' '.repeat(5)}\n`, 5],
+    ['a note with nothing after the colon', `${ITEM}    note:\n`, 5],
+    ['a top-level value with a space', 'docs-sync-plan: 1\ndocs: b c\n', 2],
+    ...['\r', '\u2028', '\u2029'].map((br) => [`a note with ${JSON.stringify(br)} inside`, `${ITEM}    note: a${br}b\n`, 5]),
+  ]) assert.throws(() => parsePlan(text), { message: new RegExp(`^plan:${at}: unrecognized line: `) }, name)
+})
+
 test('--stamp outside a git repository exits 2 and leaves the doc byte-identical', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'provenance-nogit-'))
   const doc = path.join(dir, 'README.md')

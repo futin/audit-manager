@@ -6,6 +6,7 @@ import path from "node:path";
 
 import { writeAuditsFile } from "./audits-write.mjs";
 import { gitSafe } from "./git.mjs";
+import { templateSection } from "./template-section.mjs";
 
 export const SCHEMA = 1;
 const TIER_RANK = { quick: 0, deep: 1 };
@@ -16,11 +17,18 @@ function quotedPath(p) {
   return `"${p.replace(/["\\\x00-\x1f\x7f]/g, (ch) => named[ch] ?? `\\${ch.charCodeAt(0).toString(8).padStart(3, "0")}`)}"`;
 }
 
-/** `{ rel → version }` for the files in `rels` that exist: git blob sha of the working-tree bytes when `git`, else sha1 hex of the bytes. */
+/**
+ * `{ rel → version }` for the files in `rels` that exist and can be read: git blob sha of the working-tree bytes when `git`, else sha1 hex of the bytes. An
+ * unreadable file is left out like a missing one, because git fails the whole batch on it. A caller reads a missing version as "cannot be validated", so the
+ * file stays in scope and is never credited as read.
+ */
 export function contentVersions(repoRoot, rels, { git }) {
   const present = [...new Set(rels)].filter((rel) => {
+    const abs = path.join(repoRoot, rel);
     try {
-      return fs.statSync(path.join(repoRoot, rel)).isFile();
+      if (!fs.statSync(abs).isFile()) return false;
+      fs.accessSync(abs, fs.constants.R_OK);
+      return true;
     } catch {
       return false;
     }
@@ -38,19 +46,12 @@ export function contentVersions(repoRoot, rels, { git }) {
   return out;
 }
 
-/** The text of the `## <name>` section of a markdown document, heading included, up to the next `## ` heading; "" when absent. */
-function section(md, name) {
-  const lines = md.split("\n");
-  const start = lines.findIndex((line) => line.trimEnd() === `## ${name}`);
-  if (start === -1) return "";
-  let end = start + 1;
-  while (end < lines.length && !lines[end].startsWith("## ")) end++;
-  return lines.slice(start, end).join("\n");
-}
-
-/** sha256 of the severity rubric plus the dimension's own section — the only template text that changes what an auditor of `dim` looks for. */
+/**
+ * sha256 of the severity rubric plus the dimension's own section — the only template text that changes what an auditor of `dim` looks for. A CRLF checkout
+ * of the template gives the same hash as an LF one.
+ */
 export function templateHash(dimensionsMd, dim) {
-  return crypto.createHash("sha256").update(`${section(dimensionsMd, "Severity rubric")}\n\0\n${section(dimensionsMd, dim)}`).digest("hex");
+  return crypto.createHash("sha256").update(`${templateSection(dimensionsMd, "Severity rubric")}\n\0\n${templateSection(dimensionsMd, dim)}`).digest("hex");
 }
 
 /** `{ ledger }`, `{ missing: true }` or `{ unusable: cause }` — cause is exactly one of the spec's four strings. */

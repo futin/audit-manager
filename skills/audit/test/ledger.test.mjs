@@ -4,8 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import "./tmp-cleanup.mjs";
+import { DIMENSIONS } from "../dimensions.mjs";
 import { contentVersions, isValid, makeRunId, readLedger, serializeLedger, templateHash } from "../ledger.mjs";
 
 const tmpFile = (text) => {
@@ -116,4 +118,28 @@ test("contentVersions: git blob sha of the working tree; sha1 of bytes outside g
   const plain = contentVersions(dir, ["a.txt", "missing.txt"], { git: false });
   assert.equal(plain.get("a.txt"), "f572d396fae9206628714fb2ce00f72e94f2258f");
   assert.equal(plain.has("missing.txt"), false);
+});
+
+// A changed hash would stop every ledger entry of every audited repo from counting, so the value itself is pinned.
+test("templateHash: the hash of an LF template is pinned, and a CRLF copy gives the same one", () => {
+  const lf = "## Severity rubric\n\nr\n\n## bugs\n\nb\n\n## docs\nd\n";
+  const pinned = "5e3b57101d38cb77016bcf0ca707b81120c69f7f27afb446026fdd7f5da0cfbb";
+  assert.equal(templateHash(lf, "bugs"), pinned);
+  assert.equal(templateHash(lf.replaceAll("\n", "\r\n"), "bugs"), pinned);
+});
+
+test("templateHash: a CRLF checkout of dimensions.md hashes as the LF one, for every dimension", () => {
+  const file = fileURLToPath(new URL("../references/dimensions.md", import.meta.url));
+  const lf = fs.readFileSync(file, "utf8").replaceAll("\r\n", "\n");
+  for (const dim of DIMENSIONS) assert.equal(templateHash(lf.replaceAll("\n", "\r\n"), dim), templateHash(lf, dim), dim);
+});
+
+test("contentVersions: an unreadable file gets no version and the others keep theirs, in git and outside it", { skip: process.getuid?.() === 0 }, () => {
+  for (const git of [true, false]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-cv-"));
+    if (git) execFileSync("git", ["init", "-q"], { cwd: dir });
+    for (const name of ["a.ts", "b.ts"]) fs.writeFileSync(path.join(dir, name), "x\n");
+    fs.chmodSync(path.join(dir, "a.ts"), 0o000);
+    assert.deepEqual([...contentVersions(dir, ["a.ts", "b.ts"], { git }).keys()], ["b.ts"], `git: ${git}`);
+  }
 });

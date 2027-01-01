@@ -148,8 +148,13 @@ test("source-paths.mjs imports only test-paths.mjs", () => {
   assert.deepEqual(relativeImports("source-paths.mjs"), ["test-paths.mjs"]);
 });
 
-test("merge-rules.mjs reaches only git, ledger, audits-write, atomic-write and report-name", () => {
-  assert.deepEqual([...graph(["merge-rules.mjs"])].sort(), ["atomic-write.mjs", "audits-write.mjs", "git.mjs", "ledger.mjs", "merge-rules.mjs", "report-name.mjs"]);
+test("merge-rules.mjs reaches only git, ledger, template-section, audits-write, atomic-write and report-name", () => {
+  assert.deepEqual([...graph(["merge-rules.mjs"])].sort(), ["atomic-write.mjs", "audits-write.mjs", "git.mjs", "ledger.mjs", "merge-rules.mjs", "report-name.mjs", "template-section.mjs"]);
+});
+
+test("template-section.mjs, which the ledger and the dispatch share, imports nothing", () => {
+  assert.deepEqual(specifiers(fs.readFileSync(path.join(SKILL_DIR, "template-section.mjs"), "utf8")), []);
+  for (const f of ["ledger.mjs", "dispatch.mjs"]) assert.ok(relativeImports(f).includes("template-section.mjs"), f);
 });
 
 test("no module under skills/audit/ reaches itself through static imports", () => {

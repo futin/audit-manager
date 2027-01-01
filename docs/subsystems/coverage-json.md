@@ -33,11 +33,11 @@ Keyed by the run id (`YYYYMMDDTHHMMSS-<7-char commit>` or `-nogit`, `makeRunId`;
 
 | Field | Meaning |
 |---|---|
-| `v` | Content version of the file when it was audited: its git blob sha in a git work tree, else the sha1 hex of its bytes (`contentVersions`). |
+| `v` | Content version of the file when it was audited: its git blob sha in a git work tree, else the sha1 hex of its bytes (`contentVersions`). A file that cannot be read gets no version: it stays in scope and is never recorded as read. |
 | `tier` | `quick` \| `deep`. |
 | `date` | The run's date. |
 | `run` | The run id; a key of `runs`. |
-| `tpl` | `templateHash` of `skills/audit/references/dimensions.md` for this dimension: sha256 of the *Severity rubric* section plus the dimension's own section. Editing either makes same-version reviews stale. |
+| `tpl` | `templateHash` of `skills/audit/references/dimensions.md` for this dimension: sha256 of the *Severity rubric* section plus the dimension's own section, with CRLF read as LF, so a checkout's line endings do not change it. Editing either section makes same-version reviews stale. |
 | `kind` | `read` means at least half the captured lines were read (`READ_THRESHOLD`). `listed` means dispatched but below threshold. Only a non-hit of the grep dimension `db` can reuse listed coverage. |
 
 ## Validity
@@ -94,6 +94,7 @@ from. So a change to the format or to `serializeLedger` does not reach a ledger 
 <!-- docs-sync:
   sources:
     - skills/audit/ledger.mjs
+    - skills/audit/template-section.mjs
     - skills/audit/record.mjs
     - skills/audit/evidence.mjs
     - skills/audit/scope.mjs

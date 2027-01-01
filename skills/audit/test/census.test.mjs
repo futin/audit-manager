@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { isFixturePath, isTestCodeFile, runCensus, securityScope } from "../census.mjs";
 import { fileFindings } from "../census-findings.mjs";
+import { lsFiles } from "../../docs-sync/tools/provenance.mjs";
 import {
   cliEnv,
   docsSyncStamp,
@@ -2832,4 +2833,103 @@ test("unrecordable: a manifest entry point the listing refuses is not an entry p
 
 test("unrecordable: a repo with no such name gives a census without the key", () => {
   for (const git of [true, false]) assert.equal("unrecordable" in runCensus(pathRepo(ALLOWED, git)), false);
+});
+
+/** Every path of every dimension's scope that lies under a folder in `dirs`. */
+function scopedUnder(census, dirs) {
+  return Object.values(census.scope).flatMap((s) => s.files).filter((rel) => dirs.some((dir) => rel.startsWith(`${dir}/`)));
+}
+
+test("fixture files enter no scope, entry point or db section; an env file in a fixture is still reported", () => {
+  const files = {
+    "src/a.ts": "export const a = 1;\n",
+    "test/fixture/vitest.config.ts": "export default {};\n",
+    "test/fixture/conftest.py": "\n",
+    "test/fixture/package.json": '{ "main": "server/index.ts" }\n',
+    "test/fixture/server/index.ts": "export const s = 1;\n",
+    "test/fixture/db/schema.sql": "create table t (id int);\n",
+  };
+  const census = runCensus(writeRepo(files));
+  assert.deepEqual(census.meta.entryPoints, []);
+  assert.deepEqual(census.db.sqlFiles, []);
+  assert.deepEqual(census.db.schemaPaths, []);
+  assert.deepEqual(scopedUnder(census, ["test/fixture"]), []);
+  assert.equal(census.inventory.fileCount, 6, "the inventory still counts them");
+
+  const withEnvFile = runCensus(writeRepo({ ...files, "test/fixture/.env": "KEY=1\n" }));
+  assert.deepEqual(withEnvFile.security.envFiles, ["test/fixture/.env"]);
+});
+
+test("fixture files outside a test folder describe no boundary, database, entry point or manifest of the repo", () => {
+  const pkg = JSON.stringify({ dependencies: { express: "4", pg: "8" } });
+  const census = runCensus(writeRepo({
+    "package.json": "{}\n",
+    "pnpm-lock.yaml": "\n",
+    "server/index.ts": "export const s = 1;\n",
+    "server/fixtures/main.ts": "export const m = 1;\n",
+    "migrations/1.sql": "create table t (id int);\n",
+    "migrations/journal.json": "{}\n",
+    "migrations/fixtures/2.sql": "create table u (id int);\n",
+    "migrations/fixtures/journal.json": "{}\n",
+    "fixtures/package.json": pkg,
+    "fixtures/globals.d.ts": "declare const g: number;\n",
+    "fixtures/query.ts": 'import { s } from "../server/index";\ndb.query("select * from t");\n',
+    "testdata/server/package.json": pkg,
+    "testdata/server/index.ts": 'import { T } from "../shared/types";\n',
+    "testdata/shared/package.json": "{}\n",
+    "testdata/shared/types.ts": "export type T = number;\n",
+  }));
+  assert.deepEqual([census.boundary.feDirs, census.boundary.beDirs], [[], ["server"]]);
+  assert.deepEqual([census.boundary.sharedTypeFiles, census.boundary.crossImports], [[], []]);
+  assert.deepEqual([census.db.deps, census.db.queryHits], [[], []]);
+  assert.deepEqual([census.db.sqlFiles, census.db.schemaPaths], [["migrations/1.sql"], ["migrations"]]);
+  // A real migrations folder brings in no fixture of its own. The .json files are no source, so only that folder can bring them in.
+  assert.deepEqual(census.scope.db.hits.filter((rel) => rel.startsWith("migrations/")), ["migrations/1.sql", "migrations/journal.json"]);
+  assert.deepEqual(census.scope.runtime.files.filter((rel) => rel.endsWith("journal.json")), ["migrations/journal.json"]);
+  assert.deepEqual(census.meta.entryPoints, ["server/index.ts"]);
+  assert.deepEqual(census.scope.dependencies.files, ["package.json"]);
+});
+
+/** A git repo stopped in the middle of a merge, with `conflicted` changed on both sides and `others` as they were. */
+function unmergedRepo(conflicted, others = {}) {
+  const dir = writeRepo({ [conflicted]: "base\n", ...others });
+  const run = (...args) => execFileSync("git", [...GIT_ID, ...args], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  run("checkout", "-q", "-b", "side");
+  writeAt(dir, conflicted, "side\n");
+  run("commit", "-q", "-am", "side");
+  run("checkout", "-q", "-");
+  writeAt(dir, conflicted, "main\n");
+  run("commit", "-q", "-am", "main");
+  assert.throws(() => run("merge", "-q", "side"), "fixture: the merge stops on a conflict");
+  assert.equal(run("ls-files", "-u").trim().split("\n").length, 3, "fixture: one index entry per stage");
+  return dir;
+}
+
+for (const { name, repo, read, expected } of [
+  {
+    name: "the census", repo: ["src/a.ts", { "src/b.ts": "1\n" }], expected: [2, ["src/a.ts", "src/b.ts"]],
+    read: (dir) => { const c = runCensus(dir); return [c.inventory.fileCount, c.scope.architecture.files]; },
+  },
+  { name: "docs-sync's lsFiles", repo: ["x.md"], expected: ["x.md"], read: (dir) => lsFiles(dir, ["*.md"]) },
+]) {
+  test(`an unmerged path is listed once: ${name}`, () => {
+    assert.deepEqual(read(unmergedRepo(...repo)), expected);
+  });
+}
+
+test("docs: a root-relative link from a package census is resolved at the git root", () => {
+  const dir = writeRepo({
+    "docs/guide.md": "# g\n",
+    "packages/a/README.md": "[g](/docs/guide.md) [own](/packages/a/src/x.ts) [gone](/docs/gone.md)\n",
+    "packages/a/src/x.ts": "export const x = 1;\n",
+  });
+  const readme = runCensus(path.join(dir, "packages", "a")).docs.docs.find((d) => d.path === "README.md");
+  assert.equal(readme.links, 3);
+  assert.deepEqual(readme.deadLinks, ["../../docs/gone.md"]);
+});
+
+test("a repo of .mts and .cts files has source, in loc and in scope", () => {
+  const census = runCensus(writeRepo({ "src/index.mts": "1\n2\n", "src/c.cts": "1\n", "src/a.test.mts": "1\n" }));
+  assert.equal(census.loc.source, 3);
+  assert.deepEqual(census.scope.bugs.files, ["src/c.cts", "src/index.mts"]);
 });
