@@ -315,6 +315,28 @@ describe('popover placement', () => {
     cleanup();
     expect(placed(-194, 0)).toBe('');
   });
+
+  it('divides the shift by the board’s text-size zoom, which scales the offset but not the rects', () => {
+    Object.defineProperty(HTMLElement.prototype, 'currentCSSZoom', { configurable: true, value: 1.25 });
+    try {
+      expect(placed(-188, 560)).toBe('-160px');
+    } finally {
+      delete (HTMLElement.prototype as { currentCSSZoom?: number }).currentCSSZoom;
+    }
+  });
+
+  it('places an open popover again when the window is resized, and stops once it is closed', () => {
+    expect(placed(300, 520)).toBe('');
+    const pop = popover() as HTMLElement;
+    const measured = jest.spyOn(pop, 'getBoundingClientRect').mockReturnValue(rect(-194, 560) as DOMRect);
+    fireEvent(window, new Event('resize'));
+    expect(pop.style.right).toBe('-206px');
+    fireEvent.keyDown(pop, { key: 'Escape' });
+    expect(popover()).not.toBeInTheDocument();
+    measured.mockClear();
+    fireEvent(window, new Event('resize'));
+    expect(measured).not.toHaveBeenCalled();
+  });
 });
 
 describe('marks and day items', () => {
