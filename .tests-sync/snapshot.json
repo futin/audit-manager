@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "measured": "7c4013f4eb50ad8b6ace477ad30e5e5f22bc9f98",
+  "measured": "f19ce7d6fd70dcedd630fe578fdb2c95694e8f4b",
   "plan": "fd10dcaaa490333214c83d3848a4a2781cb3cae6",
   "inputs": {
     "jest.config.ts": "4b04230aeefa1c447d85ba92f3d85878ac68dfee",
@@ -261,6 +261,7 @@
     "test/client/row-load-hook.test.tsx": "f51fdf284c327da1df3f828864228e26bc26f2a0",
     "test/client/run-view.test.tsx": "e2758dc5ea43e75d9d6ee9911c2169766287991c",
     "test/client/settings-view.test.tsx": "3721f280eb17f65b56dab4ca4628bdc3527ed9d3",
+    "test/client/side-rail-phone.test.tsx": "33414499b9c20410cfb1d77ab263ee4512079d4a",
     "test/client/sort-rows.test.ts": "e464984705aaf78147b8905f7392149d15eee8da",
     "test/client/state-run-modal.test.tsx": "ebbf9f092d1bc4531dadbe6ccd346606b7c7189c",
     "test/client/state-view.test.tsx": "c6e7a9d66587d7dd84e1649dfa0c1e02c6eabfe3",
@@ -549,11 +550,11 @@
       "uncovered": "23"
     },
     "client/src/components/ReleasesDrawer.tsx": {
-      "blob": "d47c606bc4587e8ab01a9cbaacc9d8314793ceb1",
+      "blob": "f75829accc755443aee248c1c74e389008c741e3",
       "loaded": true,
       "lines": [
-        4,
-        4
+        5,
+        5
       ],
       "branches": [
         0,
@@ -614,17 +615,17 @@
       "uncovered": "22"
     },
     "client/src/components/SideRail.tsx": {
-      "blob": "bb8bcfbdf8ca334af36831d844e66261d0d3a5ab",
+      "blob": "cc7d38b60f7ea1d4ce795b5cbd5a40114a2a0266",
       "loaded": true,
       "lines": [
-        9,
-        9
+        32,
+        32
       ],
       "branches": [
-        23,
-        24
+        38,
+        39
       ],
-      "uncovered": "19"
+      "uncovered": "45"
     },
     "client/src/components/StatTile.tsx": {
       "blob": "3ba3ff6b70e65415c94bb8b7f7a9e7809459e5ca",
@@ -742,6 +743,19 @@
         31
       ],
       "uncovered": "33,73"
+    },
+    "client/src/hooks/useNarrow.ts": {
+      "blob": "685b1013d68aac7a538c67ef412fc38d1dd71b55",
+      "loaded": true,
+      "lines": [
+        2,
+        2
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
     },
     "client/src/hooks/useReplaceHash.ts": {
       "blob": "4d29d678346286837f9be7e843bfde10da62e08d",
@@ -3702,8 +3716,8 @@
         487
       ],
       "branches": [
-        223,
-        227
+        224,
+        228
       ],
       "uncovered": "197,255,407,438"
     },
