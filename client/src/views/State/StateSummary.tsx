@@ -1,8 +1,8 @@
 import { isProvisional } from '../../../../shared/provisional';
 import type { Box, Meta } from '../../../../shared/types';
 import { GradeChip } from '../../components/GradeChip';
-import { formatDay } from '../../lib/dates';
-import { ageOf, ageText } from './age';
+import { ageOf, formatDay } from '../../lib/dates';
+import { ageText } from './age';
 import { RunButton } from './DimensionCard';
 import { RunBox } from './RunBox';
 import type { StateData } from './StateView';

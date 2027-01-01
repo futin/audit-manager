@@ -130,11 +130,34 @@ describe('buildTrends', () => {
     expect(aging({ from: '2026-11-01', to: '2026-11-15' })).toEqual([['f1', '20261115T090000-bbbbbbb']]);
   });
 
-  it('aging carries the finding key (the coverage tag), as agingItem copies every other optional Finding field', () => {
+  it('an aging item is the whole finding plus its run id', () => {
     const run = runAt('20261130T090000-aaaaaaa');
-    run.findings = [{ ...finding('a', 'still-open', 'Minor', '2026-11-20'), key: 'tests-sync:server/src/x.ts' }];
-    const t = buildTrends([rec(run)], { last: 'all' }, skill, 0, 0);
-    expect(t.aging[0]).toMatchObject({ id: 'a', key: 'tests-sync:server/src/x.ts' });
+    // `Required`: a field added to `Finding` fails to compile here until this finding has it.
+    const full: Required<Finding> = {
+      id: 'a', severity: 'Minor', dimensions: ['tests', 'bugs'], status: 'new', reason: 'dimension not run', file: 'server/src/x.ts', line: 3, claim: 'c',
+      evidence: 'e', failureScenario: 'fs', verification: 'v', firstSeen: '2026-11-20', cited: [{ path: 'server/src/x.ts', v: 'a1' }, { path: 'gone.ts' }],
+      fix: 'fx', key: 'tests-sync:server/src/x.ts', origin: 'older', standsFor: 2
+    };
+    run.findings = [full];
+    expect(buildTrends([rec(run)], { last: 'all' }, skill, 0, 0).aging).toEqual([{ ...full, runId: run.runId }]);
+  });
+
+  it("an aging item's run id and first-seen day are the resolved ones, whatever the finding itself carries", () => {
+    const run = runAt('20261130T090000-aaaaaaa');
+    const { firstSeen: _none, ...undated } = finding('a', 'new', 'Minor', '');
+    run.findings = [{ ...undated, runId: 'another-run' } as Finding];
+    expect(buildTrends([rec(run)], { last: 'all' }, skill, 0, 0).aging[0]).toMatchObject({ runId: run.runId, firstSeen: '2026-11-30' });
+  });
+
+  it.each<[string, Parameters<typeof buildTrends>[1], string | null]>([
+    ['a range that leaves out the newest run', { from: '2026-11-01', to: '2026-11-10' }, '2026-11-10'],
+    ['a range that holds the newest run', { from: '2026-11-01', to: '2026-11-12' }, null],
+    ['every run', { last: 'all' }, null],
+    ['the last two runs', { last: 2 }, null],
+    ['a range with no run', { from: '2026-10-01', to: '2026-10-31' }, null]
+  ])('agingAsOf: %s', (_name, range, day) => {
+    const runs = ['20261101T090000-aaaaaaa', '20261110T090000-bbbbbbb', '20261112T090000-ccccccc'].map((id) => rec(runAt(id)));
+    expect(buildTrends(runs, range, skill, 0, 0).agingAsOf).toBe(day);
   });
 
   it('aging holds exactly the OPEN_STATUSES findings, agreeing with openCounts', () => {
@@ -233,7 +256,7 @@ describe('buildTrends', () => {
   });
 
   it('no runs gives no columns', () => {
-    expect(buildTrends([], { last: 'all' }, skill, 0, 0)).toEqual({ total: 0, mdOnly: 0, unreadable: 0, columns: [], aging: [] });
+    expect(buildTrends([], { last: 'all' }, skill, 0, 0)).toEqual({ total: 0, mdOnly: 0, unreadable: 0, columns: [], aging: [], agingAsOf: null });
   });
 
   it('a column carries its input tokens, null without a cost', () => {

@@ -195,6 +195,11 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, evidence, toda
     setActive(at.line ?? null);
     const range = rangeOf(at);
     setChosen(range);
+    // Another line or selection is brought into view, as on a fresh open; before the first placement that one reads the newest address itself. The same one
+    // again, as a filter names it, leaves the reader where they scrolled to, and rows moving under a drag would stretch it.
+    const line = at.line ?? at.lo;
+    const moved = (at.line ?? null) !== active || range?.lo !== chosen?.lo || range?.hi !== chosen?.hi;
+    if (line !== undefined && moved && placed.current && !drag && revealTop(box, clamp(line)) !== null) scrollTo(clamp(line));
     // A filter names the same line as before: that is no move.
     if (range !== null || (at.line ?? null) !== active) cleared.current = false;
     // The known start may belong to a selection the address never got to. A drag under way keeps its own.

@@ -343,6 +343,18 @@ describe('readRow', () => {
     expect(row.unreadable[0].cause.startsWith('census.loc.total')).toBe(true);
   });
 
+  it('a record with a wrongly typed finding field is unreadable with a cause naming it, and the row\'s other records still read', () => {
+    const bad = runAt('20261130T090000-bbbbbbb');
+    bad.findings[0].verification = true as never;
+    const path = makeRepo(root, 'r', [
+      { file: '2026-11-29-audit.json', run: runAt('20261129T090000-aaaaaaa') },
+      { file: '2026-11-30-audit.json', run: bad }
+    ]);
+    const row = read(path);
+    expect(row.runs.map((r) => r.file)).toEqual(['2026-11-29-audit.json']);
+    expect(row.unreadable).toEqual([{ file: '2026-11-30-audit.json', cause: expect.stringMatching(/^finding 1 \(.+\): verification must be a string$/) }]);
+  });
+
   it('a record whose fold throws is unreadable with the cause, and the row\'s other records still read', () => {
     const path = makeRepo(root, 'r', [
       { file: '2026-11-29-audit.json', run: runAt('20261129T090000-aaaaaaa') },

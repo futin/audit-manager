@@ -585,11 +585,12 @@ function mergeCommitWith(name, mutate, after = () => {}) {
 }
 
 test("CLI: on a merge commit, a rebuilt record that fails validation exits 1 with its file and the errors, and writes nothing", () => {
-  // `commit: 5` passes validateRun (the record is read) but the rebuilt state's `commit` must be a string or null.
-  const dir = mergeCommitWith("2026-12-09-audit-2", (rec) => ({ ...rec, commit: 5 }));
+  // A dimension's `buckets` pass validateRun unchecked (the record is read) but the rebuilt state's `inScope` must be a number or null.
+  const badBuckets = (rec) => ({ ...rec, dimensions: { ...rec.dimensions, tests: { ...rec.dimensions.tests, buckets: { inScope: "3" } } } });
+  const dir = mergeCommitWith("2026-12-09-audit-2", badBuckets);
   const r = run(dir);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /^audits\/2026-12-09-audit-2\.json: .*state\.dims\.tests\.commit must be a string or null\n$/);
+  assert.match(r.stderr, /^audits\/2026-12-09-audit-2\.json: .*state\.dims\.tests\.inScope must be a number or null\n$/);
   assert.equal(r.stdout, "");
   assert.equal(git(dir, "status", "--porcelain").trim(), "");
 });

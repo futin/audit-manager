@@ -146,6 +146,7 @@ export class RowsService {
       open: openCounts(run.findings),
       mode: modeOf(run, this.skill.DIMENSIONS),
       regraded: record.regraded ?? null,
+      inCoverage: inCoverage(record, row.entry.scope),
       hasReport: this.reportFile(row, record) !== null,
       stateAfter: stateAfterRun(row.runs, runId, this.skill)
     };
@@ -206,7 +207,7 @@ function plansOf(entry: RegistryEntry): PlansView {
 
 const inScope = ({ run }: RunRecord, scope: string): boolean => (run.scope ?? '.') === scope;
 
-/** `RunListItem.inCoverage`, and the one place that rule is written: the coverage reads and the run list both ask here, so they never differ. */
+/** `inCoverage` of `RunListItem` and `RunDetail`, and the one place that rule is written: the coverage reads ask here too, so they never differ. */
 const inCoverage = (record: RunRecord, scope: string): boolean => record.run.tier === 'deep' && !record.run.imported && inScope(record, scope);
 
 const reportMissing = () => new NotFoundException({ message: "This run's markdown report is missing.", code: ERROR_CODES.reportMissing });

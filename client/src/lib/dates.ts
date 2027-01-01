@@ -9,6 +9,9 @@ export function todayLocal(now: Date = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+/** Whole days from `day` to `until`, never below 0. */
+export const ageOf = (day: string, until: string): number => Math.max(0, daysBetween(day, until));
+
 export function isStale(runDay: string, staleDays: number, today: string): boolean {
   return daysBetween(runDay, today) > staleDays;
 }

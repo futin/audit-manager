@@ -278,10 +278,11 @@ test("key: a finding without one has no own key property", () => {
   assert.ok(!Object.hasOwn(keyedRun({}).findings[0], "key"));
 });
 
-test("key: validateRun does not check it", () => {
+test("key: validateRun takes a string only", () => {
   const run = keyedRun({ key: "docs-sync:docs/a.md" });
-  run.findings[0].key = 42;
   assert.deepEqual(validateRun(run), []);
+  run.findings[0].key = 42;
+  assert.deepEqual(validateRun(run), [`finding 1 (${run.findings[0].id}): key must be a string`]);
 });
 
 // --- state: the block the run carries, built from the sibling records ---------------------------------------------------------------------------

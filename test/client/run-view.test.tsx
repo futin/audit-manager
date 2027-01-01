@@ -39,7 +39,7 @@ const bareRow = (state: 'no-run-record' | 'folder-not-found', extra: Partial<Row
 });
 
 function detailOf(run: Run, over: Partial<RunDetail> = {}): RunDetail {
-  return { run, runDay: '2026-11-30', file: '2026-11-30-audit.json', prior: null, open: { C: 0, I: 1, M: 5 }, mode: modeOf(run, DIMS), regraded: null, hasReport: true, stateAfter: null, ...over };
+  return { run, runDay: '2026-11-30', file: '2026-11-30-audit.json', prior: null, open: { C: 0, I: 1, M: 5 }, mode: modeOf(run, DIMS), regraded: null, hasReport: true, stateAfter: null, inCoverage: true, ...over };
 }
 /** `[runId, runDay, overrides?]` per run, oldest first as `GET …/runs` serves them. */
 const runsList = (...days: [string, string, Partial<RunListItem>?][]): RunListItem[] =>
@@ -1592,10 +1592,10 @@ describe('the reads tile', () => {
   const READ_SHARE = 'This is not State’s read share, which is ledger credit. Opens this run’s reads.';
 
   /** The Run page of a run, with the frame's answer on its coverage summary; `reply` overrides it. */
-  function openTile(id: string, reply?: () => Promise<unknown>) {
+  function openTile(id: string, reply?: () => Promise<unknown>, over: Partial<RunDetail> = {}) {
     const frame = loadFrame(id);
     const run = runAt('r1', { ...(frame.frame === 'run-reads-none' ? {} : { evidenceId: EVIDENCE }) });
-    const fetchMock = mockApi({ detail: detailOf(run) });
+    const fetchMock = mockApi({ detail: detailOf(run, over) });
     const serveRuns = fetchMock.getMockImplementation()!;
     const answer = () => reply?.() ?? (frame.request === 'unanswered' ? new Promise(() => undefined) : json(frame.responses.summary));
     fetchMock.mockImplementation((url: string) =>
@@ -1612,6 +1612,12 @@ describe('the reads tile', () => {
 
   it('is not drawn and asks nothing for a run without evidence', async () => {
     const api = openTile('run-reads-none');
+    expect(within(await loaded()).queryByText(/^reads/)).not.toBeInTheDocument();
+    expect(api.coverage()).toEqual([]);
+  });
+
+  it('is not drawn and asks nothing for a run of another scope, whatever evidence it kept', async () => {
+    const api = openTile('run-reads-complete', undefined, { inCoverage: false });
     expect(within(await loaded()).queryByText(/^reads/)).not.toBeInTheDocument();
     expect(api.coverage()).toEqual([]);
   });

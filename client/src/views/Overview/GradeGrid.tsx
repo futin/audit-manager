@@ -1,10 +1,10 @@
 import type { DimCell, Meta, RowSummary } from '../../../../shared/types';
 import { gradeClass } from '../../lib/grades';
-import { formatDay, isStale } from '../../lib/dates';
+import { ageOf, formatDay, isStale } from '../../lib/dates';
 import { routeHref } from '../../lib/route';
 import { opensRow } from '../../lib/rowOpens';
 import { bareRowText, staleLabel, vsPrior } from '../../lib/rows';
-import { ageOf, ageText } from '../State/age';
+import { ageText } from '../State/age';
 
 const SHORT: Record<string, string> = { architecture: 'arch', dependencies: 'deps' };
 

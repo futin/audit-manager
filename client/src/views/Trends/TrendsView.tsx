@@ -133,10 +133,17 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
         <p className="tr-state muted">No runs in this range.</p>
       ) : (
         <>
-          <TrendTiles columns={trends.columns} aging={trends.aging} rowId={rowId} today={today} dims={meta.dimensions} />
+          <TrendTiles columns={trends.columns} aging={trends.aging} agingAsOf={trends.agingAsOf} rowId={rowId} today={today} dims={meta.dimensions} />
           <DimensionsTable columns={trends.columns} dims={meta.dimensions} bands={meta.bands} today={today} />
           <OpenBars columns={trends.columns} today={today} />
-          <LongestOpen items={trends.aging} rowId={rowId} latestRunId={latest.runId} openNow={latest.open.C + latest.open.I + latest.open.M} today={today} />
+          <LongestOpen
+            items={trends.aging}
+            asOf={trends.agingAsOf}
+            rowId={rowId}
+            latestRunId={latest.runId}
+            openNow={latest.open.C + latest.open.I + latest.open.M}
+            today={today}
+          />
         </>
       )}
     </section>

@@ -1677,6 +1677,83 @@ describe('a held arrow key', () => {
     expect(window.location.hash).toBe(files);
   });
 
+  describe('scrolls to an address set from outside', () => {
+    const LONG = 3000;
+    const long = () => fileFrame([band(1, LONG, 1)], LONG);
+    /** What a pasted link does to the open page. */
+    const goOutside = async (query: string) => {
+      act(() => void (window.location.hash = `#/r/${ID}/run/${RUN}/reads/file?v=${V}${query}`));
+      await act(() => new Promise<void>((resolve) => realTimeout(resolve, 0)));
+    };
+    const scrollLines = (line: number) =>
+      act(() => {
+        scroller().scrollTop = (line - 1) * 20;
+        fireEvent.scroll(scroller());
+      });
+    /** Where the link puts the lines when it is opened fresh. */
+    const fresh = async (query: string, line: number) => {
+      fromReads(long(), query);
+      await drawn(line);
+      const { scrollTop } = scroller();
+      cleanup();
+      return scrollTop;
+    };
+
+    it.each([
+      ['a line and a selection', '&line=2000&lo=2000&hi=2010', '2000'],
+      ['a selection alone', '&lo=2000&hi=2010', undefined]
+    ])('%s: as the same link opened fresh', async (_name, query, active) => {
+      const top = await fresh(query, 2000);
+      expect(top).toBeGreaterThan(0);
+      fromReads(long());
+      await drawn();
+      await goOutside(query);
+      expect(lineEl(2000)).not.toBeNull();
+      expect(activeLine()).toBe(active);
+      expect(scroller().scrollTop).toBe(top);
+    });
+
+    it('not for a filter that names the same line, though the reader has scrolled away', async () => {
+      fromReads(long(), '&line=3');
+      await drawn(3);
+      scrollLines(1000);
+      fireEvent.click(screen.getByRole('checkbox', { name: '+ retries' }));
+      await waitFor(() => expect(hashParams()).toMatchObject({ line: '3', attempts: '1' }));
+      await goOutside('&line=3&attempts=1');
+      expect(scroller().scrollTop).toBe(999 * 20);
+    });
+
+    it('not for a line that is whole in view', async () => {
+      fromReads(long(), '&line=1000');
+      await drawn(1000);
+      const { scrollTop } = scroller();
+      await goOutside('&line=1003');
+      expect(activeLine()).toBe('1003');
+      expect(scroller().scrollTop).toBe(scrollTop);
+    });
+
+    it('not for an address with no line', async () => {
+      fromReads(long(), '&line=3');
+      await drawn(3);
+      scrollLines(1000);
+      await goOutside('');
+      expect(hashParams().line).toBeUndefined();
+      expect(scroller().scrollTop).toBe(999 * 20);
+    });
+
+    it('not during a drag, whose rows would move under the pointer', async () => {
+      fromReads(long());
+      await drawn();
+      fireEvent.mouseDown(gutter(4));
+      await goOutside('&line=2000');
+      expect(scroller().scrollTop).toBe(0);
+      fireEvent.mouseOver(lineEl(6)!);
+      fireEvent.mouseUp(window);
+      await waitFor(() => expect(hashParams()).toMatchObject({ line: '6', lo: '4', hi: '6' }));
+      expect(scroller().scrollTop).toBe(0);
+    });
+  });
+
   describe('while something else rewrites the address of the same file', () => {
     /** The highlighted line, the box, the selected rows and the reads pane say what the address says. */
     const agree = (line: number, lo?: number, hi?: number) => {

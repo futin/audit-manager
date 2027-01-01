@@ -334,3 +334,55 @@ test("validateRun takes a dimension's minorsWeighed as a whole number of at leas
   assert.deepEqual(set(284), []);
   for (const bad of [0, 1.5, null]) onlyError(set(bad), /^dimensions\.tests\.minorsWeighed must be a whole number of at least 1$/);
 });
+
+test("validateRun names each field the board renders when it holds a wrong type, with exactly one error", () => {
+  const dim = Object.keys(fixture().dimensions)[0];
+  const text = (field) => [5, true, {}, null].map((v) => [`finding ${field} ${JSON.stringify(v)}`, newFinding({ [field]: v }), new RegExp(`^finding 1 \\([^)]+\\): ${field} must be a string$`)]);
+  const onFinding = (field, values, rest) =>
+    values.map((v) => [`finding ${field} ${JSON.stringify(v)}`, newFinding({ [field]: v }), new RegExp(`^finding 1 \\([^)]+\\): ${field} ${rest}$`)]);
+  const onRun = (field, values, rest) => values.map((v) => [`${field} ${JSON.stringify(v)}`, (r) => { r[field] = v; }, new RegExp(`^${field} ${rest}$`)]);
+  const onDim = (field, values, rest) =>
+    values.map((v) => [`dimension ${field} ${JSON.stringify(v)}`, (r) => { r.dimensions[dim][field] = v; }, new RegExp(`^dimensions\\.${dim}\\.${field} ${rest}$`)]);
+  const cases = [
+    ...["claim", "evidence", "failureScenario", "verification", "fix", "file", "key"].flatMap(text),
+    ...onFinding("firstSeen", [5, null, {}, "", "29 Nov", "2026-11-29T10:00:00Z"], "must be a YYYY-MM-DD date"),
+    ...onFinding("line", ["3", {}, [], true, Infinity], "must be a number or null"),
+    ...onFinding("cited", ["a.ts", null, {}, [null], ["a.ts"], [{}], [{ path: 5 }], [{ path: "a.ts", v: null }], [{ path: "a.ts", v: 5 }]], "must be an array of \\{ path, v\\? \\}"),
+    ...onFinding("dimensions", [[{}], ["bugs", 5], [null]], "must hold dimension names"),
+    ...onRun("commit", [5, {}, true], "must be a string or null"),
+    ...onRun("tier", [5, {}, []], "must be a string or null"),
+    ...["notCovered", "unparsed"].flatMap((field) => onRun(field, ["abc", {}, null, [5], ["a", {}]], "must be an array of strings")),
+    ...[5, {}].map((v) => [`overall.grade ${JSON.stringify(v)}`, (r) => { r.overall.grade = v; }, /^overall\.grade must be a string or null$/]),
+    ...onDim("grade", [5, {}], "must be a string or null"),
+    ...onDim("summary", [5, {}, null], "must be a string"),
+  ];
+  for (const [name, mutate, re] of cases) {
+    const errors = errorsAfter(mutate);
+    assert.equal(errors.length, 1, `${name}: ${errors.join("; ") || "no error"}`);
+    assert.match(errors[0], re, name);
+  }
+});
+
+test("validateRun accepts a record with none of the optional fields, and null where a writer puts it", () => {
+  const minimal = {
+    schema: 1, runId: "20261130T090000-abc1234", date: "2026-11-30", dims: { run: ["fe-be"], skipped: [] }, dimensions: {},
+    findings: [{ id: "F-1", status: "new", severity: "Minor", dimensions: ["fe-be"] }],
+  };
+  assert.deepEqual(validateRun(minimal), []);
+  const dim = Object.keys(fixture().dimensions)[0];
+  const accepted = {
+    "line null": newFinding({ line: null }),
+    "line absent": (r) => { delete r.findings[0].line; },
+    "a field set to undefined, before the record is serialised": newFinding({ claim: undefined, line: undefined, fix: undefined, cited: undefined, firstSeen: undefined }),
+    "a cited file without v": newFinding({ cited: [{ path: "gone.ts" }, { path: "a.ts", v: "a1" }] }),
+    "cited empty": newFinding({ cited: [] }),
+    "commit null": (r) => { r.commit = null; },
+    // `import-legacy.mjs` writes it for a report whose header names no tier.
+    "tier null": (r) => { r.tier = null; },
+    "overall.grade null": (r) => { r.overall.grade = null; },
+    "a dimension's grade null": (r) => { r.dimensions[dim].grade = null; },
+    "a dimension without a summary": (r) => { delete r.dimensions[dim].summary; },
+    "empty lists": (r) => { r.notCovered = []; r.unparsed = []; },
+  };
+  for (const [name, mutate] of Object.entries(accepted)) assert.deepEqual(errorsAfter(mutate), [], name);
+});

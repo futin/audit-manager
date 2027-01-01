@@ -1,12 +1,21 @@
 import { useState } from 'react';
 import type { AgingItem } from '../../../../shared/types';
-import { daysBetween } from '../../../../shared/derive';
 import { FindingModal } from '../../components/FindingModal';
 import { FindingRow } from '../../components/FindingRow';
+import { ageOf } from '../../lib/dates';
 import type { Row } from '../../lib/findings';
 import { routeHref } from '../../lib/route';
 
-type Props = { items: AgingItem[]; rowId: string; /** The newest column's run id, the target of "All N open". */ latestRunId: string; openNow: number; today: string };
+type Props = {
+  items: AgingItem[];
+  /** `TrendsResponse.agingAsOf`: the day the ages are counted to; null for today. */
+  asOf: string | null;
+  rowId: string;
+  /** The newest column's run id, the target of "All N open". */
+  latestRunId: string;
+  openNow: number;
+  today: string;
+};
 
 /** An aging item is a finding with the run it was read from on top; the shared row and modal take it as one. */
 const toRow = (a: AgingItem): Row => ({ kind: 'finding', finding: a });
@@ -16,7 +25,7 @@ const toRow = (a: AgingItem): Row => ({ kind: 'finding', finding: a });
  * so the modal state is local. It is the open finding's id, since a refetch under the dialog can move the finding or drop it from the list; without its run id,
  * which a newer run changes.
  */
-export function LongestOpen({ items, rowId, latestRunId, openNow, today }: Props) {
+export function LongestOpen({ items, asOf, rowId, latestRunId, openNow, today }: Props) {
   const [open, setOpen] = useState<string | null>(null);
   const index = items.findIndex((a) => a.id === open);
   // Forgotten rather than hidden, so the dialog does not open again by itself when the finding comes back.
@@ -35,7 +44,7 @@ export function LongestOpen({ items, rowId, latestRunId, openNow, today }: Props
       {items.length === 0 && <p className="sm muted tr-none">None.</p>}
       <div className="tr-flist">
         {items.map((a, i) => {
-          const days = Math.max(0, daysBetween(a.firstSeen, today));
+          const days = ageOf(a.firstSeen, asOf ?? today);
           return (
             <FindingRow
               key={`${a.runId}|${a.id}`}

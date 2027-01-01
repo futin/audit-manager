@@ -44,6 +44,11 @@ const isCount = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
 /** True for a whole number of at least 1: what `standsFor` and `minorsWeighed` hold when they are there. */
 export const isPositiveInt = (v) => Number.isInteger(v) && v >= 1;
 
+/** `undefined` counts as absent throughout: runjson.mjs validates a run before it is serialised, which drops such a key. */
+const isOptionalText = (v) => v === undefined || typeof v === "string";
+const isNullableText = (v) => v === null || isOptionalText(v);
+const isOptionalTextList = (v) => v === undefined || (Array.isArray(v) && v.every((s) => typeof s === "string"));
+
 /**
  * `census` absent or null passes; otherwise it is an object whose `loc` is absent, null, or `{ total, source?, docs? }` with `total` a finite number ≥ 0 and
  * `source` / `docs` each absent, null or one. The board renders `loc.total` unguarded, so a record that breaks this is unreadable rather than a blank page.
@@ -93,6 +98,20 @@ function costErrors(cost) {
   return errors;
 }
 
+const FINDING_TEXTS = ["claim", "evidence", "failureScenario", "verification", "fix", "file", "key"];
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const isCitation = (c) => isObject(c) && typeof c.path === "string" && isOptionalText(c.v);
+
+/** What is wrong with a finding's optional fields, as the end of a sentence each. The board renders them or calls string methods on them unguarded. */
+function findingFieldErrors(f) {
+  const errors = FINDING_TEXTS.filter((key) => !isOptionalText(f[key])).map((key) => `${key} must be a string`);
+  if (f.firstSeen !== undefined && !(typeof f.firstSeen === "string" && DAY.test(f.firstSeen))) errors.push("firstSeen must be a YYYY-MM-DD date");
+  if (f.line !== undefined && f.line !== null && !Number.isFinite(f.line)) errors.push("line must be a number or null");
+  if (f.cited !== undefined && !(Array.isArray(f.cited) && f.cited.every(isCitation))) errors.push("cited must be an array of { path, v? }");
+  if (Array.isArray(f.dimensions) && !f.dimensions.every((d) => typeof d === "string")) errors.push("dimensions must hold dimension names");
+  return errors;
+}
+
 /** A run's evidence identity: the lowercase RFC 4122 UUID of state-owner.mjs / evidence-schema.mjs, copied here because this module imports nothing. */
 const EVIDENCE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -104,6 +123,8 @@ export function validateRun(run) {
   if (typeof run.runId !== "string" || run.runId === "") errors.push("runId is missing");
   if (run.evidenceId !== undefined && (typeof run.evidenceId !== "string" || !EVIDENCE_ID.test(run.evidenceId))) errors.push("evidenceId must be a canonical lowercase UUID");
   if (typeof run.date !== "string") errors.push("date is missing");
+  for (const key of ["commit", "tier"]) if (!isNullableText(run[key])) errors.push(`${key} must be a string or null`);
+  for (const key of ["notCovered", "unparsed"]) if (!isOptionalTextList(run[key])) errors.push(`${key} must be an array of strings`);
   if (!run.dims || !Array.isArray(run.dims.run) || !Array.isArray(run.dims.skipped)) errors.push("dims.run and dims.skipped must be arrays");
   else {
     run.dims.run.forEach((d, i) => {
@@ -116,10 +137,13 @@ export function validateRun(run) {
   if (!run.dimensions || typeof run.dimensions !== "object") errors.push("dimensions is missing");
   const isScore = (v) => Number.isInteger(v) && v >= 0 && v <= 100;
   for (const [dim, d] of Object.entries(run.dimensions && typeof run.dimensions === "object" ? run.dimensions : {})) {
+    if (!isNullableText(d?.grade)) errors.push(`dimensions.${dim}.grade must be a string or null`);
+    if (!isOptionalText(d?.summary)) errors.push(`dimensions.${dim}.summary must be a string`);
     if (d?.score !== undefined && !isScore(d.score)) errors.push(`dimensions.${dim}.score must be an integer from 0 to 100`);
     if (d?.minorsWeighed !== undefined && !isPositiveInt(d.minorsWeighed)) errors.push(`dimensions.${dim}.minorsWeighed must be a whole number of at least 1`);
   }
   if (run.overall !== undefined && run.overall !== null && !isObject(run.overall)) errors.push("overall must be an object or null");
+  if (!isNullableText(run.overall?.grade)) errors.push("overall.grade must be a string or null");
   if (run.overall?.score !== undefined && run.overall.score !== null && !isScore(run.overall.score)) {
     errors.push("overall.score must be an integer from 0 to 100 or null");
   }
@@ -141,6 +165,7 @@ export function validateRun(run) {
       else if (f.status !== "new" || f.key !== undefined) errors.push(`${at}: origin is only for a new finding without a key`);
     }
     if (f?.standsFor !== undefined && !isPositiveInt(f.standsFor)) errors.push(`${at}: standsFor must be a whole number of at least 1`);
+    if (f) errors.push(...findingFieldErrors(f).map((e) => `${at}: ${e}`));
   });
   return errors;
 }
