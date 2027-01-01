@@ -144,8 +144,14 @@ const DATA_FILE_CAP = 20;
 // Folders the data-file search never enters, at any depth: large output trees (it looks for data, never for source, so their place does not matter), and
 // tool indexes and nested checkouts, whose .db files say nothing about app data.
 const DATA_DIR_SKIP = new Set([...NEVER_SOURCE_DIRS, ...OUTPUT_DIRS, ".codegraph", ".worktrees"]);
-// A SELECT looks for its FROM only up to the next SELECT: read to the end of the line from each one, a long line of them is quadratic.
-const QUERY_HIT_PATTERNS = [/\bSELECT\s(?:(?!\bSELECT\s).)+?\sFROM\s/gi, /\.aggregate\(/g, /\.find\(\{/g];
+// A SELECT looks for its FROM in two ways. The first body stays on one line and takes any character. The second may cross lines, so it has to stop where the
+// statement does, or it runs into the code after it: at a `;`, at a backtick that does not quote a name, and at a brace outside a `${…}` placeholder. Both
+// stop at the next SELECT: read on from each one, a long run of them is quadratic.
+const QUERY_HIT_PATTERNS = [
+  /\bSELECT\s(?:(?:(?!\bSELECT\s).)+?|(?:(?!\bSELECT\s)(?:\$\{[^{}]*\}|`[^`\s]+`|[^;`{}]))+?)\sFROM\s/gi,
+  /\.aggregate\(/g,
+  /\.find\(\{/g,
+];
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

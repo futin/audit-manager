@@ -460,6 +460,11 @@ for (const [name, source, count] of [
   ["a union is two hits", "select a from b union select c from d", 2],
   ["SELECT, a column and FROM on three lines is one hit", "SELECT\n  id\nFROM users", 1],
   ["a SELECT cut off by the next one is none", "SELECT x SELECT FROM y", 0],
+  ["a multi-line column list is one hit", "SELECT id,\n  name\nFROM t\nWHERE x", 1],
+  ["a multi-line SELECT with an indented FROM is one hit", "SELECT *\n  FROM t\n  WHERE x", 1],
+  ["a multi-line SELECT with CRLF line ends is one hit", "SELECT id,\r\n  name\r\nFROM t\r\n", 1],
+  ["a multi-line union is two hits", "SELECT a\n FROM b\nUNION\nSELECT c\n FROM d", 2],
+  ["a multi-line SELECT cut off by the next one is none", "SELECT x\nSELECT\nFROM y", 0],
 ]) {
   test(`db.queryHits: ${name}`, () => {
     const { dir } = makeTmpRepo({ mutate: (d) => fs.writeFileSync(path.join(d, "server", "query.ts"), `export const q = \`${source} \`;\n`) });
@@ -468,16 +473,30 @@ for (const [name, source, count] of [
   });
 }
 
-for (const [name, source, count] of [
+for (const [name, source, count, file = "server/store.ts"] of [
   ["each MongoDB .aggregate( call is a hit", "await users.aggregate([]);\nawait orders.aggregate(pipeline);\n", 2],
   ["each MongoDB .find({ call is a hit", "await users.find({ active: true });\nawait orders.find({});\n", 2],
   ["an array .find( with a callback is none", "const first = users.find((u) => u.active);\n", 0],
+  ["a multi-line SELECT with template placeholders is one hit", "const q = `SELECT ${cols},\n  b\nFROM ${t}`;\n", 1],
+  ["a multi-line SELECT of backtick-quoted names is one hit", 'q = """SELECT `id`,\n  `name`\nFROM `t` """\n', 1, "server/store.py"],
+  ["a multi-line import of `Select` is none", "import {\n  Select ,\n  B\n} from 'b';\n", 0],
+  ["a multi-line JSX <Select> with `from` in its text is none", "<Select value={v}>\n  pick from the list\n</Select>\n", 0, "client/Picker.tsx"],
+  ["a SELECT with no FROM, then a multi-line comment that says from, is none", "q(`SELECT 1 `)\n// taken from the list\n", 0],
 ]) {
   test(`db.queryHits: ${name}`, () => {
-    const { queryHits } = runCensus(writeRepo({ "server/store.ts": source })).db;
-    assert.deepEqual(queryHits, count === 0 ? [] : [{ path: "server/store.ts", count }]);
+    const { queryHits } = runCensus(writeRepo({ [file]: source })).db;
+    assert.deepEqual(queryHits, count === 0 ? [] : [{ path: file, count }]);
   });
 }
+
+test("db.queryHits: multi-line SQL alone puts its file in scope.db.hits", () => {
+  const { db, scope } = runCensus(writeRepo({
+    "package.json": JSON.stringify({ dependencies: { pg: "8.0.0" } }),
+    "server/store.ts": "export const q = `SELECT id,\n  name\nFROM t\nWHERE x`;\n",
+  }));
+  assert.deepEqual([db.deps, db.schemaPaths, db.sqlFiles], [["pg"], [], []]);
+  assert.deepEqual(scope.db.hits, ["server/store.ts"]);
+});
 
 test("db.queryHits ignores SQL-shaped prose in a markdown file", () => {
   const { dir } = makeTmpRepo({

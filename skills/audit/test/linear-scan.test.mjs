@@ -196,6 +196,17 @@ test("linear: census: files of SELECTs with no FROM", () => {
   assert.deepEqual(census.db.queryHits.filter((hit) => names.includes(hit.path)), []);
 });
 
+test("linear: census: files of SELECTs over many lines with no FROM", () => {
+  const files = {
+    "lines.ts": "select x\n".repeat(111_000),
+    "placeholders-open.ts": "select ${a ".repeat(90_000),
+    "backticks-open.ts": "select `a ".repeat(100_000),
+    "placeholders.ts": `select ${"${a}\n".repeat(200_000)}`,
+  };
+  const census = runChild([CENSUS, repoWith(files)]);
+  assert.deepEqual(census.db.queryHits.filter((hit) => hit.path in files), []);
+});
+
 for (const [name, yaml] of [
   ["after the packages key", `packages:${" #".repeat(500_000)}\rx`],
   ["with no packages key", `a:${" #".repeat(500_000)}\rx`],
