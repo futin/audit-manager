@@ -338,6 +338,25 @@ describe('RunModal: Improve', () => {
     expect(commandText()).toBe('/improve fe-be to 75 max 3 read 80');
   });
 
+  it('the now and target tiles draw the score with its band letter, and the target tile follows the pick', async () => {
+    await improve({ from: 'fe-be' });
+    expect(tileFigure('now')).toBe('71 C');
+    expect(tileFigure('target')).toBe('100 A');
+    fireEvent.click(chip(/^B ?75$/));
+    expect(tileFigure('target')).toBe('75 B');
+    expect(tileFigure('now')).toBe('71 C');
+  });
+
+  it('picking another dimension sets the target back to 100', async () => {
+    await improve({ from: 'fe-be' });
+    fireEvent.click(chip(/^B ?75$/));
+    expect(dlg().getByLabelText('Target')).toHaveValue(75);
+    // tests is 84: a target left at 75 would be below it and would disable Start loop.
+    fireEvent.click(chip(/^tests/));
+    expect(dlg().getByLabelText('Target')).toHaveValue(100);
+    expect(runBtn()).toBeEnabled();
+  });
+
   it('the score field rejects a value at or below the current score: invalid, Run disabled', async () => {
     await improve({ from: 'fe-be' });
     const field = dlg().getByLabelText('Target');
@@ -670,12 +689,15 @@ describe('RunModal: notes', () => {
     expect(runBtn()).toBeEnabled();
   });
 
-  it('auto-merge true or unknown draws no note', async () => {
-    await open({ from: 'tests', api: { live: { allowAutoMerge: true } } });
+  it.each([
+    ['true', true],
+    ['unknown', null]
+  ])('auto-merge %s draws no note, on Measure or on Improve', async (_, allowAutoMerge) => {
+    await open({ from: 'tests', api: { live: { allowAutoMerge } } });
     expect(dlg().queryByText(/Auto-merge is off/)).toBeNull();
-    cleanup();
-    await open({ from: 'tests', api: { live: { allowAutoMerge: null } } });
-    expect(dlg().queryByText(/Auto-merge is off/)).toBeNull();
+    fireEvent.click(tab('Improve'));
+    expect(tab('Improve')).toHaveAttribute('aria-selected', 'true');
+    expect(dlg().queryByText(/A loop needs auto-merge/)).toBeNull();
   });
 });
 
