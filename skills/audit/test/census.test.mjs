@@ -489,6 +489,9 @@ for (const [name, source, count, file = "server/store.ts"] of [
   ["a multi-line SELECT with an apostrophe in a comment is one hit", "const q = `SELECT id, -- the user's id\n  name\nFROM t`;\n", 1],
   ["a multi-line SELECT with an apostrophe before a space is one hit", "const q = `SELECT id, -- the users' id\n  name\nFROM t`;\n", 1],
   ["a multi-line SELECT joined from strings with + is one hit", "const q = 'SELECT id,' +\n  ' name' +\n  ' FROM t';\n", 1],
+  ["a multi-line SELECT joined with a variable at the line end is one hit", "const q = 'SELECT id, ' + cols +\n  ' FROM t';\n", 1],
+  ["a multi-line SELECT joined with + at the line start is one hit", "const q = 'SELECT '\n  + cols + ' FROM t';\n", 1],
+  ["a multi-line SELECT joined with a call that takes a string is one hit", "const q = 'SELECT ' + list('a', b) +\n  ' FROM t';\n", 1],
   ["a multi-line SELECT of strings side by side is one hit", 'q = ("SELECT id,"\n     " name"\n     " FROM t")\n', 1, "server/store.py"],
   ["a multi-line SELECT with quoted values and names is one hit", "const q = `SELECT coalesce(a, '') AS \"n\",\n  'it''s; {b}'\nFROM t`;\n", 1],
 ]) {
