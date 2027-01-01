@@ -482,6 +482,9 @@ for (const [name, source, count, file = "server/store.ts"] of [
   ["a multi-line import of `Select` is none", "import {\n  Select ,\n  B\n} from 'b';\n", 0],
   ["a multi-line JSX <Select> with `from` in its text is none", "<Select value={v}>\n  pick from the list\n</Select>\n", 0, "client/Picker.tsx"],
   ["a SELECT with no FROM, then a multi-line comment that says from, is none", "q(`SELECT 1 `)\n// taken from the list\n", 0],
+  ["a quoted SELECT with no FROM, then a multi-line comment that says from, is none", "q('SELECT 1')\n// taken from the list\n", 0],
+  ["a double-quoted SELECT with no FROM, then a multi-line comment that says from, is none", 'cur.execute("SELECT 1")\n# read from the cache\n', 0, "server/store.py"],
+  ["a multi-line SELECT with quoted values and names is one hit", "const q = `SELECT coalesce(a, '') AS \"n\",\n  'it''s; {b}'\nFROM t`;\n", 1],
 ]) {
   test(`db.queryHits: ${name}`, () => {
     const { queryHits } = runCensus(writeRepo({ [file]: source })).db;

@@ -145,10 +145,10 @@ const DATA_FILE_CAP = 20;
 // tool indexes and nested checkouts, whose .db files say nothing about app data.
 const DATA_DIR_SKIP = new Set([...NEVER_SOURCE_DIRS, ...OUTPUT_DIRS, ".codegraph", ".worktrees"]);
 // A SELECT looks for its FROM in two ways. The first body stays on one line and takes any character. The second may cross lines, so it has to stop where the
-// statement does, or it runs into the code after it: at a `;`, at a backtick that does not quote a name, and at a brace outside a `${…}` placeholder. Both
-// stop at the next SELECT: read on from each one, a long run of them is quadratic.
+// statement does, or it runs into the code after it: at a `;`, at a backtick that does not quote a name, at a quote with no partner on its line, and at a brace
+// outside a `${…}` placeholder. Both stop at the next SELECT: read on from each one, a long run of them is quadratic.
 const QUERY_HIT_PATTERNS = [
-  /\bSELECT\s(?:(?:(?!\bSELECT\s).)+?|(?:(?!\bSELECT\s)(?:\$\{[^{}]*\}|`[^`\s]+`|[^;`{}]))+?)\sFROM\s/gi,
+  /\bSELECT\s(?:(?:(?!\bSELECT\s).)+?|(?:(?!\bSELECT\s)(?:\$\{[^{}]*\}|`[^`\s]+`|(["'])(?:(?!\1|\bSELECT\s)[^\n])*\1|[^;`{}"']))+?)\sFROM\s/gi,
   /\.aggregate\(/g,
   /\.find\(\{/g,
 ];
