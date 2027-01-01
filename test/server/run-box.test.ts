@@ -78,7 +78,7 @@ describe('toBox: the §6 table', () => {
 
   it('ended Measure', () => {
     const merged = box(launch(), loop({ kind: 'measure', outcome: 'merged', endedAt: '2026-12-04T09:10:00.000Z', rounds: [{ n: 1, prs: { audit: pr(7, { pulled: true }) } }] }), { state: 'ended' });
-    expect(merged).toMatchObject({ state: 'measured', head: 'Measured', tone: 'green', prs: [pr(7)], dismissable: true, elapsedTo: '2026-12-04T09:10:00.000Z', steps: null });
+    expect(merged).toMatchObject({ state: 'measured', head: 'Measured', tone: 'green', reason: null, prs: [pr(7)], dismissable: true, elapsedTo: '2026-12-04T09:10:00.000Z', steps: null });
     const unpulled = box(launch(), loop({ kind: 'measure', outcome: 'merged', rounds: [{ n: 1, prs: { audit: pr(7, { pulled: false }) } }] }), { state: 'ended' });
     expect(unpulled.reason).toBe('merged · pull to see it');
     const opened = box(launch(), loop({ kind: 'measure', outcome: 'opened', reason: 'auto-merge is off' }), { state: 'ended' });
@@ -192,5 +192,13 @@ describe('toBox: the §6 table', () => {
     expect(box(launch({ kind: 'improve', sessionId: 'S0' }), loop({ rounds, step: { round: 3, at: 'session', session: 'R3' } })).session?.id).toBe('R3');
     expect(box(launch({ sessionId: 'S0' }), null).session?.id).toBe('S0');
     expect(box(launch({ kind: 'improve', sessionId: 'S0' }), loop({ step: { round: 1, at: 'session' } })).session?.id).toBe('S0');
+  });
+
+  it('Session target on the desktop: always the launch session, whatever sessions its loop names', () => {
+    const p = loop({ rounds: [{ n: 1, score: 80, session: 'R1' }], step: { round: 2, at: 'session', session: 'R2' } });
+    const desktop = launch({ kind: 'improve', surface: 'desktop', sessionId: 'S0' });
+    expect(box(desktop, p).session).toMatchObject({ surface: 'desktop', id: 'S0', url: 'claude://resume?session=S0' });
+    // The app holds no session under a loop's id, so without its own the box links none.
+    expect(box({ ...desktop, sessionId: undefined }, p).session).toBeNull();
   });
 });

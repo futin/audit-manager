@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-export type Seen = { method: string; url: string; auth: string | undefined; body: unknown };
+export type Seen = { method: string; url: string; auth: string | undefined; contentType: string | undefined; body: unknown };
 /**
  * `before` runs once the request is read and before the reply is sent: a test's hook into the moment the board is waiting on the dashboard. `cut` sends
  * the status line, the headers and part of a body, then destroys the socket: a reply lost after the dashboard took the request. `drop` destroys the socket
@@ -18,7 +18,13 @@ export async function startStub(routes: Record<string, Reply>): Promise<{ url: s
     req.setEncoding('utf8');
     req.on('data', (c) => (raw += c));
     req.on('end', () => {
-      seen.push({ method: req.method ?? '', url: req.url ?? '', auth: req.headers.authorization, body: raw ? JSON.parse(raw) : undefined });
+      seen.push({
+        method: req.method ?? '',
+        url: req.url ?? '',
+        auth: req.headers.authorization,
+        contentType: req.headers['content-type'],
+        body: raw ? JSON.parse(raw) : undefined
+      });
       const reply = routes[`${req.method} ${req.url}`];
       if (!reply) return void res.writeHead(404).end('{}');
       reply.before?.();
