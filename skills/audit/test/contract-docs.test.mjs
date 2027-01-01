@@ -80,9 +80,13 @@ const BREAKS = {
     runId: [(r) => { delete r.runId; }],
     date: [(r) => { delete r.date; }],
     evidenceId: [(r) => { r.evidenceId = "not-a-uuid"; }],
+    commit: [(r) => { r.commit = 5; }],
+    tier: [(r) => { r.tier = {}; }],
+    notCovered: [(r) => { r.notCovered = "abc"; }, (r) => { r.notCovered = [5]; }],
+    unparsed: [(r) => { r.unparsed = {}; }, (r) => { r.unparsed = [null]; }],
     "dims.run": [(r) => { r.dims.run = "fe-be"; }, (r) => { r.dims.run = [5]; }],
     "dims.skipped": [(r) => { r.dims.skipped = null; }, (r) => { r.dims.skipped = [{ dim: "db" }]; }, (r) => { r.dims.skipped = [{ reason: "no DB" }]; }],
-    overall: [(r) => { r.overall = "B"; }, (r) => { r.overall.score = 101; }, (r) => { r.overall.heldBy = 3; }],
+    overall: [(r) => { r.overall = "B"; }, (r) => { r.overall.score = 101; }, (r) => { r.overall.heldBy = 3; }, (r) => { r.overall.grade = {}; }],
     "census.loc": [(r) => { r.census.loc = "many"; }, (r) => { r.census.loc = { source: 1200 }; }, (r) => { r.census.loc.docs = -1; }],
     cost: [
       (r) => { r.cost = "free"; }, (r) => { delete r.cost.agents; }, (r) => { r.cost.auditors = null; }, (r) => { delete r.cost.skeptics.inputTotal; },
@@ -91,6 +95,8 @@ const BREAKS = {
   },
   "`dimensions`": {
     "<intro>": [(r) => { r.dimensions = null; }],
+    grade: [(r) => { firstOf(r.dimensions).grade = {}; }],
+    summary: [(r) => { firstOf(r.dimensions).summary = {}; }],
     score: [(r) => { firstOf(r.dimensions).score = 1.5; }],
     minorsWeighed: [(r) => { firstOf(r.dimensions).minorsWeighed = 0; }],
   },
@@ -120,7 +126,17 @@ const BREAKS = {
     "<intro>": [(r) => { r.findings = {}; }],
     id: [(r) => { delete r.findings[0].id; }],
     severity: [(r) => { r.findings[0].severity = "Major"; }],
-    dimensions: [(r) => { r.findings[0].dimensions = []; }],
+    dimensions: [(r) => { r.findings[0].dimensions = []; }, (r) => { r.findings[0].dimensions = [{}]; }],
+    file: [(r) => { r.findings[0].file = 5; }],
+    line: [(r) => { r.findings[0].line = "3"; }],
+    claim: [(r) => { r.findings[0].claim = {}; }],
+    evidence: [(r) => { r.findings[0].evidence = {}; }],
+    failureScenario: [(r) => { r.findings[0].failureScenario = 5; }],
+    verification: [(r) => { r.findings[0].verification = true; }],
+    firstSeen: [(r) => { r.findings[0].firstSeen = 5; }, (r) => { r.findings[0].firstSeen = "29 Nov"; }],
+    cited: [(r) => { r.findings[0].cited = [null]; }, (r) => { r.findings[0].cited = [{ path: "a.ts", v: 5 }]; }],
+    fix: [(r) => { r.findings[0].fix = {}; }],
+    key: [(r) => { r.findings[0].key = 7; }],
     status: [(r) => { r.findings[0].status = "open"; }],
     reason: [(r) => { r.findings[0].status = "carried-not-run"; delete r.findings[0].reason; }],
     origin: [(r) => { r.findings[0].origin = "recent"; }],
@@ -159,9 +175,9 @@ test("the validators accept anything in a field run-json.md leaves unmarked", ()
   for (const [name, root] of Object.entries(roots)) {
     const { unchecked } = marksOf(name);
     const [validate, make] = validatorOf(name);
-    // Every field of the state block is checked today; a row added there without a mark is tried like any other.
-    if (name !== "`state`") assert.ok(unchecked.length > 0, `found no unmarked field under ${name}`);
-    for (const field of name === "Header" ? [...unchecked, "overall.grade", "overall.bump"] : unchecked) {
+    // Every field of a finding and of the state block is checked today; a row added there without a mark is tried like any other.
+    if (name !== "`state`" && name !== "`findings`") assert.ok(unchecked.length > 0, `found no unmarked field under ${name}`);
+    for (const field of name === "Header" ? [...unchecked, "overall.bump"] : unchecked) {
       for (const value of [undefined, null, 5, "junk", true, [], {}]) {
         const run = make();
         setField(root(run, field), field, value);

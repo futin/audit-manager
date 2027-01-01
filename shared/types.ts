@@ -288,6 +288,8 @@ export type RunDetail = {
   regraded: { printed: string | null } | null;
   /** The overall of the state after this run; null when this run measured every applicable dimension of that state. */
   stateAfter: { grade: string | null; score: number | null } | null;
+  /** As on `RunListItem`: whether the run's reads can be looked up, which `run.evidenceId` alone does not say. */
+  inCoverage: boolean;
   /** True when the record's sibling `.md` exists as a regular file — the same lookup `GET …/report` serves, so the board shows the link only then. */
   hasReport: boolean;
 };
@@ -317,25 +319,8 @@ export type TrendColumn = {
   imported: boolean;
 };
 
-export type AgingItem = {
-  id: string;
-  runId: string;
-  severity: Severity;
-  dimensions: string[];
-  status: FindingStatus;
-  reason?: Finding['reason'];
-  claim?: string;
-  file?: string;
-  line?: number;
-  evidence?: string;
-  failureScenario?: string;
-  verification?: string;
-  fix?: string;
-  cited?: { path: string; v?: string }[];
-  key?: string;
-  standsFor?: number;
-  firstSeen: string;
-};
+/** An open finding of the newest run in range, whole, with that run's id. `firstSeen` is the finding's own day, else that run's. */
+export type AgingItem = Finding & { runId: string; firstSeen: string };
 
 export type TrendsResponse = {
   /** Valid runs in the row, whatever the range. */
@@ -344,6 +329,11 @@ export type TrendsResponse = {
   unreadable: number;
   columns: TrendColumn[];
   aging: AgingItem[];
+  /**
+   * The day to count the ages in `aging` to: the run day of the newest run in range when the row has a newer one outside it, since what is open today is then
+   * not known from `aging`. Null means up to today, and also that the range holds no run.
+   */
+  agingAsOf: string | null;
 };
 
 /** Where a launched session runs: the claude-agents-dashboard's headless session, or the Claude desktop app. */

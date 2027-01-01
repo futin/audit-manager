@@ -39,7 +39,7 @@ const runs = frameRuns(loadFrame('reads-complete')).map((r) => ({
 const run: Run = { ...baseRun(), runId: RUN, evidenceId: '7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44' };
 const detail = (over: Partial<Run> = {}) => {
   const record = { ...run, ...over };
-  return { run: record, runDay: '2026-12-17', file: 'a.json', prior: null, open: { C: 0, I: 0, M: 0 }, mode: modeOf(record, DIMS), regraded: null, hasReport: true, stateAfter: null };
+  return { run: record, runDay: '2026-12-17', file: 'a.json', prior: null, open: { C: 0, I: 0, M: 0 }, mode: modeOf(record, DIMS), regraded: null, hasReport: true, stateAfter: null, inCoverage: true };
 };
 const state = (plans: { tests: boolean; docs: boolean }): StateView => ({
   rowState: 'ok',
@@ -55,7 +55,8 @@ const trends = (claim: string): TrendsResponse => ({
     runId: RUN, runDay: '2026-12-17', tier: 'deep', overall: 'B', overallScore: null, regraded: false, added: 0, resolved: 0, addedParts: null,
     grades: Object.fromEntries(DIMS.map((d) => [d, { grade: 'B', score: null, carried: false }])), open: { C: 0, I: 0, M: 1 }, inputTokens: null, imported: false
   }],
-  aging: [{ id: 'f1', runId: RUN, severity: 'Minor', dimensions: ['docs'], status: 'still-open', claim, file: 'a.ts', line: 3, firstSeen: '2026-12-17' }]
+  aging: [{ id: 'f1', runId: RUN, severity: 'Minor', dimensions: ['docs'], status: 'still-open', claim, file: 'a.ts', line: 3, firstSeen: '2026-12-17' }],
+  agingAsOf: null
 });
 const registry = (name: string) => ({
   readable: true,

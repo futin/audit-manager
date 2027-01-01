@@ -6,8 +6,8 @@ import { GradeChip } from '../../components/GradeChip';
 import { ReadShareBar } from '../../components/ReadShareBar';
 import { SeverityCounts } from '../../components/Severity';
 import { StatTile } from '../../components/StatTile';
-import { formatDay } from '../../lib/dates';
-import { ageOf, ageText } from './age';
+import { ageOf, formatDay } from '../../lib/dates';
+import { ageText } from './age';
 import { RunBox } from './RunBox';
 import type { StateData } from './StateView';
 

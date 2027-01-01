@@ -43,6 +43,7 @@ function response(over: Partial<TrendsResponse> = {}): TrendsResponse {
       col('r3', '2026-11-29', 'deep', { C: 0, I: 0, M: 2 })
     ],
     aging: [aging('f1', '2026-11-29'), aging('f2', '2026-11-20')],
+    agingAsOf: null,
     ...over
   };
 }
@@ -467,9 +468,21 @@ describe('TrendsView tiles', () => {
       cleanup();
       expect(tileOf(await tiles(threeCols(), [agingOldest('2026-11-30')]), 'oldest open').querySelector('b')).toHaveTextContent(/^0 days$/);
     });
+    it('in a past range: counts to the last run in it, and the Tip says so', async () => {
+      mockApi(response({ columns: threeCols(), aging: [agingOldest('2026-11-01')], agingAsOf: '2026-11-10' }));
+      renderTrends(okRow());
+      await loaded();
+      const t = tileOf(within(screen.getByRole('region', { name: 'Trends summary' })), 'oldest open');
+      expect(t.querySelector('b')).toHaveTextContent(/^9 days$/);
+      expect(tipOf(t)).toBe('docs · a.ts:3 · first seen 1 Nov · counted to 10 Nov');
+    });
     it('no location: the Tip leaves it out', async () => {
       const t = tileOf(await tiles(threeCols(), [agingOldest('2026-11-20', { file: undefined, line: undefined })]), 'oldest open');
       expect(tipOf(t)).toBe('docs · first seen 20 Nov');
+    });
+    it('a null line, which a record may hold: the Tip names the file alone', async () => {
+      const t = tileOf(await tiles(threeCols(), [agingOldest('2026-11-20', { line: null as never })]), 'oldest open');
+      expect(tipOf(t)).toBe('docs · a.ts · first seen 20 Nov');
     });
   });
   describe('Input tokens', () => {
@@ -920,6 +933,16 @@ describe('TrendsView longest open', () => {
   it('clamps the age of a future-dated finding at 0 days', async () => {
     const list = await listOf([aging('f9', '2026-12-05')]);
     expect(rowsOf(list)[0].querySelector('.tr-agec')).toHaveTextContent('0 days open');
+  });
+  it('in a past range: counts the days to the last run in it, not to today', async () => {
+    mockApi(response({ columns: threeCols(), aging: [aging('f1', '2026-11-01')], agingAsOf: '2026-11-10' }));
+    renderTrends(okRow());
+    await loaded();
+    expect(rowsOf(screen.getByRole('region', { name: 'Open the longest' }))[0].querySelector('.tr-agec')).toHaveTextContent(/^9 days open$/);
+  });
+  it('a row says that a new finding is in older code, as on Run', async () => {
+    const rows = rowsOf(await listOf([aging('f1', '2026-11-20', { status: 'new', origin: 'older' })]));
+    expect(rows[0]).toHaveTextContent('new · older code');
   });
   it('a row shows its verdict chip as on Run', async () => {
     const rows = rowsOf(await listOf());

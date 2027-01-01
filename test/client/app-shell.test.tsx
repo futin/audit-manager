@@ -249,7 +249,7 @@ describe('App shell', () => {
     const run = measuredRun('r1', { architecture: 80 });
     run.dimensions.architecture = { ...run.dimensions.architecture, buckets: { inScope: 100, readShare: 0.5 } as never };
     run.overall = { grade: 'B', bump: false, score: 80 };
-    const detail: RunDetail = { run, runDay: '2026-11-29', file: '2026-11-29-audit.json', prior: null, open: { C: 0, I: 0, M: 0 }, mode: modeOf(run, ['architecture']), regraded: null, hasReport: true, stateAfter: null };
+    const detail: RunDetail = { run, runDay: '2026-11-29', file: '2026-11-29-audit.json', prior: null, open: { C: 0, I: 0, M: 0 }, mode: modeOf(run, ['architecture']), regraded: null, hasReport: true, stateAfter: null, inCoverage: true };
     const state: StateViewData['state'] = {
       overall: { grade: 'B', score: 80, heldBy: null, mean: 80 },
       basis: { size: 1, first: '2026-11-29', last: '2026-11-29' },
@@ -1058,7 +1058,7 @@ describe('App shell error boundary', () => {
     const run = baseRun();
     run.runId = 'r1';
     run.census = { ...run.census!, loc: { source: 1 } as never };
-    const detail: RunDetail = { run, runDay: '2026-11-29', file: '2026-11-29-audit.json', prior: null, open: { C: 0, I: 0, M: 0 }, mode: modeOf(run, ['architecture']), regraded: null, hasReport: true, stateAfter: null };
+    const detail: RunDetail = { run, runDay: '2026-11-29', file: '2026-11-29-audit.json', prior: null, open: { C: 0, I: 0, M: 0 }, mode: modeOf(run, ['architecture']), regraded: null, hasReport: true, stateAfter: null, inCoverage: true };
     const fetchMock = mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0), row('b', 'beta', 0)] });
     const rest = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation((url: string) => {

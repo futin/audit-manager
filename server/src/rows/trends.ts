@@ -1,7 +1,7 @@
 import { inputTokensOf, newParts, OPEN_STATUSES, openCounts } from '../../../shared/derive';
 import type { Skill } from '../skill/skill';
 import { RepoStateReader } from './repo-state';
-import type { AgingItem, Finding, RunRecord, TrendColumn, TrendsResponse } from '../../../shared/types';
+import type { AgingItem, RunRecord, TrendColumn, TrendsResponse } from '../../../shared/types';
 
 export type TrendRange = { last: number | 'all' } | { from: string; to: string };
 
@@ -52,25 +52,10 @@ export function buildTrends(runs: RunRecord[], range: TrendRange, skill: Skill, 
       .filter(({ f }) => OPEN_STATUSES.has(f.status))
       .sort((a, b) => cmp(a.firstSeen, b.firstSeen) || SEVERITY_RANK[a.f.severity] - SEVERITY_RANK[b.f.severity] || a.order - b.order)
       .slice(0, 10)
-      .map(({ f, firstSeen }) => agingItem(f, newestRec.run.runId, firstSeen));
+      .map(({ f, firstSeen }) => ({ ...f, runId: newestRec.run.runId, firstSeen }));
   }
-  return { total: all.length, mdOnly, unreadable, columns, aging };
+  const agingAsOf = newestRec && newestRec !== all[all.length - 1] ? newestRec.runDay : null;
+  return { total: all.length, mdOnly, unreadable, columns, aging, agingAsOf };
 }
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
-function agingItem(f: Finding, runId: string, firstSeen: string): AgingItem {
-  const item: AgingItem = { id: f.id, runId, severity: f.severity, dimensions: f.dimensions, status: f.status, firstSeen };
-  if (f.reason !== undefined) item.reason = f.reason;
-  if (f.claim !== undefined) item.claim = f.claim;
-  if (f.file !== undefined) item.file = f.file;
-  if (f.line !== undefined) item.line = f.line;
-  if (f.evidence !== undefined) item.evidence = f.evidence;
-  if (f.failureScenario !== undefined) item.failureScenario = f.failureScenario;
-  if (f.verification !== undefined) item.verification = f.verification;
-  if (f.fix !== undefined) item.fix = f.fix;
-  if (f.cited !== undefined) item.cited = f.cited;
-  if (f.key !== undefined) item.key = f.key;
-  if (f.standsFor !== undefined) item.standsFor = f.standsFor;
-  return item;
-}

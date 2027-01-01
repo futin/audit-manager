@@ -101,7 +101,7 @@ function readsTip({ totals }: CoverageSummary & { totals: Totals }): string {
   return `Observed lines: of every line in scope, ${seen}${repeats} ${NOT_CREDIT}`;
 }
 
-/** The share of this run's lines its auditors were observed to read, asked for after the page has drawn and only when the run kept evidence. */
+/** The share of this run's lines its auditors were observed to read, asked for after the page has drawn and only when the run kept evidence that can be looked up. */
 function ReadsTile({ rowId, runId }: { rowId: string; runId: string }) {
   const { data, error } = useCoverage('summary', rowId, runId);
   const totals = data && isReadable(data.status) ? data.totals : null;
@@ -179,7 +179,7 @@ export function RunTiles({ detail, meta, rowId, today, firmReadPct }: { detail: 
         <StatTile value={mode.tier ?? '–'} label={mode.label ?? 'mode'} tip={modeTip(mode) ?? undefined} />
         <LocTile run={run} />
         <StatTile value={run.dims.run.length} suffix={`of ${meta.dimensions.length}`} label="dimensions" />
-        {run.evidenceId && <ReadsTile key={`${rowId}|${run.runId}`} rowId={rowId} runId={run.runId} />}
+        {detail.inCoverage && run.evidenceId && <ReadsTile key={`${rowId}|${run.runId}`} rowId={rowId} runId={run.runId} />}
         <StatTile
           value={tokens === null ? '–' : compactNumber(tokens)}
           label="input tokens"

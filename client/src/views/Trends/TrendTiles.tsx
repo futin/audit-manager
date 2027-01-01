@@ -1,8 +1,7 @@
 import type { AgingItem, TrendColumn } from '../../../../shared/types';
-import { daysBetween } from '../../../../shared/derive';
 import { GradeChip } from '../../components/GradeChip';
 import { StatTile } from '../../components/StatTile';
-import { formatDay } from '../../lib/dates';
+import { ageOf, formatDay } from '../../lib/dates';
 import { compactNumber, dayTime } from '../../lib/format';
 import { routeHref } from '../../lib/route';
 
@@ -42,12 +41,18 @@ function change(columns: TrendColumn[], today: string): { value: string; label: 
   };
 }
 
-function ageOf(a: AgingItem, today: string): number {
-  return Math.max(0, daysBetween(a.firstSeen, today));
-}
+type Props = {
+  columns: TrendColumn[];
+  aging: AgingItem[];
+  /** `TrendsResponse.agingAsOf`: the day the oldest finding's age is counted to; null for today. */
+  agingAsOf: string | null;
+  rowId: string;
+  today: string;
+  dims: string[];
+};
 
 /** The Trends summary: a big grade chip of the newest run's overall, then the range's tiles. */
-export function TrendTiles({ columns, aging, rowId, today, dims }: { columns: TrendColumn[]; aging: AgingItem[]; rowId: string; today: string; dims: string[] }) {
+export function TrendTiles({ columns, aging, agingAsOf, rowId, today, dims }: Props) {
   const last = columns[columns.length - 1];
   const ch = change(columns, today);
   const days = new Set(columns.map((c) => c.runDay)).size;
@@ -56,7 +61,8 @@ export function TrendTiles({ columns, aging, rowId, today, dims }: { columns: Tr
   const found = columns.reduce((s, c) => s + c.added, 0);
   const resolved = columns.reduce((s, c) => s + c.resolved, 0);
   const oldest = aging[0];
-  const loc = oldest?.file ? (oldest.line === undefined ? oldest.file : `${oldest.file}:${oldest.line}`) : null;
+  const oldestAge = oldest ? ageOf(oldest.firstSeen, agingAsOf ?? today) : 0;
+  const loc = oldest?.file ? (oldest.line === undefined || oldest.line === null ? oldest.file : `${oldest.file}:${oldest.line}`) : null;
   const costed = columns.filter((c) => typeof c.inputTokens === 'number');
   const tokens = costed.reduce((s, c) => s + (c.inputTokens as number), 0);
   return (
@@ -80,10 +86,17 @@ export function TrendTiles({ columns, aging, rowId, today, dims }: { columns: Tr
         />
         {oldest ? (
           <StatTile
-            value={ageOf(oldest, today)}
-            suffix={unit(ageOf(oldest, today), 'day')}
+            value={oldestAge}
+            suffix={unit(oldestAge, 'day')}
             label="oldest open"
-            tip={[oldest.dimensions.join(', '), loc, `first seen ${formatDay(oldest.firstSeen, today)}`].filter(Boolean).join(' · ')}
+            tip={[
+              oldest.dimensions.join(', '),
+              loc,
+              `first seen ${formatDay(oldest.firstSeen, today)}`,
+              agingAsOf && `counted to ${formatDay(agingAsOf, today)}`
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           />
         ) : (
           <StatTile value="–" label="oldest open" />
