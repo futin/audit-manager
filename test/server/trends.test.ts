@@ -118,6 +118,18 @@ describe('buildTrends', () => {
     expect(t.aging[0]).toMatchObject({ runId: run.runId, firstSeen: '2026-11-20', claim: 'b', status: 'still-open' });
   });
 
+  it('aging lists the findings of the newest run in the range, not of an older run or of one after it', () => {
+    const runs = ['20261101T090000-aaaaaaa', '20261115T090000-bbbbbbb', '20261130T090000-ccccccc'].map((id, i) => {
+      const run = runAt(id);
+      run.findings = [finding(`f${i}`, 'still-open', 'Minor', '2026-10-01')];
+      return rec(run);
+    });
+    const aging = (range: Parameters<typeof buildTrends>[1]) => buildTrends(runs, range, skill, 0, 0).aging.map((a) => [a.id, a.runId]);
+    expect(aging({ last: 'all' })).toEqual([['f2', '20261130T090000-ccccccc']]);
+    expect(aging({ last: 2 })).toEqual([['f2', '20261130T090000-ccccccc']]);
+    expect(aging({ from: '2026-11-01', to: '2026-11-15' })).toEqual([['f1', '20261115T090000-bbbbbbb']]);
+  });
+
   it('aging carries the finding key (the coverage tag), as agingItem copies every other optional Finding field', () => {
     const run = runAt('20261130T090000-aaaaaaa');
     run.findings = [{ ...finding('a', 'still-open', 'Minor', '2026-11-20'), key: 'tests-sync:server/src/x.ts' }];
