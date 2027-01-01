@@ -86,6 +86,15 @@ const report = (dir, file, n, result = "pass") =>
 /** The default branch is merged in: `rev-parse MERGE_HEAD` finds nothing and origin/main is an ancestor of the branch. */
 const MERGED = [{ match: /rev-parse -q --verify MERGE_HEAD/, result: { status: 1 }, times: 9 }];
 
+/** The audits branch's head as git answers it: `from` until the reconcile commit, `to` after it. */
+const headMoves = (from, to) => {
+  let head = from;
+  return [
+    { match: /commit -m chore\(audit\): reconcile with main$/, result: () => ((head = to), {}) },
+    { match: new RegExp(`rev-parse ${AUDIT_B}$`), result: () => ok(`${head}\n`), times: 9 },
+  ];
+};
+
 // ---- reconcileAudits ----
 
 test("reconcileAudits: at MAX_RECONCILES passes it halts failed naming the step and runs no git; under it the count is saved before the fetch", async () => {
@@ -109,8 +118,8 @@ test("reconcileAudits: at MAX_RECONCILES passes it halts failed naming the step 
 });
 
 test("reconcileAudits: a clean merge is held open until reconcile-land ran; the reconcile commit and the push come after it (#162)", async () => {
-  const h = harness({ script: [{ match: new RegExp(`rev-parse ${AUDIT_B}$`), result: ok("sha1\n"), times: 9 }] });
-  assert.equal(await reconcileAudits(h.ctx, h.wt, AUDIT_B, h.step, RECORD), "sha1", "land waits for the pushed head it returns");
+  const h = harness({ script: headMoves("sha1", "sha2") });
+  assert.equal(await reconcileAudits(h.ctx, h.wt, AUDIT_B, h.step, RECORD), "sha2", "land waits for the pushed head, not the one before the merge");
   const merge = at(h.calls, /merge --no-commit --no-ff origin\/main$/);
   const land = h.calls.indexOf(`node ${RECONCILE} --repo ${h.wt} --record audits/${RECORD} --default origin/main --landing sha1`);
   const commit = at(h.calls, /commit -m chore\(audit\): reconcile with main$/);
@@ -362,7 +371,7 @@ test("land: after a reconcile push, a look that still shows the old head as gree
       { match: /^gh pr view 10 /, result: view("CLEAN"), times: 2 },
       { match: /^gh pr view 10 /, result: ok(view("CLEAN").stdout.replace("aaa", "bbb")), times: 9 },
       { match: /merge-base --is-ancestor origin\/main/, result: { status: 1 } },
-      { match: new RegExp(`rev-parse ${AUDIT_B}$`), result: ok("bbb\n"), times: 9 },
+      ...headMoves("aaa", "bbb"),
     ],
   });
   const text = { title: "t", body: "b" };
