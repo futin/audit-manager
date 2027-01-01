@@ -86,6 +86,15 @@ const report = (dir, file, n, result = "pass") =>
 /** The default branch is merged in: `rev-parse MERGE_HEAD` finds nothing and origin/main is an ancestor of the branch. */
 const MERGED = [{ match: /rev-parse -q --verify MERGE_HEAD/, result: { status: 1 }, times: 9 }];
 
+/** The audits branch's head as git answers it: `from` until the reconcile commit, `to` after it. */
+const headMoves = (from, to) => {
+  let head = from;
+  return [
+    { match: /commit -m chore\(audit\): reconcile with main$/, result: () => ((head = to), {}) },
+    { match: new RegExp(`rev-parse ${AUDIT_B}$`), result: () => ok(`${head}\n`), times: 9 },
+  ];
+};
+
 // ---- reconcileAudits ----
 
 test("reconcileAudits: at MAX_RECONCILES passes it halts failed naming the step and runs no git; under it the count is saved before the fetch", async () => {
@@ -109,8 +118,8 @@ test("reconcileAudits: at MAX_RECONCILES passes it halts failed naming the step 
 });
 
 test("reconcileAudits: a clean merge is held open until reconcile-land ran; the reconcile commit and the push come after it (#162)", async () => {
-  const h = harness({ script: [{ match: new RegExp(`rev-parse ${AUDIT_B}$`), result: ok("sha1\n"), times: 9 }] });
-  await reconcileAudits(h.ctx, h.wt, AUDIT_B, h.step, RECORD);
+  const h = harness({ script: headMoves("sha1", "sha2") });
+  assert.equal(await reconcileAudits(h.ctx, h.wt, AUDIT_B, h.step, RECORD), "sha2", "land waits for the pushed head, not the one before the merge");
   const merge = at(h.calls, /merge --no-commit --no-ff origin\/main$/);
   const land = h.calls.indexOf(`node ${RECONCILE} --repo ${h.wt} --record audits/${RECORD} --default origin/main --landing sha1`);
   const commit = at(h.calls, /commit -m chore\(audit\): reconcile with main$/);
@@ -184,8 +193,12 @@ test("unmerged gives every conflicted path, untrimmed", async () => {
 
 test("runResolve on resume: the resolve session is spawned once, and a finished pass merge is pushed and moves the step to pr-fix (#162)", async () => {
   const pr = { number: 11, url: "https://github.com/acme/widgets/pull/11" };
-  const h = harness({ step: { at: "resolve", resolved: true, session: "S-old" }, script: MERGED, sessions: [() => report(h.dir, "resolve-r1.json", 1)] });
-  await runResolve(h.ctx, 1, h.wt, h.step, FIX_B, pr, false);
+  const h = harness({
+    step: { at: "resolve", resolved: true, session: "S-old" },
+    script: [...MERGED, { match: new RegExp(`rev-parse ${FIX_B}$`), result: ok("bbb\n"), times: 9 }],
+    sessions: [() => report(h.dir, "resolve-r1.json", 1)],
+  });
+  assert.equal(await runResolve(h.ctx, 1, h.wt, h.step, FIX_B, pr, false), "bbb", "land waits for the pushed head it returns");
   assert.equal(h.spawned.length, 1);
   assert.equal(h.spawned[0].prompt, `/improve-round docs resolve round 1 loop ${h.dir}`);
   assert.ok(at(h.calls, new RegExp(`push origin ${FIX_B}$`)) > at(h.calls, /^session /));
@@ -331,6 +344,39 @@ test("land: a merged PR takes its update count with it, so the round's next PR s
   assert.equal(await landFix(h), "merged");
   assert.ok(h.calls.some((c) => c.startsWith("gh pr merge 12 ")));
   assert.equal(h.onDisk().step.updates, undefined);
+});
+
+// GitHub's first look after a push may still show the old head: what it says of that head must not be acted on again.
+test("land: after a resolve push, a look that still shows the old head as conflicted is waited out, not read as a second conflict", async () => {
+  const h = harness({
+    step: { at: "pr-fix", prs: { audit: null, fix: { number: 12, url: "u" } } },
+    script: [
+      ...MERGED,
+      { match: /^gh pr view 12 /, result: view("DIRTY"), times: 2 },
+      { match: /^gh pr view 12 /, result: ok(view("CLEAN").stdout.replace("aaa", "bbb")), times: 9 },
+      { match: new RegExp(`rev-parse ${FIX_B}$`), result: ok("bbb\n"), times: 9 },
+    ],
+    sessions: [() => report(h.dir, "resolve-r1.json", 1)],
+  });
+  assert.equal(await landFix(h), "merged");
+  assert.equal(h.spawned.length, 1);
+  assert.ok(h.calls.includes("gh pr merge 12 --squash --match-head-commit bbb"), h.calls.join("\n"));
+});
+
+test("land: after a reconcile push, a look that still shows the old head as green is waited out, not merged", async () => {
+  const h = harness({
+    step: { at: "pr-audit", prs: { audit: { number: 10, url: "u" }, fix: null } },
+    script: [
+      ...MERGED,
+      { match: /^gh pr view 10 /, result: view("CLEAN"), times: 2 },
+      { match: /^gh pr view 10 /, result: ok(view("CLEAN").stdout.replace("aaa", "bbb")), times: 9 },
+      { match: /merge-base --is-ancestor origin\/main/, result: { status: 1 } },
+      ...headMoves("aaa", "bbb"),
+    ],
+  });
+  const text = { title: "t", body: "b" };
+  assert.equal(await land(h.ctx, { n: 1, wt: h.wt, step: h.step, kind: "audit", text, record: RECORD, checkWindow: false }), "merged");
+  assert.deepEqual(h.calls.filter((c) => c.startsWith("gh pr merge ")), ["gh pr merge 10 --squash --match-head-commit bbb"]);
 });
 
 /** A fix PR whose check is red while its workflow run 777 reads `statuses` in turn; the log is refused, as gh does, until the run has completed. */

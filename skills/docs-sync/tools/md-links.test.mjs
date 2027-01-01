@@ -187,6 +187,19 @@ test("parseLinks: an address outside the repo is dropped with its anchor, also w
   ]);
 });
 
+test("parseLinks: a hex entity is read as hex, in either case, in the path and in the anchor", () => {
+  assert.deepEqual(parseLinks("[t](&#x41;&#X4a;.md#h&#x69;)"), [{ line: 1, raw: "&#x41;&#X4a;.md#h&#x69;", path: "AJ.md", anchor: "hi" }]);
+  assert.deepEqual(parseLinks("[t](a&#x23;b.md)"), [{ line: 1, raw: "a&#x23;b.md", path: "a", anchor: "b.md" }]);
+});
+
+// String.fromCodePoint throws a RangeError past U+10FFFF, and any doc of an untrusted repo may hold such an entity.
+test("parseLinks: entity 0 and a code above U+10FFFF read as U+FFFD and never throw; U+10FFFF itself is kept", () => {
+  for (const entity of ["&#0;", "&#x0;", "&#1114112;", "&#9999999;", "&#x110000;", "&#xffffff;"]) {
+    assert.deepEqual(parseLinks(`${entity} text [t](a${entity}b.md)`), [{ line: 1, raw: `a${entity}b.md`, path: "a\ufffdb.md", anchor: null }], entity);
+  }
+  for (const entity of ["&#1114111;", "&#x10ffff;"]) assert.deepEqual(linkTargets(`[t](a${entity}b.md)`), [`a\u{10ffff}b.md`], entity);
+});
+
 test("parseLinks: the anchor is percent-decoded, raw stays as written; a malformed escape keeps the raw anchor", () => {
   assert.deepEqual(parseLinks("[a](doc.md#%C3%BCberblick)"), [{ line: 1, raw: "doc.md#%C3%BCberblick", path: "doc.md", anchor: "überblick" }]);
   assert.deepEqual(parseLinks("[m](#%E0%A4%A)"), [{ line: 1, raw: "#%E0%A4%A", path: null, anchor: "%E0%A4%A" }]);

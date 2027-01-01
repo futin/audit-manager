@@ -14,6 +14,7 @@ import {
   migrateStamp,
   writeVerified,
   trackedDocs,
+  lsFiles,
   statusOf,
   checkLinks,
   slugify,
@@ -922,6 +923,46 @@ test('a git repo with no stamped doc and no plan reports nothing tracked yet and
   assert.equal(out.stdout, 'no docs carry a docs-sync block — nothing is tracked yet\n')
 })
 
+// git reads the index for ls-files and not for `rev-parse --is-inside-work-tree`, so a corrupt one fails only the listing.
+function corruptIndex(r) {
+  fs.writeFileSync(path.join(r.dir, '.git/index'), 'not an index')
+  assert.equal(provenance.git(r.dir, ['rev-parse', '--is-inside-work-tree']), 'true')
+  assert.equal(provenance.git(r.dir, ['ls-files']), null)
+}
+
+test('a listing git fails is read as no docs, not as a crash', () => {
+  const r = repoFixture()
+  r.write('README.md', docWith(['src/a.ts']))
+  r.commit('init')
+  assert.deepEqual(lsFiles(r.dir, ['*.md']), ['README.md'])
+  const failing = (repo, args) => (args[0] === 'ls-files' ? null : provenance.git(repo, args))
+  assert.deepEqual(lsFiles(r.dir, ['*.md'], failing), [])
+  assert.deepEqual(trackedDocs(r.dir, failing), [])
+})
+
+// This pins what the CLI answers today, not what it should answer: the repo does hold a stamped doc.
+test('CLI: a corrupt index without a plan reads as nothing tracked yet and exits 0', () => {
+  const r = repoFixture()
+  r.write('README.md', docWith(['src/a.ts']))
+  r.commit('init')
+  corruptIndex(r)
+
+  const out = run('--repo', r.dir)
+  assert.equal(out.stderr, '')
+  assert.equal(out.status, 0)
+  assert.equal(out.stdout, 'no docs carry a docs-sync block — nothing is tracked yet\n')
+})
+
+test('CLI: a corrupt index with a plan reports every planned doc as untracked and exits 1', () => {
+  const r = greenPlanRepo()
+  corruptIndex(r)
+
+  const out = run('--repo', r.dir)
+  assert.equal(out.stderr, '')
+  assert.equal(out.status, 1)
+  assert.match(out.stdout, /planned-untracked: docs\/overview\.md/)
+})
+
 test('a stamped doc without a plan is reported, not "nothing tracked yet"', () => {
   const r = repoFixture()
   r.write('src/a.ts', 'export const a = 1\n')
@@ -1338,6 +1379,14 @@ test('overlapWarnings flags two seam docs with identical sources', () => {
   assert.match(warnings[0], /2\/2 and 2\/2/)
 })
 
+test('overlapWarnings judges a workflow doc like a subsystem doc, against either kind', () => {
+  for (const [kind, file] of [['subsystem', 'docs/subsystems/b.md'], ['workflow', 'docs/workflows/b.md']]) {
+    assert.deepEqual(overlapWarnings([seamDoc('docs/workflows/a.md', 'workflow', ['server/x.ts']), seamDoc(file, kind, ['server/x.ts'])]), [
+      `docs/workflows/a.md ~ ${file} share 1/1 and 1/1 sources`,
+    ])
+  }
+})
+
 test('overlapWarnings stays quiet when only one source of many is shared', () => {
   const warnings = overlapWarnings([
     seamDoc('docs/subsystems/a.md', 'subsystem', ['shared/types.ts', 'server/a.ts', 'server/b.ts']),
@@ -1593,15 +1642,19 @@ test('a layout violation exits 1 when a plan exists', () => {
   assert.match(out.stdout, /tracked-not-in-plan: docs\/rogue\.md/)
 })
 
-test('the same violation without a plan keeps the legacy contract (exit 0)', () => {
+// A misplaced kind, because it is a violation with or without a plan; `tracked-not-in-plan` needs one.
+test('a layout violation without a plan is printed but keeps the legacy contract (exit 0)', () => {
   const r = greenPlanRepo()
-  r.write('docs/rogue.md', docWith(['src/a.ts']))
+  r.write('docs/rogue.md', kindDoc(['src/a.ts'], 'subsystem'))
+  r.commit('rogue doc')
+  assert.equal(run('--repo', r.dir).status, 1)
   fs.rmSync(path.join(r.dir, PLAN_PATH))
-  r.commit('rogue doc, no plan')
+  r.commit('no plan')
 
   const out = run('--repo', r.dir)
   assert.equal(out.status, 0)
   assert.match(out.stdout, /plan: none \(legacy mode/)
+  assert.match(out.stdout, /\nlayout: 1 violation\(s\)\n {2}kind-mismatch: docs\/rogue\.md /)
 })
 
 test('a malformed plan exits 2 and never downgrades silently', () => {
@@ -1967,12 +2020,28 @@ test('the CLI report asks git about each doc once', () => {
 
 test('snapshot routes every git call through an injected runner', () => {
   const r = n9Repo()
+  const want = provenance.snapshot(r.dir)
   const calls = []
+  const realPath = process.env.PATH
+  const noGit = fs.mkdtempSync(path.join(os.tmpdir(), 'provenance-nogit-'))
+  const withPath = (value, fn) => {
+    const old = process.env.PATH
+    process.env.PATH = value
+    try {
+      return fn()
+    } finally {
+      process.env.PATH = old
+    }
+  }
   const spy = (repo, args) => {
     calls.push(args)
-    return provenance.git(repo, args)
+    return withPath(realPath, () => provenance.git(repo, args))
   }
-  assert.deepEqual(provenance.snapshot(r.dir, { git: spy }), provenance.snapshot(r.dir))
+  // Only the injected runner can find git: a call that goes round it throws GitError, where the same answer from the default runner would hide it.
+  withPath(noGit, () => {
+    assert.throws(() => provenance.snapshot(r.dir), provenance.GitError)
+    assert.deepEqual(provenance.snapshot(r.dir, { git: spy }), want)
+  })
   assert.ok(calls.some((a) => a[0] === 'merge-base' && a[1] === '--is-ancestor'), 'merge-base did not go through the runner')
   assert.ok(calls.some((a) => a[0] === 'diff' && a[1] === '--name-only'), 'diff did not go through the runner')
   assert.ok(calls.some((a) => a[0] === 'ls-files'), 'ls-files did not go through the runner')
@@ -2310,6 +2379,13 @@ test('CLI: an over-budget doc prints a budget section and does not change the ex
   const out = run('--repo', r.dir)
   assert.equal(out.status, 0)
   assert.match(out.stdout, /\nbudget: 1 over\n  docs\/subsystems\/s\.md 301\/300 prose lines\n/)
+})
+
+test('CLI: two docs sharing their sources print an overlap section and do not change the exit code', () => {
+  const r = budgetRepo([['docs/subsystems/s.md', 'subsystem', 10], ['docs/subsystems/t.md', 'subsystem', 10]])
+  const out = run('--repo', r.dir)
+  assert.equal(out.status, 0)
+  assert.match(out.stdout, /\noverlap: 1 warning\(s\)\n {2}docs\/subsystems\/s\.md ~ docs\/subsystems\/t\.md share 1\/1 and 1\/1 sources\n/)
 })
 
 test('CLI: an exempt doc over its raised cap names the reason', () => {
