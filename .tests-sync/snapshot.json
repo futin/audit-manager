@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "measured": "8eaf6880a907cc80788f2612ac8849b9432b4143",
+  "measured": "7c4013f4eb50ad8b6ace477ad30e5e5f22bc9f98",
   "plan": "fd10dcaaa490333214c83d3848a4a2781cb3cae6",
   "inputs": {
     "jest.config.ts": "4b04230aeefa1c447d85ba92f3d85878ac68dfee",
@@ -283,8 +283,8 @@
     "test/listen-loopback.ts": "73748563c1acc467a41fae4b490d3a9d9e79d0f0",
     "test/paired-evidence.ts": "7a897b00ab27678b2be43963a5d1eed2e219edb8",
     "test/pg-stub.ts": "df76051cf0d0babff95d6d18539b35596df7ff8a",
-    "test/server/agents-client.test.ts": "92a32a20dac3b9ac261a554c66e2b0e1c50c60f5",
-    "test/server/agents-stub.ts": "28dbb9ba19273e6826e5323651de9e252710ea94",
+    "test/server/agents-client.test.ts": "14e1bd1c108a7af67ce9af509f8008ee09e66a6c",
+    "test/server/agents-stub.ts": "323da03f25a88e6c4daa20aacdfdf82ae30c9403",
     "test/server/agents.e2e.test.ts": "16b9ef7ea13325895e71a82a90397f33b60a477a",
     "test/server/api-routes.ts": "bf9d7581897984c0f57265d5458768af629a5d1a",
     "test/server/box-rule.test.ts": "3cf0bfb6e488ca70f6dd1dac1198140306abf395",
@@ -296,7 +296,7 @@
     "test/server/coverage-metrics.test.ts": "8ef962a236769674baeec0912ce04243882bf582",
     "test/server/coverage-pool-worker.js": "d70fbcb3a031cbbf0d254933ba100b4252f86771",
     "test/server/coverage-pool.test.ts": "d485c43beb89d22b5e597256483db708176dd366",
-    "test/server/coverage-reader.test.ts": "31523ad2112adb9d6a1ca63cad93d08bd842022c",
+    "test/server/coverage-reader.test.ts": "6f3b9f5109ac43c66bf61de577431ef338b06924",
     "test/server/coverage-release.e2e.test.ts": "831abcb6286fb4257cc3a306d33d6b1e5600ffb8",
     "test/server/coverage-retention.test.ts": "3c38de944e4b3cd39d870a0fae5a4ac195006733",
     "test/server/coverage-source.test.ts": "d15afdf61de0b93f9c6f4a86f7885ad689fd0c75",
@@ -312,22 +312,22 @@
     "test/server/host-guard.e2e.test.ts": "dab8abf9e0527549c9dd19585064f5a546034e1a",
     "test/server/host-guard.test.ts": "ec15bb83fb3515e9cb12a9554244e8399bba3dc3",
     "test/server/launch-vocab.test.ts": "430be1991e8f23797f48e54d9e615ad3a762414d",
-    "test/server/launches.e2e.test.ts": "e21ad66a8ccf4d6a3bdaeb88f079ae964adc15bf",
+    "test/server/launches.e2e.test.ts": "2d685a291c00f612cebf43c3e04f191539c3954e",
     "test/server/meta.e2e.test.ts": "3257a6ae934556affbb3479501b6c3ed69cb395d",
     "test/server/paths.test.ts": "d19fb504f9db25172864803c84a046462818c750",
     "test/server/reader.test.ts": "21450c3791d3ba8c0cc32d33cdb6d483e760abfc",
-    "test/server/registry.e2e.test.ts": "cfe8e5a83b31a6537491e3566b042b0bc209f2b0",
+    "test/server/registry.e2e.test.ts": "84801bf3dffe2b90b18fb6445dd65c93e5e2c430",
     "test/server/regrade.test.ts": "a69ea53ef58ac591c9505f20759a9effca34f3ac",
     "test/server/releases.e2e.test.ts": "67c4585e401088adf7dbfefe4b14810dbf57a6be",
     "test/server/request-budgets.test.ts": "d4231408b1b75178af7c6f3723b0df4447918125",
     "test/server/rows.e2e.test.ts": "9a74b5f0baa232e807e62c3b4244eb52fa1943c0",
-    "test/server/run-box.test.ts": "c3cebac4112a0233504d7366cb7607f46da53011",
+    "test/server/run-box.test.ts": "99b3b2c262faf09bff5f203d45a85972f82c0b7b",
     "test/server/run-busy.test.ts": "0e7b4b195720d90b5d3044445b5f809be665054c",
     "test/server/run-view.test.ts": "03731d5da2bd3a7d843e7a6c3791c4d03bc32150",
     "test/server/settings.e2e.test.ts": "1efa02db22ac1be834a6e21b6eb8677e82240106",
     "test/server/skill-bridge.test.ts": "b3b9db5e8b376c125b095d1f4ae650e038d0b49b",
     "test/server/static.e2e.test.ts": "b13e38ebe3b92ab4c3e168a0e55bce74b8919501",
-    "test/server/trends.test.ts": "83ff6102f81e4973b76db9d7f73bd821006676b7",
+    "test/server/trends.test.ts": "8e9b0c94870e5befd63dff83d0617bff6b71b664",
     "test/server/tx-outcome.test.ts": "0f37bfb5d4d0eaa09f78eb05f61f290cadbb5da1",
     "test/server/unreadable-registry.e2e.test.ts": "7056608624e7d4475c03005b24507d5d25d4e45b",
     "test/style-stub.cjs": "f053ebf7976e3726d11f3c03fade2170903889a5",
@@ -1856,10 +1856,10 @@
         171
       ],
       "branches": [
-        160,
+        161,
         169
       ],
-      "uncovered": "37,61,92,145,148,167,183,328,341"
+      "uncovered": "37,61,92,148,167,183,328,341"
     },
     "server/src/coverage/retention.ts": {
       "blob": "fa3e6562c2366353ff049a2340d87d84d82bc788",
@@ -3702,8 +3702,8 @@
         487
       ],
       "branches": [
-        224,
-        228
+        223,
+        227
       ],
       "uncovered": "197,255,407,438"
     },
