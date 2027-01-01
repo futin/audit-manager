@@ -460,6 +460,12 @@ for (const [name, source, count] of [
   ["a union is two hits", "select a from b union select c from d", 2],
   ["SELECT, a column and FROM on three lines is one hit", "SELECT\n  id\nFROM users", 1],
   ["a SELECT cut off by the next one is none", "SELECT x SELECT FROM y", 0],
+  ["a column list over several lines is one hit", "SELECT id,\n  name\nFROM users\nWHERE x", 1],
+  ["an indented FROM on its own line is one hit", "SELECT *\n  FROM users\n  WHERE x", 1],
+  ["a multi-line query with CRLF line ends is one hit", "SELECT id,\r\n  name\r\nFROM users", 1],
+  ["a multi-line union is two hits", "SELECT a,\n  b\nFROM c\nUNION\nSELECT d,\n  e\nFROM f", 2],
+  ["a FROM in a later statement is none", "SELECT 1;\nDELETE\nFROM users", 0],
+  ["wrapped prose with from inside a later line is none", "select the row\n * it was read from the list", 0],
 ]) {
   test(`db.queryHits: ${name}`, () => {
     const { dir } = makeTmpRepo({ mutate: (d) => fs.writeFileSync(path.join(d, "server", "query.ts"), `export const q = \`${source} \`;\n`) });

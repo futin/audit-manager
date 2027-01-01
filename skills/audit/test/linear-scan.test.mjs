@@ -190,11 +190,13 @@ for (const { name, module, body, files = {}, expected } of [
   });
 }
 
-test("linear: census: files of SELECTs with no FROM", () => {
-  const names = ["q1.ts", "q2.ts", "q3.ts", "q4.ts"];
-  const census = runChild([CENSUS, repoWith(Object.fromEntries(names.map((name) => [name, "select x;".repeat(116_000)])))]);
-  assert.deepEqual(census.db.queryHits.filter((hit) => names.includes(hit.path)), []);
-});
+for (const [name, select] of [["on one line", "select x;"], ["each on its own line", "select x\n"]]) {
+  test(`linear: census: files of SELECTs with no FROM, ${name}`, () => {
+    const names = ["q1.ts", "q2.ts", "q3.ts", "q4.ts"];
+    const census = runChild([CENSUS, repoWith(Object.fromEntries(names.map((file) => [file, select.repeat(116_000)])))]);
+    assert.deepEqual(census.db.queryHits.filter((hit) => names.includes(hit.path)), []);
+  });
+}
 
 for (const [name, yaml] of [
   ["after the packages key", `packages:${" #".repeat(500_000)}\rx`],
