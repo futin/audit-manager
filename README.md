@@ -49,9 +49,14 @@ run with paired auditors (it stays in `coverage/rejected/` under the audit-manag
 | `audits/<date>-audit[-N].json` | The machine-readable run record (`run.json`, contract in [docs/subsystems/run-json.md](docs/subsystems/run-json.md)) |
 | `audits/coverage.json` | The coverage ledger: per file × dimension, the content version audited, tier, run and template hash (contract in [docs/subsystems/coverage-json.md](docs/subsystems/coverage-json.md)) |
 
-Before findings are filed to the backlog, `/audit` checks the audited commit's freshness against the remote's default branch. When the checkout lacks commits
-of it, they are fetched, which adds objects under `.git/objects` and changes no branch, tag, remote-tracking ref, index or file. It contacts the remote only
-on a trusted checkout.
+On a trusted checkout, `/audit` compares the audited commit with the default branch of the git remote at two points:
+
+- **At the start of every audit**, before it scans the repo. When the checkout lacks commits of that branch, it asks whether to stop, so you can update the
+  checkout, or to audit this commit anyway. It goes on by itself when nobody can answer, and the report says what the commit lacks. Nothing is fetched here.
+- **Before findings are filed to the backlog.** Commits the checkout lacks are fetched now, which adds objects under `.git/objects` and changes no branch, tag,
+  remote-tracking ref, index or file.
+
+On an untrusted checkout it does not contact the git remote, and the report says that the freshness was not checked.
 
 ## Board
 
@@ -288,6 +293,7 @@ check and the tests-sync coverage gate. Merged `feat` / `fix` /
     - package.json
     - bin/
     - skills/audit/register.mjs
+    - skills/audit/freshness.mjs
     - skills/audit/import-legacy.mjs
     - skills/audit/evidence.mjs
     - skills/audit/sweep.mjs
@@ -297,5 +303,5 @@ check and the tests-sync coverage gate. Merged `feat` / `fix` /
     - server/src/db/
     - server/src/settings/
   kind: readme
-  verified: 79f0384384f6d2a3c42e2d50fae4b740f3d02f1d
+  verified: 117a3ee60fa68d65bc2a86bdd4c73a088e4b945f
 -->
