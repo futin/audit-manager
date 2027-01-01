@@ -197,6 +197,17 @@ test("CLI: an unknown flag → exit 2 with usage, writes nothing", () => {
   assert.ok(!fs.existsSync(path.join(fx.repo, "audits", "coverage.json")));
 });
 
+test("CLI: a --tier that is missing or neither quick nor deep, or no --at → exit 2 with usage, writes nothing", () => {
+  const fx = fixture(AGENTS);
+  const at = ["--at", fx.commit];
+  for (const args of [at, [...at, "--tier", "Deep"], [...at, "--tier", "full"], ["--tier", "deep"]]) {
+    const r = spawnSync(process.execPath, [SEED_CLI, SID, "--repo", fx.repo, ...args], { encoding: "utf8", env: { ...process.env, HOME: fx.home } });
+    assert.equal(r.status, 2, args.join(" "));
+    assert.match(r.stderr, /^usage: seed-ledger\.mjs/);
+    assert.ok(!fs.existsSync(path.join(fx.repo, "audits", "coverage.json")), args.join(" "));
+  }
+});
+
 test("a coverage.json that is a symlink is refused even with --force, and its target is left untouched", () => {
   const fx = fixture(AGENTS);
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), "audit-seed-outside-"));

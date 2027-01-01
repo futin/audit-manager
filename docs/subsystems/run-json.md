@@ -104,14 +104,15 @@ A **measured** entry, `status: "measured"`:
 
 | Field | Meaning |
 |---|---|
-| `depth` | `audit`; the only value the skill writes. |
-| `score`, `grade`, `C`, `I`, `M` | Copied from the measuring run's `dimensions[dim]`. |
+| `depth` | *checked:* `audit`; the only value the skill writes. |
+| `score`, `grade`, `C`, `I`, `M` | *checked:* `score` an integer from 0 to 100, `grade` a string, each count a whole number of at least 0. Copied from the measuring run's `dimensions[dim]`. |
 | `minorsWeighed` | *checked* when present: a whole number of at least 1. Copied from the measuring run's `dimensions[dim].minorsWeighed`; absent when that had none. |
-| `runId`, `commit`, `tier` | The measuring run's. The entry stores no date: a reader takes the measuring record's file day, or the digits of `runId` when that record is gone. |
-| `inScope`, `readShare` | The measuring run's `dimensions[dim].buckets.inScope` and `.readShare`; null when that run had no buckets. |
-| `changedSince` | Files in the dimension's census scope that differ between `commit` and the commit of the run that wrote the block (`git diff --name-only`, through `gitSafe`); 0 for a dimension this run measured; null when it cannot be known (no git, a `commit` that is null or no commit id, no census file list, or a git failure). |
+| `runId`, `commit`, `tier` | *checked:* `runId` a string, the other two a string or null. The measuring run's. The entry stores no date: a reader takes the measuring record's file day, or the digits of `runId` when that record is gone. |
+| `inScope`, `readShare` | *checked:* each a number or null. The measuring run's `dimensions[dim].buckets.inScope` and `.readShare`; null when that run had no buckets. |
+| `changedSince` | *checked:* a number or null. Files in the dimension's census scope that differ between `commit` and the commit of the run that wrote the block (`git diff --name-only`, through `gitSafe`); 0 for a dimension this run measured; null when it cannot be known (no git, a `commit` that is null or no commit id, no census file list, or a git failure). |
 
-A **not-applicable** entry is `{ status: "not-applicable", reason, runId }`, the reason being the census reason from `dims.skipped`.
+A **not-applicable** entry is `{ status: "not-applicable", reason, runId }` (*checked:* `reason` a non-empty string, `runId` a string), the reason being the
+census reason from `dims.skipped`.
 
 How a run updates the block (`applyRun`):
 
@@ -148,6 +149,7 @@ files change; another run's record or report is never rewritten. In order:
    id, the two must be the same run, which means equal outside `state`, `reportPath` and `priorReport` (`sameRun` in `merge-rules.mjs`): the landing run
    then keeps the name, and any other difference is a refusal (`duplicate run id <id>`). A run id already on the default branch under another file name is the
    same refusal, never a silent drop.
+   A conflicted `audits/` path the default branch deleted stays deleted, unless it is the landing run's own record or report.
 3. **State.** The landing record's `state` is rebuilt as a full fold of every record now in `audits/`, in run-id order, from nothing (the fold `stateOf` falls
    back to), so the latest measurement per dimension is the highest run id that measured it, whatever the landing order. `basis` lists every other run id in
    run-id order and then the record's own id last, so the basis rule above still holds and an install without this reader still accepts the record.

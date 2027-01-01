@@ -286,6 +286,30 @@ test("a wave of skeptics: the verdict lines of merge.md, a reason with a pipe ke
   assert.deepEqual(w.snapshot(), before, "a crash after the verdict line is repaired");
 });
 
+test("a second skeptic that contradicts the filed verdict is kept with an attempt that is not accepted, and the verdict stands", () => {
+  const w = world();
+  w.skeptic("s1", "UPHELD | r");
+  w.skeptic("s2", "REFUTED | r");
+  const r = w.run("skeptic", "s1=a.ts:10", "s2=a.ts:10");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(out(r), ["s1 a.ts:10 saved", "s2 a.ts:10 kept"]);
+  assert.equal(w.text("findings-verified.md"), "a.ts:10 | UPHELD | r\n");
+  assert.deepEqual(["s1", "s2"].map((id) => w.json(`attempts/${id}.json`).agent.accepted), [true, false]);
+  assert.deepEqual(w.json("agents.json").skeptics, ["s1", "s2"], "it cost tokens");
+});
+
+test("a skeptic whose attempt cannot be saved: a warning only, the verdict and the id are still saved", () => {
+  const w = world();
+  fs.writeFileSync(w.file("attempts"), ""); // a file where the folder goes, so no attempt can be written
+  w.skeptic("s1", "UPHELD | r");
+  const r = w.run("skeptic", "s1=a.ts:10");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(out(r), ["s1 a.ts:10 saved"]);
+  assert.match(r.stderr, /^attempt evidence not saved for s1: /);
+  assert.equal(w.text("findings-verified.md"), "a.ts:10 | UPHELD | r\n");
+  assert.deepEqual(w.json("agents.json").skeptics, ["s1"]);
+});
+
 test("a verdict on a.ts:1 does not stand for a.ts:10, and a hand-written last line without its newline is not run into", () => {
   const w = world();
   fs.writeFileSync(w.file("findings-verified.md"), "a.ts:10 | UPHELD | r");

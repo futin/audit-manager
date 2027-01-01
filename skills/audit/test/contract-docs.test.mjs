@@ -1,5 +1,5 @@
 // Guards on the in-repo contract docs: every contract a script cites must be a file in this repo, and run-json.md's *checked* marks must be exactly the
-// fields validateRun rejects on — a doc that drifts from the code is the defect these docs exist to prevent.
+// fields validateRun and validateState reject on — a doc that drifts from the code is the defect these docs exist to prevent.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -70,6 +70,9 @@ const fixture = () => JSON.parse(fs.readFileSync(path.join(SKILL_DIR, "test", "f
 const withState = (run) => ({ ...run, state: applyRun(null, regradeRun(run).run) });
 const firstOf = (obj) => Object.values(obj)[0];
 
+/** What checks a section's marks, and a valid record for it: validateState owns the state block's, validateRun every other section's. */
+const validatorOf = (name) => (name === "`state`" ? [validateState, () => withState(fixture())] : [validateRun, fixture]);
+
 // Per section, one or more breaks for each field the doc marks *checked*; each must make the validator complain.
 const BREAKS = {
   Header: {
@@ -92,6 +95,19 @@ const BREAKS = {
     minorsWeighed: [(r) => { firstOf(r.dimensions).minorsWeighed = 0; }],
   },
   "`state`": {
+    "<intro>": [(r) => { r.state.dims.db.reason = ""; }, (r) => { delete r.state.dims.db.runId; }],
+    depth: [(r) => { firstOf(r.state.dims).depth = "quick"; }],
+    score: [(r) => { firstOf(r.state.dims).score = 101; }, (r) => { firstOf(r.state.dims).score = 1.5; }, (r) => { firstOf(r.state.dims).score = null; }],
+    grade: [(r) => { firstOf(r.state.dims).grade = null; }],
+    C: [(r) => { firstOf(r.state.dims).C = -1; }],
+    I: [(r) => { firstOf(r.state.dims).I = 0.5; }],
+    M: [(r) => { firstOf(r.state.dims).M = null; }],
+    runId: [(r) => { delete firstOf(r.state.dims).runId; }],
+    commit: [(r) => { firstOf(r.state.dims).commit = 5; }],
+    tier: [(r) => { delete firstOf(r.state.dims).tier; }],
+    inScope: [(r) => { firstOf(r.state.dims).inScope = "3"; }],
+    readShare: [(r) => { firstOf(r.state.dims).readShare = "50%"; }],
+    changedSince: [(r) => { delete firstOf(r.state.dims).changedSince; }],
     minorsWeighed: [(r) => { firstOf(r.state.dims).minorsWeighed = 1.5; }],
     "state.basis": [(r) => { r.state.basis = []; }, (r) => { r.state.basis.unshift(5); }, (r) => { r.state.basis.push("another-run"); }],
     "state.overall": [(r) => { r.state.overall = null; }, (r) => { r.state.overall.score = "80"; }],
@@ -115,8 +131,7 @@ const BREAKS = {
 for (const [name, breaks] of Object.entries(BREAKS)) {
   test(`run-json.md ${name}: the *checked* marks are exactly the fields with a break here, and the validator rejects every break`, () => {
     assert.deepEqual(marksOf(name).checked, Object.keys(breaks).sort());
-    // validateState owns the state block's marks, validateRun every other section's.
-    const [validate, make] = name === "`state`" ? [validateState, () => withState(fixture())] : [validateRun, fixture];
+    const [validate, make] = validatorOf(name);
     assert.deepEqual(validate(make()), []);
     for (const [field, list] of Object.entries(breaks)) {
       for (const breakIt of list) {
@@ -136,16 +151,21 @@ function setField(at, field, value) {
   at[last] = value;
 }
 
-test("validateRun accepts anything in a field run-json.md leaves unmarked", () => {
-  const roots = { Header: (r) => r, "`dimensions`": (r) => firstOf(r.dimensions), "`findings`": (r) => r.findings[0] };
+test("the validators accept anything in a field run-json.md leaves unmarked", () => {
+  const roots = {
+    Header: (r) => r, "`dimensions`": (r) => firstOf(r.dimensions), "`findings`": (r) => r.findings[0],
+    "`state`": (r, field) => (field.startsWith("state.") ? r : firstOf(r.state.dims)),
+  };
   for (const [name, root] of Object.entries(roots)) {
     const { unchecked } = marksOf(name);
-    assert.ok(unchecked.length > 0, `found no unmarked field under ${name}`);
+    const [validate, make] = validatorOf(name);
+    // Every field of the state block is checked today; a row added there without a mark is tried like any other.
+    if (name !== "`state`") assert.ok(unchecked.length > 0, `found no unmarked field under ${name}`);
     for (const field of name === "Header" ? [...unchecked, "overall.grade", "overall.bump"] : unchecked) {
       for (const value of [undefined, null, 5, "junk", true, [], {}]) {
-        const run = fixture();
-        setField(root(run), field, value);
-        assert.deepEqual(validateRun(run), [], `validateRun rejects ${name} ${field} = ${JSON.stringify(value)}, which run-json.md does not mark *checked*`);
+        const run = make();
+        setField(root(run, field), field, value);
+        assert.deepEqual(validate(run), [], `${validate.name} rejects ${name} ${field} = ${JSON.stringify(value)}, which run-json.md does not mark *checked*`);
       }
     }
   }

@@ -103,8 +103,8 @@ const isReportJson = (name) => parseReportName(name)?.ext === "json";
 /**
  * Reconcile on the checked-out tree, which already holds the default side (a merge of it, stopped on conflicts or not, or the repair branch): spec 4.2
  * steps 1-4. Checks everything first (reading conflicted `audits/` paths from `defaultRef` in memory, the landing record from `landingRef`), then
- * writes and stages: conflicted `audits/` paths restored to the default side, the merged ledger, the landing record under its final name with the
- * rebuilt state, and its re-rendered report. A record the default branch holds is never edited or removed. Commits nothing.
+ * writes and stages: conflicted `audits/` paths restored to the default side (removed when it deleted them), the merged ledger, the landing record under
+ * its final name with the rebuilt state, and its re-rendered report. A record the default branch holds is never edited or removed. Commits nothing.
  * Throws `Refusal` (scope differs, duplicate run id, an invalid or unreadable record, a path it may not write through) before writing anything.
  * @param {{ repo: string, recordRel: string, defaultRef: string, landingRef: string }} args
  * @param {{ census?: Function }} [seams]
@@ -161,11 +161,11 @@ export function reconcileLand({ repo, recordRel, defaultRef, landingRef }, { cen
   const mdText = renderReport(run);
 
   // Everything the write phase touches is checked for symlinks first, so a refusal leaves the tree as it was.
-  const restores = [...unmerged].filter((rel) => rel !== LEDGER_REL).map((rel) => ({ rel, text: showAt(repo, defaultRef, rel) ?? showAt(repo, landingRef, rel) }));
   const oldNames = moved ? [recordRel, recordRel.replace(/\.json$/, ".md")] : [];
-  const restoredOld = oldNames.filter((rel) => !restores.some((r) => r.rel === rel)).map((rel) => ({ rel, text: showAt(repo, defaultRef, rel) }));
+  const restores = [...new Set([...unmerged, ...oldNames])].filter((rel) => rel !== LEDGER_REL && rel !== finalRel && rel !== finalMd)
+    .map((rel) => ({ rel, text: showAt(repo, defaultRef, rel) }));
   const writes = [
-    ...restores.filter((r) => r.text !== null), ...restoredOld.filter((r) => r.text !== null),
+    ...restores.filter((r) => r.text !== null),
     ...(ledger ? [{ rel: LEDGER_REL, text: serializeLedger(ledger) }] : []), { rel: finalRel, text: recordText }, { rel: finalMd, text: mdText },
   ];
   try {
@@ -175,8 +175,8 @@ export function reconcileLand({ repo, recordRel, defaultRef, landingRef }, { cen
   }
 
   for (const { rel, text } of writes) writeAuditsFile(path.join(repo, rel), text);
-  // The landing run's old name is another run's on the default side, or absent there: then nothing of the landing run may stay under it.
-  for (const { rel, text } of restoredOld.filter((r) => r.text === null)) {
+  // What the default side does not hold goes: another run's file it deleted, or the landing run's old name. `others` left both out of the state above.
+  for (const { rel } of restores.filter((r) => r.text === null)) {
     fs.rmSync(path.join(repo, rel), { force: true });
     git(repo, ["rm", "-q", "--cached", "--ignore-unmatch", "--", rel]);
   }

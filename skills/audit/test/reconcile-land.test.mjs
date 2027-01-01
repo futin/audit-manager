@@ -188,6 +188,8 @@ const flags = (dir, rec, def = "main", land = "landing") => ["--repo", dir, "--r
 const status = (dir) => git(dir, "status", "--porcelain=v1");
 const readJson = (dir, rel) => JSON.parse(fs.readFileSync(path.join(dir, rel), "utf8"));
 const readText = (dir, rel) => fs.readFileSync(path.join(dir, rel), "utf8");
+/** Every file of `audits/` with its text: a stopped merge's conflicted path keeps its status when only its working-tree bytes change. */
+const auditsText = (dir) => Object.fromEntries(fs.readdirSync(path.join(dir, "audits")).sort().map((name) => [name, readText(dir, `audits/${name}`)]));
 const sha = (dir, ref) => git(dir, "rev-parse", ref).trim();
 const ID_D = "20261209T100000-aaaaaaa";
 const ID_L = "20261209T100500-bbbbbbb";
@@ -359,6 +361,46 @@ test("reconcileLand: add/add clash on 2026-12-09-audit.* in a stopped merge — 
   assert.ok(stateOf(recs) === recs.find((r) => r.run.runId === ID_L).run.state);
 });
 
+/**
+ * A merge stopped on modify/delete: the base holds the record of `runId` at `rel` with its report, `main` deletes both, and `landing` changes both and
+ * writes `landingFiles(base)` too.
+ */
+function deletedOnDefault(rel, runId, landingFiles = () => ({})) {
+  const dir = repoWith({ [rel]: json(mkRun(runId, "docs", { rel })), [mdOf(rel)]: "# report\n" });
+  const base = sha(dir, "HEAD");
+  branchWith(dir, "landing", { [rel]: json(mkRun(runId, "docs", { rel, score: 70 })), [mdOf(rel)]: "# changed report\n", ...landingFiles(base) });
+  git(dir, "rm", "-q", rel, mdOf(rel));
+  commit(dir, "deleted");
+  git(dir, "checkout", "-q", "-b", "work", "landing");
+  assert.throws(() => git(dir, "merge", "--no-edit", "main"), "fixture: the merge stops");
+  assert.deepEqual(unmergedOf(dir), [mdOf(rel), rel].sort(), "fixture: on both files");
+  return dir;
+}
+const unmergedOf = (dir) => [...new Set(git(dir, "ls-files", "-u").split("\n").filter(Boolean).map((l) => l.split("\t")[1]))].sort();
+
+test("reconcileLand: another run's record the default branch deleted and the landing branch changed stays deleted, in the tree, the index and the state", () => {
+  const old = "audits/2026-12-08-audit.json";
+  const dir = deletedOnDefault(old, "20261208T100000-ccccccc", (base) => ({ [NAME_A]: json(mkRun(ID_L, "tests", { commit: base })) }));
+  assert.deepEqual(reconcileLand({ repo: dir, recordRel: NAME_A, defaultRef: "main", landingRef: "landing" }), { record: NAME_A });
+  assert.deepEqual(unmergedOf(dir), []);
+  assert.deepEqual(git(dir, "ls-files", "--", "audits").trim().split("\n"), [NAME_A, mdOf(NAME_A)].sort());
+  assert.deepEqual(Object.keys(auditsText(dir)), [NAME_A, mdOf(NAME_A)].map((rel) => path.basename(rel)).sort());
+  const { state } = readJson(dir, NAME_A);
+  assert.deepEqual([state.basis, Object.keys(state.dims)], [[ID_L], ["tests"]]);
+  assert.ok(stateOf(recordsOf(dir)).asOf, "the stored block covers every record on the tree");
+});
+
+test("reconcileLand: the landing run's own record, deleted on the default branch, is written and staged", () => {
+  const dir = deletedOnDefault(NAME_A, ID_L);
+  assert.deepEqual(reconcileLand({ repo: dir, recordRel: NAME_A, defaultRef: "main", landingRef: "landing" }), { record: NAME_A });
+  assert.deepEqual(unmergedOf(dir), []);
+  const mine = readJson(dir, NAME_A);
+  assert.deepEqual([mine.overall.score, mine.state.basis], [70, [ID_L]]);
+  assert.equal(readText(dir, mdOf(NAME_A)), renderReport(mine));
+  assert.equal(git(dir, "show", `:${NAME_A}`), readText(dir, NAME_A));
+  assert.equal(git(dir, "show", `:${mdOf(NAME_A)}`), readText(dir, mdOf(NAME_A)));
+});
+
 test("reconcileLand: renumbering keeps the landing run's evidenceId, so its evidence still resolves by identity", () => {
   const E = "0f8e2c1a-7b3d-4c5e-9a1b-2c3d4e5f6a7b";
   const { dir } = scenario({
@@ -383,13 +425,13 @@ test("reconcileLand: the same stopped merge with a scope mismatch refuses and le
     landingFiles: (base) => ({ [NAME_A]: json(mkRun(ID_L, "tests", { commit: base })), "audits/coverage.json": ledgerOf("tests", ID_L, "server/index.ts", "src") }),
   });
   const before = status(dir);
-  const files = fs.readFileSync(path.join(dir, "audits/coverage.json"), "utf8");
+  const files = auditsText(dir);
   const r = cli(dir, flags(dir, NAME_A));
   assert.equal(r.status, 1);
   assert.equal(r.stderr, "scope differs (. vs src)\n");
   assert.equal(r.stdout, "");
   assert.equal(status(dir), before);
-  assert.equal(readText(dir, "audits/coverage.json"), files);
+  assert.deepEqual(auditsText(dir), files);
 });
 
 test("reconcileLand: the repair layout keeps the later run's entries, the name, and rebuilds a basis of every record with asOf at the tip", () => {
@@ -446,10 +488,12 @@ test("CLI: same name, same run id, a different dimension measured → exit 1 dup
     landingFiles: (base) => ({ [NAME_A]: json(mkRun(ID_L, "tests", { commit: base })), "audits/coverage.json": ledgerOf("tests", ID_L, "server/index.ts") }),
   });
   const before = status(dir);
+  const files = auditsText(dir);
   const r = cli(dir, flags(dir, NAME_A));
   assert.equal(r.status, 1);
   assert.equal(r.stderr, `duplicate run id ${ID_L}\n`);
   assert.equal(status(dir), before);
+  assert.deepEqual(auditsText(dir), files, "the conflicted files read AA before and after a write too");
 });
 
 test("CLI: a landing record that fails validateRun → exit 1, one stderr line starting with the record path, nothing written", () => {
