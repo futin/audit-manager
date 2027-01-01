@@ -68,11 +68,14 @@ markers`, `invalid JSON` (also any JSON that is not an object), `unknown schema 
 dimension that keeps one run full, with reason `no coverage ledger`, `coverage ledger unreadable: <cause>` or `coverage ledger scope differs` (run.json
 `mode`); the run then writes a fresh ledger over it. Never hand-repair a ledger.
 
-Every write goes through `writeLedgerFile` (`record.mjs`, `evidence.mjs`, `seed-ledger.mjs`), which refuses an `audits` folder or `coverage.json` that is a
-symlink: the audited checkout is untrusted, git stores symlinks, and following one would overwrite a file outside the repo. It is built on
-`writeAuditsFile` (`audits-write.mjs`), the rule every write under `audits/` shares; `merge-ledger.mjs` writes its merged ledger through that too, and only
-after both sides parse as JSON, share a `scope`, no run id is carried by two different records and no report was changed on both sides beyond a rebuilt
-`state` (each refuses with nothing written).
+Every write goes through `writeAuditsFile` (`audits-write.mjs`), the rule every write under `audits/` shares. It refuses an `audits` folder or a
+`coverage.json` that is a symlink: the audited checkout is untrusted, git stores symlinks, and following one would overwrite a file outside the repo.
+`record.mjs`, `evidence.mjs` and `seed-ledger.mjs` reach it through `writeLedgerFile` (`ledger.mjs`). The two that write a merged ledger, `merge-ledger.mjs`
+and `reconcile-land.mjs`, call it directly, so a guard put in `writeLedgerFile` does not cover them.
+
+`merge-ledger.mjs` writes only after both sides parse as JSON and share a `scope`, no run id is carried by two different records, and no report was changed on
+both sides beyond its record's `state`, `reportPath` and `priorReport` (`sameRun` in `merge-rules.mjs`); each of these refuses with nothing written. What
+`reconcile-land.mjs` checks first is in [run-json.md](run-json.md#reconcile).
 
 On a deep run with evidence, `evidence.mjs` writes the ledger in place of `record.mjs` (`finalizeRun`). It saves the serialized ledger in the run's journal
 first, and what it writes is always those saved bytes: in the run itself, in a re-run of `record.mjs` that resumes it, and after the run in
@@ -98,6 +101,7 @@ from. So a change to the format or to `serializeLedger` does not reach a ledger 
     - skills/audit/seed-ledger.mjs
     - skills/audit/merge-ledger.mjs
     - skills/audit/merge-rules.mjs
+    - skills/audit/reconcile-land.mjs
   kind: subsystem
-  verified: 79f0384384f6d2a3c42e2d50fae4b740f3d02f1d
+  verified: 117a3ee60fa68d65bc2a86bdd4c73a088e4b945f
 -->
