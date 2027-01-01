@@ -277,6 +277,14 @@ test("exact lines: 796/1000 prints 79% with branches n/a, and the summary reads 
   assert.match(r.report, /^1\/2 covered$/m);
 });
 
+test("the report prints a real branch percentage beside the line percentage", async () => {
+  const dir = tmp();
+  const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js", { b: 3, bhit: 1 }), lcov("src/b.js", { b: 4, bhit: 3 })))]);
+  const rows = (await measure(repo)).report.split("\n");
+  assert.ok(rows.includes("src/a.js  below  100% / 33%  1"), rows.join("\n"));
+  assert.ok(rows.includes("src/b.js  covered  100% / 75%  1"), rows.join("\n"));
+});
+
 test("a snapshot already dirty in the tree does not block a re-stamp", async () => {
   const dir = tmp();
   const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js")))]);

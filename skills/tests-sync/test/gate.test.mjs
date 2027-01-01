@@ -47,7 +47,7 @@ async function fixture({ a = 10, b = 10, config = [] } = {}) {
   git(repo, "branch", "-M", "main");
   await stampIt(repo);
   git(repo, "checkout", "-q", "-b", "feat");
-  return { repo, set };
+  return { repo, set, lcovFile };
 }
 const lines = (repo, o = {}) => gate(repo, { base: "main", ...o });
 
@@ -91,6 +91,18 @@ test("a changed below source at 796/1000 prints below 79% / n/a with its first f
   const r = await lines(f.repo);
   assert.equal(r.exitCode, 1);
   assert.equal(r.lines[0], "src/a.js  below  79% / n/a  1,3,5,7,9");
+});
+
+test("a source below on branches alone fails with its branch percentage in the row", async () => {
+  const f = await fixture();
+  // Every line hit, one of three branches taken.
+  const branches = "BRDA:4,0,0,1\nBRDA:4,0,1,0\nBRDA:7,1,0,0\nend_of_record";
+  fs.writeFileSync(f.lcovFile, lcov("src/a.js", 10).replace("end_of_record", branches) + lcov("src/b.js", 10));
+  edit(f.repo, "src/a.js", "a2\n");
+  await stampIt(f.repo);
+  const r = await lines(f.repo);
+  assert.equal(r.exitCode, 1);
+  assert.equal(r.lines[0], "src/a.js  below  100% / 33%  4,7");
 });
 
 test("an uncovered file outside the diff prints info and passes", async () => {

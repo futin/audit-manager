@@ -37,6 +37,13 @@ test("a repeated DA line within a file takes the max", () => {
   assert.equal(parsed.get("src/a.js").lines.get(1), 4);
 });
 
+test("a file recorded twice in one text is one file: the hits of both records are kept", () => {
+  const first = rec("src/a.js", ["DA:1,1", "DA:2,0", "BRDA:1,0,0,1", "BRDA:1,0,1,0"]);
+  const second = rec("src/a.js", ["DA:1,0", "DA:2,3", "DA:3,0", "BRDA:1,0,0,0", "BRDA:1,0,1,2"]);
+  const out = reduceCoverage([parseLcov(first + second, ROOT)], ["src/a.js"])["src/a.js"];
+  assert.deepEqual(out, { loaded: true, lines: [2, 3], branches: [2, 2], uncovered: "3" });
+});
+
 test("union across suites: a line hit by any suite, a branch taken by any suite that numbers branches alike", () => {
   const a = parseLcov(rec("src/a.js", ["DA:2,0", "BRDA:4,0,0,0"]), ROOT);
   const b = parseLcov(rec("src/a.js", ["DA:2,3", "BRDA:4,0,0,2"]), ROOT);
