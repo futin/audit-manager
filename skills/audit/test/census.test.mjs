@@ -367,6 +367,12 @@ test("db.dataFiles skips node_modules, .codegraph and .worktrees, reports walByt
   assert.deepEqual(runCensus(dir).db.dataFiles, [{ path: "local.sqlite3", bytes: 3, walBytes: 0 }]);
 });
 
+test("db.dataFiles leaves out a data file under a fixture folder, and keeps one in a plain data folder", () => {
+  const files = { "src/a.ts": "export const a = 1;\n" };
+  for (const dir of ["test/fixture", "fixtures", "testdata/app", "test/data", "server/data"]) files[`${dir}/app.sqlite`] = "abc";
+  assert.deepEqual(runCensus(writeRepo(files)).db.dataFiles, [{ path: "server/data/app.sqlite", bytes: 3, walBytes: 0 }]);
+});
+
 test("db.dataFiles lists the 20 largest files, largest first", () => {
   // The name order is the opposite of the size order.
   const added = Array.from({ length: 23 }, (_, i) => ({ path: `d${String(i).padStart(2, "0")}.db`, bytes: 10 + i, walBytes: 0 }));

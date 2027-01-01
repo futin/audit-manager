@@ -619,8 +619,8 @@ function buildDb(ctx) {
 }
 
 /**
- * SQLite-style data files anywhere under the repo, gitignored ones included,
- * largest first: `{path, bytes, walBytes}`. Gives the db and runtime auditors
+ * SQLite-style data files anywhere under the repo, gitignored ones included and
+ * fixtures left out, largest first: `{path, bytes, walBytes}`. Gives the db and runtime auditors
  * the data volume to judge query cost at, instead of fixture size.
  */
 function findDataFiles(repoPath) {
@@ -639,6 +639,8 @@ function findDataFiles(repoPath) {
       if (entry.isDirectory()) {
         if (!DATA_DIR_SKIP.has(entry.name)) walk(abs, depth + 1);
       } else if (entry.isFile() && DATA_FILE_RE.test(entry.name)) {
+        const rel = toPosix(path.relative(repoPath, abs));
+        if (isFixturePath(rel)) continue;
         let bytes;
         try {
           bytes = fs.statSync(abs).size;
@@ -651,7 +653,7 @@ function findDataFiles(repoPath) {
         } catch {
           // No sidecar: WAL off, or checkpointed and removed.
         }
-        found.push({ path: toPosix(path.relative(repoPath, abs)), bytes, walBytes });
+        found.push({ path: rel, bytes, walBytes });
       }
     }
   }
