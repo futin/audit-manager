@@ -1,7 +1,8 @@
 // The one way the skill writes a file under an audited repo's audits/ folder, and the one way it picks a report name there. The audited checkout is
 // untrusted and git stores symlinks, so a committed `audits` link or a link at the file itself would aim the write outside the repo (e.g. at ~/.zshrc):
-// `open(2)` follows a final-component symlink, dangling or not. Every writer — runjson, render-report --out, the ledger, merge-ledger — goes through
-// writeAuditsFile, and the report name comes from nextReportName, which treats a link (dangling included) as taken (backlog #120).
+// `open(2)` follows a final-component symlink, dangling or not. Every writer — runjson, render-report --out, import-legacy, the ledger, merge-ledger,
+// reconcile-land — goes through writeAuditsFile, and the report name comes from nextReportName, which treats a link (dangling included) as taken
+// (backlog #120).
 import fs from "node:fs";
 import path from "node:path";
 
