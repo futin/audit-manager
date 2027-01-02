@@ -21,11 +21,15 @@ function txCalls(file: string, text: string): number {
 /** Counted, so that one more transaction in a listed file is looked at too. */
 const CALLERS: { file: string; calls: number; why: string }[] = [
   { file: 'coverage/gate.ts', calls: 2, why: 'read only: it wraps the coverage reads, so there is nothing to store' },
-  { file: 'coverage/ingest.ts', calls: 3, why: 'the package stays in pending/, and the next scan, finding its facts stored, evicts the summary too' },
+  {
+    file: 'coverage/ingest.ts',
+    calls: 4,
+    why: 'the package stays in pending/, and the next scan, finding its facts stored, evicts the summary too; the fourth, in `scan`, wraps the other three'
+  },
   { file: 'coverage/reader.ts', calls: 1, why: 'read only: the transaction is one snapshot' },
   { file: 'coverage/retention.ts', calls: 1, why: '`retain` reports a removal that threw as well, and the ingester evicts the summary on both' },
   { file: 'db/subsystem.ts', calls: 1, why: 'the status becomes `unavailable`, and the next pass reads the stored version and shape again' },
-  { file: 'settings/board-db.ts', calls: 1, why: 'KNOWN GAP: after a save stored without an answer the old settings copy is served until the next `ready`' }
+  { file: 'settings/board-db.ts', calls: 1, why: 'the settings service reads the row again after a failed COMMIT, or has the next pass load it' }
 ];
 
 const files = (readdirSync(SRC, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts')).map((f) => f.split(sep).join('/'));

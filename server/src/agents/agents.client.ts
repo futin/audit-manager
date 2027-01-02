@@ -18,8 +18,8 @@ type Lost = { lost: true; ok: boolean; status: number };
 
 /**
  * A spawn's outcome. `refused`: the dashboard said no (a non-2xx, its body read or not) or no connection to it was ever made, so nothing started. `unknown`:
- * it took the request, or may have, but no session id came back — the budget ran out, the connection dropped before any headers, a 2xx reply was cut off
- * after them, or a desktop launch is held in the app — so a session may exist and the launch must not be marked failed.
+ * it took the request, or may have, but no session id came back — the budget ran out before any headers or after a 2xx's, the connection dropped before any
+ * headers, a 2xx reply was cut off after them, or a desktop launch is held in the app — so a session may exist and the launch must not be marked failed.
  */
 export type SpawnAnswer = { sessionId: string } | { refused: string } | { unknown: string };
 
@@ -122,7 +122,7 @@ export class AgentsClient {
   /**
    * `call`, telling apart why no complete answer came back: its own budget ran out (`timeout`: the request may have been taken), the status and headers
    * arrived but the body read failed (`Lost`: the request was taken, the reply was cut off), the connection failed before any headers (`dropped`: the request
-   * may have been taken), or no connection was ever made (`unreachable`).
+   * may have been taken), or no connection was ever made (`unreachable`). A non-2xx whose body ran out of budget is `Lost` too: its status is the answer.
    */
   private async send(
     method: 'GET' | 'POST',
@@ -151,7 +151,7 @@ export class AgentsClient {
       }
       return { ok: res.ok, status: res.status, json };
     } catch (e) {
-      if (ctl.signal.aborted) return 'timeout';
+      if (ctl.signal.aborted && (!head || head.ok)) return 'timeout';
       if (head) return { lost: true, ...head };
       return NEVER_CONNECTED.has(causeCode(e) as string) ? 'unreachable' : 'dropped';
     } finally {

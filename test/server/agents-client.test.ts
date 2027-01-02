@@ -99,6 +99,15 @@ describe('AgentsClient', () => {
     await stub.close();
   });
 
+  it('a spawn whose 403 headers arrived is a refusal although its body stalls past the budget', async () => {
+    const stub = await startStub({ 'POST /api/spawn': { stall: true, status: 403 } });
+    process.env.AM_AGENTS_URL = stub.url;
+    const c = new AgentsClient();
+    c.spawnTimeoutMs = 300;
+    expect(await c.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({ refused: 'the dashboard answered 403' });
+    await stub.close();
+  });
+
   it('projectFor matches the repo path against the dashboard project list', async () => {
     const stub = await startStub({
       'GET /api/configs': { body: { projects: [{ dirName: '-a', path: '/a' }, { dirName: '-b', path: '/b' }, { dirName: 'bad' }] } }

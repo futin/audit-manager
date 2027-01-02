@@ -100,6 +100,15 @@ export class DbService implements OnApplicationBootstrap, OnApplicationShutdown 
     return this.entry(name).status === 'ready' ? (this.conn ?? null) : null;
   }
 
+  /**
+   * For a consumer that no longer knows what its rows hold: the subsystem is not `ready` until the next pass, which then runs its `onReady`. Nothing is
+   * logged, and a status other than `ready` stays as it is, since that pass runs `onReady` anyway.
+   */
+  markStale(name: string): void {
+    const entry = this.entry(name);
+    if (entry.status === 'ready') entry.status = 'unavailable';
+  }
+
   names(): string[] {
     return [...this.entries.keys()];
   }

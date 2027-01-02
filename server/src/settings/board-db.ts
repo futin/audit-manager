@@ -89,8 +89,12 @@ async function seedMissing(t: Sql): Promise<boolean> {
   return true;
 }
 
+/**
+ * `FOR UPDATE`: after a read timeout PostgreSQL may still be finishing a COMMIT this side gave up on. That transaction holds the row, so a locking read waits
+ * for its outcome, where a plain one would return the value from before it.
+ */
 async function readRow(t: Sql): Promise<BoardSettings> {
-  const { rows } = await t.query(`SELECT ${KEYS.map((k) => `${COLUMN[k]} AS "${k}"`).join(', ')} FROM board.settings WHERE id = 1`);
+  const { rows } = await t.query(`SELECT ${KEYS.map((k) => `${COLUMN[k]} AS "${k}"`).join(', ')} FROM board.settings WHERE id = 1 FOR UPDATE`);
   return validSettings(rows[0]);
 }
 

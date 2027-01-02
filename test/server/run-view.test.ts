@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { LaunchRec, LoopRec } from '../../shared/run-box';
-import { buildRunView, collectRuns } from '../../server/src/launches/run-view';
+import { buildRunView, collectRuns, launchForLoop } from '../../server/src/launches/run-view';
 import { loadSkill, type Skill } from '../../server/src/skill/skill';
 
 const T = new Date('2026-12-04T12:00:00Z');
@@ -40,6 +40,13 @@ const anyLive = (launches: LaunchRec[], loops: LoopRec[]) =>
     liveness: (a) => skill.launch.liveness(a),
     pair: (r, l) => skill.launch.pairLoop(r, l)
   }).some((e) => e.liveness.state === 'live');
+
+describe('launchForLoop', () => {
+  it("carries a Measure loop's dims, and has no dims key for a loop without them", () => {
+    expect(launchForLoop(loop({ kind: 'measure', dimension: undefined, dims: ['docs', 'tests'] }))).toMatchObject({ kind: 'measure', dims: ['docs', 'tests'] });
+    expect(launchForLoop(loop())).not.toHaveProperty('dims');
+  });
+});
 
 describe('collectRuns', () => {
   it('pairs a loop by its launch when the record has no loopId, and claims it', () => {

@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -99,6 +99,15 @@ const editManifest = (name: string, change: (m: Record<string, unknown>) => void
   writeFileSync(file, JSON.stringify(m));
 };
 const ingest = (name: string, opts: Parameters<typeof ingestOne>[3] = {}) => ingestOne(sql, home, name, { now, ...opts });
+/** Makes `fs[method]` fail with `code` for the one path `target`, until the returned function is called. A spy, not a mode bit, so it holds for root too. */
+function plant(method: 'rmSync' | 'readdirSync', target: string, code: string): () => void {
+  const real = fs[method] as (...args: unknown[]) => unknown;
+  const spy = jest.spyOn(fs, method).mockImplementation(((...args: unknown[]) => {
+    if (args[0] === target) throw Object.assign(new Error(`${code}: planted`), { code, syscall: method });
+    return real.apply(fs, args);
+  }) as never);
+  return () => spy.mockRestore();
+}
 const ATTEMPT = 'a'.repeat(64);
 const LEDGER_DIGEST = 'b'.repeat(64);
 /** A run finalized with a failed ledger write (spec §3.3 step 4), as its first package says. */
@@ -124,6 +133,8 @@ beforeAll(async () => {
   db = new PGlite();
   sql = pgliteSql(db);
 });
+
+afterEach(() => jest.restoreAllMocks());
 
 beforeEach(async () => {
   await resetDb(db);
@@ -527,6 +538,49 @@ describe('scan', () => {
   });
 });
 
+describe('scan: one package that fails', () => {
+  let older: string;
+  let newer: string;
+  beforeEach(async () => {
+    await createSchema();
+    older = stageRun(E1, {}, new Date('2026-12-01T10:00:00Z'));
+    newer = stageRun(E2, {}, new Date('2026-12-01T11:00:00Z'));
+  });
+
+  it('EACCES when an applied package is removed: it fails alone and keeps its facts, the next one is inserted, and a later scan removes it', async () => {
+    const heal = plant('rmSync', pendingDir(older), 'EACCES');
+    expect(await scan(sql, home, { now })).toEqual([
+      { name: older, result: 'failed', cause: expect.stringContaining('EACCES') },
+      { name: newer, result: 'inserted' }
+    ]);
+    expect(await counts(E1)).toEqual(EXPECTED_ROWS);
+    expect(readdirSync(pendingDir())).toEqual([older]);
+    heal();
+    expect(await scan(sql, home, { now })).toEqual([{ name: older, result: 'unchanged' }]);
+    expect(readdirSync(pendingDir())).toEqual([]);
+  });
+
+  it('EIO when a package folder is listed: nothing of it is stored, and the next one is inserted', async () => {
+    plant('readdirSync', pendingDir(older), 'EIO');
+    expect(await scan(sql, home, { now })).toEqual([
+      { name: older, result: 'failed', cause: expect.stringContaining('EIO') },
+      { name: newer, result: 'inserted' }
+    ]);
+    expect(await counts(E1)).toEqual(ZERO);
+    expect(await counts(E2)).toEqual(EXPECTED_ROWS);
+  });
+
+  it('ECONNRESET from a transaction, which looks like a file-system error, still ends the pass with the rest untouched', async () => {
+    const lost = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET', syscall: 'read' });
+    const cut: Sql = { query: (text, params) => sql.query(text, params), tx: () => Promise.reject(lost) };
+    const before = snapshot(pendingDir(newer));
+    await expect(scan(cut, home, { now })).rejects.toBe(lost);
+    expect(readdirSync(pendingDir()).sort()).toEqual([older, newer].sort());
+    expect(snapshot(pendingDir(newer))).toEqual(before);
+    expect(await count('evidence.runs')).toBe(0);
+  });
+});
+
 describe('round links', () => {
   const LOOP = '20261204T090000-docs-abc1234';
   const roundFacts = (n: number, extra: Record<string, unknown> = {}) => ({ loop_id: LOOP, n, e: E1, reused: false, final: false, session_id: 'sess-1', ...extra });
@@ -895,6 +949,30 @@ describe('the retention pass of the ingester', () => {
     await service.tick();
     expect(await removedRuns()).toBe(2);
     expect((await retained(uuid(2))).removed_at).toEqual(clock);
+    await stop();
+  });
+
+  it('still runs after a scan with a package that failed, which is warned about once until a scan no longer has that failure', async () => {
+    register('/repos/demo');
+    await olderRuns(KEEP_RUNS);
+    const name = stageRun(E1);
+    const warn = jest.fn();
+    const { service, stop } = start(over(), { now: () => clock, log: { ...silent, warn } });
+    let heal = plant('rmSync', pendingDir(name), 'EACCES');
+    await service.tick();
+    await service.tick();
+    const line = `evidence package ${name} could not be applied, will retry: EACCES: planted`;
+    expect(warn.mock.calls).toEqual([[line]]);
+    expect((await retained(uuid(1))).removed_at).toEqual(NOW);
+
+    heal();
+    await service.tick();
+    expect(existsSync(pendingDir(name))).toBe(false);
+    stageRun(E1);
+    heal = plant('rmSync', pendingDir(name), 'EACCES');
+    await service.tick();
+    expect(warn.mock.calls).toEqual([[line], [line]]);
+    heal();
     await stop();
   });
 

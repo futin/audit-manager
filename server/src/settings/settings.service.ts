@@ -28,6 +28,8 @@ const LATE = {
 /** One save against its limit. `late`: the client has its answer. `committing`: the commit was sent, so only the database knows whether it is stored. */
 type Attempt = { late: boolean; committing: boolean };
 
+const busy = (message: string) => new ServiceUnavailableException({ message, code: ERROR_CODES.dbBusy });
+const mayBeStored = () => busy(LATE.mayBeStored);
 const refusal = (code: keyof typeof REFUSALS) => new ServiceUnavailableException({ message: REFUSALS[code], code });
 
 /** The board settings: stored in the `board` schema, served from a copy so a read never waits on the database. */
@@ -76,8 +78,7 @@ export class SettingsService implements OnModuleInit {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         attempt.late = true;
-        const message = attempt.committing ? LATE.mayBeStored : LATE.nothingStored;
-        reject(new ServiceUnavailableException({ message, code: ERROR_CODES.dbBusy }));
+        reject(attempt.committing ? mayBeStored() : busy(LATE.nothingStored));
       }, this.saveLimitMs);
       void run(attempt)
         .then(resolve, reject)
@@ -119,11 +120,28 @@ export class SettingsService implements OnModuleInit {
       });
       this.keep(saved);
     } catch (err) {
+      const outcome = attempt.committing ? await this.afterCommit(sql, patch) : 'not-stored';
+      if (outcome === 'stored') return this.get();
       // A late save that rolled back did what its answer said; one that failed at the commit did not, and only the log can tell.
       if (!attempt.late || attempt.committing) this.log.warn(`could not save the board settings: ${reason(err)}`);
-      throw refusal(ERROR_CODES.dbUnavailable);
+      throw outcome === 'unknown' ? mayBeStored() : refusal(ERROR_CODES.dbUnavailable);
     }
     return this.get();
+  }
+
+  /**
+   * What became of a save whose COMMIT was sent and failed: the error may be a lost answer to a COMMIT that PostgreSQL stored, and only the row can tell. The
+   * copy follows the row; when that cannot be read either, the next database pass loads it, and until then no save is taken.
+   */
+  private async afterCommit(sql: Sql, patch: Partial<BoardSettings>): Promise<'stored' | 'not-stored' | 'unknown'> {
+    try {
+      const read = await loadRow(sql);
+      this.keep(read);
+      return KEYS.every((k) => !Object.hasOwn(patch, k) || read.settings[k] === patch[k]) ? 'stored' : 'not-stored';
+    } catch {
+      this.db.markStale('board');
+      return 'unknown';
+    }
   }
 
   private keep({ settings, seeded }: { settings: BoardSettings; seeded: boolean }): void {

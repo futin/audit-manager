@@ -117,6 +117,39 @@ function holdable() {
   return { sql: wrapped, statements, hold };
 }
 
+/**
+ * The database whose answer to the COMMIT of the next save is lost: the row is stored and the caller gets an error. With `thenDown` no later transaction
+ * succeeds either, until `up`. `statements` is every statement on the settings row since the loss.
+ */
+function losesCommit() {
+  const statements: string[] = [];
+  let armed: { thenDown: boolean } | undefined;
+  let down = false;
+  const wrapped: Sql = {
+    query: (text, params) => sql.query(text, params),
+    tx: async (fn) => {
+      if (down) throw new Error('connection refused');
+      let saves = false;
+      const out = await sql.tx((t) =>
+        fn({
+          tx: t.tx,
+          query: (text, params) => {
+            saves ||= text.startsWith('UPDATE board.settings');
+            if (text.includes('board.settings')) statements.push(text);
+            return t.query(text, params);
+          }
+        })
+      );
+      if (!armed || !saves) return out;
+      down = armed.thenDown;
+      armed = undefined;
+      statements.length = 0;
+      throw new Error('Connection terminated');
+    }
+  };
+  return { sql: wrapped, statements, lose: (thenDown = false) => void (armed = { thenDown }), up: () => void (down = false) };
+}
+
 describe('settings API', () => {
   const everyValue = (Object.keys(BOARD_SETTING_VALUES) as (keyof typeof BOARD_SETTING_VALUES)[]).flatMap((key) =>
     BOARD_SETTING_VALUES[key].map((value) => [key, value] as [string, string | number])
@@ -428,6 +461,34 @@ describe('without a loaded database', () => {
     }
   });
 
+  it('a save stored although the answer to its COMMIT was lost is a success: the row is read again, locked, and served', async () => {
+    const lossy = losesCommit();
+    await boot({ db: lossy.sql });
+    lossy.lose();
+    expect((await put({ staleDays: 30 }).expect(200)).body).toEqual({ ...DEFAULTS, staleDays: 30 });
+    expect(await row()).toEqual({ ...DEFAULTS, staleDays: 30 });
+    expect((await get()).body).toEqual({ ...DEFAULTS, staleDays: 30 });
+    expect(warn).not.toHaveBeenCalled();
+    expect(service().status('board')).toBe('ready');
+    // PostgreSQL may still be finishing the COMMIT: only a locking read waits for it, which one PGlite connection cannot show.
+    expect(lossy.statements.at(-1)).toMatch(/^SELECT stale_days .* FOR UPDATE$/);
+  });
+
+  it('a save whose COMMIT answer was lost and whose row cannot be read again is busy, and the next pass loads the row', async () => {
+    const lossy = losesCommit();
+    await boot({ db: lossy.sql });
+    lossy.lose(true);
+    expect((await put({ staleDays: 30 }).expect(503)).body).toEqual({
+      message: 'The database did not confirm the save in time. It may still be stored: reload the board to see.',
+      code: 'busy'
+    });
+    expect(warn.mock.calls).toEqual([['could not save the board settings: Connection terminated']]);
+    expect((await get()).body).toEqual(DEFAULTS);
+    lossy.up();
+    expect(await service().check('board')).toBe('ready');
+    expect((await get()).body).toEqual({ ...DEFAULTS, staleDays: 30 });
+  });
+
   it('with no database a save is not-configured, an invalid one still 400', async () => {
     await boot({});
     expect((await put({ staleDays: 7 }).expect(503)).body).toEqual({ message: MESSAGES['not-configured'], code: 'not-configured' });
@@ -570,6 +631,15 @@ describe('a save the database does not finish in time', () => {
     expect(held.statements).toEqual(sent);
     expect(asked).not.toHaveBeenCalledWith('board');
     await settlesAt(stored);
+  });
+
+  it('a COMMIT that rolled back and said so before the limit is unavailable, with one warning', async () => {
+    app!.get(SettingsService).saveLimitMs = SAVE_LIMIT_MS;
+    const { answer } = await stick('COMMIT');
+    release(new Error('connection lost'));
+    expect(await answer).toMatchObject({ status: 503, body: { message: MESSAGES.unavailable, code: 'unavailable' } });
+    await settlesAt(14);
+    expect(warn.mock.calls).toEqual([['could not save the board settings: connection lost']]);
   });
 
   it('a wrong value is a 400 at once while a save is stuck', async () => {
