@@ -76,18 +76,26 @@ export async function runTests(root, plan, testFiles, { timeoutMs } = {}) {
 const rowsOf = (cov) => (Array.isArray(cov) ? cov : Array.isArray(cov?.files) ? cov.files : []);
 const direction = (before, after) => (after > before ? "up" : after < before ? "down" : "same");
 
+// Two rows may hold the branch sets of two instrumenters (`fileBranches` takes the suites with the best ratio at each measure), and V8 and Jest count the same
+// file's branches differently, so a lower hit count alone is no loss. The ratios are compared crosswise: `pct` is floored and would hide a small rise.
+function branchDirection([hitWas, foundWas], [hitNow, foundNow]) {
+  const moves = [direction(hitWas, hitNow), direction(hitWas * (foundNow || 1), hitNow * (foundWas || 1))];
+  return ["up", "down"].find((d) => moves.includes(d)) ?? "same";
+}
+
 /**
  * How `path`'s coverage moved from `baseline` to `fresh` (each a `measure --json` object or its `files` array): `lines` and `branches` are `up`, `same` or
- * `down` on the hit counts of `[hit, found]`, `gained` when either rose. A path with no row in `baseline` starts from 0 hits. `{ absent: true }` when
- * `fresh` has no numbers for the path.
+ * `down`, `gained` when either is `up`. Lines go by the hit count of `[hit, found]`, a union over every suite. Branches are `up` when the hit count or the
+ * ratio rose, else `down` when either fell, because the two rows may hold the branch sets of two instrumenters. A path with no row in `baseline` starts from
+ * 0 hits. `{ absent: true }` when `fresh` has no numbers for the path.
  */
 export function coverageGain(baseline, fresh, p) {
   const now = rowsOf(fresh).find((r) => r?.path === p);
   if (!now || !Array.isArray(now.lines) || !Array.isArray(now.branches)) return { absent: true };
   const was = rowsOf(baseline).find((r) => r?.path === p);
-  const hit = (row, key) => (Array.isArray(row?.[key]) ? row[key][0] : 0);
-  const lines = direction(hit(was, "lines"), hit(now, "lines"));
-  const branches = direction(hit(was, "branches"), hit(now, "branches"));
+  const pair = (row, key) => (Array.isArray(row?.[key]) ? row[key] : [0, 0]);
+  const lines = direction(pair(was, "lines")[0], now.lines[0]);
+  const branches = branchDirection(pair(was, "branches"), now.branches);
   return { lines, branches, gained: lines === "up" || branches === "up" };
 }
 

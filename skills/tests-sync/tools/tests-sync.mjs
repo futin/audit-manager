@@ -25,9 +25,15 @@ const PLAN_PATH = ".tests-sync/plan.json";
 const INPUTS_SHOWN = 5;
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
-/** The git runner: stdout trimmed on exit 0 (`""` for an empty success), `null` on any non-zero exit. Same contract as docs-sync's `provenance.mjs` git. */
-export function git(repo, args) {
-  const r = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+/** The bound on one `git` call, the value audit/git.mjs gives its own. */
+const GIT_TIMEOUT_MS = 120_000;
+
+/**
+ * The git runner: stdout trimmed on exit 0 (`""` for an empty success), `null` on any failure: a non-zero exit, a git that could not run, or one still running
+ * at `timeoutMs`. It blocks the event loop, so a call that runs the repo's own hooks for as long as they like (the stamp's commit) goes through `runShell`.
+ */
+export function git(repo, args, { timeoutMs = GIT_TIMEOUT_MS } = {}) {
+  const r = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, timeout: timeoutMs });
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
@@ -276,7 +282,7 @@ export function formatReport(files, suites = []) {
   return lines.join("\n");
 }
 
-/** The bound on `setup` and on each suite when the plan sets no `timeoutMinutes`. */
+/** The bound on `setup`, on each suite and on the stamp's commit when the plan sets no `timeoutMinutes`. */
 export const DEFAULT_TIMEOUT_MINUTES = 30;
 const GRACE_MS = 5000;
 const minutesOf = (ms) => `${ms / 60_000} min`;
@@ -379,10 +385,16 @@ function isInside(root, target) {
   return relativeInside(fs.realpathSync(root), path.join(fs.realpathSync(probe), ...tail)) !== null;
 }
 
+/**
+ * Lines or branches still to hit for a file to read `covered` at threshold `t` percent: 0 when nothing is executable. The one rule for a threshold: `pct` is
+ * floored, so it would call a file at 80.9% below a threshold of 80.5. Six decimals, because 0.07 * 10000 / 100 is a little over 7 in floating point.
+ */
+export function need(hit, found, t) {
+  return Math.max(0, Math.ceil(Math.round(((t * found) / 100) * 1e6) / 1e6) - hit);
+}
+
 function stateOf(entry, threshold) {
-  const lp = pct(...entry.lines);
-  const bp = pct(...entry.branches);
-  const below = !entry.loaded || (lp !== null && lp < threshold.lines) || (bp !== null && bp < threshold.branches);
+  const below = !entry.loaded || need(...entry.lines, threshold.lines) > 0 || need(...entry.branches, threshold.branches) > 0;
   return below ? "below" : "covered";
 }
 
@@ -402,8 +414,9 @@ function stampRefusal(root, run, suites) {
  * Runs every suite of the plan, unions their lcov per in-scope source file and reports. Exit code 0 ran, 1 a suite failed or the stamp was refused, 2 usage.
  * With `stamp` also writes `.tests-sync/snapshot.json` and commits only that file. `json` is a path outside the repo to write `{ schema: 1, commit, suites,
  * files }` to: `commit` is HEAD at the measure (null with no commit), `suites` is `[{ name, ok, error? }]` (`error` is the suite's failure reason, only when
- * `ok` is false) and `files` the per-file rows. `report` is the table for stdout; `refused` the single reason line for stderr. `setup` and each suite are
- * bounded by the plan's `timeoutMinutes` (default 30); `timeoutMs` overrides it and is a test seam the CLI never passes.
+ * `ok` is false) and `files` the per-file rows. `report` is the table for stdout; `refused` the single reason line for stderr. `setup`, each suite and the
+ * stamp's commit, which runs the repo's hooks, are bounded by the plan's `timeoutMinutes` (default 30); `timeoutMs` overrides it and is a test seam the CLI
+ * never passes.
  */
 export async function measure(repo, { stamp = false, setup = false, json = null, git: run = git, timeoutMs } = {}) {
   const loaded = loadPlan(repo, { git: run });
@@ -467,10 +480,13 @@ export async function measure(repo, { stamp = false, setup = false, json = null,
     suites: suites.map(({ name, ok }) => ({ name, ok })),
   };
   writeAtomic(path.join(root, SNAPSHOT_PATH), `${JSON.stringify(snap, null, 2)}\n`);
-  const committed =
-    run(root, ["add", "--", SNAPSHOT_PATH]) !== null &&
-    run(root, ["commit", "-q", "-m", `test(tests-sync): stamp coverage at ${head.slice(0, 7)}`, "--", SNAPSHOT_PATH]) !== null;
-  if (!committed) return { ...result, exitCode: 1, refused: "stamp refused: could not commit the snapshot" };
+  const uncommitted = "stamp refused: could not commit the snapshot";
+  if (run(root, ["add", "--", SNAPSHOT_PATH]) === null) return { ...result, exitCode: 1, refused: uncommitted };
+  // Through the shell and not `run`: a hook or a signing prompt may never return, and only here does the limit, or a stop of this process, end all of it.
+  const commit = ["git", "commit", "-q", "-m", `test(tests-sync): stamp coverage at ${head.slice(0, 7)}`, "--", SNAPSHOT_PATH];
+  const r = await runShell(commit.map(shellQuote).join(" "), root, limitMs);
+  if (r.timedOut) return { ...result, exitCode: 1, refused: `${uncommitted} (${failureOf(r, limitMs)})` };
+  if (r.status !== 0) return { ...result, exitCode: 1, refused: uncommitted };
   return result;
 }
 

@@ -151,6 +151,42 @@ test("a stamp whose snapshot cannot be staged or committed is refused with exit 
   assert.equal(git(restamped, "rev-parse", "HEAD"), stamped);
 });
 
+test("a commit hook that never returns is ended at the time limit: the stamp is refused, HEAD stays and no index.lock is left", { timeout: 30_000 }, async () => {
+  const dir = tmp();
+  const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js"), lcov("src/b.js")))]);
+  const hooks = path.join(dir, "hooks");
+  const pidFile = path.join(dir, "pid");
+  fs.mkdirSync(hooks);
+  fs.writeFileSync(path.join(hooks, "pre-commit"), `#!/bin/sh\necho $$ > ${q(pidFile)}\nsleep 20\n`, { mode: 0o755 });
+  git(repo, "config", "core.hooksPath", hooks);
+  const head = git(repo, "rev-parse", "HEAD");
+  const started = Date.now();
+  const r = await measure(repo, { stamp: true, timeoutMs: 1500 });
+  assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started} ms`);
+  assert.equal(r.exitCode, 1);
+  assert.match(r.refused, /^stamp refused: could not commit the snapshot \(timed out after /);
+  assert.equal(git(repo, "rev-parse", "HEAD"), head);
+  assert.equal(fs.existsSync(path.join(repo, ".git", "index.lock")), false);
+  assert.equal(await goneSoon(Number(fs.readFileSync(pidFile, "utf8"))), true, "the hook is gone");
+});
+
+test("git: a call that runs past its limit returns null, as any other failure does", { timeout: 30_000 }, () => {
+  const repo = makeRepo({ "a.txt": "a\n" });
+  const pidFile = path.join(tmp(), "pid");
+  const monitor = path.join(path.dirname(pidFile), "fsmonitor");
+  fs.writeFileSync(monitor, `#!/bin/sh\necho $$ > ${q(pidFile)}\nexec sleep 20\n`, { mode: 0o755 });
+  git(repo, "config", "core.fsmonitor", monitor);
+  const started = Date.now();
+  try {
+    assert.equal(realGit(repo, ["status"], { timeoutMs: 1000 }), null);
+    assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started} ms`);
+  } finally {
+    // The limit ends git, not what git started.
+    const pid = Number(fs.readFileSync(pidFile, "utf8"));
+    if (alive(pid)) process.kill(pid);
+  }
+});
+
 test("a stamp taken from a subdirectory records the whole repo's test-side and config files as inputs, each with its git blob", async () => {
   const dir = tmp();
   const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js"), lcov("src/b.js")))], {

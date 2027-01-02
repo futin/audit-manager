@@ -149,3 +149,40 @@ test("no script trims the end of a text with a pattern that rescans a run of spa
   for (const f of Object.keys(allowed)) assert.match(text.get(f), rescans, `${f} no longer needs its exception`);
   assert.deepEqual(files.filter((f) => !(f in allowed) && rescans.test(text.get(f))), [], "use trimEnd(), or a loop from the end");
 });
+
+// A git that waits for an answer nobody gives (a hook, a lock, a prompt) blocks a synchronous caller with no end, signal handlers included. What a call says
+// is read to its closing bracket, strings left out of the count, so the `timeout` of another call near it does not pass for its own.
+test("no script starts git synchronously without a timeout in the same call", () => {
+  const unlimited = (source) => {
+    const calls = [];
+    for (const m of source.matchAll(/\b(?:spawnSync|execFileSync)\(\s*(["'`])git\1/g)) {
+      const rest = source.slice(m.index).replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, (s) => "_".repeat(s.length));
+      let depth = 0;
+      let end = rest.indexOf("(");
+      do {
+        if (rest[end] === "(") depth++;
+        else if (rest[end] === ")") depth--;
+        end++;
+      } while (depth > 0 && end < rest.length);
+      if (!/\btimeout\b/.test(rest.slice(0, end))) calls.push(source.slice(m.index, m.index + end));
+    }
+    return calls;
+  };
+  const near = 'spawnSync("git", ["log", "timeout"], opts); f({ timeout })';
+  for (const bad of ['spawnSync("git", args)', "execFileSync('git', ['-C', dir], { encoding: 'utf8' })", near]) {
+    assert.equal(unlimited(bad).length, 1, bad);
+  }
+  for (const good of ['spawnSync("git", args, { timeout: 5 })', 'execFileSync("git", ["log", ")"], { env: f(), timeout })', "spawnSync(cmd, args)"]) {
+    assert.deepEqual(unlimited(good), [], good);
+  }
+  assert.deepEqual(files.filter((f) => unlimited(text.get(f)).length > 0), [], "pass a timeout in the call that starts git");
+});
+
+// pct() is floored, so a percentage held against a fractional threshold calls a file that meets it `below`.
+test("no script compares a percentage with a coverage threshold: the rule is need() in tests-sync/tools/tests-sync.mjs", () => {
+  const compares = /[<>]=?\s*(?:[\w$]+\??\.)*threshold\??\.(?:lines|branches)\b|\bthreshold\??\.(?:lines|branches)\s*[<>]/;
+  for (const bad of ["lp < threshold.lines", "bp < plan.threshold.branches", "lp >= threshold.lines", "threshold.lines > lp"]) assert.match(bad, compares);
+  assert.doesNotMatch("need(...entry.lines, threshold.lines) > 0", compares);
+  assert.match(text.get("tests-sync/tools/tests-sync.mjs"), /export function need\(/, "need() has left its home");
+  assert.deepEqual(files.filter((f) => compares.test(text.get(f))), [], "ask need() how much is missing instead");
+});

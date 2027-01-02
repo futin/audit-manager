@@ -117,9 +117,11 @@ export function stripComments(text) {
 /**
  * True when a `/` starts a regex literal rather than a division: at the start of the text, after an operator, an opening bracket or a keyword.
  * `before` is the end of the text copied so far, without trailing whitespace.
+ * `<`, `>` and `}` do not count, `=>` apart: in a .tsx file they stand before a `/` that closes a tag (`</b>`, `<A b={x} />`) or is text (`<b>/`), and in real
+ * code a regex follows one of them only as a statement of its own right after a block.
  */
 function regexMayStart(before) {
-  if (before === "" || /[(,=:[!&|?{};+\-*%<>~^]$/.test(before)) return true;
+  if (before === "" || /(?:[(,=:[!&|?{;+\-*%~^]|=>)$/.test(before)) return true;
   return /(?<![\w$])(return|typeof|case|yield|await|throw|void|delete|in|of)$/.test(before);
 }
 
