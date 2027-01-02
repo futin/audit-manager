@@ -25,7 +25,9 @@ import { retain, RETENTION_INTERVAL_MS } from './retention';
  * After a scan, at most once an hour, it also runs the retention pass (retention.ts), which deletes the detail rows of old runs.
  */
 
-export type IngestResult = 'inserted' | 'upgraded' | 'unchanged' | 'rejected' | 'incomplete' | 'skipped';
+export type IngestResult = 'inserted' | 'upgraded' | 'unchanged' | 'rejected' | 'incomplete' | 'skipped' | 'failed';
+/** What a scan did with one package; `cause` says why it `failed`. */
+export type Scanned = { name: string; result: IngestResult; cause?: string };
 
 /** How long a package directory without a readable manifest is treated as still arriving, from its modification time. */
 export const INCOMPLETE_GRACE_MS = 10 * 60_000;
@@ -240,7 +242,8 @@ async function applyUpgrade(sql: Sql, c: EvidenceSchemaModule, m: Manifest, up: 
  *   non-regular-entry, unexpected-entry, facts-missing, digest-mismatch, bad-facts, invalid-facts, name-mismatch, conflict, constraint,
  *   attempt-mismatch).
  * A database failure that is not the package's fault (connection, shutdown, the `afterInsert` seam) is thrown and the package stays. If only the
- * answer to COMMIT was lost, its facts are stored, and the next scan finds them "unchanged".
+ * answer to COMMIT was lost, its facts are stored, and the next scan finds them "unchanged". A file-system error is thrown too: one while the package is
+ * read leaves nothing stored, one while the applied package is removed leaves its facts stored. Only `scan` answers "failed".
  */
 export async function ingestOne(sql: Sql, home: string, name: string, opts: IngestOptions = {}): Promise<IngestResult> {
   const c = opts.contract ?? (await loadContract());
@@ -331,9 +334,10 @@ export async function ingestOne(sql: Sql, home: string, name: string, opts: Inge
 
 /**
  * One pass over the queue, into a database whose schema the caller has checked: applies every pending package in order, one at a time. A database failure
- * ends the pass with the remaining packages untouched; the next pass retries.
+ * is thrown and ends the pass with the remaining packages untouched, because they would meet it too; so is a queue that cannot be listed. Any other failure
+ * is that package's own: it is "failed", stays where it is, and the pass goes on. The next pass retries both.
  */
-export async function scan(sql: Sql, home: string, opts: IngestOptions = {}): Promise<{ name: string; result: IngestResult }[]> {
+export async function scan(sql: Sql, home: string, opts: IngestOptions = {}): Promise<Scanned[]> {
   const contract = opts.contract ?? (await loadContract());
   const coverage = join(home, 'coverage');
   const pendingDir = join(coverage, 'pending');
@@ -346,8 +350,25 @@ export async function scan(sql: Sql, home: string, opts: IngestOptions = {}): Pr
       return { name, at: Number.isNaN(at) ? Number.POSITIVE_INFINITY : at };
     })
     .sort((a, b) => a.at - b.at || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  const out: { name: string; result: IngestResult }[] = [];
-  for (const { name } of queue) out.push({ name, result: await ingestOne(sql, home, name, { ...opts, contract }) });
+  // Told apart by where the error came from, never by its shape: a `pg` connection error carries `code` and `syscall` just as a file-system one does.
+  let dbFailure: { err: unknown } | undefined;
+  const watched: Sql = {
+    query: (text, params) => sql.query(text, params),
+    tx: (fn) =>
+      sql.tx(fn).catch((err: unknown) => {
+        dbFailure = { err };
+        throw err;
+      })
+  };
+  const out: Scanned[] = [];
+  for (const { name } of queue) {
+    try {
+      out.push({ name, result: await ingestOne(watched, home, name, { ...opts, contract }) });
+    } catch (err) {
+      if (dbFailure?.err === err) throw err;
+      out.push({ name, result: 'failed', cause: reason(err) });
+    }
+  }
   return out;
 }
 
@@ -374,6 +395,8 @@ export class IngestService implements OnModuleInit, OnApplicationBootstrap, OnMo
   private running?: Promise<void>;
   /** The scan failures logged since the last scan that succeeded. */
   private readonly logged = new Set<string>();
+  /** The package failures, by name and cause, of the last scan that finished: each was warned about when it first came up. */
+  private failed = new Set<string>();
   /** The same for the retention pass, and when it last succeeded. */
   private readonly retentionLogged = new Set<string>();
   private retainedAt = Number.NEGATIVE_INFINITY;
@@ -420,10 +443,16 @@ export class IngestService implements OnModuleInit, OnApplicationBootstrap, OnMo
         onApplied: (applied) => this.memo?.applied(applied)
       });
       this.logged.clear();
-      for (const { name, result } of results) {
-        if (result === 'rejected') this.log.warn(`evidence package ${name} rejected; see coverage/rejected/`);
+      const failed = new Set<string>();
+      for (const { name, result, cause } of results) {
+        if (result === 'failed') {
+          const line = `evidence package ${name} could not be applied, will retry: ${cause}`;
+          failed.add(line);
+          if (!this.failed.has(line)) this.log.warn(line);
+        } else if (result === 'rejected') this.log.warn(`evidence package ${name} rejected; see coverage/rejected/`);
         else if (result === 'inserted' || result === 'upgraded' || result === 'unchanged') this.log.log(`evidence package ${name} ${result}`);
       }
+      this.failed = failed;
     } catch (err) {
       const message = reason(err);
       if (this.logged.has(message)) return;

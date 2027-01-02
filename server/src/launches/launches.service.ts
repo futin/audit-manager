@@ -8,13 +8,13 @@ import type { RunRecord, RunView } from '../../../shared/types';
 import { AgentsClient, MODES } from '../agents/agents.client';
 import { amHome } from '../paths';
 import { readRow, type RowData } from '../records/reader';
-import { readable } from '../records/unreadable';
+import { whole } from '../records/unreadable';
 import { RegistryService } from '../registry/registry.service';
 import { RepoStateReader } from '../rows/repo-state';
 import { SettingsService } from '../settings/settings.service';
 import { SKILL, type Listed, type ReadCache, type Skill } from '../skill/skill';
 import { busyOf, dismissText, repoBusyText, severalHolder, severalText } from './run-busy';
-import { buildRunView, collectRuns, wellFormedLaunch, wellFormedLoop } from './run-view';
+import { buildRunView, collectRuns, launchForLoop, wellFormedLaunch, wellFormedLoop } from './run-view';
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
@@ -116,8 +116,9 @@ export class LaunchesService {
 
   async create(id: string, raw: unknown): Promise<{ launchId: string }> {
     const entry = this.registry.entry(id);
-    // Records that could not be read are a 500 here: scored dimensions would else be refused as never scored.
-    const checked = validateLaunchBody(raw, this.context(readable(readRow(entry, this.skill))));
+    // A record that could not be read is a 500 here, one among others too: a dimension scored in it would else be refused as never scored, or checked against
+    // an older score.
+    const checked = validateLaunchBody(raw, this.context(whole(readRow(entry, this.skill))));
     if ('error' in checked) throw new BadRequestException({ message: checked.error });
     const body = checked.ok;
     const home = amHome();
@@ -263,18 +264,16 @@ export class LaunchesService {
       if ('error' in written) throw new ConflictException({ message: 'The run record is being written by another process: try again.' });
       return;
     }
-    // A loop typed by hand has no record: a small one, carrying the loop id and the dismissal, stands in for it from here on.
+    // A loop typed by hand has no record: one made from the loop, carrying the dismissal, stands in for it from here on, its loop.json gone or not.
     const launch = lib.newLaunchId(now, randomBytes(3).toString('hex'));
     const loop = run.loop as LoopRec;
     lib.writeLaunch(lib.launchFile(home, launch), {
+      ...launchForLoop(loop),
       schema: 1,
       launchId: launch,
       origin: 'typed',
       row: id,
       repo: entry.path,
-      kind: loop.kind ?? 'improve',
-      loopId: loop.loopId,
-      status: 'started',
       startedAt: loop.startedAt ?? stamp,
       dismissedAt: stamp,
       updatedAt: stamp

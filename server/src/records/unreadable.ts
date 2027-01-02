@@ -16,3 +16,9 @@ export function readable(row: RowData): RowData {
   if (row.state === 'unreadable') throw recordsUnreadable(row.failedRead!);
   return row;
 }
+
+/** The row, unless any of its records could not be read: for an answer that one missing record can turn wrong. A record that was read and is not valid passes. */
+export function whole(row: RowData): RowData {
+  if (row.failedRead) throw recordsUnreadable(row.failedRead);
+  return row;
+}

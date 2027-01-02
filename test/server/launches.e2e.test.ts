@@ -10,6 +10,7 @@ import { composeCommand } from '../../shared/launch';
 import { pgliteSql } from '../../server/src/db/sql';
 import { loadSkill, SKILL, type Skill } from '../../server/src/skill/skill';
 import { rowId } from '../../server/src/registry/row-id';
+import { AgentsClient } from '../../server/src/agents/agents.client';
 import { bootApp, makeHome, makeRepo, measuredRun, writeRegistry } from '../fixtures';
 import { startStub, type Reply } from './agents-stub';
 
@@ -92,6 +93,20 @@ describe('launch routes', () => {
     const real = fs.readdirSync as (...args: unknown[]) => unknown;
     const spy = jest.spyOn(fs, 'readdirSync').mockImplementation(((...args: unknown[]) => {
       if (args[0] === join(repo, 'audits')) throw Object.assign(new Error('EMFILE: planted'), { code: 'EMFILE' });
+      return real.apply(fs, args);
+    }) as never);
+    try {
+      await fn();
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  /** Runs `fn` while the run record `file` cannot be read. */
+  const withRecordUnreadable = async (file: string, fn: () => Promise<void>) => {
+    const real = fs.readFileSync as (...args: unknown[]) => unknown;
+    const spy = jest.spyOn(fs, 'readFileSync').mockImplementation(((...args: unknown[]) => {
+      if (args[0] === join(repo, 'audits', file)) throw Object.assign(new Error('EMFILE: planted'), { code: 'EMFILE' });
       return real.apply(fs, args);
     }) as never);
     try {
@@ -305,6 +320,42 @@ describe('launch routes', () => {
       await http().post(`/api/rows/${id}/launches`).send(improve).expect(200);
     });
 
+    describe('with two records, the newest of them', () => {
+      const NEWEST = '2026-12-01-audit.json';
+      const improve = (dim: string) => http().post(`/api/rows/${id}/launches`).send({ kind: 'improve', surface: 'dashboard', dim, target: 90, rounds: 2 });
+      const writeNewest = (scores: Record<string, number>) =>
+        writeFileSync(join(repo, 'audits', NEWEST), JSON.stringify(measuredRun('20261201T090000-bbbbbbb', scores)));
+      const UNREAD = {
+        status: 500,
+        body: { message: `This repo's run records could not be read (${NEWEST}: could not read the file — EMFILE).`, code: 'records-unreadable' }
+      };
+      const refused = async (dim: string) => {
+        const res = await improve(dim);
+        expect({ status: res.status, body: res.body }).toEqual(UNREAD);
+        expect(() => launches()).toThrow();
+        expect(stub.seen.filter((s) => s.url === '/api/spawn')).toEqual([]);
+      };
+
+      it('unreadable and alone in scoring the dimension: a launch is a 500 that names the file, not "no score yet", and GET live still answers', async () => {
+        writeNewest({ security: 60 });
+        await withRecordUnreadable(NEWEST, async () => {
+          await refused('security');
+          await http().get(`/api/rows/${id}/live`).expect(200);
+        });
+        await improve('security').expect(200);
+      });
+
+      it('unreadable while an older one scores the dimension too: still the 500, so the older score is not used', async () => {
+        writeNewest({ tests: 90 });
+        await withRecordUnreadable(NEWEST, () => refused('tests'));
+      });
+
+      it('read but not valid: the launch is checked against the older score', async () => {
+        writeFileSync(join(repo, 'audits', NEWEST), '{ not json');
+        await improve('tests').expect(200);
+      });
+    });
+
     it('the permission ceiling passes when the dashboard names none, and when it is above auto', async () => {
       routes['GET /api/health'] = { body: { spawnAvailable: true, desktopAvailable: true } };
       await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
@@ -324,6 +375,14 @@ describe('launch routes', () => {
       // a failed record does not hold the repo
       routes['POST /api/spawn'] = { body: { sessionId: 's2' } };
       await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
+    });
+
+    it('a refused spawn whose body stalls past the budget is a 502 too, and the record is failed, not left starting', async () => {
+      routes['POST /api/spawn'] = { stall: true, status: 403 };
+      app.get(AgentsClient).spawnTimeoutMs = 300;
+      const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(502);
+      expect(res.body.message).toBe('the dashboard answered 403');
+      expect(launches()[0]).toMatchObject({ status: 'failed', reason: 'the dashboard answered 403' });
     });
 
     it('a record lock held through the spawn: the launch still answers 200, and sessionId lands once the lock is released', async () => {
@@ -758,6 +817,33 @@ describe('launch routes', () => {
       expect((await http().get(`/api/rows/${id}/live`).expect(200)).body.dims).toEqual({});
       writeLoop('H2', {});
       await dismiss({ loopId: 'H2' }).expect(409);
+    });
+
+    it('a hand-typed improve loop keeps its dimension, surface and auto-merge flag in the record that stands in for it', async () => {
+      writeLoop('H1', { outcome: 'budget', endedAt: iso(3), allowAutoMerge: true });
+      await dismiss({ loopId: 'H1' }).expect(204);
+      const [record] = launches();
+      expect(record).toMatchObject({ kind: 'improve', dim: 'tests', surface: 'dashboard', allowAutoMerge: true, loopId: 'H1', row: id, repo });
+      expect(record.launchId).not.toMatch(/^loop-/);
+      expect(record.updatedAt).toBe(record.dismissedAt);
+    });
+
+    it('a dismissed hand-typed improve loop still hides the older run on its dimension once its loop.json is gone', async () => {
+      writeRecord('OLD', { kind: 'improve', dim: 'tests', startedAt: iso(90), outcome: 'failed', reason: 'x' });
+      writeLoop('H1', { outcome: 'budget', endedAt: iso(3) });
+      await dismiss({ loopId: 'H1' }).expect(204);
+      rmSync(join(home, 'improve', 'H1'), { recursive: true });
+      expect((await http().get(`/api/rows/${id}/live`).expect(200)).body.dims).toEqual({});
+    });
+
+    it('a dismissed hand-typed Measure claims only the dimensions it ran once its loop.json is gone', async () => {
+      writeRecord('OLD', { kind: 'improve', dim: 'tests', startedAt: iso(90), outcome: 'failed', reason: 'x' });
+      writeLoop('M1', { kind: 'measure', dimension: undefined, dims: ['docs'], outcome: 'done', endedAt: iso(3) });
+      await dismiss({ loopId: 'M1' }).expect(204);
+      rmSync(join(home, 'improve', 'M1'), { recursive: true });
+      const { dims } = (await http().get(`/api/rows/${id}/live`).expect(200)).body;
+      expect(Object.keys(dims)).toEqual(['tests']);
+      expect(dims.tests).toMatchObject({ launchId: 'OLD' });
     });
 
     it('a record whose loop.json is missing or unparsable is dismissed by its loopId', async () => {

@@ -377,6 +377,28 @@ describe('DbService', () => {
     expect(onReady).toHaveBeenCalledTimes(2);
   });
 
+  it('runs onReady again on the pass after markStale, and logs nothing for it', async () => {
+    const onReady = jest.fn(async () => undefined);
+    const { service, log } = make();
+    service.register(ALPHA, { onReady });
+    service.onApplicationBootstrap();
+    expect(await service.check('alpha')).toBe('ready');
+    const before = lines(log);
+
+    service.markStale('alpha');
+    expect(service.sql('alpha')).toBeNull();
+    expect(await service.check('alpha')).toBe('ready');
+    expect(onReady).toHaveBeenCalledTimes(2);
+    expect(lines(log)).toBe(before);
+  });
+
+  it('markStale leaves a status that is not ready as it is', () => {
+    const { service } = make(sql, { env: {} });
+    service.register(ALPHA);
+    service.markStale('alpha');
+    expect(service.status('alpha')).toBe('not-configured');
+  });
+
   it('is not ready while onReady is pending', async () => {
     const called = gate();
     const hold = gate();

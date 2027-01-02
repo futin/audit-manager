@@ -22,8 +22,8 @@ export type RunViewInput = {
 
 const stamp = (e: RunEntry) => e.launch.startedAt ?? e.loop?.startedAt ?? '';
 
-/** A loop typed by hand has no launch record: this stands in for it, shaped as the record the dismiss route would write. */
-export function launchForLoop(loop: LoopRec, repo?: string): LaunchRec & { repo?: string } {
+/** A loop typed by hand has no launch record: this stands in for it, and is the base of the record the dismiss route writes. */
+export function launchForLoop(loop: LoopRec): LaunchRec {
   return {
     launchId: loop.launch ?? `loop-${loop.loopId}`,
     kind: loop.kind ?? 'improve',
@@ -31,10 +31,10 @@ export function launchForLoop(loop: LoopRec, repo?: string): LaunchRec & { repo?
     status: 'started',
     loopId: loop.loopId,
     ...(loop.dimension ? { dim: loop.dimension } : {}),
+    ...(loop.dims ? { dims: loop.dims } : {}),
     ...(loop.startedAt ? { startedAt: loop.startedAt } : {}),
     ...(loop.endedAt || loop.beat || loop.startedAt ? { updatedAt: loop.endedAt ?? loop.beat ?? loop.startedAt } : {}),
-    ...(typeof loop.allowAutoMerge === 'boolean' ? { allowAutoMerge: loop.allowAutoMerge } : {}),
-    ...(repo ? { repo } : {})
+    ...(typeof loop.allowAutoMerge === 'boolean' ? { allowAutoMerge: loop.allowAutoMerge } : {})
   };
 }
 

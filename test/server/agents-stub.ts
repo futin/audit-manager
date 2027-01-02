@@ -4,8 +4,9 @@ import type { AddressInfo } from 'node:net';
 export type Seen = { method: string; url: string; auth: string | undefined; contentType: string | undefined; body: unknown };
 /**
  * `before` runs once the request is read and before the reply is sent: a test's hook into the moment the board is waiting on the dashboard. `cut` sends
- * the status line, the headers and part of a body, then destroys the socket: a reply lost after the dashboard took the request. `drop` destroys the socket
- * before any reply byte: the whole request arrived and nothing came back, as when the dashboard restarts mid-request.
+ * the status line, the headers and part of a body, then destroys the socket: a reply lost after the dashboard took the request. `stall` sends the same and
+ * then nothing more, the socket open. `drop` destroys the socket before any reply byte: the whole request arrived and nothing came back, as when the
+ * dashboard restarts mid-request.
  */
 export type Reply = { status?: number; body?: unknown; hang?: boolean; stall?: boolean; cut?: boolean; drop?: boolean; before?: () => void };
 
@@ -30,7 +31,7 @@ export async function startStub(routes: Record<string, Reply>): Promise<{ url: s
       reply.before?.();
       if (reply.hang) return;
       if (reply.drop) return void req.socket.destroy();
-      if (reply.stall) return void res.writeHead(200, { 'content-type': 'application/json' }).write('{"spawn');
+      if (reply.stall) return void res.writeHead(reply.status ?? 200, { 'content-type': 'application/json' }).write('{"spawn');
       if (reply.cut) return void res.writeHead(reply.status ?? 200, { 'content-type': 'application/json' }).write('{"sess', () => res.destroy());
       res.writeHead(reply.status ?? 200, { 'content-type': 'application/json' }).end(JSON.stringify(reply.body ?? {}));
     });
