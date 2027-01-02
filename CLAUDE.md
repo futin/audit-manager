@@ -30,8 +30,8 @@
   PRs need a `## What's new` section. release-kit's `main-pr-only` ruleset makes `main` PR-only and requires the three `ci / …` checks
   (`docs/workflows/ci.md` §Enforced); `tests-sync / check` is not required, so read it before merging.
 - **CI is the full-suite gate — never re-run the whole `pnpm test` locally just before a push.** Push and let CI run it; locally run only the suites the
-  change (or a merge of `main`) touched. A docs-, audits- or skills-only PR gets a scoped run picked by `bin/ci-scope.js`; every code PR and every push to
-  `main` still runs everything (`docs/workflows/ci.md` §Scoped checks).
+  change (or a merge of `main`) touched. A docs-, audits- or skills-only PR gets a scoped run picked by `bin/ci-scope.js`; every code PR, every skills PR
+  that changes a script the app uses, directly or through imports, and every push to `main` still runs everything (`docs/workflows/ci.md` §Scoped checks).
 - Build every PR body from `.github/pull_request_template.md` and keep its `## What's new` and `## Verification` sections: `gh pr create --body`
   never loads the template, and `ci / pr-title` fails a `feat`/`fix`/`perf` PR whose `## What's new` is missing or empty.
 - `tests-sync / check` runs in measure mode: it runs the plan's suites on the PR (none when the PR touches no plan source, test, config file or the

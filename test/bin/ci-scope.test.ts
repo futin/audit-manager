@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -15,16 +15,18 @@ const REPO_ROOT = join(__dirname, '..', '..');
 
 type Suite = { file: string; source: string };
 type Step = { label: string; cmd: string; args: string[] };
+type Tree = { jest: Suite[]; node: Suite[]; scripts?: Suite[]; app?: Suite[]; helpers?: Suite[] };
 type Mod = {
   classify(file: string): string;
   scopeOf(files: string[] | null): string;
   pathTokens(file: string, o?: { wide?: boolean }): { rooted: string[]; base: string; parent: string | null };
   mentions(source: string, files: string[], o?: { wide?: boolean }): boolean;
   selectSuites(files: string[], suites: Suite[], o?: { wide?: boolean }): string[];
-  makePlan(files: string[] | null, suites: { jest: Suite[]; node: Suite[] }): { scope: string; steps: Step[] };
+  importersOf(files: string[], sources: Suite[]): string[];
+  makePlan(files: string[] | null, tree: Tree): { scope: string; steps: Step[]; why?: string };
   nodeSuitePaths(root?: string): string[];
   jestSuitePaths(): string[];
-  readSuites(): { jest: Suite[]; node: Suite[] };
+  readSuites(): Required<Tree>;
   prFiles(git: (args: string[]) => string): { files: string[] | null; why: string };
   main(argv: string[]): number;
 };
@@ -121,7 +123,7 @@ it('makePlan: full is the three checks the workflow used to list', () => {
   expect(steps.map(line)).toEqual(['pnpm typecheck', 'pnpm build', 'pnpm test']);
 });
 
-it('makePlan: skills runs the whole node suite and the Jest suites that name skills, never typecheck or build', () => {
+it('makePlan: skills the app does not use run the whole node suite and the Jest suites that name skills, not typecheck or build', () => {
   const jest = [
     { file: 'test/a.test.ts', source: `const p = join(ROOT, 'skills', 'audit', 'cli.mjs');` },
     { file: 'test/b.test.ts', source: `const y = 1;` }
@@ -220,6 +222,124 @@ function cli(args: string[], env: Record<string, string> = {}) {
   delete clean.GITHUB_ACTIONS;
   return spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...clean, ...env } });
 }
+
+describe('a skills change that reaches the app or a test helper', () => {
+  const FULL = ['pnpm typecheck', 'pnpm build', 'pnpm test'];
+  const src = (file: string, source: string): Suite => ({ file, source });
+  const A = src('skills/x/a.mjs', 'export const a = 1;');
+  const B = src('skills/x/b.mjs', "import { a } from './a.mjs';");
+  const jestPicks = (plan: { steps: Step[] }) => plan.steps.find((s) => s.args.includes('--runTestsByPath'))?.args.slice(3) ?? [];
+
+  it('importersOf follows relative .mjs imports, static and literal import(), directly and through others, across folders', () => {
+    const scripts = [A, B, src('skills/y/tools/c.mjs', 'const { b } = await import("../../x/b.mjs");'), src('skills/y/a.mjs', 'export const other = 1;')];
+    expect(m.importersOf(['skills/x/a.mjs'], scripts).sort()).toEqual(['skills/x/a.mjs', 'skills/x/b.mjs', 'skills/y/tools/c.mjs']);
+    expect(m.importersOf(['skills/y/a.mjs'], scripts)).toEqual(['skills/y/a.mjs']);
+  });
+
+  it('importersOf counts x.d.mts as x.mjs, and ignores an import in a comment line', () => {
+    expect(m.importersOf(['skills/x/a.d.mts'], [A, B]).sort()).toEqual(['skills/x/a.mjs', 'skills/x/b.mjs']);
+    expect(m.importersOf(['skills/x/a.mjs'], [A, src('skills/x/b.mjs', "// import { a } from './a.mjs';")])).toEqual(['skills/x/a.mjs']);
+  });
+
+  it('importersOf ends on two scripts that import each other', () => {
+    const loop = [src('skills/x/a.mjs', "import './b.mjs';"), src('skills/x/b.mjs', "import './a.mjs';")];
+    expect(m.importersOf(['skills/x/a.mjs'], loop).sort()).toEqual(['skills/x/a.mjs', 'skills/x/b.mjs']);
+  });
+
+  it('makePlan is full, and says which changed file, when the app names a script that imports it', () => {
+    const app = [src('server/src/bridge.ts', "const b = await load('b.mjs');")];
+    const plan = m.makePlan(['skills/x/SKILL.md', 'skills/x/a.mjs'], { jest: [], node: [], scripts: [A, B], app });
+    expect(plan.scope).toBe('full');
+    expect(plan.steps.map(line)).toEqual(FULL);
+    expect(plan.why).toBe('skills/x/a.mjs is used by the app');
+  });
+
+  it('makePlan stays skills when the app names the script only in a comment line or inside a longer text', () => {
+    const app = [src('server/src/a.ts', "// loads 'b.mjs'\n * and 'a.mjs'\nconst cmd = `node \"$AUDIT/a.mjs\" .`;")];
+    expect(m.makePlan(['skills/x/a.mjs'], { jest: [], node: [], scripts: [A, B], app }).scope).toBe('skills');
+  });
+
+  it('makePlan picks the suites that import, directly or through another helper, a helper that reads the change', () => {
+    const helpers = [
+      src('test/seed.ts', "const s = load('skills/x/b.mjs');"),
+      src('test/deep/plans.ts', "import { s } from '../seed';"),
+      src('test/record.ts', "const r = join(ROOT, 'skills/x/test/run.json');"),
+      src('test/words.ts', "const w = ['x', 'skills'];")
+    ];
+    const jest = [
+      src('test/server/direct.test.ts', "import { s } from '../seed';"),
+      src('test/server/through.test.ts', "import { p } from '../deep/plans';"),
+      src('test/server/record.test.ts', "import { r } from '../record';"),
+      src('test/server/words.test.ts', "import { w } from '../words';"),
+      src('test/server/names.test.ts', "const p = 'skills/x';")
+    ];
+    const tree = { jest, node: [], scripts: [A, B], helpers };
+    expect(jestPicks(m.makePlan(['skills/x/a.mjs'], tree))).toEqual(['test/server/direct.test.ts', 'test/server/through.test.ts', 'test/server/names.test.ts']);
+    expect(jestPicks(m.makePlan(['skills/x/test/run.json'], tree))).toEqual(['test/server/record.test.ts', 'test/server/names.test.ts']);
+  });
+
+  it('readSuites returns the skill scripts, the code of every app folder and the test helpers, and no suite among them', () => {
+    const { scripts, app, helpers } = m.readSuites();
+    const names = (list: Suite[]) => list.map((s) => s.file);
+    expect(names(scripts)).toEqual(expect.arrayContaining(['skills/audit/register.mjs', 'skills/docs-sync/tools/provenance.mjs']));
+    expect(names(scripts).filter((f) => f.includes('/test/') || f.endsWith('.test.mjs'))).toEqual([]);
+    expect(names(app)).toEqual(expect.arrayContaining(['server/src/skill/skill.ts', 'shared/types.ts', 'client/src/App.tsx', 'bin/tailnet.js']));
+    expect(names(helpers)).toEqual(expect.arrayContaining(['test/fixtures.ts', 'test/client/fixtures/coverage-frames.ts']));
+    expect(names(helpers).filter((f) => /\.test\.tsx?$/.test(f))).toEqual([]);
+  });
+
+  it('guard over the real tree: every skill module the bridge loads or a bin CLI imports is a full run', () => {
+    const tree = m.readSuites();
+    const read = (file: string) => readFileSync(join(REPO_ROOT, file), 'utf8');
+    const loaded = [...read('server/src/skill/skill.ts').matchAll(/\bload\('([^']+)'\)/g)].map((x) => `skills/audit/${x[1]}`);
+    const bins = readdirSync(join(REPO_ROOT, 'bin')).filter((f) => f.endsWith('.js'));
+    const imported = bins.flatMap((f) => [...read(`bin/${f}`).matchAll(/from '\.\.\/(skills\/[^']+)'/g)].map((x) => x[1]));
+    expect(new Set(loaded).size).toBeGreaterThanOrEqual(10);
+    expect(new Set(imported).size).toBeGreaterThanOrEqual(3);
+    for (const file of new Set([...loaded, ...imported])) expect([file, m.makePlan([file], tree).scope]).toEqual([file, 'full']);
+  });
+
+  it.each([
+    ['skills/audit/register.mjs', 'full'],
+    ['skills/audit/register.d.mts', 'full'],
+    ['skills/audit/am-home.mjs', 'full'],
+    ['skills/audit/identity.mjs', 'full'],
+    ['skills/audit/evidence-schema.mjs', 'full'],
+    ['skills/improve/loop.mjs', 'skills'],
+    ['skills/audit/SKILL.md', 'skills'],
+    ['skills/audit/verify-preview.mjs', 'skills'],
+    ['skills/audit/census.mjs', 'skills'],
+    ['agents/auditor.md', 'skills']
+  ])('over the real tree, %s alone is %s', (file, scope) => {
+    expect(m.makePlan([file], m.readSuites()).scope).toBe(scope);
+  });
+
+  it('over the real tree, docs beside an app-used script are full, and docs alone keep the docs plan', () => {
+    const tree = m.readSuites();
+    expect(m.makePlan(['docs/workflows/ci.md', 'skills/audit/register.mjs'], tree).scope).toBe('full');
+    expect(m.makePlan(['docs/workflows/ci.md'], tree)).toEqual(m.makePlan(['docs/workflows/ci.md'], { jest: tree.jest, node: tree.node }));
+  });
+
+  it('over the real tree, a change a test helper reads picks the suites that import the helper', () => {
+    const tree = m.readSuites();
+    const importing = (helper: string) => tree.jest.filter((s) => new RegExp(`from '\\.\\./${helper}'`).test(s.source)).map((s) => s.file);
+    const picks = (file: string) => jestPicks(m.makePlan([file], tree));
+    expect(importing('coverage-plans').length).toBeGreaterThan(0);
+    expect(importing('coverage-seed').length).toBeGreaterThan(0);
+    expect(picks('skills/audit/evidence-journal.mjs')).toEqual(expect.arrayContaining(importing('coverage-plans')));
+    expect(picks('skills/audit/evidence-package.mjs')).toEqual(expect.arrayContaining(importing('coverage-seed')));
+    expect(picks('skills/audit/test/fixture-report/run.json')).toContain('test/server/reader.test.ts');
+    expect(picks('skills/improve/loop.mjs')).toEqual(m.selectSuites(['skills/improve/loop.mjs'], tree.jest, { wide: true }));
+  });
+
+  it('the CLI says which file made a skills change a full run, and lists the three checks', () => {
+    const out = cli(['--dry-run', '--files', 'skills/audit/register.mjs']);
+    expect(out.status).toBe(0);
+    expect(out.stdout).toBe(
+      'ci-scope: full — skills/audit/register.mjs is used by the app\nwould run: pnpm typecheck\nwould run: pnpm build\nwould run: pnpm test\n'
+    );
+  });
+});
 
 it('the CLI returns 1 when a step exits non-zero, and runs no step after it', () => {
   const pnpm = fakePnpm(1);
