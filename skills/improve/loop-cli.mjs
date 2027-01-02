@@ -14,7 +14,7 @@ import { lastLine } from "./loop-errors.mjs";
 import { SCHEMA, amHome, closeStep, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, setDriver, writeLoop } from "./loop-state.mjs";
 import { preflight, preflightMeasure } from "./preflight.mjs";
 import { asyncRunner, realInstall, realRunner, realSpawnSession, reapSession, unreapedLine } from "./process.mjs";
-import { STRAY_LEFT, applyPrune, planPrune, strayCommand } from "./prune.mjs";
+import { RUN_LEFT, STRAY_LEFT, applyPrune, planPrune, strayCommand } from "./prune.mjs";
 import { parseRequest } from "./request.mjs";
 import { readMeasure } from "./round.mjs";
 
@@ -72,16 +72,18 @@ function pruneCli(v, { home, runner, now, log }) {
 }
 
 /**
- * The automatic prune of `start` and `measure`: silent, never touches a run or a directory that still has a worktree, and never costs the new loop more than
- * two stderr lines: a removal that failed, and the old directories that hold a worktree and no loop.json (a young one may be a Measure in flight). Called once
- * the new loop.json is written, so the new run (and the launch record it names, however old) is unfinished and stays. The sweep of what crashed audits left
- * (audit/sweep.mjs) follows on the same terms, with one stderr line of its own.
+ * The automatic prune of `start` and `measure`: never touches a run or a directory that still has a worktree, and never costs the new loop more than three
+ * stderr lines: a removal that failed, the old ended runs that still have a worktree, and the old directories that hold a worktree and no loop.json (a young
+ * one may be a Measure in flight). What it removed goes unsaid. Called once the new loop.json is written, so the new run (and the launch record it names,
+ * however old) is unfinished and stays. The sweep of what crashed audits left (audit/sweep.mjs) follows on the same terms, with one stderr line of its own.
  */
 function autoPrune({ home, runner, now, error }) {
   try {
     const { kept, strays } = applyPrune(planPrune({ home, now: new Date(now()), days: RETENTION_DAYS, withWorktrees: false }), { runner });
     const failed = kept.find((k) => k.reason.startsWith("remove failed: "));
     if (failed) error(`prune: ${failed.id}: ${failed.reason}`);
+    const [run, ...runs] = kept.filter((k) => k.reason === RUN_LEFT);
+    if (run) error(`prune: ${run.id}${runs.length ? ` and ${runs.length} more old runs` : ""}: ${RUN_LEFT}`);
     const [first, ...more] = strays.kept.filter((s) => s.reason === STRAY_LEFT);
     if (first) error(`prune: ${first.dir}${more.length ? ` and ${more.length} more` : ""} ${more.length ? "hold" : "holds"} a worktree and ${STRAY_LEFT}`);
   } catch (e) {

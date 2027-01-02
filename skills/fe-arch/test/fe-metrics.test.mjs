@@ -78,6 +78,18 @@ test("stripComments: whether a `/` opens a regex is decided by the last token, p
   for (const [input, output] of cases) assert.equal(stripComments(input), output, input);
 });
 
+test("stripComments: a comment on the same line is blanked after a JSX closing tag, a self-closing tag and a slash in JSX text", () => {
+  const comment = "{/* import('../board/L') */}";
+  const blank = `{${" ".repeat(comment.length - 2)}}`;
+  for (const jsx of ["<b>x</b>", "<A b={x} />", "<A {...p}/>", "<></>", "<b>/", "<b>{x} / {y}"]) {
+    assert.equal(stripComments(`${jsx} ${comment}`), `${jsx} ${blank}`, jsx);
+  }
+});
+
+test("stripComments: a regex after `=>` or in a call is still kept whole", () => {
+  for (const code of ["() => /[/*]/", 's.replace(/>/g, "")']) assert.equal(stripComments(`${code} /* gone */`), `${code} ${" ".repeat(10)}`, code);
+});
+
 test("stripComments: takes linear time, so 1 MB of divisions is done well within 1.5 s", () => {
   let text = "";
   for (let k = 0; text.length < 1e6; k++) text += `const value${k} = first${k} / second${k};\n`;

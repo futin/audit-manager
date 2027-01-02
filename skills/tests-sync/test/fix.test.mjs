@@ -150,6 +150,19 @@ test("coverageGain compares hit counts and reports an absent path", () => {
   assert.deepEqual(coverageGain(rows([5, 10], [2, 4]), { files: [] }, "a.mjs"), { absent: true });
 });
 
+test("coverageGain over two instrumenters: branches are up when the hit count or the exact ratio rose, down when neither rose and one fell", () => {
+  const rows = (branches) => ({ files: [{ path: "a.mjs", loaded: true, lines: [5, 10], branches }] });
+  const gain = (was, now) => coverageGain(rows(was), rows(now), "a.mjs");
+  // Jest's 30 of 40 stood for the file; the new test lifted V8's own count of the same branches from 10 to 18 of 20.
+  assert.deepEqual(gain([30, 40], [18, 20]), { lines: "same", branches: "up", gained: true });
+  assert.deepEqual(gain([10, 20], [14, 30]), { lines: "same", branches: "up", gained: true });
+  assert.deepEqual(gain([30, 40], [29, 40]), { lines: "same", branches: "down", gained: false });
+  assert.deepEqual(gain([30, 40], [30, 41]), { lines: "same", branches: "down", gained: false });
+  assert.deepEqual(gain([2, 4], [2, 4]), { lines: "same", branches: "same", gained: false });
+  assert.deepEqual(gain([15, 20], [30, 40]), { lines: "same", branches: "up", gained: true });
+  assert.equal(coverageGain({ files: [] }, rows([0, 0]), "a.mjs").branches, "same");
+});
+
 test("coverageGain counts a path missing from the baseline as 0 hits", () => {
   const fresh = { files: [{ path: "a.mjs", loaded: true, lines: [3, 10], branches: [0, 4] }] };
   assert.deepEqual(coverageGain({ files: [] }, fresh, "a.mjs"), { lines: "up", branches: "same", gained: true });

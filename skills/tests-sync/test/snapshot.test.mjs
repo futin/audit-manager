@@ -150,6 +150,21 @@ test("a non-default threshold is honoured", () => {
   assert.deepEqual(states(r), { "src/a.js": "below", "src/b.js": "covered" });
 });
 
+test("a fractional threshold is compared with the exact ratio, not with the floored percentage; a whole one reads as before", () => {
+  const at = (lines, threshold) => {
+    const r = makeRepo({ ...FILES, ".tests-sync/plan.json": JSON.stringify({ ...PLAN, threshold }) });
+    stamp(r, { files: { "src/a.js": ent(r, "src/a.js", { lines, branches: [10, 10] }), "src/b.js": ent(r, "src/b.js", { lines: [10, 10], branches: lines }) } });
+    return states(r);
+  };
+  const both = (state) => ({ "src/a.js": state, "src/b.js": state });
+  assert.deepEqual(at([809, 1000], { lines: 80.5, branches: 70 }), both("covered"));
+  assert.deepEqual(at([804, 1000], { lines: 80.5, branches: 70 }), { "src/a.js": "below", "src/b.js": "covered" });
+  assert.deepEqual(at([809, 1000], { lines: 70, branches: 80.5 }), both("covered"));
+  assert.deepEqual(at([804, 1000], { lines: 70, branches: 80.5 }), { "src/a.js": "covered", "src/b.js": "below" });
+  assert.deepEqual(at([799, 1000], { lines: 80, branches: 80 }), both("below"));
+  assert.deepEqual(at([800, 1000], { lines: 80, branches: 70 }), both("covered"));
+});
+
 const unreadable = {
   "conflict markers": () => "<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> x\n",
   "schema 2": (r) => JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(r, ".tests-sync/snapshot.json"), "utf8")), schema: 2 }),

@@ -58,9 +58,9 @@ one-line message: that is the cue for bootstrap.
      flags; `tests` and `scoped` use the same globs and env as that script. JSON takes no comment, so when a script changes, change the matching suite in
      the same commit, or the stamp measures something CI does not run.
    - optional `setup` (a command that makes a fresh checkout runnable, e.g. `pnpm install --frozen-lockfile`; `measure` runs it only with `--setup`),
-     `timeoutMinutes` (a positive integer, default 30: the bound on `setup` and on each suite, past which its whole process tree is killed and the suite
-     fails with `timed out after <N> min`, so a runner left in watch mode cannot hang `measure`), `exclude` (globs carved out of `sources`), `threshold`
-     (`{ "lines": 80, "branches": 70 }`).
+     `timeoutMinutes` (a positive integer, default 30: the bound on `setup`, on each suite and on the stamp's commit, past which its whole
+     process tree is killed and the suite fails, or the stamp is refused, with `timed out after <N> min`, so neither a runner left in watch mode nor a commit
+     hook can hang `measure`), `exclude` (globs carved out of `sources`), `threshold` (`{ "lines": 80, "branches": 70 }`).
 3. Show the proposed plan and write it only after the user confirms.
 4. Run `measure --json <tmp file>` once (a path outside the repo; the table does not print `loaded`; the JSON's `files[]` rows do). For every
    `files[]` entry with `"loaded": false` that a test nonetheless names — typically a CLI a test only spawns, which is never loaded in-process and would stay
@@ -83,7 +83,9 @@ node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" measure --stamp
 ```
 
 Also writes `.tests-sync/snapshot.json` and commits it alone (`test(tests-sync): stamp coverage at <sha7>`). It refuses, with the reason on stderr and
-exit 1, unless the tree is clean (only the snapshot itself may differ) and every suite is green; the report still prints. Never edit the snapshot by hand.
+exit 1, unless the tree is clean (only the snapshot itself may differ) and every suite is green; the report still prints. The commit runs the repo's hooks,
+without a terminal and under the plan's `timeoutMinutes`: a hook that stops the commit, by failing or by running past it, refuses the stamp too, and one ended
+after the commit is only named on stderr. Never edit the snapshot by hand.
 
 - **Re-stamp on the branch before merging any PR that touches sources, tests or config.** The stamp is by content, so one made on the branch stays valid
   after the squash merge.

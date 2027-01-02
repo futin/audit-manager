@@ -2063,6 +2063,27 @@ test('snapshot routes every git call through an injected runner', () => {
   assert.ok(calls.some((a) => a[0] === 'ls-files'), 'ls-files did not go through the runner')
 })
 
+test('git past its limit throws a GitError that names ETIMEDOUT, never the null of an ordinary git answer', { timeout: 30_000 }, () => {
+  const r = n9Repo()
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'provenance-fsmonitor-'))
+  const pidFile = path.join(bin, 'pid')
+  const monitor = path.join(bin, 'fsmonitor')
+  fs.writeFileSync(monitor, `#!/bin/sh\necho $$ > '${pidFile}'\nexec sleep 20\n`, { mode: 0o755 })
+  assert.equal(spawnSync('git', ['-C', r.dir, 'config', 'core.fsmonitor', monitor]).status, 0)
+  const started = Date.now()
+  try {
+    assert.throws(() => provenance.git(r.dir, ['status'], { timeoutMs: 1000 }), (e) => e instanceof provenance.GitError && e.message === 'git status: ETIMEDOUT')
+    assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started} ms`)
+  } finally {
+    // The limit ends git, not what git started.
+    try {
+      process.kill(Number(fs.readFileSync(pidFile, 'utf8')))
+    } catch {
+      // it never started, or has ended
+    }
+  }
+})
+
 test('snapshot returns the plan as data', () => {
   const r = n9Repo()
   assert.deepEqual(provenance.snapshot(r.dir).plan, {
