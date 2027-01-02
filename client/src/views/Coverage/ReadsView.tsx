@@ -74,13 +74,14 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
   if (summary.data && isReadable(summary.data.status) && summary.data.totals) last.current = { audit, summary: summary.data };
   // The filters change what is counted, not the evidence it is counted from.
   const evidence = last.current?.audit === audit ? last.current.summary.snapshot : undefined;
-  // The list stays asked for behind the plan and behind a file, as it was left, so the way back finds its loaded pages and a filter changed on a file's page
-  // asks for no list nobody sees. A link straight to either asks for no list.
+  // The list is kept behind the plan and behind a file, as it was left, so the way back finds its loaded pages. There it asks for nothing by itself, nor for a
+  // filter changed on a file's page. A link straight to either asks for no list.
   const left = useRef<{ audit: string; query: CoverageParams } | undefined>(undefined);
   if (!next && !file && enabled) left.current = { audit, query: { ...filters, signal, sort, q } };
   const listed = left.current?.audit === audit ? left.current.query : undefined;
   const files = useCoverage('files', rowId, runId, listed ?? {}, {
     enabled: enabled && listed !== undefined,
+    shown: !next && !file,
     refresh: runSet,
     evidence,
     // The numbers above the list are of the evidence it was counted from before.

@@ -16,7 +16,9 @@ export const DEFAULT_LIMITS: ReadLimits = {
   // Three statement timeouts, far above a healthy 50-run read; it caps what a dozen slow statements could add up to.
   deadlineMs: 15_000,
   // The most evidence rows one read loads (RangeTooLarge in shared/coverage.ts): a read holds them all in memory, its time grows with them, and `active`
-  // reads do so at once. Measured on test/coverage-benchmark.mjs's data (M1 Max, PostgreSQL 17, a busy machine) against p95 targets of 2 s for the summary
+  // reads do so at once: the summaries and the files lists keep their slot until their answer is added up; the others,
+  // which load one file or one run's plan, give it back when their SQL ends.
+  // Measured on test/coverage-benchmark.mjs's data (M1 Max, PostgreSQL 17, a busy machine) against p95 targets of 2 s for the summary
   // and 0.5 s for one file's detail page, and a server of about 1.5 GB with two reads at once. At 235,439 rows (5 runs) the summary took 1.25 s and the
   // file page 0.33 s; at 282,525 rows the two reads drove the server past 1.9 GB. Memory is the tightest, and the limit does not guarantee a bound on it:
   // at and below the limit the server peaked anywhere from 0.7 to 1.55 GB (the benchmark fails above 1.6 GB).
@@ -83,7 +85,10 @@ function guarded(sql: Sql, check: () => void): Sql {
   };
 }
 
-/** At most `active` reads at once and `waiting` more in arrival order; the rest, and a waiter past `waitMs`, are busy. An abandoned waiter leaves. */
+/**
+ * At most `active` reads at once and `waiting` more in arrival order; the rest, and a waiter past `waitMs`, are busy. An abandoned waiter leaves. A read
+ * keeps its slot until `fn` settles, so what `fn` does with the rows after its SQL counts too; the deadline is checked before a statement only.
+ */
 @Injectable()
 export class ReadGate {
   private readonly limits: ReadLimits;

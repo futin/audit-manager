@@ -20,7 +20,8 @@
 // meanwhile is acted on when the call returns. The image build and `up` do not block it, and a teardown stops them before `down`. It touches no other
 // project, and fails if any other container was started, stopped or restarted meanwhile.
 //
-// Current coverage is timed on the same history: of the ten newest audits it keeps as many as the row limit allows, which is its largest window.
+// Current coverage is timed on the same history: of the ten newest audits it keeps as many as the row limit allows, which is its largest window. It answers
+// an unchanged window from memory, so a revision is raised before each sample that is to read it.
 //
 // It prints the environment, the timings of 20 warm samples per request (the whole body read), the refusal of a range over the row limit, two reads at
 // once at the limit, the event loop's delay, memory, sizes and the query plans of the slowest request, then proves the refusals on real PostgreSQL:
@@ -501,13 +502,14 @@ function poller() {
 
 /**
  * Two unmeasured requests, then the samples, one at a time. A 503 is counted and still timed: it is what the board would have got. A server that died
- * fails the run.
+ * fails the run. `before` runs ahead of each request, outside its time.
  */
-async function measure(url, expected) {
+async function measure(url, expected, before) {
   const times = [];
   const refused = {};
   let size = 0;
   for (let i = -2; i < SAMPLES; i++) {
+    before?.();
     const r = await timed(url);
     if (r.status === 200) {
       // A 200 can be a refusal or an empty answer, which is fast and proves nothing about this request.
@@ -769,6 +771,8 @@ async function main() {
   console.log(`current coverage: ${window} audits in the window, ${now.body.leftOut} left out, status ${now.body.status}, totals ${JSON.stringify(now.body.totals)}`);
   same("current coverage keeps as many audits as the limit allows", window, Math.min(fit, 10));
 
+  // Current coverage answers an unchanged window from memory. A raised revision is another window, so the answer is read and added up again.
+  const renew = () => psql(`UPDATE evidence.runs SET revision = revision + 1 WHERE e = '${uuid(RUNS)}'`);
   // A range named in the query is never answered from the memo, so `?last=1` is the default summary's work without it.
   const requests = [
     ["summary, 1 run (?last=1, past the memo)", coverage(repo, anchor, "?last=1"), TARGET_SUMMARY_MS],
@@ -780,8 +784,9 @@ async function main() {
     ["/file first page, 100,000 lines, 1 run", coverage(repo, anchor, `/file?file=${bigKey}`), TARGET_FILE_MS],
     [`/file first page, 100,000 lines, ${fit} runs`, coverage(repo, anchor, `/file?file=${bigKey}&last=${fit}`), TARGET_FILE_MS],
     ["/next (run 29, compared with run 30)", coverage(repo, runIdOf(RUNS - 1), "/next")],
-    [`/current, ${window} audits`, coverage(repo, "current"), TARGET_SUMMARY_MS],
-    [`/current/files first page, ${window} audits`, coverage(repo, "current", "/files")],
+    [`/current, ${window} audits, read anew`, coverage(repo, "current"), TARGET_SUMMARY_MS, renew],
+    [`/current/files first page, ${window} audits, read anew`, coverage(repo, "current", "/files"), undefined, renew],
+    ["/current, the window unchanged", coverage(repo, "current")],
     [`/current/file first page, 100,000 lines, ${window} audits`, coverage(repo, "current", `/file?file=${bigKey}`), TARGET_FILE_MS],
     [`refusal: summary, ${RUNS} runs`, coverage(repo, anchor, `?last=${RUNS}`)],
     [`refusal: /files, ${RUNS} runs`, coverage(repo, anchor, `/files?last=${RUNS}`)],
@@ -791,9 +796,9 @@ async function main() {
   console.log("| request | min | median | p95 | max | target (p95) | answer |\n|---|---|---|---|---|---|---|");
   let slowest = null;
   const measuring = performance.now();
-  for (const [name, url, target] of requests) {
+  for (const [name, url, target, before] of requests) {
     const stop = name === `summary, ${fit} runs` ? poller() : null;
-    const s = await measure(url, name.startsWith("refusal") ? ["range-too-large"] : ["ok", "partial"]);
+    const s = await measure(url, name.startsWith("refusal") ? ["range-too-large"] : ["ok", "partial"], before);
     console.log(`| ${name} | ${ms(s.min)} | ${ms(s.median)} | ${ms(s.p95)} | ${ms(s.max)} | ${target ? `${ms(target)} ${s.p95 < target ? "met" : "MISSED"}` : "—"} | ${(s.size / 1024).toFixed(0)} KiB${Object.keys(s.refused).length ? `, ${SAMPLES} samples of which 503: ${JSON.stringify(s.refused)}` : ""} |`);
     if (Object.keys(s.refused).length) failures.push(`${name}: refused ${JSON.stringify(s.refused)}`);
     if (target && !(s.p95 < target)) failures.push(`${name}: p95 ${ms(s.p95)} is not under ${ms(target)}`);

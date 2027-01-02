@@ -792,3 +792,93 @@ describe('useCoverage follows the evidence of the page’s summary', () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+describe('useCoverage for a list that is not shown', () => {
+  const paths = (load: { current: { data: { items: { path: string }[] } | null } }) => load.current.data!.items.map((f) => f.path);
+  /** The list has met `reply` while shown, and is hidden since. */
+  const behind = async (reply: Reply, evidence?: string) => {
+    const calls = requests();
+    const hook = renderHook(
+      (p: { shown?: boolean; evidence?: string; refresh?: string; dim?: string }) =>
+        useCoverage('files', 'cad', null, { dim: p.dim }, { shown: p.shown, evidence: p.evidence, refresh: p.refresh }),
+      { initialProps: { evidence } as { shown?: boolean; evidence?: string; refresh?: string; dim?: string } }
+    );
+    await calls[0].reply(reply);
+    hook.rerender({ evidence, shown: false });
+    return { calls, load: hook.result, set: hook.rerender };
+  };
+
+  it('with shown: false, asks nothing as the tab comes back, and once when it is shown again, its rows staying', async () => {
+    const { calls, load, set } = await behind(of('s1', files(0, 'a', 'b')));
+    setTab('hidden');
+    setTab('visible');
+    setTab('hidden');
+    setTab('visible');
+    expect(calls).toHaveLength(1);
+    expect(paths(load)).toEqual(['a', 'b']);
+    set({ shown: true });
+    expect(calls).toHaveLength(2);
+    expect(load.current).toMatchObject({ error: null, loadingMore: false });
+    expect(paths(load)).toEqual(['a', 'b']);
+    await calls[1].reply(of('s2', files(0, 'x', 'y')));
+    expect(paths(load)).toEqual(['x', 'y']);
+    set({ shown: false });
+    set({ shown: true });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('asks nothing when shown turns true and the tab never came back', async () => {
+    const { calls, set } = await behind(of('s1', files(0, 'a', 'b')));
+    set({ shown: true });
+    await pass(120_000);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('with shown: false, is not asked again by the clock after a 503, and is 5 s after shown turns true', async () => {
+    const { calls, set } = await behind(busy);
+    await pass(120_000);
+    expect(calls).toHaveLength(1);
+    set({ shown: true });
+    await pass(COVERAGE_REASK_MS - 1);
+    expect(calls).toHaveLength(1);
+    await pass(1);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('with shown: false, does not follow new evidence, and asks for it once shown turns true', async () => {
+    const { calls, load, set } = await behind(of('s1', files(0, 'a', 'b')), 's1');
+    set({ shown: false, evidence: 's2' });
+    await pass(120_000);
+    expect(calls).toHaveLength(1);
+    set({ shown: true, evidence: 's2' });
+    expect(calls).toHaveLength(2);
+    await calls[1].reply(of('s2', files(0, 'x', 'y')));
+    expect(paths(load)).toEqual(['x', 'y']);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('asks once when shown turns true after both a tab that came back and new evidence', async () => {
+    const { calls, set } = await behind(of('s1', files(0, 'a', 'b')), 's1');
+    setTab('visible');
+    set({ shown: false, evidence: 's2' });
+    expect(calls).toHaveLength(1);
+    set({ shown: true, evidence: 's2' });
+    expect(calls).toHaveLength(2);
+    await calls[1].reply(of('s2', files(0, 'x', 'y')));
+    await pass(120_000);
+    expect(calls).toHaveLength(2);
+  });
+
+  it.each([
+    ['a refresh', { refresh: '2' }],
+    ['another address', { dim: 'bugs' }]
+  ])('with shown: false, still asks for %s, which makes up for a tab that came back', async (_, change) => {
+    const { calls, set } = await behind(files(0, 'a', 'b'));
+    setTab('visible');
+    set({ shown: false, ...change });
+    expect(calls).toHaveLength(2);
+    await calls[1].reply(files(0, 'a', 'b'));
+    set({ shown: true, ...change });
+    expect(calls).toHaveLength(2);
+  });
+});

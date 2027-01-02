@@ -315,13 +315,22 @@ export type WindowContext = Omit<CoverageContext, 'runId'>;
 /** The distinct deep audits current coverage adds up. */
 const windowOf = (reports: ReportRef[]): ReportRef[][] => auditsOf(reports.filter((r) => r.deep)).slice(-CURRENT_WINDOW);
 
+export type WindowRead = { runs: RunFacts[]; leftOut: number; tooLarge?: RangeTooLarge };
+/** Whether the answer for this window is known already. `window` names its audits: each by its run id and its stored revision, or its state without one. */
+export type Known = (window: string) => boolean;
+
 /**
  * The window's audits and their evidence, in one snapshot. Past the row limit the newest audits that fit are read and the older ones are left out of the
- * window altogether; with none of those holding evidence nothing is read, and `tooLarge` says so.
+ * window altogether; with none of those holding evidence nothing is read, and `tooLarge` says so. Null when `known` says so of the window: then only the run
+ * records were read, and no row was counted or loaded.
  */
+export function readWindow(sql: Sql, context: WindowContext, states: PackageStates, load?: Load, cap?: Cap): Promise<WindowRead>;
+export function readWindow(
+  sql: Sql, context: WindowContext, states: PackageStates, load: Load | undefined, cap: Cap | undefined, known: Known
+): Promise<WindowRead | null>;
 export async function readWindow(
-  sql: Sql, context: WindowContext, states: PackageStates, load: Load = evidenceRows, cap?: Cap
-): Promise<{ runs: RunFacts[]; leftOut: number; tooLarge?: RangeTooLarge }> {
+  sql: Sql, context: WindowContext, states: PackageStates, load: Load = evidenceRows, cap?: Cap, known?: Known
+): Promise<WindowRead | null> {
   const { evidence: contract } = await loadSkill();
   const audits = windowOf(context.reports);
   const read = await snapshot(sql, async (t) => {
@@ -330,9 +339,11 @@ export async function readWindow(
     const matched = audits.map((same) => {
       const report = standingFor(stored, same)!;
       const run = joined(stored, report);
-      const removed = removedState(run);
-      return { report, removed, run: removed ? undefined : run };
+      // Read once, for the name and the answer alike: the queue can change in between.
+      const state = removedState(run) ?? (run ? null : unstored(report, states));
+      return { report, state, run: state ? undefined : run };
     });
+    if (known?.(JSON.stringify(matched.map(({ report, state, run }) => [report.runId, state ?? [run!.e, run!.revision]])))) return null;
     const tooLarge = cap ? await overLimit(t, contract, matched.map((m) => m.run), cap) : null;
     const kept = tooLarge ? matched.slice(matched.length - tooLarge.fit) : matched;
     const found = kept.flatMap((m) => (m.run ? [m.run] : []));
@@ -342,10 +353,10 @@ export async function readWindow(
     const evidence = await load(t, contract, found);
     return { kept, evidence, tooLarge: refusal };
   });
-  const runs = read.kept.map(({ report, removed, run }): RunFacts => {
-    if (!run) return { runId: report.runId, ...(removed ?? unstored(report, states)) };
-    return { runId: report.runId, state: 'ingested', evidence: read.evidence.get(run.e)! };
-  });
+  if (!read) return null;
+  const runs = read.kept.map(({ report, state, run }): RunFacts =>
+    state ? { runId: report.runId, ...state } : { runId: report.runId, state: 'ingested', evidence: read.evidence.get(run!.e)! }
+  );
   // A refusal reads nothing, so it leaves nothing out of what it read: the counts are all in `tooLarge`.
   return read.tooLarge ? { runs, leftOut: 0, tooLarge: read.tooLarge } : { runs, leftOut: audits.length - read.kept.length };
 }

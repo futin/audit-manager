@@ -80,7 +80,8 @@ function serve(frame: CoverageFrame, opts: Opts = {}) {
 function Page({ row = okRow }: { row?: RowSummary }) {
   const route = useRoute();
   if (route.view !== 'reads' && route.view !== 'reads-next' && route.view !== 'reads-file') return null;
-  return <ReadsView rows={[row]} meta={meta} rowId={ID} runId={route.runId} query={route} today={TODAY} />;
+  const file = route.view === 'reads-file' ? route : undefined;
+  return <ReadsView rows={[row]} meta={meta} rowId={ID} runId={route.runId} query={route} file={file} next={route.view === 'reads-next'} today={TODAY} />;
 }
 
 function open(id: string, opts: Opts & { query?: string } = {}) {
@@ -1223,5 +1224,32 @@ describe('a paired auditor', () => {
     expect(await named()).toEqual(['fe-be · shard 2 + bugs · shard 3 · attempt 1, not counted']);
     await change('Shard / agent', 'agent:pair');
     await waitFor(() => expect(api.asked('files')).toEqual({ agent: 'pair', attempts: '1' }));
+  });
+});
+
+describe('the files list behind another page', () => {
+  it.each([
+    ['a file open', `#/r/${ID}/run/${RUN}/reads/file?v=${encodeURIComponent('7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44:1')}`],
+    ['the plan open', `#/r/${ID}/run/${RUN}/reads/next`]
+  ])('with %s, a tab that comes back asks for the summary and no list; the way back asks for the list once, over its loaded rows', async (_, hash) => {
+    const list = loadFrame('reads-complete').responses.files![0];
+    const again = deferred();
+    let held = false;
+    const api = open('reads-complete', { answer: (url) => (held && url === `${api.base}/files` ? again.reply : undefined) });
+    const before = await paths();
+    await act(async () => void go(hash));
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'Files' })).not.toBeInTheDocument());
+    held = true;
+    const made = api.coverage().length;
+    await act(async () => void fireEvent(document, new Event('visibilitychange')));
+    const since = () => api.coverage().slice(made);
+    const lists = () => since().filter((url) => url.split('?')[0] === `${api.base}/files`);
+    expect(since()).toContain(api.base);
+    expect(lists()).toEqual([]);
+    await act(async () => void go(`#/r/${ID}/run/${RUN}/reads`));
+    expect(await paths()).toEqual(before);
+    expect(lists()).toEqual([`${api.base}/files`]);
+    await act(async () => again.release(ok(list)));
+    expect(await paths()).toEqual(before);
   });
 });

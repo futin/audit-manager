@@ -278,8 +278,8 @@ export function CoverageView({ rows, rowId, query, next = false, plan = {}, file
   const runs = useRowLoad<RunListItem[]>(rowId, row?.state === 'ok', runSet, (signal) => getJson<RunListItem[]>(`/api/rows/${encodeURIComponent(rowId)}/runs`, { signal }));
   const list = runs && 'loaded' in runs ? runs.loaded : [];
   const enabled = list.some((r) => r.inCoverage);
-  // The list stays asked for behind the plan and behind a file, so the way back finds its loaded pages. The plan's address carries no list controls, so the
-  // list keeps its own; a file's address carries them, for a reload. A link straight to either asks for no list.
+  // The list is kept behind the plan and behind a file, so the way back finds its loaded pages, and asks for nothing by itself there. The plan's address
+  // carries no list controls, so the list keeps its own; a file's address carries them, for a reload. A link straight to either asks for no list.
   const left = useRef<{ rowId: string; query: CoverageQuery } | undefined>(undefined);
   if (!next && !file) left.current = { rowId, query };
   const listed = left.current?.rowId === rowId ? left.current.query : undefined;
@@ -288,6 +288,7 @@ export function CoverageView({ rows, rowId, query, next = false, plan = {}, file
   const summary = useCoverage('summary', rowId, null, {}, { enabled, refresh: runSet });
   const files = useCoverage('files', rowId, null, { dim, q, signal, sort }, {
     enabled: enabled && listed !== undefined,
+    shown: !next && !file,
     refresh: runSet,
     evidence: summary.data?.snapshot,
     // The numbers above the list are of the evidence it was counted from before.
