@@ -2592,14 +2592,14 @@ test("measure: the dims on the command line win over measure.json's; without any
 
 // ---- prune (docs/subsystems/improve-json.md, "Retention") ----
 
-/** An ended run from 2026-10-01 in `home`, of a repo no other fixture uses: its record and its loop directory. */
-function oldRun(home, repo = "/gone/repo", over = {}) {
-  const at = "2026-10-01T00:00:00Z";
-  const file = launchFile(home, "OLD");
-  writeLaunch(file, { schema: 1, launchId: "OLD", repo, kind: "improve", surface: "dashboard", status: "started", loopId: "LOLD", startedAt: at, updatedAt: at });
-  const dir = loopDir(home, "LOLD");
+/** An ended run in `home`, from 2026-10-01 unless `at` says otherwise, of a repo no other fixture uses: its record and its loop directory. */
+function oldRun(home, repo = "/gone/repo", over = {}, { id = "OLD", at = "2026-10-01T00:00:00Z" } = {}) {
+  const loopId = `L${id}`;
+  const file = launchFile(home, id);
+  writeLaunch(file, { schema: 1, launchId: id, repo, kind: "improve", surface: "dashboard", status: "started", loopId, startedAt: at, updatedAt: at });
+  const dir = loopDir(home, loopId);
   writeLoop(dir, {
-    schema: SCHEMA, loopId: "LOLD", repo, dimension: "docs", target: { score: 100 }, maxRounds: 3, status: "done", rounds: [], outcome: "reached",
+    schema: SCHEMA, loopId, repo, dimension: "docs", target: { score: 100 }, maxRounds: 3, status: "done", rounds: [], outcome: "reached",
     startedAt: at, endedAt: at, ...over,
   });
   return { file, dir, there: () => [file, dir].map((f) => fs.existsSync(f)) };
@@ -2735,14 +2735,40 @@ test("a start the preflight refuses prunes nothing", async () => {
   assert.deepEqual(old.there(), [true, true]);
 });
 
-test("start leaves an old run that still has a worktree alone", async () => {
-  const h = launchHome();
-  const old = oldRun(h.home);
+/** `oldRun` whose loop directory still has a worktree. */
+function oldRunWithWorktree(home, opts) {
+  const old = oldRun(home, undefined, undefined, opts);
   fs.mkdirSync(path.join(old.dir, "wt-r1"));
+  return old;
+}
+
+test("start leaves an old run that still has a worktree alone and names it in one line", async () => {
+  const h = launchHome();
+  const old = oldRunWithWorktree(h.home);
   const r = await h.run(["--launch", h.launchId]);
   assert.equal(r.code, 0);
-  assert.equal(r.out.length, 2);
+  assert.equal(r.out.length, 3);
+  assert.equal(r.out[0], "prune: OLD: kept worktree: run loop.mjs prune to remove it");
   assert.deepEqual(old.there(), [true, true]);
+});
+
+test("start names two old runs that still have a worktree in one line: the first, and how many more", async () => {
+  const h = launchHome();
+  const runs = ["OLD1", "OLD2"].map((id) => oldRunWithWorktree(h.home, { id }));
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 0);
+  assert.equal(r.out.length, 3);
+  assert.match(r.out[0], /^prune: OLD[12] and 1 more old runs: kept worktree: run loop\.mjs prune to remove it$/);
+  for (const old of runs) assert.deepEqual(old.there(), [true, true]);
+});
+
+test("start says nothing of a run with a worktree that ended within 30 days", async () => {
+  const h = launchHome();
+  const young = oldRunWithWorktree(h.home, { at: "2026-12-01T00:00:00Z" });
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.out.filter((l) => l.startsWith("prune: ")), []);
+  assert.deepEqual(young.there(), [true, true]);
 });
 
 test("start under an old launch record keeps that record: it is the new run's", async () => {

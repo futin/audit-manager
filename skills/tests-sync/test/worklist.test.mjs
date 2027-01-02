@@ -4,8 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { STATUSES } from "../../audit/run-schema.mjs";
-import { main } from "../tools/tests-sync.mjs";
-import { WorklistUsage, buildWorklist, gapOf, need } from "../tools/worklist.mjs";
+import { main, need } from "../tools/tests-sync.mjs";
+import { WorklistUsage, buildWorklist, gapOf } from "../tools/worklist.mjs";
 import { commitAll, git, makeRepo } from "./helpers.mjs";
 
 const scratch = [];
@@ -48,6 +48,12 @@ test("need and gap match the spec example", () => {
   assert.equal(gapOf({ lines: [70, 100], branches: [10, 20] }, T), 14);
   assert.equal(need(0, 0, 80), 0);
   assert.equal(need(95, 100, 80), 0);
+});
+
+test("need under a fractional threshold: exact, and not thrown off by the rounding of the product", () => {
+  assert.equal(need(809, 1000, 80.5), 0);
+  assert.equal(need(804, 1000, 80.5), 1);
+  assert.equal(need(7, 10000, 0.07), 0); // 0.07 * 10000 / 100 is 7.000000000000001
 });
 
 test("--findings orders by smallest gap, loaded:false after, no-row last", () => {

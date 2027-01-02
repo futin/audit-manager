@@ -241,9 +241,10 @@ no `loop.json`. It is no run and no loop can resume it. The prune by hand remove
 
 It runs in two ways:
 
-- **Automatically**, when `loop.mjs start` or `loop.mjs measure` starts a loop. A run that still has a worktree (`wt-r*` in its loop directory) is kept. A
-  failure prints one `prune: <message>` line on stderr and the loop starts anyway. A directory with a worktree and no `loop.json` is never removed here; once it
-  is older than 30 days, one more line names it.
+- **Automatically**, when `loop.mjs start` or `loop.mjs measure` starts a loop. A run that still has a worktree (`wt-r*` in its loop directory) is kept, and
+  one `prune: <id>: kept worktree: …` line on stderr names the first such run older than 30 days and counts the others. A failure prints one `prune: <message>`
+  line on stderr and the loop starts anyway. A directory with a worktree and no `loop.json` is never removed here; once it is older than 30 days, one more line
+  names it.
 - **By hand**, `node skills/improve/loop.mjs prune [--days <N>] [--dry-run]`, over every repo. `--days` (1–3650, default 30) moves the window for that run.
   Worktrees go too, through `git worktree remove` without `--force`: one with modified or untracked files keeps its run, and the line says so. When the repo
   itself no longer exists, or the repo at that path no longer knows the worktree because it was deleted and cloned again, the worktree directory is deleted

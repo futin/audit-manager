@@ -19,6 +19,8 @@ const DAY = 24 * 60 * 60_000;
  *   winners of each box key
  */
 
+/** Why the automatic prune leaves an ended run the manual one would remove. */
+export const RUN_LEFT = "kept worktree: run loop.mjs prune to remove it";
 /** Why the automatic prune leaves a stray the manual one would remove. */
 export const STRAY_LEFT = "no loop.json: run loop.mjs prune to remove it";
 
@@ -82,7 +84,7 @@ function holdOf(run, worktrees, { now, days, withWorktrees }) {
   const last = lastActivity(run);
   if (last === null) return "no readable timestamp";
   if (last >= now.getTime() - days * DAY) return `ended within ${days} days`;
-  if (!withWorktrees && worktrees.length) return "kept worktree: run loop.mjs prune to remove it";
+  if (!withWorktrees && worktrees.length) return RUN_LEFT;
   return null;
 }
 

@@ -7,7 +7,7 @@ import path from "node:path";
 import { parseCli } from "../../audit/cli.mjs";
 import { OPEN_STATUSES } from "../../audit/run-schema.mjs";
 import { listRunRecords } from "../../improve/records.mjs";
-import { freshSnapshot, git as runGit, loadPlan, pct, snapshot } from "./tests-sync.mjs";
+import { freshSnapshot, git as runGit, loadPlan, need, pct, snapshot } from "./tests-sync.mjs";
 
 const DEFAULT_LIMIT = 5;
 const CHURN_WINDOW = 500;
@@ -22,11 +22,6 @@ export class WorklistUsage extends Error {
     super(message);
     this.name = "WorklistUsage";
   }
-}
-
-/** Lines or branches still to hit for a file to read `covered` at threshold `t` percent: 0 when nothing is executable. */
-export function need(hit, found, t) {
-  return found === 0 ? 0 : Math.max(0, Math.ceil((t * found) / 100) - hit);
 }
 
 /** `need` for lines plus `need` for branches of a row with `lines` and `branches` as `[hit, found]`. */

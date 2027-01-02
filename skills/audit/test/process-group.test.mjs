@@ -190,3 +190,48 @@ test("endGroupsOnStop: a cleanup that throws still gives the signal's exit code"
   assert.deepEqual(logged, ["killed", "cleanup"]);
   assert.deepEqual(end, [129, null]);
 });
+
+/**
+ * A process whose one group is in the `finishing` tracker: its leader runs `onTerm` when it gets SIGTERM. It is sent SIGTERM `signals` times, 100 ms apart;
+ * answers how it ended, after how long, and whether the leader wrote `done`.
+ */
+async function finished(t, onTerm, { graceMs, signals = 1 }) {
+  const done = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "pfinish-")), "done");
+  const command = `trap '${onTerm.replaceAll("DONE", done)}' TERM; echo up; while :; do sleep 0.05; done`;
+  const script = `
+    import { spawn } from "node:child_process";
+    import fs from "node:fs";
+    import { endGroupsOnStop, processGroups } from ${JSON.stringify(LIBRARY)};
+    const commits = processGroups();
+    const leader = spawn("/bin/sh", ["-c", ${JSON.stringify(command)}], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+    commits.track(leader.pid);
+    leader.once("close", () => commits.release(leader.pid));
+    endGroupsOnStop(processGroups(), undefined, { finishing: commits, graceMs: ${graceMs} });
+    leader.stdout.once("data", () => fs.writeSync(1, leader.pid + "\\n"));
+  `;
+  const proc = spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: ["ignore", "pipe", "inherit"] });
+  const closed = new Promise((r) => proc.once("close", (...end) => r(end)));
+  const leader = Number(await new Promise((r) => proc.stdout.setEncoding("utf8").once("data", r)));
+  t.after(() => {
+    proc.kill("SIGKILL");
+    if (leader > 0 && alive(leader)) process.kill(leader, "SIGKILL");
+  });
+  const started = Date.now();
+  for (let i = 0; i < signals; i++) {
+    proc.kill("SIGTERM");
+    await sleep(100);
+  }
+  const end = await closed;
+  return { end, ms: Date.now() - started, wrote: fs.existsSync(done), gone: await goneWithin(leader, 2000) };
+}
+
+test("endGroupsOnStop: a finishing group gets SIGTERM and its clean-up is waited for, a repeated signal included", { timeout: 30_000 }, async (t) => {
+  const { end, wrote, gone } = await finished(t, "sleep 0.5; touch DONE; exit 0", { graceMs: 10_000, signals: 2 });
+  assert.deepEqual({ end, wrote, gone }, { end: [143, null], wrote: true, gone: true });
+});
+
+test("endGroupsOnStop: a finishing group that does not end is killed once the grace is over", { timeout: 30_000 }, async (t) => {
+  const { end, ms, gone } = await finished(t, ":", { graceMs: 500 });
+  assert.deepEqual({ end, gone }, { end: [143, null], gone: true });
+  assert.ok(ms < 8000, `took ${ms} ms`);
+});
