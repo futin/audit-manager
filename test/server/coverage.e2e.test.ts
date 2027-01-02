@@ -4,12 +4,11 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { PGlite } from '@electric-sql/pglite';
 import request from 'supertest';
 
-import type { CoverageSummary } from '../../shared/coverage';
+import { KEEP_RUNS, type CoverageSummary } from '../../shared/coverage';
 import type { Run } from '../../shared/types';
 import { AGGREGATOR, type Aggregator, inProcess } from '../../server/src/coverage/aggregator';
 import { ReadGate } from '../../server/src/coverage/gate';
 import { IngestService } from '../../server/src/coverage/ingest';
-import { KEEP_RUNS } from '../../server/src/coverage/retention';
 import { DbService } from '../../server/src/db/db.service';
 import { pgliteSql, type Sql } from '../../server/src/db/sql';
 import { rowId } from '../../server/src/registry/row-id';

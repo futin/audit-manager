@@ -1,8 +1,9 @@
 import fs, { chmodSync, mkdirSync, readFileSync, renameSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { memoSize, readRow, readRows } from '../../server/src/records/reader';
-import { loadSkill, type Skill } from '../../server/src/skill/skill';
+import { loadSkill, REPO_ROOT, type Skill } from '../../server/src/skill/skill';
 import { baseRun, makeHome, makeRepo, runAt } from '../fixtures';
 
 const entry = (path: string) => ({ id: 'x', path, scope: '.', name: 'n', registeredAt: 'x', updatedAt: 'x' });
@@ -343,6 +344,24 @@ describe('readRow', () => {
     expect(row.unreadable[0].cause.startsWith('census.loc.total')).toBe(true);
   });
 
+  it('reads the records the skill folds into a new run: one valid beside one of each refused kind', async () => {
+    const runId = '20261130T090000-abc1234';
+    const path = makeRepo(root, 'r', [
+      { file: '2026-11-26-audit.json', run: runAt(runId) },
+      { file: '2026-11-27-audit.json', raw: '[]' },
+      { file: '2026-11-28-audit.json', run: { ...runAt(runId), schema: 2 as never } },
+      { file: '2026-11-29-audit.json', run: { ...runAt(runId), findings: [{ id: 'x' }] as never } },
+      { file: '2026-11-30-audit.json', run: { ...runAt(runId), state: { basis: ['nope'], overall: {}, dims: {} } as never } }
+    ]);
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const importEsm = require(join(REPO_ROOT, 'server/src/skill/import-esm.cjs')) as (url: string) => Promise<{ siblingRecords(out: string): { file: string }[] }>;
+    const { siblingRecords } = await importEsm(pathToFileURL(join(REPO_ROOT, 'skills/audit/runjson.mjs')).href);
+    const row = read(path);
+    expect(row.unreadable).toHaveLength(4);
+    expect(row.runs.map((r) => r.file)).toEqual(['2026-11-26-audit.json']);
+    expect(siblingRecords(join(path, 'audits', '-')).map((r) => r.file)).toEqual(['2026-11-26-audit.json']);
+  });
+
   it('a record with a wrongly typed finding field is unreadable with a cause naming it, and the row\'s other records still read', () => {
     const bad = runAt('20261130T090000-bbbbbbb');
     bad.findings[0].verification = true as never;
@@ -360,17 +379,13 @@ describe('readRow', () => {
       { file: '2026-11-29-audit.json', run: runAt('20261129T090000-aaaaaaa') },
       { file: '2026-11-30-audit.json', run: runAt('20261130T090000-bbbbbbb') }
     ]);
-    const boom = (run: { runId: string }) => {
-      if (run.runId.startsWith('20261130')) throw new Error('boom');
-    };
     const throwing: Skill = {
       ...skill,
       state: {
         ...skill.state,
-        applyRun: (previous, run) => {
-          boom(run);
-          return skill.state.applyRun(previous, run);
-        }
+        // What the skill answers for a record its fold throws on (`state.test.mjs`).
+        readRecord: (value) =>
+          (value as { runId: string }).runId.startsWith('20261130') ? { cause: 'could not read the record — boom' } : skill.state.readRecord(value)
       }
     };
     const row = readRow(entry(path), throwing);
@@ -387,6 +402,15 @@ describe('readRow', () => {
     expect(row.unreadable).toEqual([]);
     expect(row.runs).toHaveLength(1);
     expect(row.runs[0].run.cost?.auditorAgent).toBe('mixed');
+  });
+
+  it('regrades the shared fixture as the spec lists it', () => {
+    const [{ run, regraded }] = read(makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run: baseRun() }])).runs;
+    const d = run.dimensions;
+    expect([d['fe-be'].score, d.runtime.score, d.docs.score, d.security.score]).toEqual([77, 97, 97, 100]);
+    expect(d['fe-be'].grade).toBe('B');
+    expect(run.overall).toEqual({ grade: 'A', bump: false, score: 92, heldBy: 'fe-be' });
+    expect(regraded).toEqual({ printed: 'B' });
   });
 
   it('a record with overall: null reads and is regraded', () => {
@@ -409,16 +433,14 @@ describe('readRow', () => {
         'big',
         Array.from({ length: N }, (_, i) => ({ file: `2026-11-30-audit-${i + 2}.json`, raw: run.replace(/"runId":"[^"]+"/, `"runId":"20261130T${String(i).padStart(6, '0')}-big"`) }))
       );
-      const spy = jest.spyOn(skill, 'validateRun');
-      try {
-        const [first] = readRows([at('big', path)], skill);
-        const [second] = readRows([at('big', path)], skill);
-        expect(first.runs).toHaveLength(N);
-        second.runs.forEach((r, i) => expect(r).toBe(first.runs[i]));
-        expect(spy).toHaveBeenCalledTimes(N);
-      } finally {
-        spy.mockRestore();
-      }
+      // A module's exports cannot be spied on in place.
+      const readRecord = jest.fn(skill.state.readRecord);
+      const counted: Skill = { ...skill, state: { ...skill.state, readRecord } };
+      const [first] = readRows([at('big', path)], counted);
+      const [second] = readRows([at('big', path)], counted);
+      expect(first.runs).toHaveLength(N);
+      second.runs.forEach((r, i) => expect(r).toBe(first.runs[i]));
+      expect(readRecord).toHaveBeenCalledTimes(N);
     });
 
     it('a deleted file falls out on the next full read', () => {

@@ -99,6 +99,13 @@ const RULES = [
     home: "audit/path-inside.mjs",
     allowed: {},
   },
+  {
+    // Nine copies once disagreed about an unknown name: two put it first, the others last.
+    what: "the order of dimensions",
+    pattern: /\bDIMENSIONS\.indexOf\(|\bDIMENSIONS\.filter\([^\n]*\.concat\(/,
+    home: "audit/dimensions.mjs",
+    allowed: {},
+  },
 ];
 
 const files = fs.readdirSync(SKILLS, { recursive: true })

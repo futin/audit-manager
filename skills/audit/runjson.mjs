@@ -14,7 +14,7 @@ import { attemptKeys, loadAttempts } from "./attempt.mjs";
 import { writeAuditsFile } from "./audits-write.mjs";
 import { findTranscript } from "./checkpoint.mjs";
 import { isMain, parseCli } from "./cli.mjs";
-import { DIMENSIONS } from "./dimensions.mjs";
+import { DIMENSIONS, inDimensionOrder } from "./dimensions.mjs";
 import { freshnessBullet } from "./freshness.mjs";
 import { gitSafe, isCommitId } from "./git.mjs";
 import { countSeverities, findingsPath, minorsWeighed, readFindings } from "./grade.mjs";
@@ -25,7 +25,7 @@ import { dimUniverse } from "./record.mjs";
 import { parseReportName } from "./report-name.mjs";
 import { NOT_REQUESTED, SCHEMA, isNotRequested, validateRun } from "./run-schema.mjs";
 import { pathSpan } from "./source-paths.mjs";
-import { applyRun, regradeRun, stateOf, validateState } from "./state.mjs";
+import { applyRun, readRecord, regradeRun, stateOf, validateState } from "./state.mjs";
 
 const STAT_KEYS = ["dispatched", "read", "listed", "changedNotRead", "neverCovered", "oldestCoverage", "readShare"];
 const TOP_LANGUAGES = 5;
@@ -48,8 +48,6 @@ export function sumUsage(jsonls) {
   }
   return total;
 }
-
-const byDimensionOrder = (dims) => DIMENSIONS.filter((d) => dims.includes(d)).concat(dims.filter((d) => !DIMENSIONS.includes(d)));
 
 function censusSummary(census) {
   const locByLang = census?.inventory?.locByLang ?? {};
@@ -80,7 +78,7 @@ function runFinding(f, { versions, firstSeenOf, date }) {
 
 /** The run.json object from the $STATE pieces (see the CLI header). */
 export function buildRun({ scope, stats, routed, findings, grades, census, manifest, extras, cost, evidenceId, paired, freshness }) {
-  const ran = byDimensionOrder(Object.keys(scope.dims));
+  const ran = inDimensionOrder(Object.keys(scope.dims));
   const withIds = assignIds(findings, scope.runId);
   const firstSeenOf = new Map(routed.filter((r) => r.firstSeen).map((r) => [r.id, r.firstSeen]));
   const runFindings = withIds.map((f) => runFinding(f, { versions: scope.versions, firstSeenOf, date: scope.date }));
@@ -118,7 +116,7 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
     schema: SCHEMA, runId: scope.runId, ...(evidenceId !== undefined ? { evidenceId } : {}), repo: typeof manifest.repo === "string" ? identityOf(manifest.repo) : manifest.repo, scope: scope.scopePath ?? ".", commit: scope.commit, date: scope.date, tier: manifest.tier,
     serial: manifest.serial === true, ...(paired ? { paired } : {}),
     mode: Object.fromEntries(ran.map((dim) => [dim, { mode: scope.dims[dim].mode, ...(scope.dims[dim].reason ? { reason: scope.dims[dim].reason } : {}) }])),
-    dims: { run: ran, skipped: byDimensionOrder(Object.keys(skippedDims)).map((dim) => ({ dim, reason: skippedDims[dim] })) },
+    dims: { run: ran, skipped: inDimensionOrder(Object.keys(skippedDims)).map((dim) => ({ dim, reason: skippedDims[dim] })) },
     priorReport: extras.priorReport ?? null, reportPath: extras.reportPath ?? null,
     overall: {
       grade: grades.overall ?? null, bump: false, score: typeof grades.overallScore === "number" ? grades.overallScore : null,
@@ -191,8 +189,8 @@ function agentCost(agents) {
 
 /**
  * The other records in the folder of `outPath`, read by the board's reader rules (server/src/records/reader.ts): a name `parseReportName` accepts with the
- * json extension, a regular file, schema 1, passing `validateRun` and `validateState`. `outPath` itself is never one, so a retry does not fold its
- * earlier self.
+ * json extension, a regular file, a record to `readRecord`. Each is returned as it is in the file, not regraded. `outPath` itself is never one, so a retry
+ * does not fold its earlier self.
  * @returns {Array<{ file: string, run: object }>}
  */
 export function siblingRecords(outPath) {
@@ -211,8 +209,7 @@ export function siblingRecords(outPath) {
       const file = path.join(dir, name);
       if (!fs.lstatSync(file).isFile()) continue;
       const run = JSON.parse(fs.readFileSync(file, "utf8"));
-      if (run === null || typeof run !== "object" || Array.isArray(run) || run.schema !== 1) continue;
-      if (validateRun(run).length > 0 || validateState(run).length > 0) continue;
+      if ("cause" in readRecord(run)) continue;
       records.push({ file: name, run });
     } catch {
       // unreadable or not JSON: not a record

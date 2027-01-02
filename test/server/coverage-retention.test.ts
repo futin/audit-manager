@@ -1,10 +1,11 @@
 import { PGlite } from '@electric-sql/pglite';
 
 import { evidenceSubsystem } from '../../server/src/coverage/evidence-db';
-import { KEEP_RUNS, MAX_REMOVED_PER_PASS, retain, UNREGISTERED_GRACE_MS } from '../../server/src/coverage/retention';
+import { MAX_REMOVED_PER_PASS, retain, UNREGISTERED_GRACE_MS } from '../../server/src/coverage/retention';
 import { pgliteSql, type Sql } from '../../server/src/db/sql';
 import { bringUp } from '../../server/src/db/subsystem';
 import { type EvidenceSchemaModule, loadSkill } from '../../server/src/skill/skill';
+import { KEEP_RUNS } from '../../shared/coverage';
 import { resetDb } from '../db';
 
 /** The retention pass against PGlite: which runs lose their detail rows, when, and what stays of them. */

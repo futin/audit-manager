@@ -598,6 +598,17 @@ test("state: a retry writing the same --out path leaves its earlier self out of 
   assert.deepEqual(readOut(fx).state.basis, first.state.basis);
 });
 
+test("state: siblingRecords returns the one valid record beside one of each refused kind, as it is in the file", () => {
+  const fx = docsRun();
+  const ok = sibling(fx, { day: "2026-11-20", dims: { tests: 70 }, commit: "1111111", more: { overall: { grade: "B" } } });
+  fs.writeFileSync(path.join(auditsOf(fx), "2026-11-21-audit.json"), "[]");
+  sibling(fx, { day: "2026-11-22", dims: { bugs: 70 }, commit: "3333333", more: { schema: 2 } });
+  sibling(fx, { day: "2026-11-23", dims: { bugs: 70 }, commit: "4444444", more: { findings: [{ id: "x" }] } });
+  sibling(fx, { day: "2026-11-24", dims: { bugs: 70 }, commit: "5555555", more: { state: { basis: ["nope"], overall: {}, dims: {} } } });
+  // Without an overall score it is regraded when it is folded, never in what a reader passes on.
+  assert.deepEqual(siblingRecords(fx.out), [{ file: "2026-11-20-audit.json", run: JSON.parse(fs.readFileSync(ok.file, "utf8")) }]);
+});
+
 test("state: siblingRecords excludes the out path itself", () => {
   const fx = docsRun();
   const a = sibling(fx, { dims: { tests: 70 } });

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { DIMENSIONS } from "../dimensions.mjs";
 import { gradeDimension } from "../grade.mjs";
 import { isNotRequested, NOT_REQUESTED } from "../run-schema.mjs";
-import { applyRun, compareRunAge, distinctRecords, foldState, measuredAll, regradeRun, stateAfter, stateOf, storedState, validateState } from "../state.mjs";
+import { applyRun, compareRunAge, distinctRecords, foldState, measuredAll, readRecord, regradeRun, stateAfter, stateOf, storedState, validateState } from "../state.mjs";
 
 const SEVEN = { architecture: [80, "B"], "fe-be": [71, "C"], runtime: [97, "A"], tests: [84, "B"], docs: [92, "A"], bugs: [83, "B"], security: [100, "A"] };
 
@@ -485,4 +485,86 @@ test("applyRun copies minorsWeighed with the measurement and keeps it until the 
   assert.equal(s2.dims.tests.minorsWeighed, 284);
   const s3 = applyRun(s2, run("20261203T100000Z-cccc", { tests: [90, "A"] }));
   assert.ok(!("minorsWeighed" in s3.dims.tests));
+});
+
+// ---- readRecord ----
+
+/** A record nothing ever scored, measuring `dims` ({ dim: { C?, I?, M? } }), as it passes validateRun; `loc` is its census's. */
+const unscored = (dims, { loc, ...extra } = {}) => ({
+  schema: 1, runId: "20261130T090000-abc1234", date: "2026-11-30", findings: [], dims: { run: Object.keys(dims), skipped: [] },
+  dimensions: Object.fromEntries(Object.entries(dims).map(([d, c]) => [d, { grade: "F", C: 0, I: 0, M: 0, ...c }])),
+  overall: { grade: "F", bump: false }, ...(loc === undefined ? {} : { census: { loc } }), ...extra,
+});
+
+test("readRecord refuses what is no record of this schema, in the words the board shows", () => {
+  for (const value of [[], null, "x", 3, undefined]) assert.deepEqual(readRecord(value), { cause: "run.json is not an object" });
+  assert.deepEqual(readRecord({ schema: 2 }), { cause: "schema 2 — board knows 1" });
+  assert.deepEqual(readRecord({}), { cause: "schema undefined — board knows 1" });
+  assert.deepEqual(readRecord({ schema: 1 }), { cause: "runId is missing (+4 more)" });
+  assert.deepEqual(readRecord({ ...first(), date: 3 }), { cause: "date is missing" });
+});
+
+test("readRecord refuses a record with a broken state block, once the record itself is valid", () => {
+  const broken = { ...first(), state: { basis: ["nope"], overall: { grade: null, score: null, heldBy: null }, dims: {} } };
+  assert.deepEqual(readRecord(broken), { cause: "state.basis must end with the record's own runId" });
+  assert.deepEqual(readRecord({ ...broken, date: 3 }), { cause: "date is missing" });
+});
+
+test("readRecord names what a valid record throws when it is folded", () => {
+  // The first read is validateRun's; the throw must come from the fold, where it used to reach every row of the board.
+  let reads = 0;
+  const throwing = Object.defineProperty(first(), "commit", { enumerable: true, get: () => { if (reads++ > 0) throw new Error("boom"); return "aaa1111"; } });
+  assert.deepEqual(readRecord(throwing), { cause: "could not read the record — boom" });
+});
+
+test("readRecord returns a scored record as the same object, also when a score is not the rule's or nothing ran", () => {
+  const scored = first();
+  assert.equal(readRecord(scored).run, scored);
+  const off = unscored({ bugs: { C: 1, score: 60 } }, { overall: { grade: "F", score: 60 } });
+  const nothing = unscored({}, { overall: { grade: null, score: null } });
+  for (const r of [off, nothing]) {
+    const out = readRecord(r);
+    assert.equal(out.run, r);
+    assert.equal(out.regraded, undefined);
+  }
+});
+
+test("readRecord regrades a record without scores whole and keeps the printed letter", () => {
+  const out = readRecord(unscored({ bugs: { C: 1 }, docs: {} }, { loc: { total: 0, source: 100000, docs: 100000 } }));
+  assert.deepEqual(out.regraded, { printed: "F" });
+  assert.deepEqual([out.run.dimensions.bugs.score, out.run.dimensions.bugs.grade], [50, "D"]);
+  assert.deepEqual([out.run.dimensions.docs.score, out.run.dimensions.docs.grade], [100, "A"]);
+  assert.deepEqual(out.run.overall, { grade: "C", bump: false, score: 65, heldBy: "bugs" });
+});
+
+test("readRecord regrades whole when only some of the scores are there", () => {
+  const noDimension = readRecord(unscored({ bugs: { C: 1, score: 99 }, docs: {} }, { overall: { grade: "A", score: 99 } }));
+  assert.deepEqual(noDimension.regraded, { printed: "A" });
+  assert.equal(noDimension.run.dimensions.bugs.score, 50);
+  assert.deepEqual(readRecord(unscored({ bugs: { C: 1, score: 99 } })).regraded, { printed: "F" });
+  assert.deepEqual(readRecord(unscored({ bugs: { C: 1 } }, { overall: undefined })).regraded, { printed: null });
+});
+
+test("readRecord leaves a ran dimension without an entry or with a count that is none unscored, and out of the overall", () => {
+  const alone = readRecord(unscored({ docs: { I: 1 } })).run.overall;
+  const missing = unscored({ docs: { I: 1 } });
+  missing.dims.run = ["fe-be", "docs"];
+  const broken = [{ M: null }, { I: -1 }, { C: 1.5 }].map((counts) => unscored({ "fe-be": counts, docs: { I: 1 } }));
+  for (const r of [missing, ...broken]) {
+    const { run: out } = readRecord(r);
+    assert.deepEqual([out.dimensions["fe-be"].score, out.dimensions["fe-be"].grade], [null, null]);
+    assert.deepEqual(out.overall, alone);
+  }
+});
+
+test("readRecord scores an imported record without a line count with no Minor term", () => {
+  const imported = { from: "x", at: "y" };
+  for (const extra of [{ imported, loc: null }, { imported }]) assert.equal(readRecord(unscored({ bugs: { M: 10 } }, extra)).run.dimensions.bugs.score, 100);
+});
+
+test("readRecord does not change the record it is given", () => {
+  const r = unscored({ bugs: { C: 1, note: "old" }, docs: {} });
+  const copy = structuredClone(r);
+  readRecord(r);
+  assert.deepEqual(r, copy);
 });

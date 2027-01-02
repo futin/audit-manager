@@ -80,12 +80,6 @@ export function tierMode(m: Mode): string {
   return m.tier ?? m.label ?? '–';
 }
 
-/** Which dimensions ran full inside an incremental run, and why; empty for any other label. */
-export function modeNote(m: Mode): string {
-  if (m.label !== 'incremental') return '';
-  return m.fullDims.map((d) => (d.reason ? `${d.dim} ran full — ${d.reason}` : `${d.dim} ran full`)).join('; ');
-}
-
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** A real calendar day as `YYYY-MM-DD`: `2026-13-01`, `2026-02-30` and `2025-02-29` are not. Compares UTC fields, so it never throws on bad input. */

@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { RowSummary } from '../../../shared/types';
 import { isAbort, isRefusal } from '../lib/api';
 import { useRetryWhenVisible } from './useRetryWhenVisible';
+
+/**
+ * When a repo's page loads again: the string changes when the row's set of runs does, as a new run moves the latest id and a removed older one the count. A
+ * refetch trigger only, never part of a `key`, so what is shown stays until the new answer lands.
+ */
+export const runSetOf = (row: RowSummary | undefined): string => `${row?.latest?.runId}|${row?.runCount}`;
 
 type Failure = { error: Error; retry: () => void };
 /**
@@ -17,7 +24,7 @@ type Held<T> = { key: string; good: { loaded: T } | null; error: Error | null };
  * `enabled`, and answers the result for the current `key`, or null until there is one.
  *
  * - `key` names what is shown (the row, plus the run or range). A new key hides the old answer at once.
- * - `runSet` is a refetch trigger only (for a repo's page, the row's latest run id and run count): a re-audit refetches, but the old answer stays on screen
+ * - `runSet` is a refetch trigger only (for a repo's page, `runSetOf` its row): a re-audit refetches, but the old answer stays on screen
  *   until the new one lands, so a refreshed rows list never blanks the page. It stays too when that refetch fails, with the failure as `stale`, unless the API
  *   refused it (a 4xx): then what was shown is gone, a removed run for one, and the error takes its place.
  * - `load` must read nothing that `key` does not encode: it is not a dependency, so a new closure per render never refetches.

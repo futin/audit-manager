@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ERROR_CODES } from '../../../../shared/errors';
 import type { Meta, RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
-import { useRowLoad } from '../../hooks/useRowLoad';
+import { runSetOf, useRowLoad } from '../../hooks/useRowLoad';
 import { ApiError, getJson } from '../../lib/api';
 import { openingDim, type DimFilter, type Tab } from '../../lib/findings';
 import { todayLocal } from '../../lib/dates';
@@ -38,9 +38,7 @@ export function RunView({ rows, meta, rowId, runId, findingId, dim, tab, firmRea
   const row = rows.find((r) => r.id === rowId);
   const wanted = runId ?? row?.latest?.runId;
   const key = `${rowId}|${wanted}`;
-  // Changes when the row's run set does: a new run moves the latest id, a removed older run the count. A refetch trigger only, never part of `key`, so the
-  // old run and picker stay on screen until the new answer arrives.
-  const runSet = `${row?.latest?.runId}|${row?.runCount}`;
+  const runSet = runSetOf(row);
   // Enabled only once `wanted` is known, so the load never sees it undefined.
   const current = useRowLoad<Loaded>(key, row?.state === 'ok' && wanted !== undefined, runSet, async (signal) => {
     const base = `/api/rows/${encodeURIComponent(rowId)}/runs`;

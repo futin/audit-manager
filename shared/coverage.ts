@@ -39,6 +39,13 @@ export function bucketOf(occurrences: number | null): Bucket {
 /** The distinct deep audits current coverage adds up, at most: the newest ones, evidence that several reports list counted once. */
 export const CURRENT_WINDOW = 10;
 
+// What the server's retention pass keeps (`server/src/coverage/retention.ts`) and the board's notices say it keeps. README.md ("What is removed") states both
+// numbers as text: change them there too.
+/** The newest runs of one project (a repo and scope) that keep their detail rows: as many as the longest range of the API selects (`filters.ts`). */
+export const KEEP_RUNS = 50;
+/** How many days a repo is missing from the registry before the detail rows of its runs go, from the first pass that missed it. */
+export const UNREGISTERED_GRACE_DAYS = 30;
+
 /**
  * `last` and `loop` are exclusive; neither means the anchor run alone. `last` counts distinct deep audits through the anchor, as `CURRENT_WINDOW` does:
  * reports that list one evidence id are one audit, which stands for the report the evidence was stored for. The anchor is the last of them, and always its

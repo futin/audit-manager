@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { CoverageStatus, RangeTooLarge } from '../../../../shared/coverage';
+import { KEEP_RUNS, UNREGISTERED_GRACE_DAYS, type CoverageStatus, type RangeTooLarge } from '../../../../shared/coverage';
 import { LoadError } from '../../components/LoadError';
 import { isUnavailable } from '../../hooks/useCoverage';
 import { formatDayFull, todayLocal } from '../../lib/dates';
@@ -9,7 +9,8 @@ export const UNAFFECTED = 'Reports, grades and scheduling are unaffected.';
 
 /** What the server's retention pass deletes (`server/src/coverage/retention.ts`), for the notices of removed evidence. */
 export const RETENTION =
-  'The board keeps the detailed evidence of each repo’s newest 50 deep audits, and drops a repo’s evidence 30 days after it leaves the board.';
+  `The board keeps the detailed evidence of each repo’s newest ${KEEP_RUNS} deep audits, ` +
+  `and drops a repo’s evidence ${UNREGISTERED_GRACE_DAYS} days after it leaves the board.`;
 /** The local day of a removal. */
 export const removalDay = (removedAt: string) => formatDayFull(todayLocal(new Date(removedAt)));
 

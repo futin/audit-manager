@@ -34,7 +34,7 @@ import path from "node:path";
 import { writeAtomic } from "./atomic-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { FINDING_LINE, verdictLines, verdictPrefix } from "./collect.mjs";
-import { DIMENSIONS, isScriptDim } from "./dimensions.mjs";
+import { DIMENSIONS, dimensionRank, inDimensionOrder, isScriptDim } from "./dimensions.mjs";
 import { codegraphLine } from "./dispatch.mjs";
 import { gitSafe } from "./git.mjs";
 import { blockHeader } from "./pairs.mjs";
@@ -61,7 +61,6 @@ const NOT_CHECKED = "not re-checked";
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 /** Compares two arrays of keys, the first difference deciding. */
 const compareKeys = (a, b) => a.reduce((found, key, i) => found || compare(key, b[i]), 0);
-const inOrder = (dims) => [...new Set(dims)].sort((a, b) => DIMENSIONS.indexOf(a) - DIMENSIONS.indexOf(b));
 const isHigh = (f) => f.severity !== "Minor";
 /** Step 2's own finding: a number the census measured, which no skeptic can refute. */
 const isCensusFact = (f) => f.claim.startsWith("No test infrastructure:") && f.evidence.startsWith("census tests.testFileCount=0");
@@ -217,7 +216,7 @@ function matchPriors(lines, priors, blocks) {
   }
 }
 
-const rankKeys = (f) => [SEVERITIES.indexOf(f.severity), DIMENSIONS.indexOf(f.dims[0]), f.file, f.line ?? 0];
+const rankKeys = (f) => [SEVERITIES.indexOf(f.severity), dimensionRank(f.dims[0]), f.file, f.line ?? 0];
 
 /** Adds `target` to findings in rank order, then to the lines folded into them: `<file>:<line>`, with `#2`, `#3` for further ones on the same line. */
 function nameTargets(findings) {
@@ -256,14 +255,14 @@ export function settle({ raw, routed, priorRun, scope }) {
   const confirmed = new Map();
   for (const l of standing) {
     const first = confirmed.get(l.prior.id);
-    if (first) first.dims = inOrder([...first.dims, ...l.dims]);
+    if (first) first.dims = inDimensionOrder([...first.dims, ...l.dims]);
     else confirmed.set(l.prior.id, l);
   }
 
   const fresh = parsed.lines.filter((l) => l.severity !== STILL_OPEN);
   const findings = [true, false].flatMap((fact) => dedupe(fresh.filter((l) => isCensusFact(l) === fact)));
   for (const f of findings) {
-    f.dims = inOrder(f.lines.flatMap((l) => l.dims));
+    f.dims = inDimensionOrder(f.lines.flatMap((l) => l.dims));
     f.priors = [...new Set(f.lines.map((l) => l.prior).filter(Boolean))];
     const beside = isHigh(f) || f.priors.length ? [] : standing.filter((l) => distance(l, f) <= NEAR && !f.lines.some((x) => x.block === l.block));
     f.home = beside.sort((a, b) => distance(a, f) - distance(b, f))[0]?.prior;
@@ -415,7 +414,7 @@ export function outcomes(settled, { answers, verified, scenarios, versions }) {
     cited: [...citedIn(f, versions), ...cited], status, ...more,
   });
   /** A prior confirmed by `line`: the auditor's new words and place, the prior's severity. */
-  const confirmedEntry = (p, line) => entry({ ...line, severity: p.severity, dims: inOrder([...p.dimensions, ...line.dims]) }, {
+  const confirmedEntry = (p, line) => entry({ ...line, severity: p.severity, dims: inDimensionOrder([...p.dimensions, ...line.dims]) }, {
     verification: CONFIRMED, status: STILL_OPEN, cited: citedPaths(p).includes(line.file) ? citedPaths(p) : [line.file, ...citedPaths(p)], priorId: p.id,
   });
   const blocksOf = (route) => [...blocks.values()].filter((b) => handedTo(b, route));
@@ -438,11 +437,11 @@ export function outcomes(settled, { answers, verified, scenarios, versions }) {
   const spent = new Set(ruled.filter((r) => r.spent).map((r) => r.f));
   const left = new Set(ruled.flatMap((r) => r.beside));
   /** The dimensions of the lines that stayed with `f`, and of those that are `p`, the prior it stands for. */
-  const dimsOf = (f, p) => inOrder(f.lines.filter((l) => !left.has(l) || (p && isPrior(l, p))).flatMap((l) => l.dims));
+  const dimsOf = (f, p) => inDimensionOrder(f.lines.filter((l) => !left.has(l) || (p && isPrior(l, p))).flatMap((l) => l.dims));
   /** The `still-open` line of `p`, with the dimensions of the Minors that fold into it. */
   const standing = (p) => {
     const line = confirmed.get(p.id);
-    return line && { ...line, dims: inOrder([...line.dims, ...folded.filter((f) => f.home === p).flatMap((f) => dimsOf(f))]) };
+    return line && { ...line, dims: inDimensionOrder([...line.dims, ...folded.filter((f) => f.home === p).flatMap((f) => dimsOf(f))]) };
   };
   const folded = findings.filter((f) => f.home && !spent.has(f));
   const used = new Set();
@@ -469,7 +468,7 @@ export function outcomes(settled, { answers, verified, scenarios, versions }) {
     const words = line ?? (minor && !used.has(minor) ? minor : holds.length || minor ? undefined : beside.find((l) => !used.has(l)));
     if (winner) {
       used.add(winner);
-      const dims = inOrder([...p.dimensions, ...(line?.dims ?? []), ...[...holds, ...(minor ? [minor] : [])].flatMap((f) => dimsOf(f, p))]);
+      const dims = inDimensionOrder([...p.dimensions, ...(line?.dims ?? []), ...[...holds, ...(minor ? [minor] : [])].flatMap((f) => dimsOf(f, p))]);
       out.push(ownEntry(winner, STILL_OPEN, { dims, cited: citedPaths(p), priorId: p.id }));
     } else if (words) {
       used.add(words);

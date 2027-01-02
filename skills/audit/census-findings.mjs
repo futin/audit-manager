@@ -24,7 +24,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { writeAtomic } from "./atomic-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
-import { DIMENSIONS } from "./dimensions.mjs";
+import { dimensionRank } from "./dimensions.mjs";
 import { fmtPct } from "./pct.mjs";
 import { pathSpan } from "./source-paths.mjs";
 
@@ -347,8 +347,7 @@ export function fileFindings({ census, scopePath = ".", dims, deps }) {
 /** Step 4's rank: severity, then the first dimension's place in the fixed order. Lower sorts first. */
 const rankOf = (f) => {
   const sev = SEVERITY_ORDER.indexOf(f.severity);
-  const dim = DIMENSIONS.indexOf(f.dimensions?.[0]);
-  return [sev < 0 ? SEVERITY_ORDER.length : sev, dim < 0 ? DIMENSIONS.length : dim];
+  return [sev < 0 ? SEVERITY_ORDER.length : sev, dimensionRank(f.dimensions?.[0])];
 };
 const compareRank = (a, b) => {
   const [ra, rb] = [rankOf(a), rankOf(b)];

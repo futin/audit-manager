@@ -76,6 +76,7 @@ const UNINDEXED = {
   "issues (e, agent_id)": "checked once per deleted agent, and a run has at most a few hundred: too little time to pay for an index on every run",
 };
 
+// The keys and indexes are read from the metadata, which `test/server/evidence-db.test.ts` holds to a real database: this suite cannot open one.
 test("every foreign key has a key or an index that starts with its columns, so deleting a parent row never scans the run's child rows", () => {
   const missing = TABLES.flatMap((t) => {
     const keys = [t.primaryKey, ...t.unique, ...INDEXES.filter(([, table]) => table === t.name).map(([, , columns]) => columns)];

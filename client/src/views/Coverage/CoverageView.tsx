@@ -4,7 +4,7 @@ import type { RowSummary, RunListItem } from '../../../../shared/types';
 import { LoadError } from '../../components/LoadError';
 import { RepoHeader } from '../../components/RepoHeader';
 import { isReadable, isUnavailable, useCoverage } from '../../hooks/useCoverage';
-import { useRowLoad } from '../../hooks/useRowLoad';
+import { runSetOf, useRowLoad } from '../../hooks/useRowLoad';
 import { getJson } from '../../lib/api';
 import { formatDay, todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
@@ -273,7 +273,7 @@ function NextAudit({ current, runs, rowId, today }: { current: CoverageCurrent; 
 /** One audited repo's Coverage page: what the deep audits have read of it up to now. */
 export function CoverageView({ rows, rowId, query, next = false, plan = {}, file, today = todayLocal() }: CoverageViewProps) {
   const row = rows.find((r) => r.id === rowId);
-  const runSet = `${row?.latest?.runId}|${row?.runCount}`;
+  const runSet = runSetOf(row);
   // The runs list says whether there is a deep audit of this scope at all, without which no coverage is asked for, and gives each audit's day.
   const runs = useRowLoad<RunListItem[]>(rowId, row?.state === 'ok', runSet, (signal) => getJson<RunListItem[]>(`/api/rows/${encodeURIComponent(rowId)}/runs`, { signal }));
   const list = runs && 'loaded' in runs ? runs.loaded : [];
