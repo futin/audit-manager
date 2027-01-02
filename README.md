@@ -277,7 +277,8 @@ One check of the Markdown reader is run by hand too: `node test/github-markdown-
 After changing an exported signature in `skills/audit/register.mjs`, run `pnpm types:skill` to regenerate the committed `register.d.mts` the board's
 types come from; a Jest test fails while the two differ.
 
-Every PR into `main` runs CI: typecheck, build and both suites (a docs-, audits- or skills-only PR runs a scoped subset), a Conventional Commits title
+Every PR into `main` runs CI: typecheck, build and both suites (a docs-, audits- or skills-only PR runs a scoped subset,
+unless it changes a skill script the app uses), a Conventional Commits title
 check and the tests-sync coverage gate. Merged `feat` / `fix` /
 `perf` PRs ship in a nightly release. Details, including the PR body rules: [docs/workflows/ci.md](docs/workflows/ci.md).
 

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { writeAtomic } from "./atomic-write.mjs";
-import { DIMENSIONS } from "./dimensions.mjs";
+import { DIMENSIONS, inDimensionOrder } from "./dimensions.mjs";
 import { withFileLock, withFileLockAsync } from "./file-lock.mjs";
 import { cachedRead } from "./read-cache.mjs";
 
@@ -284,7 +284,6 @@ export function boxClaim(launch, loop) {
 }
 
 const nonEmpty = (a) => (Array.isArray(a) && a.length > 0 ? a : null);
-const inOrder = (dims) => [...dims].sort((a, b) => ((DIMENSIONS.indexOf(a) + 1) || 99) - ((DIMENSIONS.indexOf(b) + 1) || 99));
 
 /**
  * The dimensions a run claims (spec parallel-runs §8 "Reading a claim"), in `DIMENSIONS` order: an improve launch its `dim`, else its loop's `dimension`; any
@@ -300,7 +299,7 @@ export function claimOf(launch, loop) {
   if (launch?.kind === "improve") claim = (typeof launch.dim === "string" && launch.dim !== "" ? [launch.dim] : null) ?? dimension(loop);
   else if (launch) claim = nonEmpty(launch.dims) ?? nonEmpty(loop?.dims);
   else claim = dimension(loop) ?? nonEmpty(loop?.dims);
-  return inOrder(claim ?? DIMENSIONS);
+  return inDimensionOrder(claim ?? DIMENSIONS);
 }
 
 /**
@@ -308,7 +307,7 @@ export function claimOf(launch, loop) {
  * "are"; `<shared>` is the requested `dims` any holder claims, in `DIMENSIONS` order.
  */
 export function oneRunPerDimension(busy, dims) {
-  const shared = inOrder(dims.filter((d) => busy.holders.some((h) => h.dims.includes(d))));
+  const shared = inDimensionOrder(dims.filter((d) => busy.holders.some((h) => h.dims.includes(d))));
   const whats = busy.holders.map((h) => h.what);
   return `${whats.join(", ")} ${whats.length === 1 ? "is" : "are"} running on this repo: one run per dimension (${shared.join(", ")})`;
 }

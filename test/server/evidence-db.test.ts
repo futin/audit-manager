@@ -99,6 +99,69 @@ describe('a fresh database', () => {
   });
 });
 
+/** A key as one line: `files f (e) -> runs (e)`, `files p (e, file_id)`. */
+const keyLine = (table: string, type: string, columns: readonly string[], parent?: string | null, referenced?: readonly string[] | null) =>
+  `${table} ${type} (${columns.join(', ')})${parent ? ` -> ${parent} (${(referenced ?? []).join(', ')})` : ''}`;
+
+/** The primary, unique and foreign keys PostgreSQL holds for the schema, each with its columns in key order. */
+async function storedKeys(): Promise<string[]> {
+  const named = (key: string, relation: string) =>
+    `(SELECT array_agg(a.attname::text ORDER BY k.place) FROM unnest(c.${key}) WITH ORDINALITY AS k(num, place)
+      JOIN pg_attribute a ON a.attrelid = c.${relation} AND a.attnum = k.num)`;
+  const { rows } = await db.query<{ table: string; type: string; columns: string[]; parent: string | null; referenced: string[] | null }>(
+    `SELECT t.relname::text AS "table", c.contype::text AS type, ${named('conkey', 'conrelid')} AS columns, p.relname::text AS parent,
+       ${named('confkey', 'confrelid')} AS referenced
+     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid LEFT JOIN pg_class p ON p.oid = c.confrelid
+     WHERE c.connamespace = 'evidence'::regnamespace AND c.contype IN ('p', 'u', 'f')`
+  );
+  return rows.map((r) => keyLine(r.table, r.type, r.columns, r.parent, r.referenced)).sort();
+}
+
+/** The same lines from `TABLES`. */
+const statedKeys = () =>
+  contract.TABLES.flatMap((t) => [
+    keyLine(t.name, 'p', t.primaryKey),
+    ...t.unique.map((columns) => keyLine(t.name, 'u', columns)),
+    ...t.foreignKeys.map(([columns, parent, referenced]) => keyLine(t.name, 'f', columns, parent, referenced))
+  ]).sort();
+
+// The skill's suite reasons from this metadata (that every foreign key has an index, for one) and cannot open a database, so it is held to one here.
+describe('the metadata of TABLES and INDEXES', () => {
+  beforeEach(() => bringUp(sql, evidence));
+
+  it('names every primary, unique and foreign key of the database, and no other', async () => {
+    expect(statedKeys().length).toBeGreaterThan(30);
+    expect(await storedKeys()).toEqual(statedKeys());
+  });
+
+  it('differs from a database that holds one key more', async () => {
+    await db.query('ALTER TABLE evidence.rounds ADD FOREIGN KEY ("e") REFERENCES evidence.runs ("e")');
+    const stored = await storedKeys();
+    expect(stored).not.toEqual(statedKeys());
+    expect(stored.filter((key) => !statedKeys().includes(key))).toEqual(['rounds f (e) -> runs (e)']);
+  });
+
+  it('names every index of the database that is not a key’s own', async () => {
+    const { rows } = await db.query<{ indexdef: string }>(
+      `SELECT indexdef FROM pg_indexes WHERE schemaname = 'evidence'
+         AND indexname NOT IN (SELECT conname FROM pg_constraint WHERE connamespace = 'evidence'::regnamespace)`
+    );
+    const statedIndexes = contract.INDEXES.map(([name, table, columns]) => `CREATE INDEX ${name} ON evidence.${table} USING btree (${columns.join(', ')})`);
+    expect(rows.map((r) => r.indexdef).sort()).toEqual(statedIndexes.sort());
+  });
+
+  it('names every check over more than one column', async () => {
+    const plain = (condition: string) => condition.replace(/^CHECK|[()"]/g, '').trim();
+    const { rows } = await db.query<{ name: string; definition: string }>(
+      `SELECT conname::text AS name, pg_get_constraintdef(oid) AS definition FROM pg_constraint
+       WHERE connamespace = 'evidence'::regnamespace AND contype = 'c' AND cardinality(conkey) > 1`
+    );
+    const statedChecks = contract.TABLES.flatMap((t) => t.checks.map(([name, condition]) => [`${t.name}_${name}`, plain(condition)]));
+    expect(statedChecks).toEqual([['spans_lo_le_hi', 'lo <= hi']]);
+    expect(rows.map((r) => [r.name, plain(r.definition)])).toEqual(statedChecks);
+  });
+});
+
 describe('a version 2 database', () => {
   it('gains the event_files index on its way to version 7, its rows untouched', async () => {
     await buildV1();

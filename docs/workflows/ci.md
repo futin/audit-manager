@@ -8,7 +8,7 @@ Both are thin callers of [futin/release-kit](https://github.com/futin/release-ki
 
 | Context | What it checks |
 |---|---|
-| `ci / checks` | `node bin/ci-scope.js`: `pnpm typecheck`, `pnpm build`, `pnpm test` (both suites), or a scoped subset for a docs-, audits- or skills-only PR (§Scoped checks) |
+| `ci / checks` | `node bin/ci-scope.js`: `pnpm typecheck`, `pnpm build`, `pnpm test` (both suites), or a scoped subset for a docs- or audits-only PR, and for a skills-only PR that changes nothing the app uses (§Scoped checks) |
 | `ci / pr-title` | the PR title is a Conventional Commit; on `feat` / `fix` / `perf` the body's `## What's new` section is not empty |
 | `ci / skills` | nothing here — no `skills-command` is passed, because `bin/ci-scope.js` runs the node skill suite whenever the PR changes skills (and `pnpm test` runs it on a full run); it reports green |
 | `tests-sync / check` | PRs only (a push to `main` has no base to diff, so it reports green there). Installs and runs the plan's suites with coverage (`.tests-sync/plan.json`), then fails when a suite fails or a source the PR changed is below the plan's thresholds (lines 80, branches 70). A PR that touches no plan source, test-side file, `config` file or the plan runs no suite and passes. Fix: add tests; `node skills/tests-sync/tools/tests-sync.mjs check --base origin/main --measure` reproduces it locally |
@@ -52,14 +52,20 @@ can break — most PRs here are `/improve` measure PRs that change only `audits/
 | The PR changes only… | Runs |
 |---|---|
 | docs — `docs/**` and `audits/**` (except code files), any other `*.md` | the Jest and node suites whose code names a changed file or its parent directory; no typecheck, no build |
-| skills — `skills/**` and `agents/**` (docs may ride along) | `pnpm run test:skill`, plus the Jest suites whose code names `skills/` or a path under it; no typecheck, no build |
+| skills — `skills/**` and `agents/**` (docs may ride along) | `pnpm run test:skill`, plus the Jest suites whose code names `skills/` or a path under it, or that import a `test/` helper reading a changed file; no typecheck, no build |
+| skills, when a changed file is a script the app uses, or is imported (directly or through others) by one | everything, as in the next row |
 | anything else — `server/`, `client/`, `shared/`, configs, the lockfile, `.claude-plugin/`, and always `bin/**`, `test/**`, `.github/**`, `.tests-sync/**` | everything: `pnpm typecheck`, `pnpm build`, `pnpm test` |
 
 - **Which suites "name" a file** is found by scanning the suites' source at run time, comment lines dropped — no hand-kept list. Generous on purpose: a
-  suite picked wrongly costs seconds.
+  suite picked wrongly costs seconds. For a skills change the scan also follows imports: from the changed script to the scripts that import it, and from a
+  helper under `test/` that reads one of them (`test/fixtures.ts`, `test/coverage-seed.ts`) to the suites that import the helper.
+- **Which scripts the app uses** is scanned too: the `.mjs` names quoted in `server/src`, `shared`, `client/src` and `bin` (the bridge in
+  `server/src/skill/skill.ts`, the CLIs' imports). A change to one of them, or to a script one of them imports, runs everything, because the typecheck and the
+  server suites guard that use. The run says which file did it: `full — skills/audit/identity.mjs is used by the app`.
 - **Every doubt runs the full suite**: a push to `main`, a merge commit that is not two-parented, a failed fetch, an empty diff, any path the table does not
   name. The diff is the PR merge commit against its first parent, `--no-renames`, so a file moved from `server/` into `docs/` lists both paths.
-- **The push run on `main` is the backstop.** A suite the scan misses (one that reaches a doc through a computed path) passes the PR and fails the push run.
+- **The push run on `main` is the backstop.** A suite or an app use the scan misses (one that reaches a doc or a skill file through a computed path) passes the
+  PR and fails the push run.
 - **The job is never skipped** — a skipped job reports success for the same head sha — so the scope is decided inside the step and a title edit's re-run
   reaches the same verdict. The scope is posted as a `ci scope` notice on the run's summary page.
 - Check one by hand: `node bin/ci-scope.js --dry-run --files docs/workflows/ci.md`. Local `pnpm test` is unchanged.

@@ -11,7 +11,7 @@ import path from "node:path";
 
 import { writeAtomic } from "./atomic-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
-import { DIMENSIONS } from "./dimensions.mjs";
+import { inDimensionOrder } from "./dimensions.mjs";
 import { GRADED_STATUSES } from "./run-schema.mjs";
 
 export const WEIGHT_CRITICAL = 10;
@@ -76,9 +76,7 @@ export function gradeRun({ findings, dims, loc }) {
     const { C, I } = countSeverities(findings, dim);
     out[dim] = gradeDimension({ C, I, M: minorsWeighed(findings, dim), loc: loc?.source });
   }
-  const rank = (d) => (DIMENSIONS.includes(d) ? DIMENSIONS.indexOf(d) : DIMENSIONS.length);
-  const ordered = [...dims].sort((a, b) => rank(a) - rank(b));
-  return { ...out, ...overallOf(ordered.map((d) => [d, out[d].score])) };
+  return { ...out, ...overallOf(inDimensionOrder(dims).map((d) => [d, out[d].score])) };
 }
 
 const readJson = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : undefined);

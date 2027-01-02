@@ -55,7 +55,8 @@ function serve(frame: CoverageFrame, opts: { runs?: RunListItem[]; answer?(url: 
 
 function Page({ row }: { row: RowSummary }) {
   const route = useRoute();
-  return <CoverageView rows={[row]} rowId={ID} query={route.view === 'coverage' ? route : {}} today={TODAY} />;
+  const file = route.view === 'coverage-file' ? route : undefined;
+  return <CoverageView rows={[row]} rowId={ID} query={route.view === 'coverage' ? route : file ?? {}} file={file} next={route.view === 'coverage-next'} today={TODAY} />;
 }
 
 function open(id: string, opts: Parameters<typeof serve>[1] & { row?: RowSummary; query?: string } = {}) {
@@ -1039,4 +1040,83 @@ it('shows no “could not be read” notice for the old answer while Retry is be
   expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument();
   await act(async () => files.release(ok(now.files![0])));
   await loadedRows();
+});
+
+describe('the files list behind another page', () => {
+  const go = (hash: string) =>
+    act(async () => {
+      window.location.hash = hash;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+  const fileHash = `#/r/${ID}/coverage/file?v=${encodeURIComponent('7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44:1')}`;
+
+  it.each([
+    ['a file open', fileHash],
+    ['the plan open', `#/r/${ID}/coverage/next`]
+  ])('with %s, a tab that comes back asks for the summary and no list; the way back asks for the list once, over its loaded rows', async (_, hash) => {
+    const list = loadFrame('coverage-now').responses.files![0];
+    const again = deferred();
+    let held = false;
+    const api = open('coverage-now', { answer: (url) => (held && url === `${BASE}/files` ? again.reply : undefined) });
+    const rows = (await loadedRows()).length;
+    await go(hash);
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'Files' })).not.toBeInTheDocument());
+    held = true;
+    const before = api.coverage().length;
+    await act(async () => void showTab());
+    const since = () => api.coverage().slice(before);
+    expect(since()).toContain(BASE);
+    expect(since().filter((url) => url.startsWith(`${BASE}/files`))).toEqual([]);
+    await go(`#/r/${ID}/coverage`);
+    expect(await fileRows()).toHaveLength(rows);
+    expect(since().filter((url) => url.startsWith(`${BASE}/files`))).toEqual([`${BASE}/files`]);
+    await act(async () => again.release(ok(list)));
+    expect(await fileRows()).toHaveLength(rows);
+  });
+
+  const busy = loadFrame('coverage-503-busy').error!;
+  const busyHeading = () => screen.queryByRole('heading', { name: busy.body.message });
+
+  it.each([
+    ['the plan', `#/r/${ID}/coverage/next`, 'Next run'],
+    ['a file', fileHash, 'File']
+  ])('%s stays when the list behind it meets a 503, which is shown on the way back', async (_, hash, name) => {
+    const list = deferred();
+    const { file } = loadFrame('file-read').responses;
+    const { next } = loadFrame('next-available').responses;
+    open('coverage-now', {
+      answer: (url) => {
+        if (url.startsWith(`${BASE}/files`)) return list.reply;
+        if (url.startsWith(`${BASE}/file?`)) return ok(file);
+        return url.includes('/next') ? ok(next) : undefined;
+      }
+    });
+    await screen.findByRole('region', { name: 'Read so far' });
+    await go(hash);
+    expect(await screen.findByRole('region', { name })).toBeInTheDocument();
+    await act(async () => list.release(busy));
+    expect(busyHeading()).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name })).toBeInTheDocument();
+    await go(`#/r/${ID}/coverage`);
+    expect(busyHeading()).toBeInTheDocument();
+  });
+
+  it('the plan stays when a new audit asks for the list behind it and that meets a 503', async () => {
+    let refused = false;
+    const { next } = loadFrame('next-available').responses;
+    const api = open('coverage-now', {
+      answer: (url) => (refused && url.startsWith(`${BASE}/files`) ? busy : url.includes('/next') ? ok(next) : undefined)
+    });
+    await loadedRows();
+    await go(`#/r/${ID}/coverage/next`);
+    await screen.findByRole('region', { name: 'Next run' });
+    refused = true;
+    const lists = () => api.coverage().filter((url) => url.startsWith(`${BASE}/files`)).length;
+    const before = lists();
+    await act(async () => api.newAudit());
+    await waitFor(() => expect(lists()).toBe(before + 1));
+    await act(async () => {});
+    expect(busyHeading()).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Next run' })).toBeInTheDocument();
+  });
 });

@@ -1,10 +1,9 @@
 import { lstatSync, readFileSync, readdirSync, statSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
 
-import type { FolderState, RegistryEntry, RowState, Run, RunRecord } from '../../../shared/types';
+import type { FolderState, RegistryEntry, RowState, RunRecord } from '../../../shared/types';
 import { errorCode, isAbsent } from '../fs-absent';
 import type { Skill } from '../skill/skill';
-import { regrade } from './regrade';
 
 export type RowData = {
   entry: RegistryEntry;
@@ -49,21 +48,8 @@ function parse(file: string, path: string, runDay: string, skill: Skill): Parsed
   } catch {
     return { cause: 'invalid JSON' };
   }
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return { cause: 'run.json is not an object' };
-  const schema = (value as { schema?: unknown }).schema;
-  if (schema !== 1) return { cause: `schema ${String(schema)} — board knows 1` };
-  let errors = skill.validateRun(value);
-  if (errors.length === 0) errors = skill.state.validateState(value as Run);
-  if (errors.length > 0) return { cause: errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} more)` : '') };
-  // A record past the validators can still make the skill throw. Regrade it and fold it once here, so the throw lands in this row's `unreadable` (and is
-  // memoised) instead of escaping later from the per-request state fold, where it would 500 `GET /api/rows` for every repo.
-  try {
-    const { run, regraded } = regrade(value as Run, skill);
-    skill.state.applyRun(null, run);
-    return { record: { file, runDay, run, ...(regraded ? { regraded } : {}) } };
-  } catch (e) {
-    return { cause: `could not read the record — ${e instanceof Error ? e.message : String(e)}` };
-  }
+  const read = skill.state.readRecord(value);
+  return 'cause' in read ? read : { record: { file, runDay, ...read } };
 }
 
 /** Reads every entry's row, then drops every memo key this pass did not read, so the memo holds only live records. */

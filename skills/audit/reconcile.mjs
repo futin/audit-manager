@@ -20,7 +20,7 @@ import { writeAtomic } from "./atomic-write.mjs";
 import { DISPATCHED_BUCKETS } from "./budget.mjs";
 import { dimOfKey } from "./census-findings.mjs";
 import { isMain, parseCli } from "./cli.mjs";
-import { DIMENSIONS, isFullRun, isScriptDim } from "./dimensions.mjs";
+import { inDimensionOrder, isFullRun, isScriptDim } from "./dimensions.mjs";
 import { OPEN_STATUSES } from "./run-schema.mjs";
 import { isDocPath, oneLine } from "./source-paths.mjs";
 
@@ -52,7 +52,6 @@ export function routePriors({ priorRun, scope, full, census }) {
   const plan = scope.dims.docs && census?.docs?.plan ? new Set((census.docs.docs ?? []).map((d) => d.path)) : null;
   const leftScope = (f) =>
     plan !== null && f.dimensions.length === 1 && f.dimensions[0] === "docs" && isDocPath(f.file) && !plan.has(f.file);
-  const order = (dims) => DIMENSIONS.filter((d) => dims.includes(d)).concat(dims.filter((d) => !DIMENSIONS.includes(d)));
   const routed = [];
   for (const f of priorRun.findings ?? []) {
     if (!isOpenPrior(f.status)) continue;
@@ -67,7 +66,7 @@ export function routePriors({ priorRun, scope, full, census }) {
       push({ id: f.id, route: "left-scope", dim: "docs" });
       continue;
     }
-    const ran = order(f.dimensions.filter((d) => scope.dims[d] && !isScriptDim(d))); // no auditor reads for a script dimension
+    const ran = inDimensionOrder(f.dimensions.filter((d) => scope.dims[d] && !isScriptDim(d))); // no auditor reads for a script dimension
     if (ran.length === 0) {
       push({ id: f.id, route: "carried-not-run", dim: f.dimensions[0] });
       continue;

@@ -6,10 +6,11 @@ import { isReadable, isUnavailable, useCoverage, type CoverageParams } from '../
 import { useReplaceHash } from '../../hooks/useReplaceHash';
 import { queryString, routeHref, type FileAt } from '../../lib/route';
 import { Events } from './Events';
-import { bandAt, between, columns, countText, lineTip, parseGoTo, passages, tally, TINT, type Selection } from './lines';
+import { bandAt, columns, countText, lineTip, parseGoTo, passages, tally, TINT, type Selection } from './lines';
 import { NoCode, PICKABLE } from './NoCode';
 import { CoverageLoadError, Notice } from './Notice';
 import { Rail } from './Rail';
+import { clampLine, lineIn, NO_SELECTION, nextSelection, rangeIn, type SelectionEvent } from './selection';
 import { useLocalSource } from './useLocalSource';
 import { useSource } from './useSource';
 import { cursorOf, jumpTarget, keyLine, revealTop, ROW, wholeRows } from './viewport';
@@ -175,45 +176,38 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, evidence, toda
     return { lines: split, widest };
   }, [text]);
   const lines = file.lines ?? code?.lines.length ?? 0;
-  const clamp = (n: number) => Math.min(Math.max(n, 1), Math.max(lines, 1));
-
-  const inFile = (r: Selection | null) => (r === null || lines === 0 ? null : between(clamp(r.lo), clamp(r.hi)));
+  const clamp = (n: number) => clampLine(n, lines);
 
   // The active line and the selection are held here as well as in the address, which is written a few times a second at most: every repeat of a held key
   // has to start from the one before it.
   const { replace, isOwn, moves } = useReplaceHash();
-  const [active, setActive] = useState<number | null>(at.line ?? null);
-  const [chosen, setChosen] = useState(() => rangeOf(at));
-  const [drag, setDrag] = useState<Selection | null>(null);
-  // Where the selection was begun, which is what Shift extends it from. It says nothing without a selection: `startOf` is where one begins then.
-  const anchor = useRef<number | null>(rangeOf(at)?.lo ?? null);
-  /** The selection was cleared, and nothing has moved since: a Shift-click then selects its own line, not from the active one. */
-  const cleared = useRef(false);
+  const named = (): SelectionEvent => ({ type: 'address', line: at.line ?? null, range: rangeOf(at) });
+  const [state, setState] = useState(() => nextSelection(NO_SELECTION, named(), lines));
+  /** The newest state, so that a second event before the next render starts from the first. */
+  const latest = useRef(state);
+  const apply = (event: SelectionEvent) => {
+    latest.current = nextSelection(latest.current, event, lines);
+    setState(latest.current);
+    return latest.current;
+  };
   useEffect(() => {
     // This viewer's own write coming back late: the reader may be lines ahead of it by now.
     if (isOwn()) return;
-    setActive(at.line ?? null);
-    const range = rangeOf(at);
-    setChosen(range);
+    const before = latest.current;
+    const { active, chosen, drag } = apply(named());
     // Another line or selection is brought into view, as on a fresh open; before the first placement that one reads the newest address itself. The same one
     // again, as a filter names it, leaves the reader where they scrolled to, and rows moving under a drag would stretch it.
     const line = at.line ?? at.lo;
-    const moved = (at.line ?? null) !== active || range?.lo !== chosen?.lo || range?.hi !== chosen?.hi;
+    const moved = active !== before.active || chosen?.lo !== before.chosen?.lo || chosen?.hi !== before.chosen?.hi;
     if (line !== undefined && moved && placed.current && !drag && revealTop(box, clamp(line)) !== null) scrollTo(clamp(line));
-    // A filter names the same line as before: that is no move.
-    if (range !== null || (at.line ?? null) !== active) cleared.current = false;
-    // The known start may belong to a selection the address never got to. A drag under way keeps its own.
-    if (!drag && anchor.current !== range?.lo && anchor.current !== range?.hi) anchor.current = range?.lo ?? null;
     // `moves`: a filter changed while a write was held names the same line and selection as before, and the viewer is past them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at.line, at.lo, at.hi, isOwn, moves]);
-  const selection = inFile(chosen);
+  const selection = rangeIn(state.chosen, lines);
   /** The selection to list the reads of: the address's, or none as soon as there is none here. */
-  const addressed = selection === null ? null : inFile(rangeOf(at));
+  const addressed = selection === null ? null : rangeIn(rangeOf(at), lines);
   const settled = useStill(addressed);
-  const shown = drag ?? selection;
-  /** The one place that says where a selection starts that is about to be extended: where it was begun, or at `other` when there is none. */
-  const startOf = (other: number) => (selection !== null && anchor.current !== null ? anchor.current : other);
+  const shown = state.drag ?? selection;
 
   const viewer = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
@@ -275,29 +269,21 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, evidence, toda
     if (line !== undefined) scrollTo(clamp(line));
   });
 
-  const write = (line: number | null, range: Selection | null) => {
-    cleared.current = false;
-    setActive(line);
-    setChosen(range);
-    replace(href({ v: at.v, line: line ?? undefined, lo: range?.lo, hi: range?.hi }));
+  /** Applies what the reader did and writes the line and selection it leaves to the address. */
+  const write = (event: SelectionEvent) => {
+    const { active, chosen } = apply(event);
+    replace(href({ v: at.v, line: active ?? undefined, lo: chosen?.lo, hi: chosen?.hi }));
   };
-  /** The next extension starts anew. */
-  const clear = () => {
-    write(on, null);
-    cleared.current = true;
-    // Or an address that names a selection ending on that line would take the old start for its own. A drag under way keeps its own.
-    if (!drag) anchor.current = null;
-  };
+  const clear = () => write({ type: 'clear' });
   const goTo = (line: number) => {
     scrollTo(line);
-    write(line, selection);
+    write({ type: 'move', line });
   };
 
   const first = Math.max(1, Math.floor(top / ROW) + 1 - OVERSCAN);
   const last = Math.min(lines, Math.ceil((top + view) / ROW) + OVERSCAN);
   const topLine = Math.min(lines, Math.floor(top / ROW) + 1);
-  // A line named past the end is the last one.
-  const on = active === null || lines === 0 ? null : clamp(active);
+  const on = lineIn(state.active, lines);
   const { cursor, whole } = cursorOf(box, on);
 
   const unread = useMemo(() => passages(bands, (n) => n === 0), [bands]);
@@ -317,11 +303,10 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, evidence, toda
     e.preventDefault();
     const range = parseGoTo(typed, lines);
     if (!range) return;
-    anchor.current = range.lo;
     // The same lines typed another way change nothing above, so say them here.
     setTyped(range.lo === range.hi ? `${range.lo}` : `${range.lo}-${range.hi}`);
     scrollTo(range.lo);
-    write(range.lo, range);
+    write({ type: 'select', range });
   };
 
   // The pointer's line, or the keyboard's while the code has the focus; the pointer wins.
@@ -333,8 +318,6 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, evidence, toda
     const row = (e.target as Element).closest<HTMLElement>('[data-line]');
     return row ? Number(row.dataset.line) : null;
   };
-  /** The line the pointer last picked: the keys go on from there. */
-  const picked = useRef(1);
   const onNumber = (e: MouseEvent) => (e.target as Element).closest('.lx-ln') !== null;
   const mouseDown = (e: MouseEvent) => {
     const line = lineOf(e);
@@ -343,28 +326,22 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, evidence, toda
     e.preventDefault();
     // Which also keeps the focus where it was, so it is given to the lines by hand.
     scroller.current!.focus({ preventScroll: true });
-    picked.current = line;
-    anchor.current = e.shiftKey ? startOf(cleared.current || on === null ? line : on) : line;
-    setDrag(between(anchor.current, line));
+    apply({ type: 'press', line, shift: e.shiftKey });
   };
   const mouseOver = (e: MouseEvent) => {
     const line = lineOf(e);
     setHover(line);
-    if (drag && line !== null) {
-      picked.current = line;
-      setDrag(between(anchor.current!, line));
-    }
+    if (line !== null) apply({ type: 'drag', line });
   };
   const finish = useRef<() => void>(() => {});
   finish.current = () => {
-    if (!drag) return;
-    setDrag(null);
+    if (!latest.current.drag) return;
     // A line clicked while part of it was past an edge is brought in whole, or the keys would start elsewhere. Not before the drag ends: rows moving
     // under the pointer would stretch it.
-    reveal(picked.current);
-    write(picked.current, drag);
+    reveal(latest.current.picked);
+    write({ type: 'release' });
   };
-  const dragging = drag !== null;
+  const dragging = state.drag !== null;
   useEffect(() => {
     if (!dragging) return;
     const up = () => finish.current();
@@ -379,14 +356,10 @@ function Viewer({ rowId, runId, filters, at, href, runs, refresh, evidence, toda
     if (line !== null) {
       e.preventDefault();
       reveal(line);
-      if (e.shiftKey) {
-        anchor.current = startOf(from);
-        write(line, between(anchor.current, line));
-      } else write(line, selection);
+      write(e.shiftKey ? { type: 'extend', line, from } : { type: 'move', line });
     } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      anchor.current = from;
-      write(from, { lo: from, hi: from });
+      write({ type: 'select', range: { lo: from, hi: from } });
     } else if (e.key === 'Escape' && selection) {
       clear();
     }

@@ -8,6 +8,7 @@ import request from 'supertest';
 
 import type { CoverageCurrent, CoverageFile, CoverageFiles } from '../../shared/coverage';
 import type { Run } from '../../shared/types';
+import { AGGREGATOR, type Aggregator } from '../../server/src/coverage/aggregator';
 import { DEFAULT_LIMITS, type ReadLimits } from '../../server/src/coverage/gate';
 import { IngestService } from '../../server/src/coverage/ingest';
 import { pgliteSql, type Sql } from '../../server/src/db/sql';
@@ -62,6 +63,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  jest.restoreAllMocks();
   await app?.close();
   app = undefined;
   rmSync(home, { recursive: true, force: true });
@@ -502,5 +504,124 @@ describe('the file routes', () => {
     await boot();
     expect((await get('/files').expect(200)).body).toMatchObject({ status: 'missing', items: [], total: 0 });
     expect((await get(`/file?file=${key}`)).status).toBe(404);
+  });
+});
+
+describe('answers of an unchanged window', () => {
+  const listed = async (suffix: string) => (await get(suffix).expect(200)).body as CoverageFiles;
+  /** What `read` answers, and how many statements that read evidence rows it took. */
+  const costing = async <T>(read: () => Promise<T>): Promise<[T, number]> => {
+    const before = loaded().length;
+    return [await read(), loaded().length - before];
+  };
+
+  beforeEach(() => {
+    upTo(2);
+    stageRun(1);
+  });
+
+  it.each([['the summary', ''], ['a files list', '/files?sort=path']])('gives %s again from the kept answer, loading nothing', async (_, suffix) => {
+    await boot();
+    const [first, cost] = await costing(() => listed(suffix));
+    expect(cost).toBeGreaterThan(0);
+    expect(await costing(() => listed(suffix))).toEqual([first, 0]);
+  });
+
+  it('keeps an answer for its own query only', async () => {
+    await boot();
+    const first = await listed('/files?sort=path');
+    const [next, cost] = await costing(() => listed('/files?sort=path&offset=1'));
+    expect(cost).toBeGreaterThan(0);
+    expect(next.items).toEqual(first.items.slice(1));
+    // The two routes do not answer for each other either.
+    expect((await costing(current))[1]).toBeGreaterThan(0);
+  });
+
+  it('keeps a refusal for size too, and gives it again as it was', async () => {
+    await boot({ rows: R - 1 });
+    const first = await listed('/files');
+    expect(first).toMatchObject({ status: 'range-too-large', tooLarge: { rows: R } });
+    expect(await listed('/files')).toEqual(first);
+    expect(statements.filter(([text]) => text.startsWith('SELECT count'))).toHaveLength(1);
+  });
+
+  it('names an audit rejected since, without an ingest', async () => {
+    await boot();
+    expect((await current()).runs.missing).toMatchObject([{ runId: runId(2), state: 'missing' }]);
+    reject(2, 'invalid-facts');
+    expect((await current()).runs.missing).toMatchObject([{ runId: runId(2), state: 'rejected', code: 'invalid-facts' }]);
+  });
+
+  it('answers anew once an audit is ingested, a revision raised or the evidence removed', async () => {
+    await boot();
+    expect((await current()).runs.included).toEqual([runId(1)]);
+    stageRun(2);
+    await app!.get(IngestService).tick();
+    const both = await current();
+    expect(both.runs.included).toEqual([runId(2), runId(1)]);
+    await db.exec('UPDATE evidence.runs SET revision = revision + 1');
+    const raised = await current();
+    expect(raised.snapshot).toMatch(/^[0-9a-f]{16}$/);
+    expect(raised.snapshot).not.toBe(both.snapshot);
+    for (const n of [1, 2]) await removeEvidence(sql, uuid(n), '2026-12-28T10:00:00.000Z');
+    expect(await current()).toMatchObject({ status: 'removed', totals: null });
+  });
+
+  it('still answers the typed 503s of a broken database and of a full gate after a kept answer', async () => {
+    const limits: ReadLimits = { ...DEFAULT_LIMITS };
+    app = await bootApp({ AM_HOME: home, db: watched(), limits });
+    await app.get(IngestService).tick();
+    await current();
+    failure = new Error('SELECT secret');
+    expect((await get().expect(503)).body.code).toBe('unavailable');
+    failure = undefined;
+    Object.assign(limits, { active: 0, waiting: 0 });
+    expect((await get().expect(503)).body.code).toBe('busy');
+  });
+});
+
+describe('the read slot is held while the answer is added up', () => {
+  /** The next call of `kind` starts, says so, and waits to be let go. */
+  function heldUp(kind: keyof Aggregator) {
+    const aggregator = app!.get<Aggregator>(AGGREGATOR);
+    const real = aggregator[kind] as (...args: unknown[]) => Promise<unknown>;
+    let started!: () => void;
+    let release!: () => void;
+    const begun = new Promise<void>((resolve) => (started = resolve));
+    const gone = new Promise<void>((resolve) => (release = resolve));
+    jest.spyOn(aggregator, kind).mockImplementationOnce((async (...args: unknown[]) => {
+      started();
+      await gone;
+      return real(...args);
+    }) as never);
+    return { begun, release };
+  }
+  beforeEach(async () => {
+    upTo(1);
+    stageRun(1);
+    await boot({ active: 1, waiting: 0 });
+  });
+
+  it.each<[string, keyof Aggregator, string, string]>([
+    ['the current summary', 'current', 'current', 'current/files'],
+    ['the current files list', 'currentFiles', 'current/files', 'current'],
+    ['one run’s summary', 'summarize', runId(1), `${runId(1)}/files`],
+    ['one run’s files list', 'files', `${runId(1)}/files`, runId(1)]
+  ])('by %s: another read is busy until it ended', async (_, kind, path, other) => {
+    const ask = (of: string) => request(app!.getHttpServer()).get(`/api/rows/${rowId(repo)}/coverage/${of}`);
+    const { begun, release } = heldUp(kind);
+    const first = ask(path).then((res) => res.status);
+    await begun;
+    const second = await ask(other);
+    release();
+    expect([second.status, second.body.code]).toEqual([503, 'busy']);
+    expect(await first).toBe(200);
+    expect((await ask(other)).status).toBe(200);
+  });
+
+  it.each<[keyof Aggregator, string]>([['current', ''], ['currentFiles', '/files']])('a failing %s gives it back, and keeps no answer', async (kind, suffix) => {
+    jest.spyOn(app!.get<Aggregator>(AGGREGATOR), kind).mockRejectedValueOnce(new Error('a bug') as never);
+    expect((await get(suffix)).status).toBe(500);
+    expect((await get(suffix)).status).toBe(200);
   });
 });

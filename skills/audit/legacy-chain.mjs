@@ -1,7 +1,7 @@
 // One hop of a legacy import chain, pure (no I/O): the reports' order and runIds, one schema-1 run record built from a parsed report (legacy-parse's
 // `parseReport` shape) and its predecessor's findings, and the report's warnings.
 
-import { DIMENSIONS } from "./dimensions.mjs";
+import { inDimensionOrder } from "./dimensions.mjs";
 import { countSeverities } from "./grade.mjs";
 import { parseReportName } from "./report-name.mjs";
 import { CARRIED_REASONS, OPEN_STATUSES, SCHEMA, STATUSES } from "./run-schema.mjs";
@@ -50,7 +50,6 @@ export function chainRunIds(orderedNames) {
   });
 }
 
-const inDimensionOrder = (dims) => DIMENSIONS.filter((d) => dims.includes(d)).concat(dims.filter((d) => !DIMENSIONS.includes(d)));
 const hasLine = (x) => typeof x?.line === "number";
 const overlaps = (a, b) => a[0] <= b[1] && b[0] <= a[1];
 
@@ -122,8 +121,8 @@ function recordFinding(src, { id, status, reason, firstSeen, cited }) {
 export function buildRecord({ parsed, name, date, runId, repo, scope, reportPath, priorReport, predecessor, importedAt }) {
   const card = parsed.card;
   const rowOf = (dim) => card.find((c) => c.dim === dim);
-  const ran = inDimensionOrder([...new Set(card.filter((c) => c.grade).map((c) => c.dim))]);
-  const skipped = inDimensionOrder([...new Set(card.filter((c) => !c.grade).map((c) => c.dim))])
+  const ran = inDimensionOrder(card.filter((c) => c.grade).map((c) => c.dim));
+  const skipped = inDimensionOrder(card.filter((c) => !c.grade).map((c) => c.dim))
     .map((dim) => ({ dim, reason: rowOf(dim).note.replace(/^Skipped:\s*/i, "") }));
   const dimensions = Object.fromEntries(ran.map((dim) => {
     const { grade, C, I, M, note } = rowOf(dim);

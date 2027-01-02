@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadSkill } from '../../server/src/skill/skill';
-import { addDays, countNewParts, daysBetween, inputTokensOf, isDay, isNotRequested, modeNote, modeOf, newParts, OPEN_STATUSES, openCounts, openCountsFor, tierMode } from '../../shared/derive';
+import { addDays, countNewParts, daysBetween, inputTokensOf, isDay, isNotRequested, modeOf, newParts, OPEN_STATUSES, openCounts, openCountsFor, tierMode } from '../../shared/derive';
 import type { Finding, FindingStatus, Run } from '../../shared/types';
 import { REPO_ROOT } from '../../server/src/skill/skill';
 import { baseRun, makeHome, makeRepo, strippedRun } from '../fixtures';
@@ -61,17 +61,17 @@ describe('derive', () => {
       const m = modeOf(baseRun(), dims);
       expect(m.label).toBe('incremental');
       expect(tierMode(m)).toBe('deep · incremental');
-      expect(modeNote(m)).toBe('security ran full — census unavailable for security');
+      expect(m.fullDims).toEqual([{ dim: 'security', reason: 'census unavailable for security' }]);
     });
-    it('all delta is incremental with no note', () => {
+    it('all delta is incremental with no full dimension', () => {
       const m = modeOf(withMode(all('delta') as Run['mode']), dims);
       expect(m.label).toBe('incremental');
-      expect(modeNote(m)).toBe('');
+      expect(m.fullDims).toEqual([]);
     });
-    it('all full is full with no note', () => {
+    it('all full is full, every dimension with its reason', () => {
       const m = modeOf(withMode(all('full', 'requested') as Run['mode']), dims);
       expect(tierMode(m)).toBe('deep · full');
-      expect(modeNote(m)).toBe('');
+      expect(m.fullDims).toEqual(Object.keys(all('full')).sort((a, b) => dims.indexOf(a) - dims.indexOf(b)).map((dim) => ({ dim, reason: 'requested' })));
     });
     it('quick tier has no label', () => {
       const m = modeOf(withMode(all('full', 'quick tier') as Run['mode'], 'quick'), dims);
@@ -85,11 +85,11 @@ describe('derive', () => {
     });
     it('full dimensions are named in DIMENSIONS order', () => {
       const mode = { security: { mode: 'full', reason: 'r1' }, db: { mode: 'full', reason: 'r2' }, docs: { mode: 'delta' } } as Run['mode'];
-      expect(modeNote(modeOf(withMode(mode), dims))).toBe('db ran full — r2; security ran full — r1');
+      expect(modeOf(withMode(mode), dims).fullDims).toEqual([{ dim: 'db', reason: 'r2' }, { dim: 'security', reason: 'r1' }]);
     });
-    it('a full dimension without a reason reads without one', () => {
+    it('a full dimension without a reason has none', () => {
       const mode = { db: { mode: 'full' }, docs: { mode: 'delta' } } as Run['mode'];
-      expect(modeNote(modeOf(withMode(mode), dims))).toBe('db ran full');
+      expect(modeOf(withMode(mode), dims).fullDims).toEqual([{ dim: 'db' }]);
     });
   });
 

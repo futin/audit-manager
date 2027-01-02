@@ -102,12 +102,16 @@ export const COVERAGE_REASK_MAX_MS = 60_000;
  * of the same evidence. A good answer stays as it is when the request meets a 503, which adds no error of its own and is asked for again by the clock. A quiet
  * request never starts while another request of the hook is in flight, nor by the clock in a hidden tab, and a request of the reader's takes its place.
  *
+ * While `shown` is false the answer is behind another page: it is kept, and none of these quiet requests is made for it. Once it is shown again, one is made if
+ * the tab became visible meanwhile, its evidence is compared with the summary's, and the waits start anew. A new request and a `refresh` ask as ever.
+ *
  * Pages are joined only when they are of the same evidence (`snapshot`): a further page of another one is dropped, `onRestart` is called for whatever else the
  * caller draws of that evidence, and the list is asked for again from its first page, its rows staying and `loadingMore` true until that answer lands.
  */
 export function useCoverage<K extends CoverageKind, R extends (K extends 'next' ? string : string | null)>(
   kind: K, rowId: string, runId: R, filters: CoverageParams = {},
-  { enabled = true, refresh = '', evidence, onRestart }: { enabled?: boolean; refresh?: string; evidence?: string; onRestart?: () => void } = {}
+  { enabled = true, shown = true, refresh = '', evidence, onRestart }:
+    { enabled?: boolean; shown?: boolean; refresh?: string; evidence?: string; onRestart?: () => void } = {}
 ): CoverageLoad<CoverageAnswer<K, R>> {
   type T = CoverageAnswer<K, R>;
   const url = coveragePath(kind, rowId, runId, filters);
@@ -119,6 +123,8 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
   const reasked = useRef(0);
   /** The evidence that was known when the newest first page was asked for. */
   const askedKnowing = useRef(evidence);
+  /** The tab became visible while the answer was not shown, and nothing has asked for it since. */
+  const missed = useRef(false);
   /** “Show more” was pressed while a quiet request was in flight. */
   const wanted = useRef(false);
   const restarted = useRef(onRestart);
@@ -135,6 +141,7 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
     first.current = ctl;
     askedKnowing.current = evidence;
     wanted.current = false;
+    missed.current = false;
     if (!quiet) setHeld((h) => (h?.url === url && worthKeeping(h.data) ? { ...h, error: null, more: false, failedMore: false } : null));
     getCoverage<T>(url, { signal: ctl.signal }).then(
       (data) => {
@@ -227,13 +234,20 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
   const clocked = current?.owed === true || (error ? (isUnavailable(error) ? willPass(error) : awaited && !isRefusal(error)) : awaited);
   useRetryWhenVisible(current !== null, () => {
     reasked.current = 0;
-    askQuietly();
+    if (shown) askQuietly();
+    else missed.current = true;
   });
 
   const quietly = useRef(askQuietly);
   quietly.current = askQuietly;
+  // Ahead of the evidence's effect, which then finds this request in flight.
   useEffect(() => {
-    if (!clocked) {
+    if (!shown || !missed.current) return;
+    missed.current = false;
+    quietly.current();
+  }, [shown]);
+  useEffect(() => {
+    if (!clocked || !shown) {
       reasked.current = 0;
       return;
     }
@@ -242,16 +256,16 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
       if (document.visibilityState !== 'hidden' && quietly.current()) reasked.current++;
     }, Math.min(COVERAGE_REASK_MS * 2 ** reasked.current, COVERAGE_REASK_MAX_MS));
     return () => clearTimeout(timer);
-  }, [current, clocked]);
+  }, [current, clocked, shown]);
 
   const snapshot = (current?.data as { snapshot?: string } | null | undefined)?.snapshot;
   useEffect(() => {
-    if (evidence === undefined || snapshot === undefined || snapshot === evidence || askedKnowing.current === evidence) return;
+    if (!shown || evidence === undefined || snapshot === undefined || snapshot === evidence || askedKnowing.current === evidence) return;
     // One in flight is looked at when it lands: `current` is a new object then.
     if (!first.current && !further.current) ask(true);
     // `ask` reads only what `url`, `enabled` and `evidence` say, so it is left out on purpose.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, snapshot, evidence]);
+  }, [current, snapshot, evidence, shown]);
 
   return {
     data: current?.data ?? null,
