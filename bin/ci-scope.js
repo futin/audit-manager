@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // `node bin/ci-scope.js` — CI's one check command (`.github/workflows/ci.yml`, docs/workflows/ci.md §Scoped checks), ported from backlog-manager's
 // `scripts/ci-scope.mjs`. It reads which files the PR changes and runs only what those files can break: a docs-only PR (docs, audits, any other `*.md`)
-// runs the few suites that read the changed files, a skills-only PR runs the node skill suite plus the Jest suites that read or import skills, and anything
-// else runs `pnpm typecheck`, `pnpm build` and `pnpm test` exactly as before.
+// runs the few suites that read the changed files, a skills-only PR runs the node skill suite plus the Jest suites that read or import skills, by themselves
+// or through a helper under `test/`, and anything else runs `pnpm typecheck`, `pnpm build` and `pnpm test` exactly as before. A skills change that reaches a
+// script the app uses (`server/src/skill/skill.ts`, `bin/*.js`), directly or through other skill scripts, is such an "anything else".
 //
 // Why: most PRs here are `/improve` rounds whose measure PR changes only `audits/`, and docs-sync passes that change only docs — files typecheck and build
 // never see (tsconfig covers server/ shared/ client/ test/ only) and most suites never read.
@@ -11,13 +12,14 @@
 // would turn the PR green. The scope is a function of the PR's diff alone, so the `edited` re-run reaches the same verdict the first run did.
 //
 // Every doubt resolves to the full run: a push to main (the post-merge backstop), a missing or odd merge commit, a failed fetch, an empty diff, and any path
-// the rules below do not name. Drift in this file therefore costs CI time, never a false green.
+// the rules below do not name. What a narrower run can still miss is a suite, or an app use of a skill script, that spells its file through a computed path:
+// the scan reads quoted names, so that one passes the PR and fails the push run on main.
 //
 // Local `pnpm test` is untouched. `--dry-run` prints the plan without running it, and `--files <paths…>` (ending at the next `--` flag) replaces the PR
 // diff, so a scope can be checked by hand: `node bin/ci-scope.js --dry-run --files docs/workflows/ci.md`. Any other argument exits 2 and runs nothing.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { isMain, parseCli } from '../skills/audit/cli.mjs';
@@ -35,6 +37,9 @@ const SKILLS_PREFIXES = ['skills/', 'agents/'];
 // board reads at run time from the registry and no suite reads from this repo's own tree. Code under `docs/` (`docs/design/render-mocks.mjs`) is not docs.
 const DOCS_PREFIXES = ['docs/', 'audits/'];
 const CODE = /\.[cm]?[jt]sx?$/;
+// The app's own code, where a quoted skill script name means the app uses that script.
+const APP_ROOTS = ['server/src', 'shared', 'client/src', 'bin'];
+const APP_CODE = /\.(ts|tsx|js|cjs)$/;
 
 // 'docs' | 'skills' | 'full' for one repo-relative path.
 export function classify(file) {
@@ -70,15 +75,19 @@ export function pathTokens(file, { wide = false } = {}) {
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// A source without its comment lines: a name that stands only in prose is not a use.
+const codeOf = (source) =>
+  source
+    .split('\n')
+    .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+    .join('\n');
+
 // Whether a suite's source names a changed file as a path piece. A rooted token must START at a quote or `../` — `'skills'`, `'../skills/x.mjs'`,
 // `'docs/a.md'` — so `'../server/src/skill/x'` is not a reference to the root `skills/`. The parent name must start at a quote too (a `join` segment); the
 // basename may also follow a slash, as in `'../../CLAUDE.md'`. All must END at a quote or a slash, so `mydocs` and `docsy` do not count. Comment lines
 // are dropped first. A heuristic, deliberately generous: a suite picked wrongly costs seconds, and one missed is caught by the push run on main.
 export function mentions(source, files, options) {
-  const code = source
-    .split('\n')
-    .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
-    .join('\n');
+  const code = codeOf(source);
   const end = `(?=['"\`/])`;
   return files.some((file) => {
     const { rooted, base, parent } = pathTokens(file, options);
@@ -95,15 +104,69 @@ export function selectSuites(changed, suites, options) {
   return suites.filter((s) => mentions(s.source, changed, options)).map((s) => s.file);
 }
 
-// The commands to run, each `{ label, cmd, args }`. `full` is the three checks the workflow used to list. Jest goes through `test:app` so its TZ and
-// NODE_OPTIONS (the ESM bridge needs --experimental-vm-modules) are the ones `pnpm test` uses.
-export function makePlan(files, { jest, node }) {
-  const scope = scopeOf(files);
-  if (scope === 'full') {
-    return { scope, steps: ['typecheck', 'build', 'test'].map((s) => ({ label: `pnpm ${s}`, cmd: 'pnpm', args: [s] })) };
+// The paths a relative specifier may spell a file by: a `.mjs` only in full, `test/seed.ts` also as `test/seed`.
+const spellings = (file) => [file, file.replace(/\.(tsx?|c?js)$/, ''), file.replace(/\/index\.(tsx?|c?js)$/, '')];
+
+// `files` plus every source (`{ file, source }`) that imports one of them, directly or through other sources. An import is any quoted relative specifier
+// outside comment lines, so a literal `import()` and a `require()` count. A declaration file stands for its module: `x.d.mts` comes back as `x.mjs`.
+export function importersOf(files, sources) {
+  const reached = new Set(files.map((f) => f.replace(/\.d\.mts$/, '.mjs')));
+  const targets = new Set([...reached].flatMap(spellings));
+  let left = sources.map(({ file, source }) => ({
+    file,
+    imports: [...codeOf(source).matchAll(/['"`](\.\.?\/[^'"`\s]+)(?=['"`])/g)].map((m) => posix.join(posix.dirname(file), m[1]))
+  }));
+  for (;;) {
+    const found = left.filter((s) => s.imports.some((i) => targets.has(i)));
+    if (found.length === 0) return [...reached];
+    for (const { file } of found) {
+      reached.add(file);
+      for (const t of spellings(file)) targets.add(t);
+    }
+    left = left.filter((s) => !found.includes(s));
   }
+}
+
+const baseOf = (file) => posix.basename(file);
+
+// The base names of the `.mjs` files a source quotes, alone or at the end of a plain path. A text with anything else in it, such as the shell command
+// `node "$AUDIT/x.mjs" .`, is no such name.
+const quotedScripts = (source) => [...codeOf(source).matchAll(/['"`]([\w./-]+\.mjs)(?=['"`])/g)].map((m) => baseOf(m[1]));
+
+// The first changed file that reaches a script the app names, or null. Matched by base name, because the bridge joins the folder on separately; a name two
+// skills share costs a full run at worst.
+function usedByApp(files, scripts, app) {
+  const names = new Set(app.flatMap((a) => quotedScripts(a.source)));
+  return files.find((file) => importersOf([file], scripts).some((f) => names.has(baseOf(f)))) ?? null;
+}
+
+// The suites that import, directly or through another helper, a helper reading the change: one that quotes a changed script, or a script importing it, by
+// base name, or any changed file by its path. Not `mentions`: under `wide` it takes a folder's bare name, and the word `audit` in test/fixtures.ts would
+// then pick most of the server suites for every skills change.
+function suitesThroughHelpers(files, suites, scripts, helpers) {
+  const names = new Set(importersOf(files, scripts).filter((f) => f.endsWith('.mjs')).map(baseOf));
+  const reading = helpers.filter(({ source }) => {
+    const code = codeOf(source);
+    return quotedScripts(source).some((n) => names.has(n)) || files.some((f) => new RegExp(`(['"\`]|\\.\\./)${escape(f)}(?=['"\`])`).test(code));
+  });
+  if (reading.length === 0) return [];
+  const reached = new Set(importersOf(reading.map((h) => h.file), [...helpers, ...suites]));
+  return suites.map((s) => s.file).filter((f) => reached.has(f));
+}
+
+// The commands to run, each `{ label, cmd, args }`. `full` is the three checks the workflow used to list. Jest goes through `test:app` so its TZ and
+// NODE_OPTIONS (the ESM bridge needs --experimental-vm-modules) are the ones `pnpm test` uses. A skills change the app uses is `full` too, and `why` says
+// which file made it so. `scripts`, `app` and `helpers` are what `readSuites` returns beside the suites.
+export function makePlan(files, { jest, node, scripts = [], app = [], helpers = [] }) {
+  const full = { scope: 'full', steps: ['typecheck', 'build', 'test'].map((s) => ({ label: `pnpm ${s}`, cmd: 'pnpm', args: [s] })) };
+  const scope = scopeOf(files);
+  if (scope === 'full') return full;
+  const used = scope === 'skills' ? usedByApp(files, scripts, app) : null;
+  if (used) return { ...full, why: `${used} is used by the app` };
   const steps = [];
-  const jestFiles = selectSuites(files, jest, { wide: scope === 'skills' });
+  const picked = new Set(selectSuites(files, jest, { wide: scope === 'skills' }));
+  if (scope === 'skills') for (const f of suitesThroughHelpers(files, jest, scripts, helpers)) picked.add(f);
+  const jestFiles = jest.map((s) => s.file).filter((f) => picked.has(f));
   if (jestFiles.length > 0) {
     steps.push({ label: `jest (${jestFiles.length} suites)`, cmd: 'pnpm', args: ['run', 'test:app', '--runTestsByPath', ...jestFiles] });
   }
@@ -142,17 +205,36 @@ export function nodeSuitePaths(root = REPO_ROOT) {
   return patterns.flatMap((p) => expand('', p.split('/'))).sort();
 }
 
+// Every path under `dir`, from the repo root.
+const walk = (root, dir) =>
+  readdirSync(join(root, dir), { recursive: true })
+    .map((p) => `${dir}/${p.split('\\').join('/')}`)
+    .sort();
+
+const JEST_SUITE = /\.test\.tsx?$/;
+
 // Jest's testMatch is `test/**/*.test.ts(x)`, so the walk is what selects them.
 export function jestSuitePaths(root = REPO_ROOT) {
-  return readdirSync(join(root, 'test'), { recursive: true })
-    .map((p) => `test/${p.split('\\').join('/')}`)
-    .filter((p) => /\.test\.tsx?$/.test(p))
-    .sort();
+  return walk(root, 'test').filter((p) => JEST_SUITE.test(p));
 }
 
+// Everything the plan is taken from, each file as `{ file, source }`: the suites of both runners, the skill scripts (no suite, nothing in a `test/` folder),
+// the app's code, and the helpers — the code under `test/` that is no suite itself.
 export function readSuites(root = REPO_ROOT) {
   const read = (file) => ({ file, source: readFileSync(join(root, file), 'utf8') });
-  return { jest: jestSuitePaths(root).map(read), node: nodeSuitePaths(root).map(read) };
+  return {
+    jest: jestSuitePaths(root).map(read),
+    node: nodeSuitePaths(root).map(read),
+    scripts: walk(root, 'skills')
+      .filter((p) => p.endsWith('.mjs') && !p.endsWith('.test.mjs') && !p.includes('/test/'))
+      .map(read),
+    app: APP_ROOTS.flatMap((dir) => walk(root, dir))
+      .filter((p) => APP_CODE.test(p))
+      .map(read),
+    helpers: walk(root, 'test')
+      .filter((p) => CODE.test(p) && !JEST_SUITE.test(p))
+      .map(read)
+  };
 }
 
 // The PR's changed files, or `{ files: null, why }` for every case that must run in full. A pull_request checkout is the merge ref, so HEAD is the merge
@@ -196,8 +278,8 @@ export function main(argv) {
     return 2;
   }
   const { dryRun, given } = args;
-  const { files, why } = given ? { files: given, why: 'files given by hand' } : prFiles();
-  const { scope, steps } = makePlan(files, readSuites());
+  const { files, why: source } = given ? { files: given, why: 'files given by hand' } : prFiles();
+  const { scope, steps, why = source } = makePlan(files, readSuites());
 
   const summary =
     scope === 'full'
