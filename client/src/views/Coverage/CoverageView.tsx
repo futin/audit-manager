@@ -326,8 +326,8 @@ export function CoverageView({ rows, rowId, query, next = false, plan = {}, file
       </>
     );
 
-  // A 503 wins over every other state, whichever request met it. The list behind a file has no say on the file's page.
-  const listError = file ? null : files.error;
+  // A 503 wins over every other state, whichever request met it. The list behind the plan or a file has no say on that page.
+  const listError = file || next ? null : files.error;
   const busy = [summary.error, listError].find(isUnavailable);
   if (busy) return page(<CoverageLoadError error={busy} onRetry={retry} />);
   const current = summary.data;

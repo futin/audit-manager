@@ -182,8 +182,8 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan 
     stale?.retry();
   };
 
-  // A 503 wins over every other state, whichever request met it.
-  const errors = [summary.error, wide.error, file ? null : files.error];
+  // A 503 wins over every other state, whichever request met it. The list behind the plan or a file has no say on that page.
+  const errors = [summary.error, wide.error, file || next ? null : files.error];
   const busy = errors.find(isUnavailable);
   if (busy) return page(<CoverageLoadError error={busy} onRetry={retry} />, picker);
   // The page stays when a summary fails: over the held numbers, over the plan without its shard count, and over the filter boxes without their other choices.

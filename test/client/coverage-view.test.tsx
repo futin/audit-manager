@@ -1073,4 +1073,50 @@ describe('the files list behind another page', () => {
     await act(async () => again.release(ok(list)));
     expect(await fileRows()).toHaveLength(rows);
   });
+
+  const busy = loadFrame('coverage-503-busy').error!;
+  const busyHeading = () => screen.queryByRole('heading', { name: busy.body.message });
+
+  it.each([
+    ['the plan', `#/r/${ID}/coverage/next`, 'Next run'],
+    ['a file', fileHash, 'File']
+  ])('%s stays when the list behind it meets a 503, which is shown on the way back', async (_, hash, name) => {
+    const list = deferred();
+    const { file } = loadFrame('file-read').responses;
+    const { next } = loadFrame('next-available').responses;
+    open('coverage-now', {
+      answer: (url) => {
+        if (url.startsWith(`${BASE}/files`)) return list.reply;
+        if (url.startsWith(`${BASE}/file?`)) return ok(file);
+        return url.includes('/next') ? ok(next) : undefined;
+      }
+    });
+    await screen.findByRole('region', { name: 'Read so far' });
+    await go(hash);
+    expect(await screen.findByRole('region', { name })).toBeInTheDocument();
+    await act(async () => list.release(busy));
+    expect(busyHeading()).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name })).toBeInTheDocument();
+    await go(`#/r/${ID}/coverage`);
+    expect(busyHeading()).toBeInTheDocument();
+  });
+
+  it('the plan stays when a new audit asks for the list behind it and that meets a 503', async () => {
+    let refused = false;
+    const { next } = loadFrame('next-available').responses;
+    const api = open('coverage-now', {
+      answer: (url) => (refused && url.startsWith(`${BASE}/files`) ? busy : url.includes('/next') ? ok(next) : undefined)
+    });
+    await loadedRows();
+    await go(`#/r/${ID}/coverage/next`);
+    await screen.findByRole('region', { name: 'Next run' });
+    refused = true;
+    const lists = () => api.coverage().filter((url) => url.startsWith(`${BASE}/files`)).length;
+    const before = lists();
+    await act(async () => api.newAudit());
+    await waitFor(() => expect(lists()).toBe(before + 1));
+    await act(async () => {});
+    expect(busyHeading()).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Next run' })).toBeInTheDocument();
+  });
 });
