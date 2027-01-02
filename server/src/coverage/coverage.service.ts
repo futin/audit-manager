@@ -15,7 +15,7 @@ import type { FilePageQuery } from './file';
 import type { FilesPageQuery } from './files';
 import { badFilter } from './filters';
 import { BusyError, Cancelled, DbFailure, ReadGate } from './gate';
-import { SummaryMemo } from './memo';
+import { SummaryMemo, WindowAnswers } from './memo';
 import type { LaterRun, NextPageQuery } from './next';
 import { projectKeyOf } from './project-key';
 import {
@@ -74,6 +74,7 @@ const oneFile = ({ e, fileId }: FilePageQuery): Load => (t, contract, runs) =>
 @Injectable()
 export class CoverageService {
   private readonly log = new Logger('CoverageService');
+  private readonly answers = new WindowAnswers();
 
   constructor(
     private readonly db: DbService,
@@ -96,18 +97,21 @@ export class CoverageService {
     // The queue changes without the ingester, so its state is read again.
     if (e && kept) return { ...kept.summary, update: states(e, kept.held).update };
 
-    const facts = await this.read(sql, (s) => readFacts(s, context, range, states, local, evidenceRows, this.cap()), signal);
-    if (!facts) throw badFilter('That loop does not hold this run.');
-    const summary = await this.work(() => this.aggregator.summarize(facts, filters, signal));
-    if (facts.refused) {
+    const { summary, refused, held } = await this.read(sql, async (s) => {
+      const facts = await readFacts(s, context, range, states, local, evidenceRows, this.cap());
+      if (!facts) throw badFilter('That loop does not hold this run.');
+      const added = await this.work(() => this.aggregator.summarize(facts, filters, signal));
+      return { summary: added, refused: facts.refused, held: facts.runs.at(-1)?.state === 'ingested' ? facts.held : null };
+    }, signal);
+    if (refused) {
       // Never memoized, and no usage that reads as a measured zero.
-      const { tooLarge, update, parentSession } = facts.refused;
+      const { tooLarge, update, parentSession } = refused;
       return {
         ...summary, ...tooLargeAnswer(tooLarge), removedAt: undefined, update, parentSession, anchorRunId: context.runId,
         usage: { ...summary.usage, partial: true }, allAttemptUsage: { ...summary.allAttemptUsage, partial: true }
       };
     }
-    if (e && facts.runs.at(-1)?.state === 'ingested') this.memo.set(e, inputs, ticket, { summary, held: facts.held! });
+    if (e && held) this.memo.set(e, inputs, ticket, { summary, held });
     return summary;
   }
 
@@ -115,16 +119,16 @@ export class CoverageService {
   async current(context: WindowContext, signal?: AbortSignal): Promise<CoverageCurrent> {
     const sql = this.database();
     if (!sql) return { ...(await this.work(() => this.aggregator.current(this.emptyWindow(), signal))), ...UNSUPPORTED };
-    const facts = await this.window(sql, context, signal, evidenceRows, this.cap());
-    return this.work(() => this.aggregator.current(facts, signal));
+    return this.windowAnswer(sql, context, ['current'], (facts) => this.aggregator.current(facts, signal), signal);
   }
 
   async currentFiles(context: WindowContext, query: CurrentFilesQuery, signal?: AbortSignal): Promise<CoverageFiles> {
     const sql = this.database();
     if (!sql) return { ...(await this.work(() => this.aggregator.currentFiles(this.emptyWindow(), query, signal))), ...UNSUPPORTED };
-    const facts = await this.window(sql, context, signal, evidenceRows, this.cap());
-    const page = await this.work(() => this.aggregator.currentFiles(facts, query, signal));
-    return facts.tooLarge ? { ...page, ...tooLargeAnswer(facts.tooLarge) } : page;
+    return this.windowAnswer(sql, context, ['files', query], async (facts) => {
+      const page = await this.aggregator.currentFiles(facts, query, signal);
+      return facts.tooLarge ? { ...page, ...tooLargeAnswer(facts.tooLarge) } : page;
+    }, signal);
   }
 
   /** The window is the one the summary adds up, so a key of an audit left out for size is as unknown as any other outside it. */
@@ -159,9 +163,11 @@ export class CoverageService {
   ): Promise<CoverageFiles> {
     const sql = this.database();
     if (!sql) return { ...(await this.work(() => this.aggregator.files(NOTHING, filters, query, signal))), ...UNSUPPORTED };
-    const facts = await this.facts(sql, context, range, signal, evidenceRows, this.cap());
-    const page = await this.work(() => this.aggregator.files(facts, filters, query, signal));
-    return facts.refused ? { ...page, ...tooLargeAnswer(facts.refused.tooLarge) } : page;
+    return this.read(sql, async (s) => {
+      const facts = await this.selected(s, context, range, evidenceRows, this.cap());
+      const page = await this.work(() => this.aggregator.files(facts, filters, query, signal));
+      return facts.refused ? { ...page, ...tooLargeAnswer(facts.refused.tooLarge) } : page;
+    }, signal);
   }
 
   async file(
@@ -317,6 +323,30 @@ export class CoverageService {
     return { runs: [], leftOut: 0, dims: this.dims() };
   }
 
+  /**
+   * The window added up, in the slot of its read. `asked` is the route and its query: the same asked of the same window is answered from memory, after the
+   * run records said that it is the same.
+   */
+  private windowAnswer<A extends object>(
+    sql: Sql, context: WindowContext, asked: [route: string, query?: CurrentFilesQuery], add: (facts: WindowFacts) => Promise<A>, signal?: AbortSignal
+  ): Promise<A> {
+    const states = packageStates(context.home, this.skill.evidence);
+    return this.read(sql, async (s) => {
+      let key = '';
+      let kept: A | undefined;
+      const window = await readWindow(s, context, states, evidenceRows, this.cap(), (name) => {
+        key = JSON.stringify([context.repo, context.scope, asked, name]);
+        // The route is part of the key, so what is kept under it is that route's answer.
+        kept = this.answers.get(key) as A | undefined;
+        return kept !== undefined;
+      });
+      if (!window) return kept!;
+      const answer = await this.work(() => add({ ...window, dims: this.dims() }));
+      this.answers.set(key, answer);
+      return answer;
+    }, signal);
+  }
+
   /** The window's facts, read for one request. */
   private async window(sql: Sql, context: WindowContext, signal?: AbortSignal, load?: Load, cap?: Cap): Promise<WindowFacts> {
     const states = packageStates(context.home, this.skill.evidence);
@@ -328,11 +358,16 @@ export class CoverageService {
     return { rows: this.gate.rows, size };
   }
 
-  /** The selected facts, read for one request; a loop that does not hold the anchor is a 400. */
-  private async facts(sql: Sql, context: CoverageContext, range: CoverageRange, signal?: AbortSignal, load?: Load, cap?: Cap) {
+  /** The selected facts, read for one request. */
+  private facts(sql: Sql, context: CoverageContext, range: CoverageRange, signal?: AbortSignal, load?: Load, cap?: Cap) {
+    return this.read(sql, (s) => this.selected(s, context, range, load, cap), signal);
+  }
+
+  /** The selected facts, within a read; a loop that does not hold the anchor is a 400. */
+  private async selected(s: Sql, context: CoverageContext, range: CoverageRange, load?: Load, cap?: Cap) {
     const local: LocalLoop[] = this.skill.launch.listLoops(context.home, context.repo);
     const states = packageStates(context.home, this.skill.evidence);
-    const facts = await this.read(sql, (s) => readFacts(s, context, range, states, local, load, cap), signal);
+    const facts = await readFacts(s, context, range, states, local, load, cap);
     if (!facts) throw badFilter('That loop does not hold this run.');
     return facts;
   }

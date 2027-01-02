@@ -50,3 +50,27 @@ export class SummaryMemo {
     this.entries.delete(e);
   }
 }
+
+/**
+ * The answers current coverage gave last, in memory only, least recently used dropped first. A key names all an answer comes from: what was asked, and the
+ * window as `readWindow` names it. Nothing evicts: stored rows never change under one evidence id and revision (an upgrade raises `revision`, the retention
+ * pass sets `removed_at`), so a window that changed has another key.
+ */
+export class WindowAnswers {
+  private readonly entries = new Map<string, object>();
+
+  get(key: string): object | undefined {
+    const found = this.entries.get(key);
+    if (found) {
+      this.entries.delete(key);
+      this.entries.set(key, found);
+    }
+    return found;
+  }
+
+  set(key: string, answer: object): void {
+    this.entries.delete(key);
+    this.entries.set(key, answer);
+    if (this.entries.size > MEMO_SIZE) this.entries.delete(this.entries.keys().next().value!);
+  }
+}
