@@ -517,6 +517,19 @@ test("readRecord names what a valid record throws when it is folded", () => {
   assert.deepEqual(readRecord(throwing), { cause: "could not read the record — boom" });
 });
 
+test("readRecord answers with a cause, and never throws, for JSON whose value has no text form", () => {
+  // Parsed, as a file is: an object whose own `toString` is no function throws when a cause quotes it, and so does an array nested too deep to join.
+  const noText = JSON.parse('{"toString":1}');
+  const deep = JSON.parse("[".repeat(100000) + "]".repeat(100000));
+  const finding = { id: "F1", status: "new", severity: "Minor", dimensions: ["docs"] };
+  const withFinding = (extra) => ({ ...first(), findings: [{ ...finding, ...extra }] });
+  assert.ok("run" in readRecord(withFinding({})), "the finding itself is a valid one");
+  const cause = "could not read the record — Cannot convert object to primitive value";
+  assert.deepEqual(readRecord({ schema: noText }), { cause });
+  for (const key of ["id", "status", "severity", "origin"]) assert.deepEqual(readRecord(withFinding({ [key]: noText })), { cause }, key);
+  for (const value of [{ schema: deep }, withFinding({ status: deep })]) assert.match(readRecord(value).cause, /^could not read the record — /);
+});
+
 test("readRecord returns a scored record as the same object, also when a score is not the rule's or nothing ran", () => {
   const scored = first();
   assert.equal(readRecord(scored).run, scored);

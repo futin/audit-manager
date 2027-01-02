@@ -394,6 +394,26 @@ describe('readRow', () => {
     expect(row.state).toBe('ok');
   });
 
+  it('a file whose schema or finding status has no text form is unreadable with a cause, and the other rows still load', () => {
+    const noText = { toString: 1 };
+    const finding = { id: 'F1', status: noText, severity: 'Minor', dimensions: ['docs'] };
+    const bad = makeRepo(root, 'bad', [
+      { file: '2026-11-28-audit.json', run: { schema: noText } },
+      { file: '2026-11-29-audit.json', run: { ...baseRun(), findings: [finding] } },
+      { file: '2026-11-30-audit.json', run: runAt('20261130T090000-aaaaaaa') }
+    ]);
+    const good = makeRepo(root, 'good', [{ file: '2026-11-30-audit.json', run: runAt('20261130T100000-bbbbbbb') }]);
+    const rows = readRows([entry(bad), entry(good)], skill);
+    const cause = 'could not read the record — Cannot convert object to primitive value';
+    expect(rows[0].unreadable).toEqual([
+      { file: '2026-11-28-audit.json', cause },
+      { file: '2026-11-29-audit.json', cause }
+    ]);
+    expect(rows[0].failedRead).toBeNull();
+    expect(rows.map((row) => row.runs.map((r) => r.run.runId))).toEqual([['20261130T090000-aaaaaaa'], ['20261130T100000-bbbbbbb']]);
+    expect(rows.map((row) => row.state)).toEqual(['ok', 'ok']);
+  });
+
   it('a record whose cost carries toolCalls, peakContext, compacted and auditorAgent reads', () => {
     const usage = { inputTotal: 160, input: 15, cacheRead: 140, cacheCreation: 5, output: 12, messages: 3, toolCalls: 4, peakContext: 115, compacted: 1 };
     const run = { ...baseRun(), cost: { agents: 2, auditors: usage, skeptics: usage, auditorAgent: 'mixed' } };

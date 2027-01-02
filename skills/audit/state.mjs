@@ -255,18 +255,19 @@ export function validateState(run) {
  * the words the board shows when it is none, else what `regradeRun` returns. The full list of what is wrong with a record about to be written is not asked
  * here: that is `validateRun` and `validateState` themselves.
  *
- * A record past both validators can still make the skill throw. It is regraded and folded once here, so the throw lands in the cause instead of escaping
- * later from a fold over every record: on the board that would fail `GET /api/rows` for every repo.
+ * It never throws for a parsed JSON value: on the board that would fail `GET /api/rows` for every repo. Quoting a value in a cause can throw, here and in the
+ * validators (an object with a `toString` key has no text form), so they run inside the `try` too. A record past both validators can still make the skill
+ * throw, so it is regraded and folded once here, and the throw lands in the cause instead of escaping later from a fold over every record.
  * @param {unknown} value
  * @returns {{ cause: string } | { run: object, regraded?: { printed: string|null } }}
  */
 export function readRecord(value) {
   if (!isObject(value)) return { cause: "run.json is not an object" };
-  if (value.schema !== SCHEMA) return { cause: `schema ${String(value.schema)} — board knows ${SCHEMA}` };
-  let errors = validateRun(value);
-  if (errors.length === 0) errors = validateState(value);
-  if (errors.length > 0) return { cause: errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} more)` : "") };
   try {
+    if (value.schema !== SCHEMA) return { cause: `schema ${String(value.schema)} — board knows ${SCHEMA}` };
+    let errors = validateRun(value);
+    if (errors.length === 0) errors = validateState(value);
+    if (errors.length > 0) return { cause: errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} more)` : "") };
     const graded = regradeRun(value);
     applyRun(null, graded.run);
     return graded;
