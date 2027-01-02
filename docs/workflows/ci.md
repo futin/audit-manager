@@ -53,7 +53,7 @@ can break — most PRs here are `/improve` measure PRs that change only `audits/
 |---|---|
 | docs — `docs/**` and `audits/**` (except code files), any other `*.md` | the Jest and node suites whose code names a changed file or its parent directory; no typecheck, no build |
 | skills — `skills/**` and `agents/**` (docs may ride along) | `pnpm run test:skill`, plus the Jest suites whose code names `skills/` or a path under it, or that import a `test/` helper reading a changed file; no typecheck, no build |
-| skills, and a script the app uses is among them or is imported by one | everything, as in the next row |
+| skills, when a changed file is a script the app uses, or is imported (directly or through others) by one | everything, as in the next row |
 | anything else — `server/`, `client/`, `shared/`, configs, the lockfile, `.claude-plugin/`, and always `bin/**`, `test/**`, `.github/**`, `.tests-sync/**` | everything: `pnpm typecheck`, `pnpm build`, `pnpm test` |
 
 - **Which suites "name" a file** is found by scanning the suites' source at run time, comment lines dropped — no hand-kept list. Generous on purpose: a
