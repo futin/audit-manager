@@ -140,3 +140,35 @@ test("a signal after the last suite of measure has ended still exits 143", { tim
   assert.equal(fs.existsSync(ended), true, "the suite ran");
   assert.deepEqual([r.status, r.signal], [143, null], r.stderr);
 });
+
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+  test(`${signal} during the stamp's commit ends the hook, leaves no index.lock and exits ${code}`, { timeout: 30_000 }, async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "entry-hook-"));
+    const pidFile = path.join(dir, "pid");
+    fs.writeFileSync(path.join(dir, "pre-commit"), `#!/bin/sh\necho $$ > ${shellQuote(pidFile)}\nsleep 20\n`, { mode: 0o755 });
+    const suite = "printf 'SF:src/a.mjs\\nDA:1,1\\nend_of_record\\n' > {lcov}";
+    const repo = makeRepo({ ".tests-sync/plan.json": planOf(suite), "src/a.mjs": "x\n" });
+    const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+    git("config", "core.hooksPath", dir);
+    const head = git("rev-parse", "HEAD");
+
+    const child = spawn(process.execPath, [CLI, "measure", "--stamp"], { cwd: repo, stdio: "ignore" });
+    const closed = new Promise((r) => child.once("close", (...end) => r(end)));
+    const read = () => (fs.existsSync(pidFile) ? fs.readFileSync(pidFile, "utf8") : "");
+    for (let i = 0; i < 400 && !read().endsWith("\n"); i++) await sleep(25);
+    const hook = Number(read());
+    t.after(() => {
+      child.kill("SIGKILL");
+      if (hook > 0 && alive(hook)) process.kill(hook, "SIGKILL");
+    });
+    assert.ok(hook > 0, "the hook started");
+    assert.equal(fs.existsSync(path.join(repo, ".git", "index.lock")), true, "git holds the lock while the hook runs");
+
+    child.kill(signal);
+    assert.deepEqual(await closed, [code, null]);
+    assert.equal(fs.existsSync(path.join(repo, ".git", "index.lock")), false);
+    for (const until = Date.now() + 2000; alive(hook) && Date.now() < until; ) await sleep(25);
+    assert.equal(alive(hook), false, "the hook is gone");
+    assert.equal(git("rev-parse", "HEAD"), head);
+  });
+}

@@ -21,6 +21,8 @@ const signalGroup = (pid, signal) => {
 export function processGroups() {
   /** Leader pid → null while it runs undisturbed, or the pending grace timer once `terminate` was called for it. */
   const groups = new Map();
+  /** What `emptied` callers wait on. */
+  let waiting = [];
 
   /** SIGTERM to a tracked group now, SIGKILL after `graceMs` unless it is released first. A repeated call signals again and restarts the one timer. */
   const terminate = (pid, graceMs) => {
@@ -49,9 +51,17 @@ export function processGroups() {
     release(pid) {
       const timer = groups.get(pid);
       groups.delete(pid);
-      if (!timer) return;
-      clearTimeout(timer);
-      signalGroup(pid, "SIGKILL");
+      if (timer) {
+        clearTimeout(timer);
+        signalGroup(pid, "SIGKILL");
+      }
+      if (groups.size > 0) return;
+      for (const resolve of waiting) resolve();
+      waiting = [];
+    },
+    /** Resolves once no group is tracked. */
+    emptied() {
+      return groups.size === 0 ? Promise.resolve() : new Promise((resolve) => waiting.push(resolve));
     },
   };
 }
@@ -59,12 +69,20 @@ export function processGroups() {
 /**
  * For a CLI that spawns `detached` children: such a child does not receive the signals its parent gets, so told to stop, this process kills `groups` itself,
  * runs `cleanup`, and exits as the signal would have made it. It exits even when `cleanup` throws, and `cleanup` must be synchronous.
+ *
+ * `finishing` tracks the groups that must not be killed outright, such as a git that holds a lock file: they get SIGTERM, and the exit waits for their release,
+ * with SIGKILL after `graceMs`. A signal that comes again meanwhile changes nothing, since the wait ends by itself.
  */
-export function endGroupsOnStop(groups, cleanup) {
+export function endGroupsOnStop(groups, cleanup, { finishing = processGroups(), graceMs = 0 } = {}) {
+  let stopping = false;
   for (const [signal, code] of Object.entries(STOP_SIGNALS)) {
-    process.once(signal, () => {
+    process.on(signal, async () => {
+      if (stopping) return;
+      stopping = true;
       try {
         groups.killAll();
+        finishing.terminateAll(graceMs);
+        await finishing.emptied();
         cleanup?.();
       } finally {
         process.exit(code);

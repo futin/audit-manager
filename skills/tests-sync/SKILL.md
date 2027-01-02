@@ -84,7 +84,8 @@ node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" measure --stamp
 
 Also writes `.tests-sync/snapshot.json` and commits it alone (`test(tests-sync): stamp coverage at <sha7>`). It refuses, with the reason on stderr and
 exit 1, unless the tree is clean (only the snapshot itself may differ) and every suite is green; the report still prints. The commit runs the repo's hooks,
-without a terminal and under the plan's `timeoutMinutes`: one that fails or runs past it refuses the stamp too. Never edit the snapshot by hand.
+without a terminal and under the plan's `timeoutMinutes`: a hook that stops the commit, by failing or by running past it, refuses the stamp too, and one ended
+after the commit is only named on stderr. Never edit the snapshot by hand.
 
 - **Re-stamp on the branch before merging any PR that touches sources, tests or config.** The stamp is by content, so one made on the branch stays valid
   after the squash merge.

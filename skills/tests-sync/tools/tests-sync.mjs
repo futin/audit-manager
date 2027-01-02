@@ -289,12 +289,15 @@ const minutesOf = (ms) => `${ms / 60_000} min`;
 
 /** The shell commands running now: the CLI kills them when it is itself told to stop, since they do not share its group. */
 const groups = processGroups();
+/** The stamp's commit, when it runs: told to stop, git is given the time to remove its `index.lock`, which a SIGKILL would leave for a person to delete. */
+const commits = processGroups();
 
 // Runs one command through the shell in `cwd`; its stdout and stderr both go to our stderr so a suite never pollutes the report on stdout. The shell
 // leads its own process group (`detached`), so a timeout reaches the test runner and its workers too, not only the shell: SIGTERM to the group at
 // `timeoutMs`, SIGKILL after a grace if the shell has not closed, and SIGKILL once it closes to whatever in the group outlived it. Resolves
-// `{ status, signal, timedOut }` exactly once; status is null when the command could not start. `env` replaces the inherited environment.
-function runShell(command, cwd, timeoutMs, env = process.env) {
+// `{ status, signal, timedOut }` exactly once; status is null when the command could not start. `env` replaces the inherited environment, and `tracker` says
+// how a stop of this process ends the command.
+function runShell(command, cwd, timeoutMs, { env = process.env, tracker = groups } = {}) {
   return new Promise((resolve) => {
     let child;
     let timedOut = false;
@@ -303,19 +306,19 @@ function runShell(command, cwd, timeoutMs, env = process.env) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      groups.release(child?.pid);
+      tracker.release(child?.pid);
       resolve({ status, signal, timedOut });
     };
     const timer = setTimeout(() => {
       timedOut = true;
-      groups.terminate(child?.pid, GRACE_MS);
+      tracker.terminate(child?.pid, GRACE_MS);
     }, timeoutMs);
     try {
       child = spawn(command, { shell: true, cwd, env, stdio: ["ignore", 2, 2], detached: true });
     } catch {
       return done(null, null);
     }
-    groups.track(child.pid);
+    tracker.track(child.pid);
     child.once("error", () => done(null, null));
     child.once("close", (code, signal) => done(code, signal));
   });
@@ -348,7 +351,7 @@ export function removeTempDir(dir) {
 export async function runSuiteShell(command, cwd, timeoutMs) {
   const dir = makeTempDir("tests-sync-tmp-");
   try {
-    return await runShell(command, cwd, timeoutMs, { ...process.env, TMPDIR: dir });
+    return await runShell(command, cwd, timeoutMs, { env: { ...process.env, TMPDIR: dir } });
   } finally {
     removeTempDir(dir);
   }
@@ -484,10 +487,16 @@ export async function measure(repo, { stamp = false, setup = false, json = null,
   if (run(root, ["add", "--", SNAPSHOT_PATH]) === null) return { ...result, exitCode: 1, refused: uncommitted };
   // Through the shell and not `run`: a hook or a signing prompt may never return, and only here does the limit, or a stop of this process, end all of it.
   const commit = ["git", "commit", "-q", "-m", `test(tests-sync): stamp coverage at ${head.slice(0, 7)}`, "--", SNAPSHOT_PATH];
-  const r = await runShell(commit.map(shellQuote).join(" "), root, limitMs);
-  if (r.timedOut) return { ...result, exitCode: 1, refused: `${uncommitted} (${failureOf(r, limitMs)})` };
-  if (r.status !== 0) return { ...result, exitCode: 1, refused: uncommitted };
-  return result;
+  // `exec`, so git leads the group and not a shell: a shell dies of SIGTERM at once, and its release would SIGKILL a git still removing its `index.lock`.
+  const r = await runShell(`exec ${commit.map(shellQuote).join(" ")}`, root, limitMs, { tracker: commits });
+  if (r.status === 0 && !r.timedOut) return result;
+  // HEAD moves before git runs `post-commit`, so a hook ended there leaves a commit that landed. The snapshot names the HEAD it was measured at, so it always
+  // differs from the last one: no change left in it means this one is committed.
+  if (run(root, ["status", "--porcelain", "--", SNAPSHOT_PATH]) === "") {
+    console.error(`tests-sync: the snapshot is committed, but a hook that runs after the commit was ended (${failureOf(r, limitMs)})`);
+    return result;
+  }
+  return { ...result, exitCode: 1, refused: r.timedOut ? `${uncommitted} (${failureOf(r, limitMs)})` : uncommitted };
 }
 
 const CHECK_USAGE = "usage: tests-sync.mjs check [--base <ref>] [--measure]";
@@ -632,9 +641,10 @@ async function dispatch(argv) {
 }
 
 if (isMain(import.meta.url)) {
-  endGroupsOnStop(groups, () => {
+  const cleanup = () => {
     for (const dir of tempDirs) removeTempDir(dir);
-  });
+  };
+  endGroupsOnStop(groups, cleanup, { finishing: commits, graceMs: GRACE_MS });
   // A listener runs only when the event loop polls, and `check` and `worklist` do all their work without waiting once: a signal that arrived meanwhile would
   // be lost with the exit. Two turns, because the work can end inside a poll, after which the first turn comes before the next poll.
   const heard = async () => {

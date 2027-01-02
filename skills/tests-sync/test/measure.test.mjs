@@ -170,6 +170,24 @@ test("a commit hook that never returns is ended at the time limit: the stamp is 
   assert.equal(await goneSoon(Number(fs.readFileSync(pidFile, "utf8"))), true, "the hook is gone");
 });
 
+test("a post-commit hook past the time limit does not make a stamp that landed read as refused; the hook is named on stderr", { timeout: 30_000 }, async (t) => {
+  const dir = tmp();
+  const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js"), lcov("src/b.js")))]);
+  const hooks = path.join(dir, "hooks");
+  fs.mkdirSync(hooks);
+  fs.writeFileSync(path.join(hooks, "post-commit"), "#!/bin/sh\nsleep 20\n", { mode: 0o755 });
+  git(repo, "config", "core.hooksPath", hooks);
+  const said = [];
+  t.mock.method(console, "error", (line) => void said.push(line));
+  const r = await measure(repo, { stamp: true, timeoutMs: 1500 });
+  assert.equal(r.refused, undefined);
+  assert.equal(r.exitCode, 0);
+  assert.match(git(repo, "log", "-1", "--format=%s"), /^test\(tests-sync\): stamp coverage at /);
+  assert.equal(tree(repo), "");
+  assert.equal(said.length, 1);
+  assert.match(said[0], /^tests-sync: the snapshot is committed, but a hook that runs after the commit was ended \(timed out after [\d.]+ min\)$/);
+});
+
 test("git: a call that runs past its limit returns null, as any other failure does", { timeout: 30_000 }, () => {
   const repo = makeRepo({ "a.txt": "a\n" });
   const pidFile = path.join(tmp(), "pid");
