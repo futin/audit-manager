@@ -5,7 +5,7 @@
 import { DIMENSIONS } from "./dimensions.mjs";
 import { gradeDimension, overallOf } from "./grade.mjs";
 import { parseReportName } from "./report-name.mjs";
-import { isNotChecked, isNotRequested, isPositiveInt } from "./run-schema.mjs";
+import { SCHEMA, isNotChecked, isNotRequested, isPositiveInt, validateRun } from "./run-schema.mjs";
 
 /**
  * @typedef {{ status: "measured", depth: "audit", score: number, grade: string, C: number, I: number, M: number, minorsWeighed?: number, runId: string,
@@ -248,4 +248,30 @@ export function validateState(run) {
     } else errors.push(`${at}.status must be "measured" or "not-applicable"`);
   }
   return errors;
+}
+
+/**
+ * Whether a parsed value is a run record, the one answer for the board's reader and for the scripts that fold the other records of `audits/`: the cause in
+ * the words the board shows when it is none, else what `regradeRun` returns. The full list of what is wrong with a record about to be written is not asked
+ * here: that is `validateRun` and `validateState` themselves.
+ *
+ * It never throws for a parsed JSON value: on the board that would fail `GET /api/rows` for every repo. Quoting a value in a cause can throw, here and in the
+ * validators (an object with a `toString` key has no text form), so they run inside the `try` too. A record past both validators can still make the skill
+ * throw, so it is regraded and folded once here, and the throw lands in the cause instead of escaping later from a fold over every record.
+ * @param {unknown} value
+ * @returns {{ cause: string } | { run: object, regraded?: { printed: string|null } }}
+ */
+export function readRecord(value) {
+  if (!isObject(value)) return { cause: "run.json is not an object" };
+  try {
+    if (value.schema !== SCHEMA) return { cause: `schema ${String(value.schema)} — board knows ${SCHEMA}` };
+    let errors = validateRun(value);
+    if (errors.length === 0) errors = validateState(value);
+    if (errors.length > 0) return { cause: errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} more)` : "") };
+    const graded = regradeRun(value);
+    applyRun(null, graded.run);
+    return graded;
+  } catch (e) {
+    return { cause: `could not read the record — ${e instanceof Error ? e.message : String(e)}` };
+  }
 }

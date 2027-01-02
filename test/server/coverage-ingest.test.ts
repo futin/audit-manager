@@ -11,12 +11,13 @@ import { Pool } from 'pg';
 import { evidenceSubsystem } from '../../server/src/coverage/evidence-db';
 import { INCOMPLETE_GRACE_MS, IngestService, type IngestDeps, ingestOne, scan } from '../../server/src/coverage/ingest';
 import { SummaryMemo } from '../../server/src/coverage/memo';
-import { KEEP_RUNS, RETENTION_INTERVAL_MS } from '../../server/src/coverage/retention';
+import { RETENTION_INTERVAL_MS } from '../../server/src/coverage/retention';
 import { DbService, type DbDeps } from '../../server/src/db/db.service';
 import { pgSql, pgliteSql, type Sql } from '../../server/src/db/sql';
 import { bringUp } from '../../server/src/db/subsystem';
 import { RegistryService } from '../../server/src/registry/registry.service';
 import { REPO_ROOT, loadSkill, type Skill } from '../../server/src/skill/skill';
+import { KEEP_RUNS } from '../../shared/coverage';
 import { resetDb } from '../db';
 import v1 from '../evidence-v1/v1.json';
 

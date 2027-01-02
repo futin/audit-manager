@@ -41,6 +41,8 @@ export type ReportName = { date: string; n: number; spelling: 'canonical' | 'leg
 
 /** `skills/audit/state.mjs`'s exports as the board uses them; a record is `{ file, run }`. */
 export type StateModule = {
+  /** Whether a parsed value is a run record: the cause in the board's words, or the record, regraded when it carries no scores. */
+  readRecord(value: unknown): { cause: string } | { run: Run; regraded?: { printed: string | null } };
   regradeRun(run: Run): { run: Run; regraded?: { printed: string | null } };
   applyRun(previous: RepoState | null, run: Run): RepoState;
   measuredAll(state: RepoState, run: Run): boolean;
@@ -83,7 +85,18 @@ export type LaunchRecordModule = {
 
 /** A column of `skills/audit/evidence-schema.mjs`'s table contract. */
 export type EvidenceColumn = { name: string; kind: string; notNull: boolean };
-export type EvidenceTable = { name: string; batch: boolean; columns: readonly EvidenceColumn[]; internal: readonly string[]; primaryKey: readonly string[] };
+export type EvidenceTable = {
+  name: string;
+  batch: boolean;
+  columns: readonly EvidenceColumn[];
+  internal: readonly string[];
+  primaryKey: readonly string[];
+  unique: readonly (readonly string[])[];
+  /** `[columns, parent table, its columns]`. */
+  foreignKeys: readonly (readonly [readonly string[], string, readonly string[]])[];
+  /** `[name, condition]`; the database names it `<table>_<name>`. */
+  checks: readonly (readonly [string, string])[];
+};
 
 /** `skills/audit/evidence-schema.mjs`: the one versioned table and package contract the host stages against and the ingester applies. */
 export type EvidenceSchemaModule = {
@@ -95,6 +108,8 @@ export type EvidenceSchemaModule = {
   VERSION_TABLE: string;
   TABLES: readonly EvidenceTable[];
   BATCH_TABLES: readonly string[];
+  /** Every index that is not a key's own: `[name, table, columns]`. */
+  INDEXES: readonly (readonly [string, string, readonly string[]])[];
   tableOf(name: string): EvidenceTable | undefined;
   /** The table's name with its schema. */
   qualified(table: string): string;

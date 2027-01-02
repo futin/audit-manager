@@ -10,7 +10,7 @@ import path from "node:path";
 
 import { writeAuditsFile } from "./audits-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
-import { DIMENSIONS, isScriptDim } from "./dimensions.mjs";
+import { DIMENSIONS, dimensionRank, inDimensionOrder, isScriptDim } from "./dimensions.mjs";
 import { CAP_ABOVE_WEAKEST } from "./grade.mjs";
 import { PRIOR_OPEN_STATUSES } from "./run-schema.mjs";
 import { measuredAll } from "./state.mjs";
@@ -23,11 +23,10 @@ const cell = (v) => (v === null || v === undefined ? "—" : String(v));
 const cellText = (s) => String(s).replace(/\|/g, "\\|");
 const dimLabel = (f) => f.dimensions.join("+");
 const where = (f) => `\`${f.file}:${f.line}\``;
-const dimIndex = (d) => (DIMENSIONS.includes(d) ? DIMENSIONS.indexOf(d) : DIMENSIONS.length);
 
 /** Step 4's rank: severity, then the fixed dimension order (stable otherwise). */
 const ranked = (findings) =>
-  [...findings].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) || dimIndex(a.dimensions[0]) - dimIndex(b.dimensions[0]));
+  [...findings].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) || dimensionRank(a.dimensions[0]) - dimensionRank(b.dimensions[0]));
 const table = (header, rows) => (rows.length === 0 ? NONE : [header, header.replace(/[^|]+/g, "---"), ...rows].join("\n"));
 const fiveField = (f) => `${f.severity} | ${dimLabel(f)} | ${f.file}:${f.line} | ${f.claim} | ${f.evidence}`;
 
@@ -106,7 +105,7 @@ function newLine(run) {
 function reportCard(run) {
   const headerDelta = run.dims.run.some((dim) => run.mode[dim]?.mode === "delta");
   const skippedOf = new Map(run.dims.skipped.map((s) => [s.dim, s.reason]));
-  const all = [...run.dims.run, ...skippedOf.keys()].sort((a, b) => dimIndex(a) - dimIndex(b));
+  const all = inDimensionOrder([...run.dims.run, ...skippedOf.keys()]);
   const rows = all.map((dim) => {
     if (skippedOf.has(dim)) return `| ${dim} | — | — | ${cellText(skippedOf.get(dim))} |`;
     const d = run.dimensions[dim];

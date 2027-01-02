@@ -1,6 +1,6 @@
 import type { Meta, RowSummary, RunListItem, TrendsResponse } from '../../../../shared/types';
 import { DatePicker, formatRange, type DatePickerChange } from '../../components/DatePicker';
-import { useRowLoad } from '../../hooks/useRowLoad';
+import { runSetOf, useRowLoad } from '../../hooks/useRowLoad';
 import { getJson } from '../../lib/api';
 import { formatDay, last30, todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
@@ -81,9 +81,7 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
   const effective: RangeValue = range ?? { preset: defaultRange };
   const query = rangeQuery(effective, today);
   const key = `${rowId}|${query}`;
-  // Changes when the row's run set does: a new run moves the latest id, a removed older run the count. A refetch trigger only, never part of `key`, so the
-  // old table stays on screen until the new answer arrives.
-  const runSet = `${row?.latest?.runId}|${row?.runCount}`;
+  const runSet = runSetOf(row);
   const current = useRowLoad<Loaded>(key, row?.state === 'ok', runSet, async (signal) => {
     const base = `/api/rows/${encodeURIComponent(rowId)}`;
     const [trends, runs] = await Promise.all([

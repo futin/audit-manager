@@ -141,6 +141,9 @@ const RETENTION_COLUMNS = Object.freeze([col("removed_at", "time"), col("unregis
  * revision (1, raised by an applied upgrade), the ingest time and the facts digest; later, by the retention pass, `removed_at` and `unregistered_since`
  * (RETENTION_COLUMNS). `optional` columns, always a table's last, are left out of a Batch row
  * where all of them are null.
+ *
+ * The keys and checks (`primaryKey`, `unique`, `foreignKeys`, `checks`) only describe what the migrations created, so a migration that adds or drops one
+ * edits them here too. `test/server/evidence-db.test.ts` compares them, and INDEXES, with a database at the current version.
  */
 export const TABLES = Object.freeze([
   {

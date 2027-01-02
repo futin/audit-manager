@@ -7,6 +7,13 @@
 
 /** Every dimension, in the report's order (SKILL.md §4 "Rank"). */
 export const DIMENSIONS = ["architecture", "fe-be", "db", "runtime", "tests", "docs", "bugs", "security", "dependencies"];
+/** A dimension's place in `DIMENSIONS`. A name it does not hold (from a record of another version) ranks after all of them. */
+export const dimensionRank = (dim) => {
+  const at = DIMENSIONS.indexOf(dim);
+  return at < 0 ? DIMENSIONS.length : at;
+};
+/** `dims` in the report's order, each once; names `DIMENSIONS` does not hold come last, in the order given. */
+export const inDimensionOrder = (dims) => [...new Set(dims)].sort((a, b) => dimensionRank(a) - dimensionRank(b));
 /**
  * Dimensions whose deep rule greps the whole repo; their scope is all source plus fixed sets, and `hits` are the files they must read. An unmatched file
  * counts as reviewed once it was listed, but never as read. Only `db` is left: in `runtime` and `security` that kept the read share of a fully reviewed repo

@@ -519,6 +519,19 @@ test("CLI: a parseable record that is not schema 1, or fails validateRun, is ski
   assert.deepEqual(readJson(dir, NAME_B).state.basis, [ID_L], "neither skipped record is in the basis");
 });
 
+test("reconcileLand: a parseable file that is no object, or a record with a broken state, is skipped like the board's reader skips it", () => {
+  const { dir } = scenario({
+    defaultFiles: () => ({
+      "audits/2026-12-06-audit.json": json(mkRun(ID_D, "docs", { rel: "audits/2026-12-06-audit.json" })),
+      "audits/2026-12-07-audit.json": "[]\n",
+      "audits/2026-12-08-audit.json": json(mkRun(ID_L, "docs", { rel: "audits/2026-12-08-audit.json", extra: { state: { basis: ["nope"], overall: {}, dims: {} } } })),
+    }),
+    landingFiles: (base) => ({ [NAME_B]: json(mkRun(ID_L, "tests", { commit: base, rel: NAME_B })) }),
+  });
+  assert.deepEqual(reconcileLand({ repo: dir, recordRel: NAME_B, defaultRef: "main", landingRef: "landing" }), { record: NAME_B });
+  assert.deepEqual(readJson(dir, NAME_B).state.basis, [ID_D, ID_L]);
+});
+
 test("reconcileLand: a landing record whose name the default side holds only as a .md moves, and nothing of it stays under the old name (rm + unstage)", () => {
   const { dir } = scenario({
     defaultFiles: () => ({ [mdOf(NAME_A)]: "# default report\n" }),

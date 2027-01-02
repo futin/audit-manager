@@ -5,7 +5,7 @@ import type { Meta, RowSummary, RunDetail, RunListItem } from '../../../../share
 import { LoadError } from '../../components/LoadError';
 import { RepoHeader } from '../../components/RepoHeader';
 import { isReadable, isUnavailable, useCoverage, type CoverageParams } from '../../hooks/useCoverage';
-import { useRowLoad } from '../../hooks/useRowLoad';
+import { runSetOf, useRowLoad } from '../../hooks/useRowLoad';
 import { ApiError, getJson } from '../../lib/api';
 import { todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
@@ -45,7 +45,7 @@ export type ReadsViewProps = {
 /** Run › Reads: what one deep audit read. */
 export function ReadsView({ rows, meta, rowId, runId, query, next = false, plan = {}, file, today = todayLocal() }: ReadsViewProps) {
   const row = rows.find((r) => r.id === rowId);
-  const runSet = `${row?.latest?.runId}|${row?.runCount}`;
+  const runSet = runSetOf(row);
   // The run's detail for the header, and the runs for the picker.
   const loaded = useRowLoad<{ detail: RunDetail; runs: RunListItem[] }>(`${rowId}|${runId}`, row?.state === 'ok', runSet, async (signal) => {
     const base = `/api/rows/${encodeURIComponent(rowId)}/runs`;

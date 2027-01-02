@@ -233,6 +233,12 @@ test("priors: a still-open line within 3 lines confirms the prior at its own sev
   assert.deepEqual(f.cited, [{ path: "a.ts" }]);
 });
 
+test("priors: a confirmed prior keeps a dimension this version does not know behind the ones it does", () => {
+  const w = world({ priors: [prior("P1", "a.ts:10", { dimensions: ["bugs", "performance"] })], blocks: { bugs: line("still-open", "a.ts:10") } });
+  const [f] = w.settled();
+  assert.deepEqual([f.priorId, f.status, f.dimensions], ["P1", "still-open", ["bugs", "performance"]]);
+});
+
 test("priors: a still-open line that matches no prior is unparsed", () => {
   const w = world({ priors: [prior("P1", "a.ts:10")], blocks: { bugs: line("still-open", "a.ts:20") } });
   ok(w.plan());

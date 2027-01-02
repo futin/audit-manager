@@ -11,7 +11,8 @@ the two sync plans, `.tests-sync/plan.json` and `docs/.docs-sync.yml` (`shared/p
 commit. It treats a record whose `schema` is not 1, or that fails `validateRun`, as unreadable.
 `validateRun` in `skills/audit/run-schema.mjs` checks the fields marked *checked*; `validateState` in `skills/audit/state.mjs` checks the `state` block when a
 record has one, and the
-board's reader treats a record that fails either as unreadable.
+board's reader treats a record that fails either as unreadable. `readRecord` in `skills/audit/state.mjs` holds the whole rule, for the board and for the
+scripts that fold the other records: both checks, and that regrading and folding the record does not throw.
 
 A field the report needs and this page lacks is added here first, then to the code — never improvised in one place.
 
@@ -224,7 +225,7 @@ Five optional fields, absent on records written before them:
 | `freshness.json` | `freshness.mjs check` (§1) | one `notCovered` bullet for `behind` and `not-checked`, in general words when the file lacks a part, and for a `behind` or `current` answer whose `commit` is not the one in `scope.json`; a missing file, or one that is no answer of the check, adds none |
 | `manifest.json` | orchestrator (§2) | `repo`, `tier`, `serial` |
 | `report-extras.json` | orchestrator (§6) | `{ reportPath, priorReport, notCovered, unparsed, skippedDims: { [dim]: reason }, cardNotes: { [dim]: string } }` |
-| the other records in `audits/` | earlier runs | `state`: `runjson.mjs` folds them under the board reader's rules (a report name `parseReportName` accepts, a regular file, schema 1, passing `validateRun` and `validateState`) |
+| the other records in `audits/` | earlier runs | `state`: `runjson.mjs` folds them under the board reader's rules (a report name `parseReportName` accepts, a regular file, and a record to `readRecord`) |
 | `attempts/` | `collect.mjs` (§3c, §4), `checkpoint.mjs`, `attempt.mjs` | `paired` |
 | `agents.json` | `collect.mjs` (§3c, §4) | `{ auditors: [agentId], skeptics: [agentId] }` for `cost` |
 

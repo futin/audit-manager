@@ -14,7 +14,7 @@ import { formatReportName, parseReportName } from "./report-name.mjs";
 import { renderReport } from "./render-report.mjs";
 import { validateRun } from "./run-schema.mjs";
 import { changedSinceOf, siblingRecords } from "./runjson.mjs";
-import { foldState, validateState } from "./state.mjs";
+import { foldState, readRecord, validateState } from "./state.mjs";
 
 /** Parsed JSON of `text`, or null when it is not JSON. */
 const parseOrNull = (text) => {
@@ -144,8 +144,7 @@ export function reconcileLand({ repo, recordRel, defaultRef, landingRef }, { cen
       text = fs.readFileSync(path.join(repo, rel), "utf8");
     }
     const run = parseOrRefuse(text, rel);
-    if (run === null || typeof run !== "object" || Array.isArray(run) || run.schema !== 1) continue;
-    if (validateRun(run).length > 0 || validateState(run).length > 0) continue;
+    if ("cause" in readRecord(run)) continue;
     if (run.runId === landing.runId) throw new Refusal(`duplicate run id ${landing.runId}`);
     others.push({ file: name, run });
   }

@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import ts from 'typescript';
 import { App } from '../../client/src/App';
+import { runSetOf } from '../../client/src/hooks/useRowLoad';
 import type { CoverageCurrent, CoverageFile, CoverageFiles, CoverageNext, CoverageSummary } from '../../shared/coverage';
 import { modeOf } from '../../shared/derive';
 import { DEFAULT_BOARD_SETTINGS } from '../../shared/settings';
@@ -260,5 +261,27 @@ describe('no loader is left out of the cases above', () => {
     const count = (f: string, loader: Loader) => CASES.filter((c) => c.file === f && c.loader === loader).length;
     const listed = [...new Set(CASES.map((c) => c.file))].sort().map((f) => ({ file: f, useRowLoad: count(f, 'useRowLoad'), useCoverage: count(f, 'useCoverage') }));
     expect(listed).toEqual(called);
+  });
+});
+
+describe('runSetOf', () => {
+  it('gives a string for no row and for a row without a latest run', () => {
+    expect(typeof runSetOf(undefined)).toBe('string');
+    expect(typeof runSetOf({ ...row, latest: null })).toBe('string');
+  });
+
+  it('changes with the newest run, and with the run count alone', () => {
+    const before = runSetOf(row);
+    expect(runSetOf({ ...row })).toBe(before);
+    expect(runSetOf({ ...row, latest: { ...row.latest!, runId: '20261218T090000-aaaaaaa' } })).not.toBe(before);
+    expect(runSetOf({ ...row, runCount: row.runCount - 1 })).not.toBe(before);
+  });
+
+  it('is the only place that puts the string together', () => {
+    const copy = /\.latest\?\.runId\}\|\$\{/;
+    const holders = (readdirSync(SRC, { recursive: true }) as string[])
+      .filter((f) => /\.tsx?$/.test(f) && copy.test(readFileSync(join(SRC, f), 'utf8')))
+      .map((f) => f.split(sep).join('/'));
+    expect(holders).toEqual(['hooks/useRowLoad.ts']);
   });
 });

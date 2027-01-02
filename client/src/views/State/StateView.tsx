@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { missingPlan } from '../../../../shared/plans';
 import type { Box, Meta, RowSummary, RunView, StateView as StateViewData } from '../../../../shared/types';
 import { useLiveRun } from '../../hooks/useLiveRun';
-import { useRowLoad } from '../../hooks/useRowLoad';
+import { runSetOf, useRowLoad } from '../../hooks/useRowLoad';
 import { dismissLive, getState } from '../../lib/api';
 import { todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
@@ -42,8 +42,7 @@ function boxesOf(view: RunView): string {
 /** A repo's landing page (`State.dc.html`): every dimension's latest measurement, the overall they make, and the records that built it. */
 export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = todayLocal(), onRunMoved }: StateViewProps) {
   const row = rows.find((r) => r.id === rowId);
-  // Refetch when the row's run set changes (a new run, a removed one); never part of `key`, so the old state stays on screen until the new answer lands.
-  const runSet = `${row?.latest?.runId}|${row?.runCount}`;
+  const runSet = runSetOf(row);
   // The Run modal: the card it was opened from, or null for the summary; undefined while closed.
   const [runFrom, setRunFrom] = useState<string | null | undefined>(undefined);
   const current = useRowLoad<StateViewData>(rowId, row?.state === 'ok', runSet, async (signal) => {

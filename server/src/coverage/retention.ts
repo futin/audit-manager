@@ -1,3 +1,4 @@
+import { KEEP_RUNS, UNREGISTERED_GRACE_DAYS } from '../../../shared/coverage';
 import type { Sql } from '../db/sql';
 import type { EvidenceSchemaModule } from '../skill/skill';
 
@@ -7,10 +8,7 @@ import type { EvidenceSchemaModule } from '../skill/skill';
  * `rounds` rows stay too, because the loop picker is built from them.
  */
 
-/** The newest runs of one project (a repo and scope) that keep their detail rows: as many as the longest range of the API selects (`filters.ts`). */
-export const KEEP_RUNS = 50;
-/** How long a repo is missing from the registry before the detail rows of its runs go, from the first pass that missed it. */
-export const UNREGISTERED_GRACE_MS = 30 * 24 * 60 * 60_000;
+export const UNREGISTERED_GRACE_MS = UNREGISTERED_GRACE_DAYS * 24 * 60 * 60_000;
 /** How often the ingester runs a pass. */
 export const RETENTION_INTERVAL_MS = 60 * 60_000;
 /** The most runs one pass removes, so that a shutdown never waits for a long backlog; the rest waits for the next pass. */
